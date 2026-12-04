@@ -66,10 +66,9 @@ use diagnostics::{apply_viewport_snapshot, test_snapshot};
 use level_selector::LevelSelector;
 use pause::{
     PauseFrame, PauseInput, PauseMenuAction, apply_source_suicide, can_source_suicide,
-    cheats_return_screen, configured_pause_key, pause_menu_action, pause_menu_actions,
-    reactivate_instances_after_pause, reset_gameplay_input,
-    screen_transition_preserves_gameplay_levels, source_controller_pause_requested,
-    source_keyboard_pause_requested, source_pause_summary,
+    configured_pause_key, pause_menu_action, pause_menu_actions, reactivate_instances_after_pause,
+    reset_gameplay_input, screen_transition_preserves_gameplay_levels,
+    source_controller_pause_requested, source_keyboard_pause_requested, source_pause_summary,
 };
 #[cfg(test)]
 use pause::{
@@ -96,8 +95,8 @@ enum Screen {
     Title,
     Playing,
     Pause,
-    Settings,
-    Cheats,
+    Settings(SettingsOrigin),
+    Cheats(CheatsOrigin),
     Editor,
     Custom,
     Shortcuts,
@@ -105,6 +104,49 @@ enum Screen {
     Stats,
     About,
     Donation,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SettingsOrigin {
+    Title,
+    Pause,
+}
+
+impl SettingsOrigin {
+    fn screen(self) -> Screen {
+        match self {
+            Self::Title => Screen::Title,
+            Self::Pause => Screen::Pause,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CheatsOrigin {
+    Playing,
+    Pause,
+}
+
+impl CheatsOrigin {
+    fn screen(self) -> Screen {
+        match self {
+            Self::Playing => Screen::Playing,
+            Self::Pause => Screen::Pause,
+        }
+    }
+}
+
+impl Screen {
+    fn settings_origin(self) -> Option<SettingsOrigin> {
+        match self {
+            Self::Settings(origin) => Some(origin),
+            _ => None,
+        }
+    }
+
+    fn pause_menu_open(self) -> bool {
+        matches!(self, Self::Pause | Self::Settings(SettingsOrigin::Pause))
+    }
 }
 
 fn source_cursor_visible(screen: Screen, editor: &EditorUi) -> bool {
@@ -177,16 +219,10 @@ struct AudioPolicy {
     mute_music: bool,
 }
 
-fn audio_policy(
-    screen: Screen,
-    settings_return: Screen,
-    focused: bool,
-    occluded: bool,
-) -> AudioPolicy {
+fn audio_policy(screen: Screen, focused: bool, occluded: bool) -> AudioPolicy {
     AudioPolicy {
         pause_all: !focused || occluded,
-        mute_music: matches!(screen, Screen::Pause | Screen::Cheats)
-            || (screen == Screen::Settings && settings_return == Screen::Pause),
+        mute_music: screen.pause_menu_open() || matches!(screen, Screen::Cheats(_)),
     }
 }
 
@@ -377,8 +413,6 @@ struct App {
     game: Game,
     screen: Screen,
     pause_summary: Vec<String>,
-    settings_return: Screen,
-    cheats_return: Screen,
     selection: usize,
     level_selector: LevelSelector,
     settings_ui: SettingsUi,
@@ -585,17 +619,11 @@ fn consume_title_start_onboarding(game: &mut Game, data: &mut crate::storage::Sa
     }
 }
 
-fn settings_entry_stops_music(settings_return: Screen) -> bool {
-    settings_return != Screen::Pause
-}
-
 fn settings_audio_action_for_screen(
-    settings_return: Screen,
+    origin: Option<SettingsOrigin>,
     action: Option<SettingsAudioAction>,
 ) -> Option<SettingsAudioAction> {
-    (settings_return != Screen::Pause)
-        .then_some(action)
-        .flatten()
+    action.filter(|_| origin != Some(SettingsOrigin::Pause))
 }
 
 impl App {
@@ -649,8 +677,6 @@ impl App {
             game,
             screen: Screen::Playing,
             pause_summary: Vec::new(),
-            settings_return: Screen::Title,
-            cheats_return: Screen::Pause,
             selection: 0,
             level_selector: LevelSelector::default(),
             settings_ui: SettingsUi::new(),
@@ -685,7 +711,7 @@ impl App {
         }
     }
     fn reset_timing(&mut self) {
-        self.reset_timing_with_gameplay_levels(false);
+        self.reset_timing_with_gameplay_levels(false, self.screen.settings_origin());
     }
     fn reset_timing_for_suspension(&mut self) {
         self.cinematic_action = false;
@@ -696,7 +722,7 @@ impl App {
         // Step did not run while the room was frozen.
         self.timing
             .reset_for_suspension(now, &mut self.input, &mut self.pause_input.controller);
-        self.cancel_pointer_gestures();
+        self.cancel_pointer_gestures(self.screen.settings_origin());
     }
     fn set_focused(&mut self, focused: bool) {
         let focus_changed = self.focused != focused;
@@ -712,12 +738,12 @@ impl App {
         }
         self.apply_audio_policy();
     }
-    fn cancel_pointer_gestures(&mut self) {
+    fn cancel_pointer_gestures(&mut self, settings: Option<SettingsOrigin>) {
         self.mouse_left = false;
         self.mouse_right = false;
         self.level_selector.cancel_pointer();
         self.settings_ui.cancel_pointer();
-        self.apply_settings_audio_action();
+        self.apply_settings_audio_action(settings);
         self.editor.cancel_pointer();
     }
     fn window_cursor_left(&mut self) {
@@ -729,13 +755,17 @@ impl App {
         self.settings_ui.pointer_leave();
         self.editor.pointer_leave();
     }
-    fn reset_timing_with_gameplay_levels(&mut self, preserve_levels: bool) {
+    fn reset_timing_with_gameplay_levels(
+        &mut self,
+        preserve_levels: bool,
+        settings: Option<SettingsOrigin>,
+    ) {
         self.cinematic_action = false;
         self.credits_keyboard_skip = false;
         self.pause_input.clear_start();
         self.timing.reset(self.now());
         reset_gameplay_input(&mut self.input, &mut self.game, preserve_levels);
-        self.cancel_pointer_gestures();
+        self.cancel_pointer_gestures(settings);
     }
     fn reset_room_timing(&mut self) {
         resume_room_music(&mut self.game);
@@ -778,7 +808,8 @@ impl App {
         }
         self.pause_input.screen_changing(previous_screen, screen);
         reactivate_instances_after_pause(previous_screen, screen, &mut self.game);
-        let entering_settings = screen == Screen::Settings && self.screen != Screen::Settings;
+        let entering_title_settings = screen == Screen::Settings(SettingsOrigin::Title)
+            && previous_screen.settings_origin().is_none();
         if screen == Screen::Custom && previous_screen != Screen::Custom {
             #[cfg(not(target_arch = "wasm32"))]
             self.refresh_custom_level_catalog();
@@ -813,22 +844,26 @@ impl App {
             self.pause_input.controller.clear();
         }
         #[cfg(target_arch = "wasm32")]
-        publish_browser_pause_menu_state(self.screen, self.settings_return);
+        publish_browser_pause_menu_state(self.screen);
         self.selection = 0;
-        self.reset_timing_with_gameplay_levels(preserve_gameplay_levels);
-        if entering_settings && settings_entry_stops_music(self.settings_return) {
-            // Classic oSlider1's idle Step branch calls stopAllMusic while
-            // rInit is open; the host stops the prior screen's track on entry.
-            // Settings opened over Pause are an in-game overlay, so retain the
-            // muted room track for the later Pause -> Playing transition.
+        // A departing settings panel can still have a slider preview to retire.
+        let settings = screen
+            .settings_origin()
+            .or(previous_screen.settings_origin());
+        self.reset_timing_with_gameplay_levels(preserve_gameplay_levels, settings);
+        if entering_title_settings {
             self.audio.stop_all_music();
         }
         self.apply_audio_policy();
     }
 
     fn open_cheats(&mut self) {
-        self.cheats_return = cheats_return_screen(self.screen);
-        self.screen(Screen::Cheats);
+        let origin = if self.screen == Screen::Playing {
+            CheatsOrigin::Playing
+        } else {
+            CheatsOrigin::Pause
+        };
+        self.screen(Screen::Cheats(origin));
     }
 
     /// Classic clears `global.testLevel` before opening the level editor from
@@ -895,12 +930,7 @@ impl App {
         }
     }
     fn apply_audio_policy(&mut self) {
-        let policy = audio_policy(
-            self.screen,
-            self.settings_return,
-            self.focused,
-            self.occluded,
-        );
+        let policy = audio_policy(self.screen, self.focused, self.occluded);
         self.audio.pause(policy.pause_all);
         self.audio.set_music_muted(policy.mute_music);
     }
@@ -1100,18 +1130,16 @@ impl App {
             && configured_gameplay_binding(&self.input, &self.store.data.settings.bindings, key);
         let port_shortcut_available = !gameplay_binding
             && !source_menu_attack_binding(self.screen, &self.input, key)
-            && !(self.screen == Screen::Settings && self.settings_ui.awaiting_binding());
+            && !(self.screen.settings_origin().is_some() && self.settings_ui.awaiting_binding());
         if key == KeyCode::F7 && port_shortcut_available {
             self.profiler.toggle();
             return;
         }
-        if key == KeyCode::F4 && self.screen == Screen::Cheats {
-            self.fullscreen();
-            return;
-        }
-        if self.screen == Screen::Cheats {
-            if self.cheat_ui.key(key, &mut self.game) {
-                self.screen(self.cheats_return);
+        if let Screen::Cheats(origin) = self.screen {
+            if key == KeyCode::F4 {
+                self.fullscreen();
+            } else if self.cheat_ui.key(key, &mut self.game) {
+                self.screen(origin.screen());
             }
             return;
         }
@@ -1177,7 +1205,7 @@ impl App {
                     self.pause_input.request_start(true);
                 }
             }
-            Screen::Settings => {
+            Screen::Settings(_) => {
                 let was_awaiting_controller_binding =
                     self.settings_ui.awaiting_controller_binding();
                 let command = self.settings_ui.key_with_runtime_controller(
@@ -1306,8 +1334,7 @@ impl App {
                         }
                         Some(TitleMenuConfirm::Shortcuts) => self.screen(Screen::Shortcuts),
                         Some(TitleMenuConfirm::Settings) => {
-                            self.settings_return = Screen::Title;
-                            self.screen(Screen::Settings)
+                            self.screen(Screen::Settings(SettingsOrigin::Title))
                         }
                         Some(TitleMenuConfirm::ExtendedStats) => self.screen(Screen::Stats),
                         Some(TitleMenuConfirm::About) => self.screen(Screen::About),
@@ -1328,8 +1355,7 @@ impl App {
                 match pause_menu_action(self.selection, self.editor_play, &mut self.game) {
                     PauseMenuAction::Resume => self.screen(Screen::Playing),
                     PauseMenuAction::Settings => {
-                        self.settings_return = Screen::Pause;
-                        self.screen(Screen::Settings)
+                        self.screen(Screen::Settings(SettingsOrigin::Pause))
                     }
                     PauseMenuAction::Editor => self.screen(Screen::Editor),
                     PauseMenuAction::Title => self.screen(Screen::Title),
@@ -1357,18 +1383,19 @@ impl App {
                 }
                 self.settings_changed();
             }
-            SettingsCommand::Back => self.screen(self.settings_return),
+            SettingsCommand::Back => {
+                if let Screen::Settings(origin) = self.screen {
+                    self.screen(origin.screen());
+                }
+            }
             SettingsCommand::Fullscreen => self.fullscreen(),
             SettingsCommand::None => {}
         }
     }
-    fn apply_settings_audio_action(&mut self) {
+    fn apply_settings_audio_action(&mut self, origin: Option<SettingsOrigin>) {
         // A preview would replace the paused room track; its matching
         // StopAllMusic would leave resume silent. Keep the room track muted.
-        let action = settings_audio_action_for_screen(
-            self.settings_return,
-            self.settings_ui.take_audio_action(),
-        );
+        let action = settings_audio_action_for_screen(origin, self.settings_ui.take_audio_action());
         match action {
             Some(SettingsAudioAction::PreviewCave) => {
                 // Source playMusic(musCave, true) checks global.music and
@@ -1860,7 +1887,7 @@ impl App {
             self.pause_input
                 .suppress_menu_edges(&self.input, &mut buttons);
         }
-        if self.screen == Screen::Settings {
+        if self.screen.settings_origin().is_some() {
             let directions_changed = settings_controller_menu_frame(
                 &mut self.settings_ui,
                 &mut self.store.data.settings,
@@ -1925,7 +1952,7 @@ impl App {
                     continue;
                 }
                 let capturing =
-                    self.screen == Screen::Settings && self.settings_ui.awaiting_binding();
+                    self.screen.settings_origin().is_some() && self.settings_ui.awaiting_binding();
                 if let Some(key) = controller_menu_key(self.screen, button, capturing) {
                     if self.screen == Screen::Pause {
                         // These are menu edges, not physical keyboard presses.
@@ -1951,7 +1978,7 @@ impl App {
             &mut self.pause_input.controller,
         );
         if ui_tick_clock_running(self.screen, self.focused, self.occluded)
-            && self.screen == Screen::Settings
+            && self.screen.settings_origin().is_some()
         {
             let frame = self
                 .timing
@@ -1964,7 +1991,7 @@ impl App {
                 );
                 self.apply_settings_command(command);
                 if self.settings_ui.tick_music_preview() {
-                    self.apply_settings_audio_action();
+                    self.apply_settings_audio_action(self.screen.settings_origin());
                 }
                 if self.settings_ui.tick_effects_preview() {
                     self.audio.play("sndJump", 0.0);
@@ -2102,7 +2129,7 @@ impl App {
         let viewport = renderer.viewport();
         if matches!(
             self.screen,
-            Screen::Playing | Screen::Pause | Screen::Cheats | Screen::Donation
+            Screen::Playing | Screen::Pause | Screen::Cheats(_) | Screen::Donation
         ) {
             scene::game_scene_in_view_into(
                 &self.game,
@@ -2217,7 +2244,7 @@ impl App {
                 );
             }
             Screen::Editor => self.editor.draw(atlas, quads),
-            Screen::Settings => {
+            Screen::Settings(_) => {
                 let mut settings = self.store.data.settings.clone();
                 settings.controller_enabled = self.input.controller_enabled();
                 #[cfg(target_arch = "wasm32")]
@@ -2274,7 +2301,7 @@ impl App {
                     WHITE,
                 );
             }
-            Screen::Cheats => self.cheat_ui.draw(atlas, quads),
+            Screen::Cheats(_) => self.cheat_ui.draw(atlas, quads),
             Screen::Pause => {
                 self.panel(quads);
                 text(quads, atlas, "PAUSED", 123., 53., 1.5, GOLD);
@@ -2568,7 +2595,7 @@ impl App {
                 self.editor_command(command);
                 self.apply_source_cursor_visibility();
             }
-            Screen::Settings => {
+            Screen::Settings(_) => {
                 let command = self.settings_ui.pointer_move(
                     self.cursor[0],
                     self.cursor[1],
@@ -2576,7 +2603,7 @@ impl App {
                     &mut self.store.data.settings,
                 );
                 self.apply_settings_command(command);
-                self.apply_settings_audio_action();
+                self.apply_settings_audio_action(self.screen.settings_origin());
             }
             Screen::Custom => self
                 .level_selector
@@ -2587,7 +2614,7 @@ impl App {
     fn pointer_press(&mut self) {
         match self.screen {
             Screen::Custom => self.level_selector.press_load(self.cursor),
-            Screen::Settings => {
+            Screen::Settings(_) => {
                 let command = self.settings_ui.pointer_press_with_runtime_controller(
                     self.cursor[0],
                     self.cursor[1],
@@ -2595,14 +2622,14 @@ impl App {
                     self.input.controller_enabled(),
                 );
                 self.apply_settings_command(command);
-                self.apply_settings_audio_action();
+                self.apply_settings_audio_action(self.screen.settings_origin());
             }
             _ => {}
         }
     }
     fn pointer_release(&mut self) {
         let load_button_pressed = self.level_selector.release_load(self.cursor);
-        if self.screen == Screen::Settings {
+        if self.screen.settings_origin().is_some() {
             let was_awaiting_controller_binding = self.settings_ui.awaiting_controller_binding();
             let command = self.settings_ui.pointer_release(
                 self.cursor[0],
@@ -2613,7 +2640,7 @@ impl App {
                 self.input.arm_source_controller_capture();
             }
             self.apply_settings_command(command);
-            self.apply_settings_audio_action();
+            self.apply_settings_audio_action(self.screen.settings_origin());
         }
         if self.screen == Screen::Custom {
             self.custom_level_pointer_release(load_button_pressed);

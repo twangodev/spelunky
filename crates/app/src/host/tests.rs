@@ -169,7 +169,10 @@ fn system_cursor_visibility_matches_classic_selector_and_editor_modes() {
     assert!(source_cursor_visible(Screen::Editor, &editor));
     assert!(source_cursor_visible(Screen::Custom, &editor));
     assert!(!source_cursor_visible(Screen::Title, &editor));
-    assert!(!source_cursor_visible(Screen::Settings, &editor));
+    assert!(!source_cursor_visible(
+        Screen::Settings(SettingsOrigin::Title),
+        &editor
+    ));
 
     editor.begin_open_level_name(String::new());
     assert!(!source_cursor_visible(Screen::Editor, &editor));
@@ -298,7 +301,7 @@ fn screen_transitions_keep_gameplay_levels_when_source_keeps_them() {
     ));
     assert!(!screen_transition_preserves_gameplay_levels(
         Screen::Pause,
-        Screen::Settings
+        Screen::Settings(SettingsOrigin::Pause)
     ));
 }
 
@@ -323,11 +326,17 @@ fn only_pause_resume_reactivates_source_instances() {
 
 #[test]
 fn cheat_menu_returns_to_the_screen_that_opened_it() {
-    use super::{Screen, cheats_return_screen};
-
-    assert_eq!(cheats_return_screen(Screen::Playing), Screen::Playing);
-    assert_eq!(cheats_return_screen(Screen::Pause), Screen::Pause);
-    assert_eq!(cheats_return_screen(Screen::Title), Screen::Pause);
+    for (origin, expected) in [
+        (Screen::Playing, Screen::Playing),
+        (Screen::Pause, Screen::Pause),
+        (Screen::Title, Screen::Pause),
+    ] {
+        let mut app = App::new_for_test(Store::fresh_for_test());
+        app.screen = origin;
+        app.open_cheats();
+        app.key(KeyCode::Escape, None, None);
+        assert_eq!(app.screen, expected);
+    }
 }
 
 #[test]
@@ -380,22 +389,16 @@ fn returning_from_pause_to_title_clears_campaign_gear_before_challenge_routes() 
 
 #[test]
 fn settings_opened_from_pause_preserves_room_music_and_suppresses_slider_actions() {
-    use super::{
-        Screen, SettingsAudioAction, settings_audio_action_for_screen, settings_entry_stops_music,
-    };
-
-    assert!(!settings_entry_stops_music(Screen::Pause));
-    assert!(settings_entry_stops_music(Screen::Title));
     for action in [
         SettingsAudioAction::PreviewCave,
         SettingsAudioAction::StopAllMusic,
     ] {
         assert_eq!(
-            settings_audio_action_for_screen(Screen::Pause, Some(action)),
+            settings_audio_action_for_screen(Some(SettingsOrigin::Pause), Some(action)),
             None
         );
         assert_eq!(
-            settings_audio_action_for_screen(Screen::Title, Some(action)),
+            settings_audio_action_for_screen(Some(SettingsOrigin::Title), Some(action)),
             Some(action)
         );
     }
@@ -469,56 +472,56 @@ fn fullscreen_preference_tracks_actual_browser_state_only_when_it_changes() {
 #[test]
 fn menu_music_mute_and_focus_audio_pause_are_independent_policies() {
     assert_eq!(
-        audio_policy(Screen::Playing, Screen::Title, true, false),
+        audio_policy(Screen::Playing, true, false),
         AudioPolicy {
             pause_all: false,
             mute_music: false,
         }
     );
     assert_eq!(
-        audio_policy(Screen::Pause, Screen::Title, true, false),
+        audio_policy(Screen::Pause, true, false),
         AudioPolicy {
             pause_all: false,
             mute_music: true,
         }
     );
     assert_eq!(
-        audio_policy(Screen::Cheats, Screen::Title, true, false),
+        audio_policy(Screen::Cheats(CheatsOrigin::Pause), true, false),
         AudioPolicy {
             pause_all: false,
             mute_music: true,
         }
     );
     assert_eq!(
-        audio_policy(Screen::Playing, Screen::Title, false, false),
+        audio_policy(Screen::Playing, false, false),
         AudioPolicy {
             pause_all: true,
             mute_music: false,
         }
     );
     assert_eq!(
-        audio_policy(Screen::Pause, Screen::Title, false, false),
+        audio_policy(Screen::Pause, false, false),
         AudioPolicy {
             pause_all: true,
             mute_music: true,
         }
     );
     assert_eq!(
-        audio_policy(Screen::Playing, Screen::Title, true, true),
+        audio_policy(Screen::Playing, true, true),
         AudioPolicy {
             pause_all: true,
             mute_music: false,
         }
     );
     assert_eq!(
-        audio_policy(Screen::Settings, Screen::Pause, true, false),
+        audio_policy(Screen::Settings(SettingsOrigin::Pause), true, false),
         AudioPolicy {
             pause_all: false,
             mute_music: true,
         }
     );
     assert_eq!(
-        audio_policy(Screen::Settings, Screen::Title, true, false),
+        audio_policy(Screen::Settings(SettingsOrigin::Title), true, false),
         AudioPolicy {
             pause_all: false,
             mute_music: false,
@@ -648,7 +651,7 @@ fn title_attack_bindings_precede_f4_and_f7_host_shortcuts() {
         );
     }
     assert!(!source_menu_attack_binding(
-        Screen::Settings,
+        Screen::Settings(SettingsOrigin::Title),
         &input,
         KeyCode::F4
     ));
@@ -1700,8 +1703,11 @@ fn controller_remap_host_suppresses_later_menu_edges_in_the_capture_entry_frame(
             UiButton::Up,
             UiButton::Confirm,
         ] {
-            if let Some(key) = controller_menu_key(Screen::Settings, button, ui.awaiting_binding())
-            {
+            if let Some(key) = controller_menu_key(
+                Screen::Settings(SettingsOrigin::Title),
+                button,
+                ui.awaiting_binding(),
+            ) {
                 ui.key(key, &mut settings);
             }
         }
@@ -2441,7 +2447,10 @@ fn source_title_function_keys_exist_during_title_opening_but_not_intro_or_pause(
         Some(TitleMenuConfirm::SourceControl(_))
     ));
     for key in [KeyCode::F2, KeyCode::F3] {
-        assert_eq!(source_host_control(Screen::Settings, &game, key), None);
+        assert_eq!(
+            source_host_control(Screen::Settings(SettingsOrigin::Title), &game, key),
+            None
+        );
         assert_eq!(source_host_control(Screen::Custom, &game, key), None);
     }
     spelunky_core::opening::begin_intro(&mut game);
@@ -3093,8 +3102,8 @@ fn render_alpha_runs_only_during_visible_play() {
     for screen in [
         Screen::Title,
         Screen::Pause,
-        Screen::Settings,
-        Screen::Cheats,
+        Screen::Settings(SettingsOrigin::Title),
+        Screen::Cheats(CheatsOrigin::Pause),
         Screen::Editor,
         Screen::Custom,
         Screen::Shortcuts,
@@ -3198,11 +3207,19 @@ fn sfx_warmup_freezes_the_initial_intro_without_replaying_time_or_input() {
 
 #[test]
 fn sfx_warmup_does_not_stop_settings_editor_or_donation_ticks() {
-    for screen in [Screen::Settings, Screen::Editor, Screen::Donation] {
+    for screen in [
+        Screen::Settings(SettingsOrigin::Title),
+        Screen::Editor,
+        Screen::Donation,
+    ] {
         assert!(ui_tick_clock_running(screen, true, false), "{screen:?}");
     }
     assert!(ui_tick_clock_running(Screen::Pause, true, false));
-    assert!(!ui_tick_clock_running(Screen::Settings, false, false));
+    assert!(!ui_tick_clock_running(
+        Screen::Settings(SettingsOrigin::Title),
+        false,
+        false
+    ));
     assert!(!ui_tick_clock_running(Screen::Editor, true, true));
 
     let mut timing = HostTiming::default();

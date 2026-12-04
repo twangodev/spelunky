@@ -230,13 +230,6 @@ pub(super) fn pause_menu_actions(editor_play: bool) -> &'static [PauseMenuAction
     }
 }
 
-pub(super) fn cheats_return_screen(from: Screen) -> Screen {
-    match from {
-        Screen::Playing | Screen::Pause => from,
-        _ => Screen::Pause,
-    }
-}
-
 pub(super) fn pause_menu_action(
     selection: usize,
     editor_play: bool,

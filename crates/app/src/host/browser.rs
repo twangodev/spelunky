@@ -65,12 +65,11 @@ pub(super) fn reconcile_fullscreen_preference(saved: &mut bool, actual: bool) ->
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(super) fn publish_browser_pause_menu_state(screen: Screen, settings_return: Screen) {
+pub(super) fn publish_browser_pause_menu_state(screen: Screen) {
     let Some(window) = web_sys::window() else {
         return;
     };
-    let open =
-        screen == Screen::Pause || (screen == Screen::Settings && settings_return == Screen::Pause);
+    let open = screen.pause_menu_open();
     let _ = js_sys::Reflect::set(
         &window,
         &wasm_bindgen::JsValue::from_str("__spelunkyPauseMenuOpen"),

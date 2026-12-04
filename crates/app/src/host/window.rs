@@ -237,7 +237,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 // A resize changes the editor's inverse projection even if
                 // the mouse is stationary. End the old stroke before remapping.
-                self.cancel_pointer_gestures();
+                self.cancel_pointer_gestures(self.screen.settings_origin());
                 if let Some([x, y]) = self.cursor_physical {
                     self.cursor = logical_pointer(x, y, size.width, size.height);
                 }

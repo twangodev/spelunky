@@ -163,7 +163,7 @@ pub(super) fn ui_tick_clock_running(screen: Screen, focused: bool, occluded: boo
         && !occluded
         && matches!(
             screen,
-            Screen::Pause | Screen::Settings | Screen::Editor | Screen::Donation
+            Screen::Pause | Screen::Settings(_) | Screen::Editor | Screen::Donation
         )
 }
 
