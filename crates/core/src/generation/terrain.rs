@@ -86,9 +86,7 @@ pub(super) fn metadata(world: &mut World, x: usize, y: usize) -> u64 {
         entity.previous_pos = p;
         return id;
     }
-    let id = world.spawn("oTerrainMetadata", p);
-    world.entity_mut(id).unwrap().sprite.clear();
-    id
+    world.spawn_hidden_terrain_metadata(p).id
 }
 
 /// Apply one of rOlmec's authored Temple Create outcomes at its source birth

@@ -82,22 +82,17 @@ fn set_terrain_instance_invincible(game: &mut Game, index: usize) {
         (index % game.world.width) as f64 * 16.0 + 8.0,
         (index / game.world.width) as f64 * 16.0 + 8.0,
     );
-    let metadata = game
+    let existing = game
         .world
         .entities
         .iter()
         .find(|entity| entity.alive && entity.object == "oTerrainMetadata" && entity.pos == center)
-        .map(|entity| entity.id)
-        .unwrap_or_else(|| {
-            let id = game.world.spawn("oTerrainMetadata", center);
-            game.world.entity_mut(id).unwrap().sprite.clear();
-            id
-        });
-    game.world
-        .entity_mut(metadata)
-        .unwrap()
-        .data
-        .insert("invincible".into(), 1.0);
+        .map(|entity| entity.id);
+    let metadata = match existing {
+        Some(id) => game.world.entity_mut(id).unwrap(),
+        None => game.world.spawn_hidden_terrain_metadata(center),
+    };
+    metadata.data.insert("invincible".into(), 1.0);
 }
 
 pub(crate) fn gold_door_collision(game: &mut Game, door_id: u64, other: Instance) {

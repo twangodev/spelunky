@@ -1764,12 +1764,8 @@ mod mines_source_tape_tests;
 
 fn boundary_tile(world: &mut World, x: usize, y: usize, object: &str) {
     world.set_tile(x, y, object);
-    let id = world.spawn(
-        "oTerrainMetadata",
-        Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0),
-    );
-    let metadata = world.entity_mut(id).unwrap();
-    metadata.sprite.clear();
+    let center = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
+    let metadata = world.spawn_hidden_terrain_metadata(center);
     metadata.data.insert("invincible".into(), 1.0);
     metadata.data.insert("source_boundary".into(), 1.0);
 }

@@ -1117,13 +1117,12 @@ fn altar(w: &mut World, r: &mut Rng, p: Vec2, sacrifice: bool) {
 pub(super) fn terrain_property(w: &mut World, x: usize, y: usize, key: &str, value: f64) -> u64 {
     let p = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
     let existing = super::terrain::metadata_at_center(w, p).map(|e| e.id);
-    let id = existing.unwrap_or_else(|| {
-        let id = w.spawn("oTerrainMetadata", p);
-        w.entity_mut(id).unwrap().sprite.clear();
-        id
-    });
-    w.entity_mut(id).unwrap().data.insert(key.into(), value);
-    id
+    let metadata = match existing {
+        Some(id) => w.entity_mut(id).unwrap(),
+        None => w.spawn_hidden_terrain_metadata(p),
+    };
+    metadata.data.insert(key.into(), value);
+    metadata.id
 }
 fn terrain_treasure(w: &mut World, x: usize, y: usize, treasure: &str) {
     let id = terrain_property(w, x, y, "embedded_treasure", 1.0);

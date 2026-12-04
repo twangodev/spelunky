@@ -1195,6 +1195,12 @@ impl World {
         crate::enemies::on_spawn(self, id);
         id
     }
+    pub(crate) fn spawn_hidden_terrain_metadata(&mut self, center: Vec2) -> &mut Entity {
+        let id = self.spawn("oTerrainMetadata", center);
+        let metadata = self.entity_mut(id).unwrap();
+        metadata.sprite.clear();
+        metadata
+    }
     pub fn entity(&self, id: u64) -> Option<&Entity> {
         self.entities.iter().find(|e| e.id == id && e.alive)
     }

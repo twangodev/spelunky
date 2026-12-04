@@ -78,11 +78,9 @@ pub(crate) fn initialize_tree(world: &mut crate::World, x: usize, y: usize) -> u
         world.entities.push(metadata);
         return id;
     }
-    let id = world.spawn("oTerrainMetadata", pos);
-    let metadata = world.entity_mut(id).unwrap();
-    metadata.sprite.clear();
+    let metadata = world.spawn_hidden_terrain_metadata(pos);
     initialize_tree_source_fields(metadata);
-    id
+    metadata.id
 }
 
 fn initialize_tree_source_fields(entity: &mut Entity) {

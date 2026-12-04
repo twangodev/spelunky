@@ -65,21 +65,15 @@ impl FluidCell {
         }
 
         let origin = self.origin;
-        let metadata = terrain_metadata(game, origin.x / 16.0, origin.y / 16.0)
-            .map(|entity| entity.id)
-            .unwrap_or_else(|| {
-                let id = game.world.spawn(
-                    "oTerrainMetadata",
-                    Vec2::new(origin.x + 8.0, origin.y + 8.0),
-                );
-                game.world.entity_mut(id).unwrap().sprite.clear();
-                id
-            });
-        game.world
-            .entity_mut(metadata)
-            .unwrap()
-            .text
-            .insert("terrain_sprite".into(), sprite.into());
+        let existing =
+            terrain_metadata(game, origin.x / 16.0, origin.y / 16.0).map(|entity| entity.id);
+        let metadata = match existing {
+            Some(id) => game.world.entity_mut(id).unwrap(),
+            None => game
+                .world
+                .spawn_hidden_terrain_metadata(Vec2::new(origin.x + 8.0, origin.y + 8.0)),
+        };
+        metadata.text.insert("terrain_sprite".into(), sprite.into());
     }
 
     fn drain(self, game: &mut Game, lava: bool) {
