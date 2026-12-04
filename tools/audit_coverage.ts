@@ -7,27 +7,76 @@ import assert from 'node:assert/strict';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const blank = (text: string) => text.replace(/[^\n]/g, ' ');
+
 export function lexicalShadow(text: string, hideLiterals = true): string {
- const chars = text.split(''); let i = 0;
- const rawPattern = /(?:br|r)(#*)"/y, characterPattern = /'(?:\\.|[^'\\\n])'/y;
- while (i < text.length) {
-  const start = i; let comment = false;
-  if (text.startsWith('//', i)) { comment = true; const end = text.indexOf('\n', i); i = end < 0 ? text.length : end; }
-  else if (text.startsWith('/*', i)) {
-   comment = true; let depth = 1; i += 2;
-   while (i < text.length && depth) { if (text.startsWith('/*', i)) { depth++; i += 2; } else if (text.startsWith('*/', i)) { depth--; i += 2; } else i++; }
-   assert.equal(depth, 0, 'Unterminated Rust comment');
-  } else {
-   rawPattern.lastIndex = i; const raw = rawPattern.exec(text);
-   if (raw) { const end = text.indexOf('"' + raw[1], i + raw[0].length); assert(end >= 0, 'Unterminated Rust raw string'); i = end + 1 + raw[1].length; }
-   else if (text[i] === '"') { i++; while (i < text.length) { if (text[i] === '\\') i += 2; else if (text[i] === '"') { i++; break; } else i++; } }
-   else if (text[i] === "'") { characterPattern.lastIndex = i; const literal = characterPattern.exec(text); if (literal) i += literal[0].length; else { i++; continue; } }
-   else { i++; continue; }
-  }
-  if (hideLiterals || comment) for (let k = start; k < i; k++) chars[k] = text[k] === '\n' ? '\n' : ' ';
- }
- return chars.join('');
+  const { code, syntax } = lexicalViews(text);
+  return hideLiterals ? syntax : code;
 }
+
+function lexicalViews(text: string) {
+  const syntax = text.split('');
+  const code = syntax.slice();
+  const rawString = /(?:br|r)(#*)"/y;
+  const character = /'(?:\\.|[^'\\\n])'/y;
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = cursor;
+    let comment = false;
+    if (text.startsWith('//', cursor)) {
+      comment = true;
+      const newline = text.indexOf('\n', cursor);
+      cursor = newline < 0 ? text.length : newline;
+    } else if (text.startsWith('/*', cursor)) {
+      comment = true;
+      let depth = 1;
+      cursor += 2;
+      while (cursor < text.length && depth) {
+        if (text.startsWith('/*', cursor)) {
+          depth++;
+          cursor += 2;
+        } else if (text.startsWith('*/', cursor)) {
+          depth--;
+          cursor += 2;
+        } else cursor++;
+      }
+      assert.equal(depth, 0, 'Unterminated Rust comment');
+    } else {
+      rawString.lastIndex = cursor;
+      const raw = rawString.exec(text);
+      if (raw) {
+        const terminator = '"' + raw[1];
+        const end = text.indexOf(terminator, cursor + raw[0].length);
+        assert(end >= 0, 'Unterminated Rust raw string');
+        cursor = end + terminator.length;
+      } else if (text[cursor] === '"') {
+        cursor++;
+        while (cursor < text.length) {
+          const char = text[cursor++];
+          if (char === '\\') cursor++;
+          else if (char === '"') break;
+        }
+      } else if (text[cursor] === "'") {
+        character.lastIndex = cursor;
+        const literal = character.exec(text);
+        if (!literal) {
+          cursor++;
+          continue;
+        }
+        cursor += literal[0].length;
+      } else {
+        cursor++;
+        continue;
+      }
+    }
+    for (let offset = start; offset < cursor; offset++) {
+      const replacement = text[offset] === '\n' ? '\n' : ' ';
+      syntax[offset] = replacement;
+      if (comment) code[offset] = replacement;
+    }
+  }
+  return { code: code.join(''), syntax: syntax.join('') };
+}
+
 type TextRange = [start: number, end: number];
 
 function bracedBlockEnd(syntax: string, opening: number, error: string): number {
@@ -56,10 +105,15 @@ function cfgTestRanges(shadow: string): TextRange[] {
 }
 
 function maskRanges(text: string, ranges: TextRange[]): string {
- for (const [start, end] of ranges.toReversed()) {
-  text = text.slice(0, start) + blank(text.slice(start, end)) + text.slice(end);
- }
- return text;
+  if (!ranges.length) return text;
+  const parts: string[] = [];
+  let previousEnd = 0;
+  for (const [start, end] of ranges) {
+    parts.push(text.slice(previousEnd, start), blank(text.slice(start, end)));
+    previousEnd = end;
+  }
+  parts.push(text.slice(previousEnd));
+  return parts.join('');
 }
 
 export function productionText(text: string): [string, TextRange[]] {
@@ -78,12 +132,12 @@ type RustSource = {
 function rustSource(input: string | RustSource): RustSource {
  if (typeof input !== 'string') return input;
 
- const syntax = lexicalShadow(input);
+ const { code, syntax } = lexicalViews(input);
  const testRanges = cfgTestRanges(syntax);
  return {
   original: input,
   testRanges,
-  code: maskRanges(lexicalShadow(input, false), testRanges),
+  code: maskRanges(code, testRanges),
   syntax: maskRanges(syntax, testRanges),
  };
 }
@@ -120,62 +174,108 @@ export function functionBody(input: string | RustSource, name: string): [number,
  const range = functionRange(syntax, name);
  return range && [range[0], code.slice(...range)];
 }
-export function registeredObjects(input: string | RustSource, name: string): [string, number][] {
- // Positive matches! eligibility patterns only, never negation/body/guard strings.
- const source = rustSource(input);
- const range = functionRange(source.syntax, name);
- if (!range) return [];
- const [start] = range;
- const code = source.code.slice(...range), shadow = source.syntax.slice(...range);
- const result: [string, number][] = [], guardRanges: TextRange[] = [];
- for (const match of shadow.matchAll(/\bmatches\s*!\s*\(/g)) {
-  if (guardRanges.some(([first,last]) => first <= match.index! && match.index! < last)) continue;
-  const prefix = /[!\s(]*$/.exec(shadow.slice(0, match.index!))![0], negated = prefix.includes('!');
-  const opening = match.index! + match[0].length - 1; let depth = 1, end = opening + 1, comma: number | null = null;
-  while (end < shadow.length && depth) { const char = shadow[end]; if ('([{'.includes(char)) depth++; else if (')]}'.includes(char)) depth--; else if (char === ',' && depth === 1 && comma === null) comma = end; end++; }
-  if (depth || comma === null) continue;
-  const guard = /\bif\b/.exec(shadow.slice(comma + 1, end - 1));
-  const patternEnd = guard ? comma + 1 + guard.index : end - 1;
-  if (guard) guardRanges.push([patternEnd,end - 1]);
-  if (negated) continue;
-  const pattern = code.slice(comma + 1, patternEnd);
-  if (!/^\s*"o[A-Za-z0-9]+"(?:\s*\|\s*"o[A-Za-z0-9]+")*\s*,?\s*$/.test(pattern)) continue;
-  for (const literal of pattern.matchAll(/"(o[A-Za-z0-9]+)"/g)) result.push([literal[1],lineAt(source.original,start + comma + 1 + literal.index!)]);
- }
- return result;
+
+type ObjectAnchor = [name: string, line: number];
+
+function patternEndBeforeGuard(syntax: string, start: number, end: number, guardRanges: TextRange[]): number {
+  const guard = /\bif\b/.exec(syntax.slice(start, end));
+  if (!guard) return end;
+  const guardStart = start + guard.index;
+  guardRanges.push([guardStart, end]);
+  return guardStart;
 }
-export function objectMatchArms(input: string | RustSource): [string, number][] {
- // Parse simple object-string patterns; guards/bodies/metadata are not behavior evidence.
- const { original, code, syntax: shadow } = rustSource(input);
- const result: [string,number][] = [], guardRanges: [number,number][] = [];
- for (const match of shadow.matchAll(/\bmatch\b/g)) {
-  if (guardRanges.some(([start,end]) => start <= match.index! && match.index! < end)) continue;
-  const opening = shadow.indexOf('{',match.index! + match[0].length);
-  if (opening < 0 || shadow.slice(match.index! + match[0].length,opening).includes(';')) continue;
-  let braces=1, parens=0, brackets=0, angles=0, i=opening+1, start=i, afterArrow=false;
-  while (i < shadow.length && braces) {
-   const char=shadow[i];
-   if (braces===1 && parens===0 && brackets===0 && angles===0 && shadow.startsWith('=>',i)) {
-    const candidate=code.slice(start,i), candidateShadow=shadow.slice(start,i), guard=/\bif\b/.exec(candidateShadow);
-    if (guard) guardRanges.push([start+guard.index,i]);
-    const pattern=guard ? candidate.slice(0,guard.index) : candidate;
-    if (/^\s*"o[A-Za-z0-9]+"(?:\s*\|\s*"o[A-Za-z0-9]+")*\s*$/.test(pattern)) for (const literal of pattern.matchAll(/"(o[A-Za-z0-9]+)"/g)) result.push([literal[1],lineAt(original,start+literal.index!)]);
-    afterArrow=true;i+=2;continue;
-   }
-   if (char==='{') braces++;
-   else if (char==='}') { braces--; if (braces===1 && afterArrow && parens===0 && brackets===0) { start=i+1;afterArrow=false; } }
-   else if (char==='(') parens++;
-   else if (char===')') parens--;
-   else if (char==='[') brackets++;
-   else if (char===']') brackets--;
-   else if (char==='<' && (angles || shadow.slice(Math.max(opening,i-2),i)==='::')) angles++;
-   else if (char==='>' && angles) angles--;
-   else if (char===',' && braces===1 && parens===0 && brackets===0 && angles===0) { start=i+1;afterArrow=false; }
-   i++;
+
+function appendObjectAlternatives(result: ObjectAnchor[], pattern: string, original: string, offset: number): void {
+  if (!/^\s*"o[A-Za-z0-9]+"(?:\s*\|\s*"o[A-Za-z0-9]+")*\s*$/.test(pattern)) return;
+  for (const literal of pattern.matchAll(/"(o[A-Za-z0-9]+)"/g)) {
+    result.push([literal[1], lineAt(original, offset + literal.index!)]);
   }
- }
- const unique = new Map(result.map(([name,line]) => [JSON.stringify([name,line]),[name,line] as [string,number]]));
- return [...unique.values()].sort((a,b) => a[1]-b[1] || (a[0]<b[0] ? -1 : a[0]>b[0] ? 1 : 0));
+}
+
+export function registeredObjects(input: string | RustSource, name: string): ObjectAnchor[] {
+  // Positive matches! eligibility patterns only, never negation/body/guard strings.
+  const source = rustSource(input);
+  const range = functionRange(source.syntax, name);
+  if (!range) return [];
+  const [functionStart] = range;
+  const code = source.code.slice(...range);
+  const shadow = source.syntax.slice(...range);
+  const result: ObjectAnchor[] = [];
+  const guardRanges: TextRange[] = [];
+  for (const match of shadow.matchAll(/\bmatches\s*!\s*\(/g)) {
+    const macroStart = match.index!;
+    if (guardRanges.some(([start, end]) => start <= macroStart && macroStart < end)) continue;
+    const prefix = /[!\s(]*$/.exec(shadow.slice(0, macroStart))![0];
+    let depth = 1;
+    let end = macroStart + match[0].length;
+    let comma: number | null = null;
+    while (end < shadow.length && depth) {
+      const char = shadow[end];
+      if ('([{'.includes(char)) depth++;
+      else if (')]}'.includes(char)) depth--;
+      else if (char === ',' && depth === 1 && comma === null) comma = end;
+      end++;
+    }
+    if (depth || comma === null) continue;
+    const patternStart = comma + 1;
+    const patternEnd = patternEndBeforeGuard(shadow, patternStart, end - 1, guardRanges);
+    if (prefix.includes('!')) continue;
+    const pattern = code.slice(patternStart, patternEnd).replace(/,\s*$/, '');
+    appendObjectAlternatives(result, pattern, source.original, functionStart + patternStart);
+  }
+  return result;
+}
+
+export function objectMatchArms(input: string | RustSource): ObjectAnchor[] {
+  // Parse simple object-string patterns; guards/bodies/metadata are not behavior evidence.
+  const { original, code, syntax: shadow } = rustSource(input);
+  const result: ObjectAnchor[] = [];
+  const guardRanges: TextRange[] = [];
+  for (const match of shadow.matchAll(/\bmatch\b/g)) {
+    const matchStart = match.index!;
+    if (guardRanges.some(([start, end]) => start <= matchStart && matchStart < end)) continue;
+    const expressionStart = matchStart + match[0].length;
+    const opening = shadow.indexOf('{', expressionStart);
+    if (opening < 0 || shadow.slice(expressionStart, opening).includes(';')) continue;
+    let braces = 1;
+    let parens = 0;
+    let brackets = 0;
+    let angles = 0;
+    let cursor = opening + 1;
+    let armStart = cursor;
+    let inArmBody = false;
+    while (cursor < shadow.length && braces) {
+      const char = shadow[cursor];
+      const atArmLevel = braces === 1 && parens === 0 && brackets === 0 && angles === 0;
+      if (atArmLevel && shadow.startsWith('=>', cursor)) {
+        const patternEnd = patternEndBeforeGuard(shadow, armStart, cursor, guardRanges);
+        appendObjectAlternatives(result, code.slice(armStart, patternEnd), original, armStart);
+        inArmBody = true;
+        cursor += 2;
+        continue;
+      }
+      if (char === '{') braces++;
+      else if (char === '}') {
+        braces--;
+        if (braces === 1 && inArmBody && parens === 0 && brackets === 0) {
+          armStart = cursor + 1;
+          inArmBody = false;
+        }
+      } else if (char === '(') parens++;
+      else if (char === ')') parens--;
+      else if (char === '[') brackets++;
+      else if (char === ']') brackets--;
+      else if (char === '<' && (angles || shadow.slice(Math.max(opening, cursor - 2), cursor) === '::')) angles++;
+      else if (char === '>' && angles) angles--;
+      else if (char === ',' && atArmLevel) {
+        armStart = cursor + 1;
+        inArmBody = false;
+      }
+      cursor++;
+    }
+  }
+  const unique = new Map(result.map(anchor => [JSON.stringify(anchor), anchor]));
+  return [...unique.values()].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 }
 function inheritedRubbleLine(input: string | RustSource): number | null {
  const { code } = rustSource(input);
