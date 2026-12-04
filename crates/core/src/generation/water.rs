@@ -12,6 +12,13 @@ fn water_receivers(world: &World, active_only: bool) -> Vec<Receiver> {
     }
 }
 
+fn receiver_origin(world: &World, cell: Receiver) -> Vec2 {
+    match cell.instance {
+        Instance::Tile(_) => cell.origin,
+        Instance::Entity(id) => world.entity(id).unwrap().pos,
+    }
+}
+
 fn lava(world: &World, cell: Receiver) -> bool {
     let object = match cell.instance {
         Instance::Tile(index) => &world.tiles[index].object,
@@ -80,7 +87,7 @@ fn place(
     source: Receiver,
     destination: Vec2,
 ) -> Option<Receiver> {
-    let origin = source.origin;
+    let origin = receiver_origin(world, source);
     let r = bounds(world, source);
     let shifted = Rect::new(
         r.x + destination.x - origin.x,
@@ -115,7 +122,7 @@ pub(super) fn setup_with_revision(
         }
         #[cfg(test)]
         let stock_prefix = stock_prefix_tests::observe_before(world, rng, cell);
-        let p = cell.origin;
+        let p = receiver_origin(world, cell);
         let above = Vec2::new(p.x, p.y - 16.0);
         let below = Vec2::new(p.x, p.y + 16.0);
         let up_water = point(world, above, "oWater", revision);
@@ -173,7 +180,7 @@ pub(super) fn propagate_surface(world: &mut World, active_only: bool) {
                 continue;
             }
             stack.push((cell, side + 1));
-            let p = cell.origin;
+            let p = receiver_origin(world, cell);
             let destination = Vec2::new(p.x + if side == 0 { -16.0 } else { 16.0 }, p.y);
             let Some(next) = place(world, &cells, cell, destination) else {
                 continue;
