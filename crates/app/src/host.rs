@@ -105,7 +105,7 @@ fn source_cursor_visible(screen: Screen, editor: &EditorUi) -> bool {
 }
 
 enum UserEvent {
-    Ready(Result<(Renderer, Atlas), String>),
+    Ready(Result<Graphics, String>),
     #[cfg(target_arch = "wasm32")]
     BrowserFullscreenChanged(bool),
     #[cfg(target_arch = "wasm32")]
@@ -231,11 +231,15 @@ fn is_level_argument(path: &str) -> bool {
     basename.len() > 4 && basename.to_ascii_lowercase().ends_with(".lvl")
 }
 
+struct Graphics {
+    renderer: Renderer,
+    atlas: Atlas,
+}
+
 struct App {
     proxy: Option<EventLoopProxy<UserEvent>>,
     window: Option<Arc<Window>>,
-    renderer: Option<Renderer>,
-    atlas: Option<Atlas>,
+    graphics: Option<Graphics>,
     input: InputState,
     audio: Audio,
     #[cfg(target_arch = "wasm32")]
@@ -510,8 +514,7 @@ impl App {
         Self {
             proxy,
             window: None,
-            renderer: None,
-            atlas: None,
+            graphics: None,
             input,
             audio,
             #[cfg(target_arch = "wasm32")]
@@ -836,8 +839,8 @@ impl App {
         self.audio.set_music_volume(settings.music_volume);
         self.audio
             .set_effect_volume("sndJump", settings.effects_volume);
-        if let Some(renderer) = &mut self.renderer {
-            renderer.set_vsync(settings.vsync);
+        if let Some(graphics) = &mut self.graphics {
+            graphics.renderer.set_vsync(settings.vsync);
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(window) = &self.window {
@@ -2073,10 +2076,10 @@ impl App {
     }
     fn draw(&self, alpha: f64, buffers: &mut scene::SceneBuffers) {
         buffers.quads.clear();
-        let Some(atlas) = &self.atlas else {
+        let Some(Graphics { renderer, atlas }) = &self.graphics else {
             return;
         };
-        let viewport = self.viewport();
+        let viewport = renderer.viewport();
         if matches!(
             self.screen,
             Screen::Playing | Screen::Pause | Screen::Cheats | Screen::Finished | Screen::Donation
@@ -2539,9 +2542,9 @@ impl App {
         }
     }
     fn viewport(&self) -> Viewport {
-        self.renderer
+        self.graphics
             .as_ref()
-            .map(Renderer::viewport)
+            .map(|graphics| graphics.renderer.viewport())
             .unwrap_or_else(Viewport::canonical)
     }
     fn apply_source_cursor_visibility(&mut self) {

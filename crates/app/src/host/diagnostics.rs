@@ -52,7 +52,7 @@ impl App {
             alpha,
             self.store.data.settings.pixel_snap,
         );
-        snapshot["rendererReady"] = serde_json::Value::Bool(self.renderer.is_some());
+        snapshot["rendererReady"] = serde_json::Value::Bool(self.graphics.is_some());
         snapshot["hostFocused"] = serde_json::Value::Bool(self.focused);
         snapshot["hostOccluded"] = serde_json::Value::Bool(self.occluded);
         snapshot["renderSequence"] = self.browser_diagnostics.render_sequence.into();

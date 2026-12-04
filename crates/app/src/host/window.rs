@@ -1,7 +1,7 @@
 #[cfg(target_arch = "wasm32")]
 use super::browser::{browser_window_attributes, set_browser_start_status};
 use super::{
-    App, Screen, UserEvent, clock::simulation_clock_running, source_cursor_visible,
+    App, Graphics, Screen, UserEvent, clock::simulation_clock_running, source_cursor_visible,
     source_music_input_active,
 };
 
@@ -147,7 +147,7 @@ impl ApplicationHandler<UserEvent> for App {
             let task = async move {
                 let result = Renderer::new(window, atlas.rgba(), atlas.width, atlas.height)
                     .await
-                    .map(|renderer| (renderer, atlas));
+                    .map(|renderer| Graphics { renderer, atlas });
                 let _ = proxy.send_event(UserEvent::Ready(result));
             };
             #[cfg(not(target_arch = "wasm32"))]
@@ -162,15 +162,14 @@ impl ApplicationHandler<UserEvent> for App {
     }
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
-            UserEvent::Ready(Ok((mut renderer, atlas))) => {
-                renderer.set_vsync(self.store.data.settings.vsync);
+            UserEvent::Ready(Ok(mut graphics)) => {
+                graphics.renderer.set_vsync(self.store.data.settings.vsync);
                 if let Some(window) = &self.window {
                     let size = window.inner_size();
-                    renderer.resize(size.width, size.height);
+                    graphics.renderer.resize(size.width, size.height);
                 }
                 self.timing.reset(self.now());
-                self.renderer = Some(renderer);
-                self.atlas = Some(atlas);
+                self.graphics = Some(graphics);
                 #[cfg(target_arch = "wasm32")]
                 set_browser_start_status(None);
                 if let Some(window) = &self.window {
@@ -233,8 +232,8 @@ impl ApplicationHandler<UserEvent> for App {
         match event {
             WindowEvent::CloseRequested => self.shutdown(event_loop),
             WindowEvent::Resized(size) => {
-                if let Some(renderer) = &mut self.renderer {
-                    renderer.resize(size.width, size.height);
+                if let Some(graphics) = &mut self.graphics {
+                    graphics.renderer.resize(size.width, size.height);
                 }
                 // A resize changes the editor's inverse projection even if
                 // the mouse is stationary. End the old stroke before remapping.
@@ -411,7 +410,7 @@ impl App {
         }
         let frame_started = self.now();
         #[cfg(target_arch = "wasm32")]
-        if self.renderer.is_none() {
+        if self.graphics.is_none() {
             // Renderer initialization is asynchronous in the browser.
             // Keep the source simulation frozen until the first renderer
             // is ready instead of consuming startup time in hidden frames.
@@ -458,10 +457,11 @@ impl App {
         if let Some(window) = &self.window {
             window.pre_present_notify();
         }
-        let result = self
-            .renderer
-            .as_mut()
-            .map(|r| r.render(&buffers.quads, [0.0, 0.0, 0.0, 1.0], profile));
+        let result = self.graphics.as_mut().map(|graphics| {
+            graphics
+                .renderer
+                .render(&buffers.quads, [0.0, 0.0, 0.0, 1.0], profile)
+        });
         self.scene_buffers = buffers;
         let render_sample = result
             .as_ref()
@@ -482,9 +482,9 @@ impl App {
         }
         match result {
             Some(Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated)) => {
-                if let (Some(renderer), Some(window)) = (&mut self.renderer, &self.window) {
+                if let (Some(graphics), Some(window)) = (&mut self.graphics, &self.window) {
                     let size = window.inner_size();
-                    renderer.resize(size.width, size.height)
+                    graphics.renderer.resize(size.width, size.height)
                 }
             }
             Some(Err(wgpu::SurfaceError::OutOfMemory)) => event_loop.exit(),
