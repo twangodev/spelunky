@@ -1,6 +1,7 @@
-use std::collections::BTreeMap;
-
-use crate::model::{Entity, Game, InputFrame, Vec2};
+use crate::{
+    model::{Area, Entity, Game, InputFrame, Vec2},
+    progression::{TunnelStage, campaign_shortcuts_allowed},
+};
 
 use super::{EndingState, action, actors::spawn, finish, selected_sprite};
 
@@ -10,17 +11,12 @@ pub(super) fn transition_room(game: &Game) -> &'static str {
         .get("next_level")
         .copied()
         .unwrap_or(game.world.level as f64 + 1.) as u32;
-    match next {
-        5 => "rTransition1x",
-        9 => "rTransition2x",
-        13 => "rTransition3x",
-        _ => match game.world.area {
-            crate::model::Area::Mines => "rTransition1",
-            crate::model::Area::Jungle => "rTransition2",
-            crate::model::Area::Ice => "rTransition3",
-            _ => "rTransition4",
-        },
-    }
+    TunnelStage::transition_room(next).unwrap_or(match game.world.area {
+        Area::Mines => "rTransition1",
+        Area::Jungle => "rTransition2",
+        Area::Ice => "rTransition3",
+        _ => "rTransition4",
+    })
 }
 pub(super) fn controller_alarm(game: &mut Game, s: &mut EndingState, i: usize) {
     match i {
@@ -70,8 +66,7 @@ pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &Inpu
         .iter_mut()
         .find(|entity| entity.alive && entity.object == "oTunnelMan")
     {
-        let stage = tunnel.value("tunnel_stage") as u8;
-        let remaining = remaining_donation(&game.data, stage);
+        let remaining = TunnelStage::from_actor(tunnel).raw_remaining(&game.data);
         let mut donate = tunnel.value("donate");
         if input.up_pressed {
             donate = (donate + 100.).min(remaining).min(game.player.money as f64);
@@ -154,53 +149,15 @@ fn transition_icon(game: &mut Game, s: &mut EndingState) {
         s.alarms[0] = if s.hurry_up { 1 } else { 3 };
     }
 }
-fn donation_key(stage: u8) -> String {
-    format!("tunnel{stage}_remaining")
-}
-
-fn donation_cost(stage: u8) -> f64 {
-    f64::from(stage) * 100_000.
-}
-
-fn remaining_donation(counters: &BTreeMap<String, f64>, stage: u8) -> f64 {
-    counters
-        .get(&donation_key(stage))
-        .copied()
-        .unwrap_or_else(|| donation_cost(stage))
-}
-
-fn legacy_donation_key(stage: u8) -> &'static str {
-    if stage == 2 { "tunnel2" } else { "tunnel1" }
-}
-
 pub(super) fn setup_tunnel(game: &mut Game, s: &mut EndingState, room: &str) {
-    if ["hub", "custom", "custom_level", "tutorial"]
-        .iter()
-        .any(|f| game.flags.contains(*f))
-    {
+    if !campaign_shortcuts_allowed(game) {
         return;
     }
-    let stage = match room {
-        "rTransition1x" => 1,
-        "rTransition2x" => 2,
-        "rTransition3x" => 3,
-        _ => return,
-    };
-    let unlocked = |destination| game.flags.contains(&format!("shortcut_{destination}"));
-    let expected = if !unlocked(5) {
-        1
-    } else if !unlocked(9) {
-        2
-    } else if !unlocked(13) {
-        3
-    } else {
+    let Some(stage) = TunnelStage::offer_for_room(game, room) else {
         return;
     };
-    if expected != stage {
-        return;
-    }
-    let key = donation_key(stage);
-    let cost = donation_cost(stage);
+    let key = stage.progress_key();
+    let cost = f64::from(stage.maximum_cost());
     s.transition_tunnel = true;
     // Fresh source scores use max+1, consumed on the first encounter without
     // an offer. Missing persisted balance is the equivalent sentinel.
@@ -216,16 +173,16 @@ pub(super) fn setup_tunnel(game: &mut Game, s: &mut EndingState, room: &str) {
         return;
     }
     game.data
-        .insert(legacy_donation_key(stage).into(), remaining);
+        .insert(stage.legacy_progress_key().into(), remaining);
     let id = spawn(game, s, "oTunnelMan", Vec2::new(104., 184.));
     let e = game.world.entity_mut(id).unwrap();
-    e.data.insert("tunnel_stage".into(), stage as f64);
+    stage.write_actor(e);
     e.data.insert("talk".into(), 0.);
     e.data.insert("donate".into(), 0.);
 }
 pub(super) fn tunnel_step(game: &mut Game, e: &mut Entity, input: &InputFrame) {
-    let stage = e.value("tunnel_stage") as u8;
-    let remaining = remaining_donation(&game.data, stage);
+    let stage = TunnelStage::from_actor(e);
+    let remaining = stage.raw_remaining(&game.data);
     let mut donate = e.value("donate");
     let talk = e.value("talk") as u8;
     if input.attack_pressed {
@@ -239,9 +196,9 @@ pub(super) fn tunnel_step(game: &mut Game, e: &mut Entity, input: &InputFrame) {
             };
             e.data.insert("talk".into(), new_talk as f64);
             if donate > 0. {
-                crate::progression::apply_donation(game, stage, donate as u32);
+                crate::progression::apply_donation(game, stage.number(), donate as u32);
                 game.data.insert(
-                    legacy_donation_key(stage).into(),
+                    stage.legacy_progress_key().into(),
                     (remaining - donate).max(0.),
                 );
             }

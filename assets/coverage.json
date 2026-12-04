@@ -2156,7 +2156,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 256,
+          "line": 255,
           "module": "crates/core/src/hub/scores.rs"
         }
       ],
@@ -5799,7 +5799,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 256,
+          "line": 255,
           "module": "crates/core/src/hub/scores.rs"
         }
       ],
@@ -8458,7 +8458,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 146,
+          "line": 149,
           "module": "crates/core/src/hub/scores.rs"
         },
         {
@@ -13043,7 +13043,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 146,
+          "line": 149,
           "module": "crates/core/src/hub/scores.rs"
         },
         {
@@ -13070,7 +13070,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 163,
+          "line": 225,
           "module": "crates/core/src/progression/tunnels.rs"
         }
       ],

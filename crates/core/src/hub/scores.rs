@@ -1,6 +1,9 @@
 //! Record gates and the authored highscores room.
 
-use crate::{CollisionPrecision, Game, Vec2, World};
+use crate::{
+    CollisionPrecision, Game, Vec2, World,
+    progression::{TunnelStage, reset_tunnel_balances},
+};
 use std::collections::BTreeSet;
 
 struct TrophyGate {
@@ -228,10 +231,8 @@ fn clear_highscores(game: &mut Game) {
     game.flags.retain(|flag| {
         !flag.starts_with("trophy_")
             && !TROPHY_GATES.iter().any(|gate| flag == gate.unlock)
-            && !matches!(
-                flag.as_str(),
-                "unlock_tunnel_man" | "shortcut_5" | "shortcut_9" | "shortcut_13"
-            )
+            && flag != "unlock_tunnel_man"
+            && !TunnelStage::is_shortcut_flag(flag)
     });
     for key in [
         "best_money",
@@ -247,9 +248,7 @@ fn clear_highscores(game: &mut Game) {
     ] {
         game.data.insert(key.into(), 0.);
     }
-    game.data.insert("tunnel1_remaining".into(), 100001.);
-    game.data.insert("tunnel2_remaining".into(), 200001.);
-    game.data.remove("tunnel3_remaining");
+    reset_tunnel_balances(game);
     game.flags.insert("highscores_clear_requested".into());
     game.data.insert("shake".into(), 60.);
 }

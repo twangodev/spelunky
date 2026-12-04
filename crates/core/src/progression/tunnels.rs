@@ -1,6 +1,8 @@
 //! Shortcut progress and the Tunnel Man's transition-room donation input.
 
-use crate::model::{Game, GameEvent, InputFrame, RunState};
+use std::collections::BTreeMap;
+
+use crate::model::{Entity, Game, GameEvent, InputFrame, RunState};
 
 /// A source-cost shortcut donation offered after an area boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,22 +12,62 @@ pub struct TunnelOffer {
     pub destination: u32,
 }
 
-#[derive(Clone, Copy)]
-struct TunnelStage(u8);
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TunnelStage(u8);
 
 impl TunnelStage {
+    const FIRST: Self = Self(1);
+    const SECOND: Self = Self(2);
     const THIRD: Self = Self(3);
-    const SHORTCUTS: [(Self, &'static str); 3] = [
-        (Self(1), "shortcut_5"),
-        (Self(2), "shortcut_9"),
-        (Self::THIRD, "shortcut_13"),
+    const ACTOR_STAGE: &str = "tunnel_stage";
+    const CAMPAIGN_STAGES: [(Self, &'static str, &'static str); 3] = [
+        (Self::FIRST, "rTransition1x", "shortcut_5"),
+        (Self::SECOND, "rTransition2x", "shortcut_9"),
+        (Self::THIRD, "rTransition3x", "shortcut_13"),
     ];
 
-    fn next_offer(game: &Game) -> Option<Self> {
-        let (stage, _) = Self::SHORTCUTS
+    fn first_locked(game: &Game) -> Option<(Self, &'static str)> {
+        Self::CAMPAIGN_STAGES
             .into_iter()
-            .find(|(_, shortcut)| !game.flags.contains(*shortcut))?;
+            .find(|(_, _, shortcut)| !game.flags.contains(*shortcut))
+            .map(|(stage, room, _)| (stage, room))
+    }
+
+    fn next_offer(game: &Game) -> Option<Self> {
+        let (stage, _) = Self::first_locked(game)?;
         (stage.boundary_level() == game.world.level).then_some(stage)
+    }
+
+    pub(crate) fn offer_for_room(game: &Game, room: &str) -> Option<Self> {
+        let (stage, transition_room) = Self::first_locked(game)?;
+        (transition_room == room).then_some(stage)
+    }
+
+    pub(crate) fn transition_room(destination: u32) -> Option<&'static str> {
+        Self::CAMPAIGN_STAGES
+            .into_iter()
+            .find_map(|(stage, room, _)| (stage.destination() == destination).then_some(room))
+    }
+
+    pub(crate) fn is_shortcut_flag(flag: &str) -> bool {
+        Self::CAMPAIGN_STAGES
+            .into_iter()
+            .any(|(_, _, shortcut)| flag == shortcut)
+    }
+
+    // Imported actors retain their numeric stage even outside the campaign table.
+    pub(crate) fn from_actor(actor: &Entity) -> Self {
+        Self(actor.value(Self::ACTOR_STAGE) as u8)
+    }
+
+    pub(crate) fn write_actor(self, actor: &mut Entity) {
+        actor
+            .data
+            .insert(Self::ACTOR_STAGE.into(), f64::from(self.0));
+    }
+
+    pub(crate) fn number(self) -> u8 {
+        self.0
     }
 
     fn boundary_level(self) -> u32 {
@@ -36,25 +78,47 @@ impl TunnelStage {
         self.boundary_level() + 1
     }
 
-    fn maximum_cost(self) -> u32 {
+    pub(crate) fn maximum_cost(self) -> u32 {
         u32::from(self.0) * 100_000
     }
 
-    fn progress_key(self) -> String {
+    pub(crate) fn progress_key(self) -> String {
         format!("tunnel{}_remaining", self.0)
     }
 
-    fn remaining(self, game: &Game) -> u32 {
-        let maximum = self.maximum_cost();
-        game.data
+    pub(crate) fn legacy_progress_key(self) -> &'static str {
+        if self == Self::SECOND {
+            "tunnel2"
+        } else {
+            "tunnel1"
+        }
+    }
+
+    pub(crate) fn raw_remaining(self, counters: &BTreeMap<String, f64>) -> f64 {
+        counters
             .get(&self.progress_key())
             .copied()
-            .unwrap_or(f64::from(maximum))
-            .clamp(0., f64::from(maximum + 1)) as u32
+            .unwrap_or_else(|| f64::from(self.maximum_cost()))
+    }
+
+    fn remaining(self, game: &Game) -> u32 {
+        self.raw_remaining(&game.data)
+            .clamp(0., f64::from(self.maximum_cost() + 1)) as u32
+    }
+
+    fn mark_first_encounter(self, game: &mut Game) {
+        game.data
+            .insert(self.progress_key(), f64::from(self.maximum_cost() + 1));
     }
 }
 
-fn campaign_shortcuts_allowed(game: &Game) -> bool {
+pub(crate) fn reset_tunnel_balances(game: &mut Game) {
+    TunnelStage::FIRST.mark_first_encounter(game);
+    TunnelStage::SECOND.mark_first_encounter(game);
+    game.data.remove(&TunnelStage::THIRD.progress_key());
+}
+
+pub(crate) fn campaign_shortcuts_allowed(game: &Game) -> bool {
     !["hub", "custom", "custom_level", "tutorial"]
         .iter()
         .any(|flag| game.flags.contains(*flag))
@@ -90,9 +154,9 @@ pub fn tunnel_offer(game: &Game) -> Option<TunnelOffer> {
 /// A reset highscore stores max+1 to suppress the first Tunnel Man encounter;
 /// Classic decrements that marker before creating the next playable room.
 pub(crate) fn consume_tunnel_first_encounter(game: &mut Game) {
-    let Some((stage, _)) = TunnelStage::SHORTCUTS
+    let Some((stage, _, _)) = TunnelStage::CAMPAIGN_STAGES
         .into_iter()
-        .find(|(stage, _)| stage.boundary_level() == game.world.level)
+        .find(|(stage, _, _)| stage.boundary_level() == game.world.level)
     else {
         return;
     };
@@ -126,10 +190,8 @@ pub(crate) fn apply_donation(game: &mut Game, stage: u8, requested: u32) -> u32 
         // Classic reuses tunnel1 for the third tunnel after the second is
         // complete, initializing it to tunnel3Max + 1 so its first transition
         // encounter consumes the marker instead of creating Tunnel Man.
-        if stage.0 == 2 {
-            let third = TunnelStage::THIRD;
-            game.data
-                .insert(third.progress_key(), f64::from(third.maximum_cost() + 1));
+        if stage == TunnelStage::SECOND {
+            TunnelStage::THIRD.mark_first_encounter(game);
         }
         game.flags
             .insert(format!("shortcut_{}", stage.destination()));
