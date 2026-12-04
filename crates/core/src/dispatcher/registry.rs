@@ -1,7 +1,7 @@
 //! Source resource arrays, ordered registration, and identity queries.
-use super::Instance;
+use super::{Instance, State};
 use crate::{Entity, Game, catalog};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub(super) fn source_name(game: &Game, instance: Instance) -> &str {
     if let Instance::Entity(id) = instance
@@ -69,14 +69,25 @@ pub(super) fn rebuild_resources(game: &mut Game) {
     game.dispatcher.resource_order = map;
     game.dispatcher.registration_order = game.dispatcher.active_order.clone();
 }
+fn retain_registrations(state: &mut State, mut keep: impl FnMut(&Instance) -> bool) {
+    state.active_order.retain(&mut keep);
+    state.inactive_order.retain(&mut keep);
+    state.registration_order.retain(&mut keep);
+    for instances in state.resource_order.values_mut() {
+        instances.retain(&mut keep);
+    }
+}
+
 pub(super) fn remove_registration(game: &mut Game, instance: Instance) {
-    game.dispatcher.active_order.retain(|i| *i != instance);
-    game.dispatcher.inactive_order.retain(|i| *i != instance);
-    game.dispatcher
-        .registration_order
-        .retain(|i| *i != instance);
-    for instances in game.dispatcher.resource_order.values_mut() {
-        instances.retain(|i| *i != instance);
+    retain_registrations(&mut game.dispatcher, |entry| *entry != instance);
+}
+
+pub(super) fn remove_entity_registrations(game: &mut Game, ids: &HashSet<u64>) {
+    if !ids.is_empty() {
+        retain_registrations(
+            &mut game.dispatcher,
+            |entry| !matches!(entry, Instance::Entity(id) if ids.contains(id)),
+        );
     }
 }
 /// Register births without rebuilding or reordering existing source arrays.

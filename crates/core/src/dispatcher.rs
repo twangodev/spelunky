@@ -18,7 +18,7 @@ pub(crate) use membership::{
 use registry::resource;
 pub use registry::{changed_instance, descendant_instances};
 pub(crate) use registry::{live_entity_source_name, register_instances};
-use registry::{remove_registration, source_name, sync_newborns};
+use registry::{remove_entity_registrations, source_name, sync_newborns};
 pub(crate) fn collision_owner(this: &str, other: &str) -> Option<&'static str> {
     collision_events::owner(this, other)
 }
@@ -625,7 +625,7 @@ pub fn animate_entities(game: &mut Game) {
         .filter(|e| e.alive)
         .map(|e| e.id)
         .collect();
-    let removed: Vec<_> = game
+    let removed: HashSet<_> = game
         .dispatcher
         .active_order
         .iter()
@@ -635,15 +635,11 @@ pub fn animate_entities(game: &mut Game) {
             _ => None,
         })
         .collect();
-    for id in &removed {
-        remove_registration(game, Instance::Entity(*id));
-    }
+    remove_entity_registrations(game, &removed);
     sync_newborns(game);
     // Opening callers normally discard dead storage before reaching Draw, but
     // keep this boundary correct for any instance already registered as dead.
-    for id in removed {
-        remove_registration(game, Instance::Entity(id));
-    }
+    remove_entity_registrations(game, &removed);
     sort_draw_order(game);
     for i in game.dispatcher.active_order.clone() {
         if matches!(i, Instance::Entity(_)) {
@@ -810,17 +806,14 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
         Instance::Terrain(_) => {}
     });
     crate::enemies::finish_destroy_events(game);
-    let destroyed: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|entity| !entity.alive)
-        .map(|entity| entity.id)
-        .collect();
-    game.world.entities.retain(|e| e.alive);
-    for id in destroyed {
-        remove_registration(game, Instance::Entity(id));
-    }
+    let mut destroyed = HashSet::new();
+    game.world.entities.retain(|entity| {
+        if !entity.alive {
+            destroyed.insert(entity.id);
+        }
+        entity.alive
+    });
+    remove_entity_registrations(game, &destroyed);
     sync_newborns(game);
     sort_draw_order(game);
     game.dispatcher.phase = Phase::Draw;
