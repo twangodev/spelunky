@@ -71,15 +71,6 @@ impl Audio {
             paused: false,
         }
     }
-    /// Stop active playback and release the native output device.
-    pub fn shutdown(&mut self) {
-        self.paused = true;
-        self.stop_music();
-        for effect in self.effects.drain(..) {
-            effect.sink.stop();
-        }
-        self.stream.take();
-    }
     pub fn unlock(&mut self) {}
     pub fn sfx_preload_ready(&self) -> bool {
         let _ = native_effect_sources();

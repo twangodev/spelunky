@@ -227,20 +227,6 @@ fn browser_resume_requires_the_document_and_canvas_to_be_focused() {
 }
 
 #[test]
-fn browser_session_exit_keeps_the_page_alive_for_a_terminal_notice() {
-    use super::{SessionExitAction, session_exit_action};
-
-    assert_eq!(
-        session_exit_action(true),
-        SessionExitAction::ShowBrowserEndCard
-    );
-    assert_eq!(
-        session_exit_action(false),
-        SessionExitAction::CloseApplication
-    );
-}
-
-#[test]
 fn browser_terminal_notice_parks_future_frames() {
     use super::browser_frame_is_needed;
 
@@ -260,23 +246,37 @@ fn browser_terminal_notice_parks_future_frames() {
 }
 
 #[test]
-fn title_credits_completion_exits_without_reopening_the_title_menu() {
-    use super::finish_title_credits;
-    use spelunky_core::{Game, RulesPreset, RunState, statistics::LifetimeCounter};
+fn title_credits_completion_ends_the_session_and_keeps_final_stats() {
+    use spelunky_core::{
+        RulesPreset,
+        ending::{EndingKind, EndingStage, EndingState},
+        statistics::LifetimeCounter,
+    };
 
-    let mut save = crate::storage::SaveData::default();
-    let mut game = Game::shell(19, RulesPreset::Classic);
-    game.state = RunState::Ending;
-    game.flags.insert("app_exit_requested".into());
-    game.lifetime_stats.increment(LifetimeCounter::TotalChests);
-    let mut exit_requested = false;
+    let mut app = App::new_for_test(Store::fresh_for_test());
+    app.game = Game::shell(19, RulesPreset::Classic);
+    app.game.state = RunState::Ending;
+    app.game.ending = Some(EndingState::new(
+        &app.game,
+        EndingKind::TitleCredits,
+        EndingStage::Complete,
+    ));
+    app.game.flags.insert("app_exit_requested".into());
+    app.game
+        .lifetime_stats
+        .increment(LifetimeCounter::TotalChests);
 
-    finish_title_credits(&mut game, &mut save, &mut exit_requested);
+    assert!(app.finish_cinematic());
 
-    assert!(exit_requested);
-    assert_eq!(game.state, RunState::Ending);
-    assert!(!game.flags.contains("app_exit_requested"));
-    assert_eq!(save.lifetime_stats.total_chests, 1);
+    assert_eq!(app.exit_requested, cfg!(not(target_arch = "wasm32")));
+    assert_eq!(app.browser_ended, cfg!(target_arch = "wasm32"));
+    #[cfg(not(target_arch = "wasm32"))]
+    assert_eq!(app.screen, Screen::Playing);
+    #[cfg(target_arch = "wasm32")]
+    assert_eq!(app.screen, Screen::Title);
+    assert_eq!(app.game.state, RunState::Ending);
+    assert!(!app.game.flags.contains("app_exit_requested"));
+    assert_eq!(app.store.data.lifetime_stats.total_chests, 1);
 }
 
 #[test]

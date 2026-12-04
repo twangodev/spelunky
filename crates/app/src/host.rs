@@ -774,25 +774,19 @@ impl App {
         self.timing.reset(self.now());
         self.input.clear_edges();
     }
+    #[cfg(not(target_arch = "wasm32"))]
     fn request_app_exit(&mut self) {
-        match session_exit_action(cfg!(target_arch = "wasm32")) {
-            SessionExitAction::CloseApplication => self.exit_requested = true,
-            SessionExitAction::ShowBrowserEndCard => {
-                self.exit_requested = false;
-                self.browser_ended = true;
-                self.persist_exit_state();
-                self.screen(Screen::Title);
-                #[cfg(target_arch = "wasm32")]
-                set_browser_ended_status();
-            }
-        }
+        self.exit_requested = true;
+        self.quiesce_for_loop_close();
+    }
+    #[cfg(target_arch = "wasm32")]
+    fn request_app_exit(&mut self) {
+        self.browser_ended = true;
+        self.persist_exit_state();
+        self.screen(Screen::Title);
+        set_browser_ended_status();
         self.input.clear();
-        if self.browser_ended {
-            self.audio.shutdown();
-        } else {
-            self.audio.stop_music();
-            self.audio.pause(true);
-        }
+        self.audio.shutdown();
     }
     fn screen(&mut self, screen: Screen) {
         let previous_screen = self.screen;
@@ -958,10 +952,13 @@ impl App {
     fn shutdown(&mut self, event_loop: &ActiveEventLoop) {
         self.exit_requested = true;
         self.persist_exit_state();
+        self.quiesce_for_loop_close();
+        event_loop.exit();
+    }
+    fn quiesce_for_loop_close(&mut self) {
         self.input.clear();
         self.audio.stop_music();
         self.audio.pause(true);
-        event_loop.exit();
     }
     fn persist_exit_state(&mut self) {
         self.snapshot_lifetime_stats();
@@ -1724,11 +1721,8 @@ impl App {
                 self.open_run_results();
             }
             EndingKind::TitleCredits => {
-                finish_title_credits(
-                    &mut self.game,
-                    &mut self.store.data,
-                    &mut self.exit_requested,
-                );
+                self.snapshot_lifetime_stats();
+                self.game.flags.remove("app_exit_requested");
                 self.flush_source_music();
                 self.request_app_exit();
             }
@@ -2995,27 +2989,6 @@ fn capture_lifetime_stats(game: &Game, data: &mut crate::storage::SaveData) -> b
     }
     data.lifetime_stats = game.lifetime_stats.clone();
     true
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SessionExitAction {
-    CloseApplication,
-    ShowBrowserEndCard,
-}
-fn session_exit_action(is_browser: bool) -> SessionExitAction {
-    if is_browser {
-        SessionExitAction::ShowBrowserEndCard
-    } else {
-        SessionExitAction::CloseApplication
-    }
-}
-fn finish_title_credits(
-    game: &mut Game,
-    data: &mut crate::storage::SaveData,
-    exit_requested: &mut bool,
-) {
-    capture_lifetime_stats(game, data);
-    game.flags.remove("app_exit_requested");
-    *exit_requested = true;
 }
 fn apply_classic_stats_import(
     data: &mut crate::storage::SaveData,
