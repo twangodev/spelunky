@@ -263,7 +263,10 @@ fn custom_selector_load_button_uses_name_field_while_import_or_back_is_highlight
         app.pointer_press();
         app.pointer_release();
         assert_eq!(app.screen, Screen::Custom);
-        assert_eq!(app.message, "NO SUCH LEVEL EXISTS!");
+        assert_eq!(
+            app.messages.visible_notice(app.now()),
+            Some("NO SUCH LEVEL EXISTS!")
+        );
 
         app.level_selector.filename = name.into();
         app.pointer_press();
@@ -283,7 +286,10 @@ fn enter_after_selector_reset_uses_empty_filename_and_keeps_the_selector_open() 
     assert_eq!(app.level_selector.highlighted_row, None);
     app.menu_key(KeyCode::Enter, None, false);
     assert_eq!(app.screen, Screen::Custom);
-    assert_eq!(app.message, "NO SUCH LEVEL EXISTS!");
+    assert_eq!(
+        app.messages.visible_notice(app.now()),
+        Some("NO SUCH LEVEL EXISTS!")
+    );
 }
 #[test]
 fn custom_selector_hides_internal_files_but_lists_unreadable_entries() {
