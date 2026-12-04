@@ -231,7 +231,6 @@ struct App {
     audio: Audio,
     #[cfg(target_arch = "wasm32")]
     audio_activation_prompt: bool,
-    source_music: SourceMusicState,
     store: Store,
     custom_level_catalog: std::collections::BTreeMap<String, String>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -487,12 +486,7 @@ impl App {
             store.data.settings.controller_enabled,
             input.gamepad_available(),
         ));
-        let source_music = SourceMusicState::default();
-        let mut game = Game::shell_with_music(
-            wall_seed(),
-            store.data.settings.rules,
-            source_music.session_state(),
-        );
+        let mut game = Game::shell(wall_seed(), store.data.settings.rules);
         game.set_graphics_high(store.data.settings.graphics_high);
         hydrate_run(&mut game, &store.data);
         spelunky_core::opening::begin_intro(&mut game);
@@ -506,7 +500,6 @@ impl App {
             audio,
             #[cfg(target_arch = "wasm32")]
             audio_activation_prompt: false,
-            source_music,
             store,
             custom_level_catalog,
             #[cfg(not(target_arch = "wasm32"))]
@@ -877,7 +870,7 @@ impl App {
         }
     }
     fn flush_source_music(&mut self) {
-        consume_source_music(&mut self.audio, &mut self.source_music, &mut self.game);
+        consume_source_music(&mut self.audio, &mut self.game);
     }
     fn start_campaign(&mut self, entry: CampaignEntry) {
         let tunnel_session = Some(tunnel_session_state(&self.game));
@@ -891,7 +884,7 @@ impl App {
         self.drawn_source_message = None;
         let seed = wall_seed() ^ fold_seed_entropy(u128::from(self.now().to_bits()));
         let rules = self.store.data.settings.rules;
-        let music = self.source_music.session_state();
+        let music = self.game.source_music.session_state();
         let graphics_high = self.store.data.settings.graphics_high;
         let mut game = match entry {
             CampaignEntry::Shortcut(level) => new_shortcut_game(
@@ -1528,7 +1521,7 @@ impl App {
                 let mut game = new_custom_game(
                     wall_seed(),
                     self.store.data.settings.rules,
-                    &self.source_music,
+                    &self.game.source_music,
                     self.store.data.settings.graphics_high,
                 );
                 hydrate_run_with_session(&mut game, &self.store.data, tunnel_session);
@@ -1997,13 +1990,13 @@ impl App {
                 let mut begin_message = self.source_message.clone();
                 game.down_to_run = self.store.data.settings.down_to_run;
                 configure_simulation_view(game, Screen::Playing, viewport);
-                consume_source_music(&mut self.audio, &mut self.source_music, game);
+                consume_source_music(&mut self.audio, game);
                 self.cheat_ui.cheats.apply(game);
                 game.step(&input);
                 self.cheat_ui.cheats.apply(game);
                 #[cfg(target_arch = "wasm32")]
                 self.browser_diagnostics.publish_source_step(game);
-                consume_source_music(&mut self.audio, &mut self.source_music, game);
+                consume_source_music(&mut self.audio, game);
                 self.timing.mark_history_ready();
                 for event in &game.events {
                     match event {
@@ -2099,12 +2092,12 @@ impl App {
                 game.down_to_run = self.store.data.settings.down_to_run;
                 configure_simulation_view(game, Screen::Finished, viewport);
                 let input = self.input.take_tick();
-                consume_source_music(&mut self.audio, &mut self.source_music, game);
+                consume_source_music(&mut self.audio, game);
                 game.step(&spelunky_core::InputFrame {
                     music_pressed: input.music_pressed,
                     ..Default::default()
                 });
-                consume_source_music(&mut self.audio, &mut self.source_music, game);
+                consume_source_music(&mut self.audio, game);
                 self.timing.mark_history_ready();
                 for event in &game.events {
                     match event {
@@ -2870,11 +2863,6 @@ fn source_music_input_active(screen: Screen, game: Option<&Game>) -> bool {
             | Screen::Donation
     ) && game.is_some_and(spelunky_core::music::has_active_game)
 }
-fn take_source_music(game: &mut Game, session: &mut SourceMusicState) -> Vec<SourceMusicCommand> {
-    let commands = game.source_music.take_commands();
-    *session = game.source_music.session_state();
-    commands
-}
 fn mark_source_custom_level_entry(game: &mut Game) {
     game.flags.remove("editor_test");
     game.flags.remove("custom");
@@ -2890,8 +2878,8 @@ fn mark_source_custom_level_entry(game: &mut Game) {
 fn supported_source_frequency(hz: i64) -> Result<u32, i64> {
     u32::try_from(hz).ok().filter(|hz| *hz > 0).ok_or(hz)
 }
-fn consume_source_music(audio: &mut Audio, session: &mut SourceMusicState, game: &mut Game) {
-    for command in take_source_music(game, session) {
+fn consume_source_music(audio: &mut Audio, game: &mut Game) {
+    for command in game.source_music.take_commands() {
         match command {
             SourceMusicCommand::Play {
                 name,
@@ -2900,8 +2888,7 @@ fn consume_source_music(audio: &mut Audio, session: &mut SourceMusicState, game:
             } => audio.source_music(&name, looping, if_idle),
             SourceMusicCommand::StopAll => audio.stop_all_music(),
             SourceMusicCommand::Frequency { name, hz } => {
-                // Raw signed intent remains in session.frequencies. Unsupported
-                // requests retain the last valid backend rate; no clamp/wrap.
+                // Preserve the signed request in Game and the last supported rate in Audio.
                 if let Ok(hz) = supported_source_frequency(hz) {
                     audio.set_source_music_frequency(&name, hz);
                 }

@@ -426,7 +426,7 @@ impl App {
                 let mut game = new_custom_game(
                     wall_seed(),
                     self.store.data.settings.rules,
-                    &self.source_music,
+                    &self.game.source_music,
                     self.store.data.settings.graphics_high,
                 );
                 hydrate_run_with_session(&mut game, &self.store.data, tunnel_session);

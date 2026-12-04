@@ -1607,8 +1607,7 @@ fn source_music_session_drains_before_replacement_without_replaying_commands() {
             name: "musTitle".into(),
             hz: 34_100,
         });
-    let mut session = SourceMusicState::default();
-    let commands = take_source_music(&mut game, &mut session);
+    let commands = game.source_music.take_commands();
     assert!(matches!(
         &commands[..],
         [
@@ -1617,6 +1616,7 @@ fn source_music_session_drains_before_replacement_without_replaying_commands() {
         ]
     ));
     assert!(game.source_music.pending.is_empty());
+    let session = game.source_music.session_state();
     assert!(!session.enabled && session.pending.is_empty());
     assert_eq!(session.frequencies["musTitle"], 34_100);
     for tutorial in [false, true] {
@@ -1636,7 +1636,7 @@ fn source_music_session_drains_before_replacement_without_replaying_commands() {
         assert!(!replacement.source_music.enabled);
         assert_eq!(replacement.source_music.frequencies["musTitle"], 34_100);
         assert!(
-            take_source_music(&mut replacement, &mut session).is_empty(),
+            replacement.source_music.take_commands().is_empty(),
             "disabled room Create must not start/reset music"
         );
     }
@@ -1673,13 +1673,12 @@ fn signed_source_frequency_adapter_retains_unsupported_raw_requests() {
     assert_eq!(supported_source_frequency(44_100), Ok(44_100));
     let mut game = Game::legacy_shell(42, spelunky_core::RulesPreset::Classic);
     game.set_source_music_frequency("musCave", -100);
-    let mut session = SourceMusicState::default();
-    let commands = take_source_music(&mut game, &mut session);
+    let commands = game.source_music.take_commands();
     assert!(matches!(
         commands.last(),
         Some(SourceMusicCommand::Frequency { hz: -100, .. })
     ));
-    assert_eq!(session.frequency("musCave"), -100);
+    assert_eq!(game.source_music.frequency("musCave"), -100);
 }
 use crate::settings_ui::test_rows::{CONFIGURE_CONTROLLER, FIRST_BINDING};
 
