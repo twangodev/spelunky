@@ -716,6 +716,57 @@ fn item_impact_family(game: &Game, family: &str, receiver: u64) -> Vec<u64> {
     members
 }
 
+struct MissingItemImpactTarget;
+
+/// The rectangle gates a nearest query over the entire active family.
+/// The strict distance comparison keeps the first member on a tie.
+fn nearest_item_impact_target(
+    game: &mut Game,
+    item: &Entity,
+    family: &str,
+    first: Vec2,
+    second: Vec2,
+) -> Result<Option<u64>, MissingItemImpactTarget> {
+    let members = item_impact_family(game, family, item.id);
+    let overlaps = members.iter().any(|&id| {
+        game.world
+            .entity(id)
+            .is_some_and(|e| e.collision_mask().intersects_rectangle_bbox(first, second))
+    });
+    if !overlaps {
+        return Ok(None);
+    }
+
+    let mut nearest = None;
+    let mut squared_distance = 10_000_000_000.0;
+    for id in members {
+        let target = game.world.entity(id).unwrap();
+        let dx = target.pos.x - item.pos.x;
+        let dy = target.pos.y - item.pos.y;
+        let candidate = dx * dx + dy * dy;
+        if candidate < squared_distance {
+            squared_distance = candidate;
+            nearest = Some(id);
+        }
+    }
+    if nearest.is_some() {
+        return Ok(nearest);
+    }
+
+    // At the finite instance_nearest cutoff, the following obj.invincible
+    // read has no receiver and aborts the current Step action.
+    *game.data.entry("source_runtime_errors".into()).or_default() += 1.0;
+    let owner = if item.object == "oDice" {
+        "oDice"
+    } else {
+        "oItem"
+    };
+    game.events.push(GameEvent::Message(format!(
+        "SOURCE RUNTIME ERROR: {owner} Step: obj.invincible has no instance; code block aborted."
+    )));
+    Err(MissingItemImpactTarget)
+}
+
 fn item_impacts_from_receiver(game: &mut Game, item: &Entity) -> bool {
     let item_id = item.id;
     let fragile = matches!(item.object.as_str(), "oJar" | "oSkull");
@@ -729,44 +780,8 @@ fn item_impacts_from_receiver(game: &mut Game, item: &Entity) -> bool {
     let radius = if fragile { 3. } else { 2. };
     let first = Vec2::new(item.pos.x - radius, item.pos.y - radius);
     let second = Vec2::new(item.pos.x + radius, item.pos.y + radius);
-    // The Enemy rectangle gates a distinct nearest query over the entire
-    // active family. Equal distances retain source registration order.
-    let enemy_members = item_impact_family(game, "oEnemy", item_id);
-    let overlaps_enemy = enemy_members.iter().any(|&id| {
-        game.world
-            .entity(id)
-            .is_some_and(|e| e.collision_mask().intersects_rectangle_bbox(first, second))
-    });
-    let enemy = if overlaps_enemy {
-        let mut nearest = None;
-        let mut squared_distance = 10_000_000_000.0;
-        for id in enemy_members {
-            let e = game.world.entity(id).unwrap();
-            let dx = e.pos.x - item.pos.x;
-            let dy = e.pos.y - item.pos.y;
-            let candidate = dx * dx + dy * dy;
-            if candidate < squared_distance {
-                squared_distance = candidate;
-                nearest = Some(id);
-            }
-        }
-        if nearest.is_none() {
-            // Native instance_nearest returns noone at its finite distance
-            // sentinel; the following obj.invincible read aborts this block.
-            *game.data.entry("source_runtime_errors".into()).or_default() += 1.0;
-            let owner = if item.object == "oDice" {
-                "oDice"
-            } else {
-                "oItem"
-            };
-            game.events.push(GameEvent::Message(format!(
-                "SOURCE RUNTIME ERROR: {owner} Step: obj.invincible has no instance; code block aborted."
-            )));
-            return false;
-        }
-        nearest
-    } else {
-        None
+    let Ok(enemy) = nearest_item_impact_target(game, item, "oEnemy", first, second) else {
+        return false;
     };
     let mut broke = false;
     for family in ["oEnemy", "oDamsel"] {
@@ -846,43 +861,15 @@ fn item_impacts_from_receiver(game: &mut Game, item: &Entity) -> bool {
     true
 }
 
-/// oDice Step200-220: bbox rectangle only gates the subsequent whole-family
-/// nearest query. Target selection and eligibility run after the Enemy body.
+/// oDice Step200-220 selects its Damsel after the Enemy body has finished.
 fn dice_damsel_impact(game: &mut Game, item: &Entity) -> bool {
-    // Pure query: no registration/Create replay. Use the same active family
-    // ledger and explicitly bounded pending-birth adapter as the Enemy body.
-    let members = item_impact_family(game, "oDamsel", item.id);
     let first = Vec2::new(item.pos.x - 2.0, item.pos.y - 2.0);
     let second = Vec2::new(item.pos.x + 2.0, item.pos.y + 2.0);
-    let overlaps = members.iter().any(|&id| {
-        game.world.entity(id).is_some_and(|target| {
-            target
-                .collision_mask()
-                .intersects_rectangle_bbox(first, second)
-        })
-    });
-    if !overlaps {
-        return true;
-    }
-    let mut nearest = None;
-    let mut squared_distance = 10_000_000_000.0;
-    for id in members {
-        let target = game.world.entity(id).unwrap();
-        let dx = target.pos.x - item.pos.x;
-        let dy = target.pos.y - item.pos.y;
-        let candidate = dx * dx + dy * dy;
-        if candidate < squared_distance {
-            nearest = Some(id);
-            squared_distance = candidate;
-        }
-    }
-    let Some(id) = nearest else {
-        *game.data.entry("source_runtime_errors".into()).or_default() += 1.0;
-        game.events.push(GameEvent::Message(
-            "SOURCE RUNTIME ERROR: oDice Step: obj.invincible has no instance; code block aborted."
-                .into(),
-        ));
+    let Ok(target) = nearest_item_impact_target(game, item, "oDamsel", first, second) else {
         return false;
+    };
+    let Some(id) = target else {
+        return true;
     };
     if !game
         .world
