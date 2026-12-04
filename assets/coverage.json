@@ -1546,7 +1546,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1316,
+          "line": 1332,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -1612,17 +1612,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1306,
+          "line": 1322,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1307,
+          "line": 1323,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1317,
+          "line": 1333,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -1834,17 +1834,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1001,
+          "line": 1017,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1308,
+          "line": 1324,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1327,
+          "line": 1343,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -2256,12 +2256,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1012,
+          "line": 1028,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1323,
+          "line": 1339,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -2535,7 +2535,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 995,
+          "line": 1011,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -2815,7 +2815,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1318,
+          "line": 1334,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -3137,7 +3137,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1007,
+          "line": 1023,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -3606,7 +3606,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 1000,
+          "line": 1016,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -4157,7 +4157,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 1011,
+          "line": 1027,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -5093,17 +5093,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1010,
+          "line": 1026,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1307,
+          "line": 1323,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1321,
+          "line": 1337,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -6033,7 +6033,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1018,
+          "line": 1034,
           "module": "crates/core/src/generation/tiles.rs"
         }
       ],
@@ -6065,17 +6065,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1013,
+          "line": 1029,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1307,
+          "line": 1323,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1322,
+          "line": 1338,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -6204,7 +6204,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 998,
+          "line": 1014,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -7162,17 +7162,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1005,
+          "line": 1021,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1308,
+          "line": 1324,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1326,
+          "line": 1342,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -7572,12 +7572,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1002,
+          "line": 1018,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1321,
+          "line": 1337,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -7945,12 +7945,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1307,
+          "line": 1323,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1320,
+          "line": 1336,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -8819,7 +8819,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1325,
+          "line": 1341,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -8961,7 +8961,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1318,
+          "line": 1334,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -9083,17 +9083,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1003,
+          "line": 1019,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1308,
+          "line": 1324,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1319,
+          "line": 1335,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -9825,12 +9825,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1309,
+          "line": 1325,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1316,
+          "line": 1332,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -10493,7 +10493,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1008,
+          "line": 1024,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -10662,17 +10662,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1004,
-          "module": "crates/core/src/generation/tiles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1308,
+          "line": 1020,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
           "line": 1324,
+          "module": "crates/core/src/generation/tiles.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 1340,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -11308,7 +11308,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1016,
+          "line": 1032,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -11569,7 +11569,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1321,
+          "line": 1337,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -11750,7 +11750,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1320,
+          "line": 1336,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -11870,7 +11870,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1319,
+          "line": 1335,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -12117,12 +12117,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1308,
+          "line": 1324,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1317,
+          "line": 1333,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -12274,7 +12274,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 996,
+          "line": 1012,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -12325,7 +12325,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 999,
+          "line": 1015,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -12565,7 +12565,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1015,
+          "line": 1031,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -12636,7 +12636,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 1009,
+          "line": 1025,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -12742,7 +12742,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 994,
+          "line": 1010,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -13273,7 +13273,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 997,
+          "line": 1013,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -13425,17 +13425,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1006,
+          "line": 1022,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1308,
+          "line": 1324,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1325,
+          "line": 1341,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -14067,7 +14067,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1014,
+          "line": 1030,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -14157,7 +14157,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1017,
+          "line": 1033,
           "module": "crates/core/src/generation/tiles.rs"
         },
         {

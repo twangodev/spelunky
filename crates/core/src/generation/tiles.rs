@@ -75,6 +75,14 @@ pub(super) fn stamp(world: &mut World, rng: &mut Rng, template: &str, options: S
     let name = world.name.to_ascii_lowercase();
     let yeti = name.contains("yeti");
     let market = name.contains("market");
+    let source_script = source.map(|stamp| {
+        let dialect = tile_dialect(world.area, yeti, market);
+        SourceTileScript {
+            stamp,
+            dialect,
+            statement_groups: source_statement_groups(dialect),
+        }
+    });
     for (index, symbol) in template.bytes().take(80).enumerate() {
         let tx = origin_x + index % 10;
         let ty = origin_y + index / 10;
@@ -83,7 +91,7 @@ pub(super) fn stamp(world: &mut World, rng: &mut Rng, template: &str, options: S
         }
         // Positions are source instance origins; render/collision applies each sprite's origin.
         let p = Vec2::new(tx as f64 * 16.0, ty as f64 * 16.0);
-        if let Some(source) = source {
+        if let Some(source) = source_script {
             stamp_source_tile(
                 world, rng, symbol, tx, ty, p, is_start, shop_type, yeti, market, source,
             );
@@ -343,6 +351,14 @@ enum TileDialect {
     Market,
     Yeti,
 }
+
+#[derive(Clone, Copy)]
+struct SourceTileScript {
+    stamp: SourceClassicStamp,
+    dialect: TileDialect,
+    statement_groups: &'static [&'static [u8]],
+}
+
 fn tile_dialect(area: Area, yeti: bool, market: bool) -> TileDialect {
     match area {
         Area::Mines => TileDialect::Mines,
@@ -407,10 +423,10 @@ fn stamp_source_tile(
     shop_type: &str,
     yeti: bool,
     market: bool,
-    source: SourceClassicStamp,
+    source: SourceTileScript,
 ) {
-    let dialect = tile_dialect(world.area, yeti, market);
-    for group in source_statement_groups(dialect) {
+    let dialect = source.dialect;
+    for group in source.statement_groups {
         for &candidate in *group {
             let random_pass = source_random_predicate(dialect, candidate)
                 .is_none_or(|width| rng.range(width) == 0);
@@ -432,7 +448,7 @@ fn stamp_source_tile(
                     yeti,
                     market,
                     occupied,
-                    Some(source),
+                    Some(source.stamp),
                 );
                 break;
             }
