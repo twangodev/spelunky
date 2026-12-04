@@ -14,6 +14,7 @@ mod trigger;
 const DEAD_ZONE: f32 = 0.25;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub enum UiButton {
     Up,
     Down,
@@ -22,6 +23,29 @@ pub enum UiButton {
     Confirm,
     Cancel,
     Pause,
+}
+
+impl UiButton {
+    const ALL: [Self; 7] = [
+        Self::Up,
+        Self::Down,
+        Self::Left,
+        Self::Right,
+        Self::Confirm,
+        Self::Cancel,
+        Self::Pause,
+    ];
+    const DIRECTION_MASK: u8 =
+        Self::Up.mask() | Self::Down.mask() | Self::Left.mask() | Self::Right.mask();
+
+    const fn mask(self) -> u8 {
+        1 << self as u8
+    }
+
+    fn press_allowed(self, directions: u8) -> bool {
+        let bit = self.mask();
+        bit & Self::DIRECTION_MASK == 0 || bit & directions != 0
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -64,13 +88,13 @@ pub(crate) const CLASSIC_KEY_ORDER: [&str; 12] = [
 impl Action {
     fn direction_press_allowed(self, allowed: u8) -> bool {
         let direction = match self {
-            Self::Up => 0,
-            Self::Down => 1,
-            Self::Left => 2,
-            Self::Right => 3,
+            Self::Up => UiButton::Up,
+            Self::Down => UiButton::Down,
+            Self::Left => UiButton::Left,
+            Self::Right => UiButton::Right,
             _ => return true,
         };
-        allowed & (1 << direction) != 0
+        direction.press_allowed(allowed)
     }
 }
 
@@ -399,7 +423,7 @@ impl Default for InputState {
             keyboard_source_edges: SourceScreenActionEdges::default(),
             controller_source_edges: SourceScreenActionEdges::default(),
             gamepad_ui: 0,
-            gamepad_direction_press_allowed: 0x0f,
+            gamepad_direction_press_allowed: UiButton::DIRECTION_MASK,
             blocked_gamepad_ui: 0,
             ui_edges: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -622,48 +646,43 @@ impl InputState {
             trigger_axes,
         } = sample.buttons;
         let mut actions = self.mapped_controller_actions(held, trigger_axes);
-        actions.set(Action::Left, left);
-        actions.set(Action::Right, right);
-        actions.set(Action::Up, up);
-        actions.set(Action::Down, down);
+        let mut ui = 0;
+        for (action, button, held) in [
+            (Action::Up, UiButton::Up, up),
+            (Action::Down, UiButton::Down, down),
+            (Action::Left, UiButton::Left, left),
+            (Action::Right, UiButton::Right, right),
+        ] {
+            if held {
+                actions.set(action, true);
+                ui |= button.mask();
+            }
+        }
         let attack_binding = self.controller_binding("attack");
-        // Classic menus call checkAttackPressed(), so the controller's
-        // confirmation edge follows the configured ACTION binding.
-        let confirm = Self::binding_pressed(attack_binding, held, trigger_axes);
+        // Classic menus use checkAttackPressed() for confirmation.
+        let confirm = actions.has(Action::Attack);
         // East is a conventional extra cancel affordance in this port. When
         // it is rebound as ACTION, keep the source confirmation meaning only.
         let cancel = held & ControllerButton::East.mask() != 0
             && attack_binding != controller::Binding::Button(ControllerButton::East);
-        let mut ui = 0;
-        for (index, pressed) in [
-            up,
-            down,
-            left,
-            right,
-            confirm,
-            cancel,
-            Self::binding_pressed(self.controller_binding("start"), held, trigger_axes),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (button, pressed) in [
+            (UiButton::Confirm, confirm),
+            (UiButton::Cancel, cancel),
+            (
+                UiButton::Pause,
+                Self::binding_pressed(self.controller_binding("start"), held, trigger_axes),
+            ),
+        ] {
             if pressed {
-                ui |= 1 << index;
+                ui |= button.mask();
             }
         }
-        let mut press_allowed = 0;
-        if up && !left && !right {
-            press_allowed |= 1 << 0;
-        }
-        if down && !left && !right {
-            press_allowed |= 1 << 1;
-        }
-        if left && !up && !down {
-            press_allowed |= 1 << 2;
-        }
-        if right && !up && !down {
-            press_allowed |= 1 << 3;
-        }
+        // Keep diagonal movement held without emitting fresh directional presses.
+        let press_allowed = if (left || right) && (up || down) {
+            0
+        } else {
+            ui & UiButton::DIRECTION_MASK
+        };
         (actions, ui, press_allowed)
     }
 
@@ -917,9 +936,11 @@ impl InputState {
     /// Discard events at a continuous room transition while keeping physically
     /// held controls and controller menu latches. No synthetic presses result.
     pub fn clear_edges(&mut self) {
-        self.frame.clear_edges();
-        self.keyboard_frame.clear_edges();
         self.source_gamepad_frame.clear_edges();
+        self.clear_gameplay_preserving_levels();
+    }
+
+    fn clear_edge_queues(&mut self) {
         self.keyboard_source_edges = SourceScreenActionEdges::default();
         self.controller_source_edges = SourceScreenActionEdges::default();
         self.ui_edges.clear();
@@ -951,11 +972,7 @@ impl InputState {
         // Preserve the last published controller levels, but don't replay an
         // edge that was waiting for a Player Step when focus was lost.
         self.source_gamepad_frame.clear_edges();
-        self.keyboard_source_edges = SourceScreenActionEdges::default();
-        self.controller_source_edges = SourceScreenActionEdges::default();
-        self.ui_edges.clear();
-        self.controller_edges.clear();
-        self.browser_direction_edges.clear();
+        self.clear_edge_queues();
         #[cfg(not(target_arch = "wasm32"))]
         {
             // Gilrs can retain events produced while the source game is frozen.
@@ -980,11 +997,7 @@ impl InputState {
         self.source_gamepad_held = Actions::default();
         self.source_gamepad_start_held = self.controller_ui_held(UiButton::Pause);
         self.source_gamepad_frame = InputFrame::default();
-        self.keyboard_source_edges = SourceScreenActionEdges::default();
-        self.controller_source_edges = SourceScreenActionEdges::default();
-        self.ui_edges.clear();
-        self.controller_edges.clear();
-        self.browser_direction_edges.clear();
+        self.clear_edge_queues();
     }
 
     /// Pause deactivates the Classic gameplay instances while the gamepad
@@ -993,11 +1006,7 @@ impl InputState {
     pub fn clear_gameplay_preserving_levels(&mut self) {
         self.frame.clear_edges();
         self.keyboard_frame.clear_edges();
-        self.keyboard_source_edges = SourceScreenActionEdges::default();
-        self.controller_source_edges = SourceScreenActionEdges::default();
-        self.ui_edges.clear();
-        self.controller_edges.clear();
-        self.browser_direction_edges.clear();
+        self.clear_edge_queues();
     }
 
     /// Controller navigation edges only; the host handles keyboard menu keys.
@@ -1006,16 +1015,7 @@ impl InputState {
     }
 
     pub(crate) fn controller_ui_held(&self, button: UiButton) -> bool {
-        let index = match button {
-            UiButton::Up => 0,
-            UiButton::Down => 1,
-            UiButton::Left => 2,
-            UiButton::Right => 3,
-            UiButton::Confirm => 4,
-            UiButton::Cancel => 5,
-            UiButton::Pause => 6,
-        };
-        self.gamepad_ui & (1 << index) != 0
+        self.gamepad_ui & button.mask() != 0
     }
 
     fn refresh(&mut self) {
@@ -1064,7 +1064,7 @@ impl InputState {
     }
 
     fn accept_gamepads(&mut self, actions: Actions, ui: u8) {
-        self.accept_gamepads_with_direction_edges(actions, ui, 0x0f);
+        self.accept_gamepads_with_direction_edges(actions, ui, UiButton::DIRECTION_MASK);
     }
 
     #[cfg(test)]
@@ -1089,22 +1089,9 @@ impl InputState {
     ) {
         self.blocked_gamepad_ui &= ui;
         let ui = ui & !self.blocked_gamepad_ui;
-        for (index, button) in [
-            UiButton::Up,
-            UiButton::Down,
-            UiButton::Left,
-            UiButton::Right,
-            UiButton::Confirm,
-            UiButton::Cancel,
-            UiButton::Pause,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if ui & (1 << index) != 0
-                && self.gamepad_ui & (1 << index) == 0
-                && (index >= 4 || press_allowed & (1 << index) != 0)
-            {
+        let pressed = ui & !self.gamepad_ui;
+        for button in UiButton::ALL {
+            if pressed & button.mask() != 0 && button.press_allowed(press_allowed) {
                 self.ui_edges.push(button);
             }
         }
@@ -1117,7 +1104,7 @@ impl InputState {
 
     #[cfg(test)]
     fn accept_controller_sample(&mut self, actions: Actions, ui: u8) {
-        self.accept_controller_sample_with_direction_edges(actions, ui, 0x0f);
+        self.accept_controller_sample_with_direction_edges(actions, ui, UiButton::DIRECTION_MASK);
     }
 
     fn accept_controller_sample_with_direction_edges(
@@ -1132,14 +1119,18 @@ impl InputState {
             if !self.controller_initialized {
                 self.pending_startup_controller_sample = Some((actions, ui, press_allowed));
             }
-            self.accept_gamepads_with_direction_edges(Actions::default(), 0, 0x0f);
+            self.accept_gamepads(Actions::default(), 0);
         }
     }
 
     fn accept_controller_poll(&mut self, sample: Option<ControllerSample>) {
         let Some(sample) = sample else {
             self.accept_controller_buttons(ControllerButtons::default());
-            self.accept_controller_sample_with_direction_edges(Actions::default(), 0, 0x0f);
+            self.accept_controller_sample_with_direction_edges(
+                Actions::default(),
+                0,
+                UiButton::DIRECTION_MASK,
+            );
             return;
         };
         let (actions, ui, press_allowed) = self.bind_controller(sample);
