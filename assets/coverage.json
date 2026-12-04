@@ -1297,7 +1297,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 431,
+          "line": 129,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -1314,7 +1314,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 1763,
+          "line": 1052,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -1331,7 +1331,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 1763,
+          "line": 1052,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -1368,7 +1368,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 260,
+          "line": 259,
           "module": "crates/core/src/world_events/particles.rs"
         },
         {
@@ -1411,12 +1411,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 26,
+          "line": 25,
           "module": "crates/core/src/world_events/particles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 45,
+          "line": 44,
           "module": "crates/core/src/world_events/particles.rs"
         },
         {
@@ -2024,12 +2024,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 27,
+          "line": 26,
           "module": "crates/core/src/world_events/particles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 45,
+          "line": 44,
           "module": "crates/core/src/world_events/particles.rs"
         },
         {
@@ -2130,7 +2130,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 45,
+          "line": 44,
           "module": "crates/core/src/world_events/particles.rs"
         },
         {
@@ -2370,7 +2370,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 431,
+          "line": 129,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -2387,7 +2387,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 431,
+          "line": 129,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -3989,7 +3989,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 431,
+          "line": 129,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -4082,7 +4082,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 431,
+          "line": 129,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -4489,7 +4489,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 261,
+          "line": 260,
           "module": "crates/core/src/world_events/particles.rs"
         },
         {
@@ -4674,7 +4674,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 45,
+          "line": 44,
           "module": "crates/core/src/world_events/particles.rs"
         },
         {
@@ -5901,7 +5901,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 1031,
+          "line": 712,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -5987,7 +5987,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 29,
+          "line": 28,
           "module": "crates/core/src/world_events/particles.rs"
         },
         {
@@ -6827,7 +6827,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 28,
+          "line": 27,
           "module": "crates/core/src/world_events/particles.rs"
         },
         {
@@ -7162,7 +7162,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 431,
+          "line": 129,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -7201,7 +7201,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 431,
+          "line": 129,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -7545,7 +7545,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 261,
+          "line": 260,
           "module": "crates/core/src/world_events/particles.rs"
         }
       ],
@@ -8531,7 +8531,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 431,
+          "line": 129,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -8573,7 +8573,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 431,
+          "line": 129,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -8995,7 +8995,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 431,
+          "line": 129,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -9012,7 +9012,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 431,
+          "line": 129,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -9505,7 +9505,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 40,
+          "line": 39,
           "module": "crates/core/src/world_events/particles.rs"
         },
         {
@@ -11149,7 +11149,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 431,
+          "line": 129,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -11166,7 +11166,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 431,
+          "line": 129,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -11582,7 +11582,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 44,
+          "line": 43,
           "module": "crates/core/src/world_events/particles.rs"
         },
         {
@@ -13198,7 +13198,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 431,
+          "line": 129,
           "module": "crates/app/src/scene.rs"
         }
       ],
