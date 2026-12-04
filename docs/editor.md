@@ -12,7 +12,8 @@ Press **F2** from the title and enter a level name. An existing name opens that 
 | Edit a sign or door target | **E** over the tile |
 | Undo or redo | **Ctrl+Z** / **Ctrl+Y** |
 | Test the current level | **F5** or **TEST** |
-| Import or export a `.lvl` | **Ctrl+I** / **Ctrl+E** |
+| Import a `.lvl` | Drop the file on Linux or press **Ctrl+I** in the browser |
+| Export a `.lvl` | **Ctrl+E** |
 | Save edits | **Ctrl+S** |
 
 On Linux, Save writes to `levels/` and Export creates a new file in the working directory. In the browser, Save updates the site's local catalog and Export downloads a file. Press **F3** from the title to open the custom level list.

@@ -26,12 +26,13 @@ Open <http://127.0.0.1:5173>. `bun run build` writes the static site to `web/dis
 
 ```sh
 cargo fmt --all -- --check
-cargo test --workspace --locked
-bun run test:tools
-bun run coverage:check
+cargo check --workspace --all-targets --locked
 cargo check -p spelunky --lib --target wasm32-unknown-unknown --locked
-bun run build
+bun run assets:verify
+bun run coverage:check
 ```
+
+Run `cargo test --workspace --locked` and `bun run test:tools` for the test suites. The production web build (`bun run build`) also runs the web tests.
 
 Regenerate source anchors with `bun tools/audit_coverage.ts` after moving gameplay handlers. [Classic source and assets](../references/README.md)
 

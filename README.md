@@ -27,4 +27,4 @@
 
 Original sprites and audio, a built-in level editor, and one Rust gameplay core for native and WebAssembly builds.
 
-<sub>Arrow keys to move · Z to jump · X to attack · B for bombs · R for ropes · Esc to pause · F2 from the title for the editor. Bindings are configurable.</sub>
+<sub>Arrow keys to move · Z to jump · X to attack · A for bombs · S for ropes · Esc to pause · F2 from the title for the editor. Bindings are configurable.</sub>
