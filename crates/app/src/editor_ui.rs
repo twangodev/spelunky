@@ -103,6 +103,14 @@ impl ToolbarButton {
     }
 }
 
+#[derive(Clone, Copy)]
+struct PointerSample {
+    x: f32,
+    y: f32,
+    left: bool,
+    right: bool,
+}
+
 #[derive(Clone)]
 pub struct EditorUi {
     state: EditorState,
@@ -117,7 +125,7 @@ pub struct EditorUi {
     pointer_left: bool,
     status: String,
     play_snapshot: Option<(Level, [String; 3])>,
-    pointer_sample: Option<(f32, f32, bool, bool)>,
+    pointer_sample: Option<PointerSample>,
 }
 
 impl Default for EditorUi {
@@ -485,24 +493,16 @@ impl EditorUi {
         self.state = state;
     }
 
-    /// Sampled source Step plus cleanup/Draw-order boundary. CPU interactions
-    /// call this directly; the host stages OS events and calls source_tick at 30 Hz.
     pub fn pointer(&mut self, x: f32, y: f32, left: bool, right: bool) -> EditorCommand {
-        self.pan_to_pointer_edge(x, y);
-        self.state.previews.step_effects(Vec2::new(
-            16.0 + f64::from(self.pan[0]) * 16.0,
-            16.0 + f64::from(self.pan[1]) * 16.0,
-        ));
-        let command = self.pointer_step(x, y, left, right);
-        self.state.previews.finish_source_frame();
-        command
+        self.step_with_pointer(Some(PointerSample { x, y, left, right }))
     }
     pub fn stage_pointer(&mut self, x: f32, y: f32, left: bool, right: bool) -> EditorCommand {
-        self.pointer_sample = Some((x, y, left, right));
+        let pointer = PointerSample { x, y, left, right };
+        self.pointer_sample = Some(pointer);
         // Modern palette/New chrome retains edge-driven interaction; map edits
         // belong exclusively to the source fixed Step, including stationary holds.
         if !map_contains(x, y) {
-            self.pointer_step(x, y, left, right)
+            self.pointer_step(pointer)
         } else {
             // Classic's button Mouse Leave events clear the pressed sprite
             // immediately, even though map editing is sampled only at the
@@ -522,22 +522,23 @@ impl EditorUi {
     }
 
     pub fn source_tick(&mut self) -> EditorCommand {
-        if let Some((x, y, _, _)) = self.pointer_sample {
-            self.pan_to_pointer_edge(x, y);
+        let command = self.step_with_pointer(self.pointer_sample);
+        if self.source_error() == Some(preview::PreviewSourceError::MissingGameClock) {
+            self.status = "SOURCE ERROR: oGame.time IS UNAVAILABLE".into();
+        }
+        command
+    }
+
+    fn step_with_pointer(&mut self, pointer: Option<PointerSample>) -> EditorCommand {
+        if let Some(pointer) = pointer {
+            self.pan_to_pointer_edge(pointer.x, pointer.y);
         }
         self.state.previews.step_effects(Vec2::new(
             16.0 + f64::from(self.pan[0]) * 16.0,
             16.0 + f64::from(self.pan[1]) * 16.0,
         ));
-        let command = self
-            .pointer_sample
-            .map_or(EditorCommand::None, |(x, y, left, right)| {
-                self.pointer_step(x, y, left, right)
-            });
+        let command = pointer.map_or(EditorCommand::None, |pointer| self.pointer_step(pointer));
         self.state.previews.finish_source_frame();
-        if self.source_error() == Some(preview::PreviewSourceError::MissingGameClock) {
-            self.status = "SOURCE ERROR: oGame.time IS UNAVAILABLE".into();
-        }
         command
     }
     fn pan_to_pointer_edge(&mut self, x: f32, y: f32) {
@@ -559,7 +560,10 @@ impl EditorUi {
             self.pan[1] = (self.pan[1] - CAMERA_STEP_TILES).max(0.0);
         }
     }
-    fn pointer_step(&mut self, x: f32, y: f32, left: bool, right: bool) -> EditorCommand {
+    fn pointer_step(
+        &mut self,
+        PointerSample { x, y, left, right }: PointerSample,
+    ) -> EditorCommand {
         let pressed = left && !self.pointer_left;
         let released = !left && self.pointer_left;
         self.pointer_left = left;
