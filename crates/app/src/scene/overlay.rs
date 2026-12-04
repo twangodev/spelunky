@@ -5,16 +5,41 @@ use spelunky_core::{
     opening::OpeningKind,
 };
 
-use crate::{
-    atlas::Atlas,
-    renderer::{DrawQuad, QuadBlend},
-    viewport::Viewport,
-};
+use crate::{atlas::Atlas, renderer::DrawQuad, viewport::Viewport};
 
 use super::{
     hud::{self, hub_value},
     primitives::{WHITE, YELLOW, centered_text_x, font, rect, text},
 };
+
+pub(super) struct Overlay<'a> {
+    quads: &'a mut Vec<DrawQuad>,
+    view: Viewport,
+}
+
+impl<'a> Overlay<'a> {
+    pub(super) fn new(quads: &'a mut Vec<DrawQuad>, view: Viewport) -> Self {
+        Self { quads, view }
+    }
+
+    fn authored(&mut self, draw: impl FnOnce(&mut Vec<DrawQuad>)) {
+        let start = self.quads.len();
+        draw(self.quads);
+        let [x, y] = self.view.ui_origin();
+        for quad in &mut self.quads[start..] {
+            quad.rect[0] += x;
+            quad.rect[1] += y;
+        }
+    }
+
+    fn fade(&mut self, opacity: f64) {
+        rect(
+            self.quads,
+            [0.0, 0.0, self.view.width, self.view.height],
+            [0.0, 0.0, 0.0, opacity.clamp(0.0, 1.0) as f32],
+        );
+    }
+}
 
 pub(super) fn draw(
     quads: &mut Vec<DrawQuad>,
@@ -25,12 +50,12 @@ pub(super) fn draw(
     atlas: &Atlas,
     view: Viewport,
 ) {
-    let panel_start = quads.len();
+    let mut overlay = Overlay::new(quads, view);
     if let Some(ending) = cinematic {
         let fade = interpolate_fade(ending.previous_fade_level, ending.fade_level, alpha);
         match ending.stage {
             EndingStage::Landing | EndingStage::Summary => ending_summary(
-                quads,
+                &mut overlay,
                 atlas,
                 ending.draw_status,
                 ending.money_count,
@@ -41,55 +66,50 @@ pub(super) fn draw(
                 fade,
             ),
             EndingStage::Credits => {
-                ending_credits(quads, atlas, ending.credits_page);
+                overlay.authored(|quads| ending_credits(quads, atlas, ending.credits_page));
                 if ending.fade_in || ending.fade_out {
-                    cinematic_fade(quads, fade);
+                    overlay.fade(fade);
                 }
             }
-            EndingStage::Transition => transition_text(quads, atlas, game, ending),
+            EndingStage::Transition => {
+                overlay.authored(|quads| transition_text(quads, atlas, game, ending));
+            }
             _ => {}
         }
     } else {
         let [ox, oy] = view.ui_origin();
         // World-attached source HUD text retains world coordinates after panel translation.
-        hud::hud_in_view(
-            quads,
-            game,
-            Vec2::new(camera.x + f64::from(ox), camera.y + f64::from(oy)),
-            atlas,
-            view,
-        );
+        let panel_camera = Vec2::new(camera.x + f64::from(ox), camera.y + f64::from(oy));
+        overlay.authored(|quads| hud::hud_in_view(quads, game, panel_camera, atlas, view));
         if let Some(ending) = game.ending.as_ref().filter(|ending| {
             ending.kind == EndingKind::TitleCredits
                 && ending.stage == EndingStage::Exit
                 && ending.fade_out
         }) {
-            cinematic_fade(
-                quads,
-                interpolate_fade(ending.previous_fade_level, ending.fade_level, alpha),
-            );
+            overlay.fade(interpolate_fade(
+                ending.previous_fade_level,
+                ending.fade_level,
+                alpha,
+            ));
         }
     }
     if let Some(opening) = &game.opening {
         match opening.kind {
             OpeningKind::Intro => intro_narrative(
-                quads,
+                &mut overlay,
                 atlas,
                 opening.draw_status,
                 interpolate_fade(opening.previous_fade_level, opening.fade_level, alpha),
                 &opening.lines,
             ),
-            OpeningKind::Title => {
-                title_opening_overlay(
-                    quads,
-                    atlas,
-                    opening.stage,
-                    interpolate_fade(opening.previous_darkness, opening.darkness, alpha),
-                );
-            }
+            OpeningKind::Title => title_opening_overlay(
+                &mut overlay,
+                atlas,
+                opening.stage,
+                interpolate_fade(opening.previous_darkness, opening.darkness, alpha),
+            ),
         }
     }
-    place_authored_panel(&mut quads[panel_start..], view);
 }
 
 /// Classic's two independent centered message lines. Their lifetime belongs
@@ -118,7 +138,7 @@ pub fn source_message(
 }
 
 pub(super) fn intro_narrative(
-    quads: &mut Vec<DrawQuad>,
+    overlay: &mut Overlay<'_>,
     atlas: &Atlas,
     draw_status: i8,
     fade_level: f64,
@@ -126,24 +146,26 @@ pub(super) fn intro_narrative(
 ) {
     // oIntro Draw places the story over the fade, so it remains legible while
     // the authored desert and travelling actor are still completely black.
-    cinematic_fade(quads, fade_level);
-    for (index, value) in lines.iter().enumerate() {
-        if draw_status > index as i8 {
-            text(
-                quads,
-                atlas,
-                value,
-                centered_text_x(value.chars().count()),
-                100.0 + index as f32 * 16.0,
-                1.0,
-                WHITE,
-            );
+    overlay.fade(fade_level);
+    overlay.authored(|quads| {
+        for (index, value) in lines.iter().enumerate() {
+            if draw_status > index as i8 {
+                text(
+                    quads,
+                    atlas,
+                    value,
+                    centered_text_x(value.chars().count()),
+                    100.0 + index as f32 * 16.0,
+                    1.0,
+                    WHITE,
+                );
+            }
         }
-    }
+    });
 }
 
 pub(super) fn title_opening_overlay(
-    quads: &mut Vec<DrawQuad>,
+    overlay: &mut Overlay<'_>,
     atlas: &Atlas,
     stage: u8,
     darkness: f64,
@@ -151,18 +173,20 @@ pub(super) fn title_opening_overlay(
     // oScreen Begin Step retains this alpha for the presentation credit too.
     let alpha = darkness.clamp(0.0, 1.0);
     if alpha > 0.0 {
-        cinematic_fade(quads, alpha);
+        overlay.fade(alpha);
     }
     if stage == 1 {
-        text(
-            quads,
-            atlas,
-            "DEREK YU PRESENTS",
-            88.0,
-            48.0,
-            1.0,
-            [1.0, 1.0, 1.0, alpha as f32],
-        );
+        overlay.authored(|quads| {
+            text(
+                quads,
+                atlas,
+                "DEREK YU PRESENTS",
+                88.0,
+                48.0,
+                1.0,
+                [1.0, 1.0, 1.0, alpha as f32],
+            );
+        });
     }
 }
 
@@ -261,26 +285,9 @@ pub(super) fn game_over_text(
     }
 }
 
-/// Center authored UI and expand the full-screen fades emitted by cinematic_fade.
-pub(super) fn place_authored_panel(quads: &mut [DrawQuad], view: Viewport) {
-    let [x, y] = view.ui_origin();
-    for quad in quads {
-        if quad.rect == [0.0, 0.0, 320.0, 240.0]
-            && quad.uv == [0.0; 4]
-            && quad.color[..3] == [0.0; 3]
-            && quad.blend == QuadBlend::Alpha
-        {
-            quad.rect = [0.0, 0.0, view.width, view.height];
-        } else {
-            quad.rect[0] += x;
-            quad.rect[1] += y;
-        }
-    }
-}
-
 /// Source oEnd3/oEndCustom Draw. Simulation owns every reveal and countup.
 pub(super) fn ending_summary(
-    quads: &mut Vec<DrawQuad>,
+    overlay: &mut Overlay<'_>,
     atlas: &Atlas,
     status: u8,
     money: u32,
@@ -290,69 +297,73 @@ pub(super) fn ending_summary(
     fade_out: bool,
     fade: f64,
 ) {
-    if status > 0 {
-        font(
-            quads,
-            atlas,
-            "YOU MADE IT!",
-            64.0,
-            32.0,
-            1.0,
-            YELLOW,
-            "sFont",
-        );
-    }
-    if status > 1 {
-        text(quads, atlas, "FINAL SCORE:", 64.0, 64.0, 1.0, YELLOW);
-    }
-    if status > 2 {
-        font(
-            quads,
-            atlas,
-            &format!("${money}"),
-            64.0,
-            72.0,
-            1.0,
-            WHITE,
-            "sFont",
-        );
-    }
-    if status > 4 {
-        let seconds = source_time_ms / 1000;
-        text(quads, atlas, "TIME: ", 64.0, 96.0, 1.0, YELLOW);
-        text(
-            quads,
-            atlas,
-            &format!("{}:{:02}", seconds / 60, seconds % 60),
-            120.0,
-            96.0,
-            1.0,
-            WHITE,
-        );
-    }
-    if status > 5 {
-        text(quads, atlas, "KILLS: ", 64.0, 104.0, 1.0, YELLOW);
-        text(quads, atlas, &kills.to_string(), 120.0, 104.0, 1.0, WHITE);
-    }
-    if status > 6 {
-        text(quads, atlas, "SAVES: ", 64.0, 112.0, 1.0, YELLOW);
-        text(quads, atlas, &saves.to_string(), 120.0, 112.0, 1.0, WHITE);
-    }
+    overlay.authored(|quads| {
+        if status > 0 {
+            font(
+                quads,
+                atlas,
+                "YOU MADE IT!",
+                64.0,
+                32.0,
+                1.0,
+                YELLOW,
+                "sFont",
+            );
+        }
+        if status > 1 {
+            text(quads, atlas, "FINAL SCORE:", 64.0, 64.0, 1.0, YELLOW);
+        }
+        if status > 2 {
+            font(
+                quads,
+                atlas,
+                &format!("${money}"),
+                64.0,
+                72.0,
+                1.0,
+                WHITE,
+                "sFont",
+            );
+        }
+        if status > 4 {
+            let seconds = source_time_ms / 1000;
+            text(quads, atlas, "TIME: ", 64.0, 96.0, 1.0, YELLOW);
+            text(
+                quads,
+                atlas,
+                &format!("{}:{:02}", seconds / 60, seconds % 60),
+                120.0,
+                96.0,
+                1.0,
+                WHITE,
+            );
+        }
+        if status > 5 {
+            text(quads, atlas, "KILLS: ", 64.0, 104.0, 1.0, YELLOW);
+            text(quads, atlas, &kills.to_string(), 120.0, 104.0, 1.0, WHITE);
+        }
+        if status > 6 {
+            text(quads, atlas, "SAVES: ", 64.0, 112.0, 1.0, YELLOW);
+            text(quads, atlas, &saves.to_string(), 120.0, 112.0, 1.0, WHITE);
+        }
+    });
     if fade_out {
-        cinematic_fade(quads, fade);
+        overlay.fade(fade);
     }
     // The hero inscription draws after the black fade in the original event.
     if status == 8 {
         let message = "YOU SHALL BE REMEMBERED AS A HERO.";
-        text(
-            quads,
-            atlas,
-            message,
-            centered_text_x(message.len()),
-            116.0,
-            1.0,
-            WHITE,
-        );
+        overlay.authored(|quads| {
+            text(
+                quads,
+                atlas,
+                message,
+                centered_text_x(message.len()),
+                116.0,
+                1.0,
+                WHITE,
+            );
+        });
     }
 }
 
@@ -360,14 +371,6 @@ pub(super) fn ending_summary(
 // snapshots; source alarms, stage changes and draw reveals stay authoritative.
 fn interpolate_fade(previous: f64, current: f64, alpha: f64) -> f64 {
     previous + (current - previous) * alpha
-}
-
-pub(super) fn cinematic_fade(quads: &mut Vec<DrawQuad>, fade: f64) {
-    rect(
-        quads,
-        [0.0, 0.0, 320.0, 240.0],
-        [0.0, 0.0, 0.0, fade.clamp(0.0, 1.0) as f32],
-    );
 }
 
 /// Both source credits controllers use identical text, coordinates and fonts.

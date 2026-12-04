@@ -467,7 +467,7 @@ pub fn game_scene_in_view_into(
     // tracked player from visibly drifting against a diagonally interpolated
     // viewport at high refresh rates.
     let canonical_camera = interpolated_move_to(game.previous_camera, game.camera, alpha);
-    let expanded = view.width != 320.0 || view.height != 240.0;
+    let expanded = !view.has_canonical_extent();
     let camera = view.camera(
         canonical_camera,
         game.world.width as f64 * 16.0,
@@ -1013,6 +1013,7 @@ fn background_in_view(
         |quads: &mut Vec<DrawQuad>, atlas: &Atlas, name: &str, frame, x, y, mirrored, color| {
             sprite_in_view(quads, atlas, name, frame, x, y, mirrored, color, view);
         };
+    let canonical = view.has_canonical_extent();
     let (name, tiled) = match game.world.name.as_str() {
         "rEnd" | "rEndCustom" | "rTransition1" | "rTransition1x" | "rTransition2"
         | "rTransition2x" | "rTransition3" | "rTransition3x" => ("bgCave", true),
@@ -1021,7 +1022,7 @@ fn background_in_view(
         "rIntro" | "rCredits1" => ("backgroundNight", true),
         // Preserve its authored center panel; repeat the existing background
         // beyond that panel only when the display reveals additional world.
-        "rEnd2" if view.width != 320.0 || view.height != 240.0 => ("sEnd2BG", true),
+        "rEnd2" if !canonical => ("sEnd2BG", true),
         "rEnd2" => return,
         _ => (
             match game.world.area {
@@ -1035,7 +1036,7 @@ fn background_in_view(
         return;
     };
     let [width, height] = frame.size;
-    if !tiled && view.width == 320.0 && view.height == 240.0 {
+    if !tiled && canonical {
         sprite(
             quads,
             atlas,

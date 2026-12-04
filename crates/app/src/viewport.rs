@@ -43,6 +43,10 @@ impl Viewport {
         [(self.width - 320.0) * 0.5, (self.height - 240.0) * 0.5]
     }
 
+    pub fn has_canonical_extent(self) -> bool {
+        self.width == 320.0 && self.height == 240.0
+    }
+
     /// Inverse of the centered authored UI's uniform physical projection.
     pub fn logical_pointer(self, x: f64, y: f64) -> [f32; 2] {
         if self.surface_width == 0 || self.surface_height == 0 || !x.is_finite() || !y.is_finite() {

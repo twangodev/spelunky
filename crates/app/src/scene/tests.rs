@@ -1,8 +1,8 @@
 use super::{
-    hud::{hub_hud, hud, hud_in_view},
+    hud::{hub_hud, hud},
     overlay::{
-        cinematic_fade, ending_credits, ending_summary, game_over_text, intro_narrative,
-        place_authored_panel, title_opening_overlay,
+        Overlay, ending_credits, ending_summary, game_over_text, intro_narrative,
+        title_opening_overlay,
     },
     *,
 };
@@ -240,8 +240,7 @@ fn source_hud_kapala_uses_literal_fill_frames_and_preserves_equipment_slots() {
             Viewport::from_surface(720, 960),
         ] {
             let mut quads = Vec::new();
-            hud_in_view(&mut quads, &game, Vec2::new(0.0, 0.0), &atlas, view);
-            place_authored_panel(&mut quads, view);
+            overlay::draw(&mut quads, &game, None, 1.0, Vec2::default(), &atlas, view);
             let kapala_frames: Vec<_> = (0..5)
                 .map(|frame| atlas.sprite("sKapalaIcon", f64::from(frame)).unwrap().uv)
                 .collect();
@@ -280,14 +279,7 @@ fn expanded_challenge_counters_stay_at_the_view_origin_while_countdown_stays_cen
         game.data.insert("points".into(), 27.0);
         let [ox, oy] = view.ui_origin();
         let mut quads = Vec::new();
-        hud_in_view(
-            &mut quads,
-            &game,
-            Vec2::new(f64::from(ox), f64::from(oy)),
-            &atlas,
-            view,
-        );
-        place_authored_panel(&mut quads, view);
+        overlay::draw(&mut quads, &game, None, 1.0, Vec2::default(), &atlas, view);
 
         let heart = atlas.sprite("sHeart", 0.0).unwrap();
         let heart = quads.iter().find(|quad| quad.uv == heart.uv).unwrap();
@@ -632,18 +624,8 @@ fn source_hud_compass_uses_message_art_raw_side_y_and_source_draw_order() {
                 // Fixtures above are expressed in Classic's source tile
                 // origin; the world model stores the door center.
                 game.world.exit = Vec2::new(exit.x + 8.0, exit.y + 8.0);
-                let [ox, oy] = view.ui_origin();
-                // hud_in_view receives expanded camera plus uiOrigin;
-                // fixture rendered camera is independently fixed at0,0.
                 let mut quads = Vec::new();
-                hud_in_view(
-                    &mut quads,
-                    &game,
-                    Vec2::new(f64::from(ox), f64::from(oy)),
-                    &atlas,
-                    view,
-                );
-                place_authored_panel(&mut quads, view);
+                overlay::draw(&mut quads, &game, None, 1.0, Vec2::default(), &atlas, view);
                 let actual: Vec<_> = quads
                     .iter()
                     .filter(|quad| all_arrows.contains(&quad.uv))
@@ -1400,8 +1382,13 @@ fn adaptive_darkness_fades_background_and_hud_cover_the_expanded_view() {
         assert_eq!(q.rect[0], 8.0 - heart.origin[0]);
         assert_eq!(q.rect[1], 8.0 - heart.origin[1]);
         let mut panel = Vec::new();
-        cinematic_fade(&mut panel, 0.5);
-        place_authored_panel(&mut panel, view);
+        intro_narrative(
+            &mut Overlay::new(&mut panel, view),
+            &atlas,
+            0,
+            0.5,
+            &Default::default(),
+        );
         assert_eq!(panel[0].rect, [0.0, 0.0, view.width, view.height]);
     }
     game.world.name = "rEnd3".into();
@@ -2133,7 +2120,8 @@ fn intro_story_reveals_source_lines_over_the_black_fade() {
         "AND THAT'S WHEN IT ALL STARTED.".into(),
     ];
     let mut quads = Vec::new();
-    intro_narrative(&mut quads, &atlas, 2, 1.0, &lines);
+    let view = Viewport::canonical();
+    intro_narrative(&mut Overlay::new(&mut quads, view), &atlas, 2, 1.0, &lines);
     assert_eq!(quads[0].rect, [0.0, 0.0, 320.0, 240.0]);
     assert_eq!(quads[0].color, [0.0, 0.0, 0.0, 1.0]);
     assert_eq!(quads[1].rect[1], 100.0);
@@ -2141,7 +2129,7 @@ fn intro_story_reveals_source_lines_over_the_black_fade() {
     assert!(!quads.iter().any(|quad| quad.rect[1] == 132.0));
     assert!(quads.iter().skip(1).all(|quad| quad.color == WHITE));
     quads.clear();
-    intro_narrative(&mut quads, &atlas, -1, 0.5, &lines);
+    intro_narrative(&mut Overlay::new(&mut quads, view), &atlas, -1, 0.5, &lines);
     assert_eq!(quads.len(), 1, "travelling actor stage hides narrative");
 }
 
@@ -2149,7 +2137,8 @@ fn intro_story_reveals_source_lines_over_the_black_fade() {
 fn title_presentation_credit_retains_source_overlay_alpha() {
     let atlas = Atlas::load().unwrap();
     let mut quads = Vec::new();
-    title_opening_overlay(&mut quads, &atlas, 1, 0.5);
+    let view = Viewport::canonical();
+    title_opening_overlay(&mut Overlay::new(&mut quads, view), &atlas, 1, 0.5);
     assert_eq!(quads[0].color, [0.0, 0.0, 0.0, 0.5]);
     assert_eq!(quads[1].rect, [88.0, 48.0, 8.0, 8.0]);
     assert!(
@@ -2159,7 +2148,7 @@ fn title_presentation_credit_retains_source_overlay_alpha() {
             .all(|quad| quad.color == [1.0, 1.0, 1.0, 0.5])
     );
     quads.clear();
-    title_opening_overlay(&mut quads, &atlas, 2, 0.0);
+    title_opening_overlay(&mut Overlay::new(&mut quads, view), &atlas, 2, 0.0);
     assert!(quads.is_empty());
 }
 
@@ -2597,11 +2586,14 @@ fn title_rope_exit_fade_covers_the_authored_title_scene() {
 #[test]
 fn source_ending_summary_reveals_original_fonts_coordinates_and_clock() {
     let atlas = Atlas::load().unwrap();
+    let view = Viewport::canonical();
     let mut hidden = Vec::new();
-    ending_summary(&mut hidden, &atlas, 0, 200000, 549000, 12, 3, false, 0.0);
+    let mut overlay = Overlay::new(&mut hidden, view);
+    ending_summary(&mut overlay, &atlas, 0, 200000, 549000, 12, 3, false, 0.0);
     assert!(hidden.is_empty());
     let mut quads = Vec::new();
-    ending_summary(&mut quads, &atlas, 7, 200000, 549000, 12, 3, false, 0.0);
+    let mut overlay = Overlay::new(&mut quads, view);
+    ending_summary(&mut overlay, &atlas, 7, 200000, 549000, 12, 3, false, 0.0);
     assert_eq!(quads[0].rect, [64.0, 32.0, 16.0, 16.0]);
     assert_eq!(quads[0].color, [1.0, 1.0, 0.0, 1.0]);
     let mut expected = Vec::new();
@@ -2620,18 +2612,26 @@ fn source_ending_summary_reveals_original_fonts_coordinates_and_clock() {
 #[test]
 fn source_hero_inscription_draws_after_the_full_black_fade() {
     let atlas = Atlas::load().unwrap();
-    let mut quads = Vec::new();
-    ending_summary(&mut quads, &atlas, 8, 200000, 549000, 12, 3, true, 1.0);
-    let fade = quads
-        .iter()
-        .position(|quad| quad.rect == [0.0, 0.0, 320.0, 240.0])
-        .unwrap();
-    assert_eq!(quads[fade].color, [0.0, 0.0, 0.0, 1.0]);
-    assert_eq!(quads[fade + 1].rect, [24.0, 116.0, 8.0, 8.0]);
-    assert_eq!(
-        quads.len() - fade - 1,
-        "YOU SHALL BE REMEMBERED AS A HERO.".len()
-    );
+    for view in [
+        Viewport::canonical(),
+        Viewport::from_surface(1920, 1080),
+        Viewport::from_surface(600, 1200),
+    ] {
+        let mut quads = Vec::new();
+        let mut overlay = Overlay::new(&mut quads, view);
+        ending_summary(&mut overlay, &atlas, 8, 200000, 549000, 12, 3, true, 1.0);
+        let fade = quads
+            .iter()
+            .position(|quad| quad.rect == [0.0, 0.0, view.width, view.height])
+            .unwrap();
+        let [x, y] = view.ui_origin();
+        assert_eq!(quads[fade].color, [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(quads[fade + 1].rect, [24.0 + x, 116.0 + y, 8.0, 8.0]);
+        assert_eq!(
+            quads.len() - fade - 1,
+            "YOU SHALL BE REMEMBERED AS A HERO.".len()
+        );
+    }
 }
 
 #[test]
