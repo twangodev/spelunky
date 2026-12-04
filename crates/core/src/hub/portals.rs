@@ -1,6 +1,6 @@
 //! Source start-door selection and Animation End transitions.
 
-use super::authored::ShortcutUnlocks;
+use super::{HubDestination, HubKind, authored::ShortcutUnlocks};
 use crate::{Game, PlayerState, RunState, collision_queries::player_door_contact};
 use serde::{Deserialize, Serialize};
 
@@ -157,57 +157,57 @@ pub fn complete_portal(game: &mut Game, portal: HubPortal) {
         return;
     }
     let destination = match portal {
-        HubPortal::Scores => "scores",
+        HubPortal::Scores => HubDestination::Hub(HubKind::Scores),
         HubPortal::End => unreachable!("xEND enters the campaign chamber in Animation End"),
-        HubPortal::Tutorial => "tutorial",
+        HubPortal::Tutorial => HubDestination::Tutorial,
         HubPortal::Start if game.flags.remove("first_time") => {
             game.flags.insert("onboarding_consumed".into());
-            "tutorial"
+            HubDestination::Tutorial
         }
-        HubPortal::Title => "title",
-        HubPortal::Shortcut5 => "shortcut5",
-        HubPortal::Shortcut9 => "shortcut9",
-        HubPortal::Shortcut13 => "shortcut13",
-        HubPortal::Sun => "sun",
-        HubPortal::Moon => "moon",
-        HubPortal::Stars => "stars",
-        _ => "campaign",
+        HubPortal::Title => HubDestination::Hub(HubKind::Title),
+        HubPortal::Shortcut5 => HubDestination::Campaign(5),
+        HubPortal::Shortcut9 => HubDestination::Campaign(9),
+        HubPortal::Shortcut13 => HubDestination::Campaign(13),
+        HubPortal::Sun => HubDestination::Hub(HubKind::Sun),
+        HubPortal::Moon => HubDestination::Hub(HubKind::Moon),
+        HubPortal::Stars => HubDestination::Hub(HubKind::Stars),
+        _ => HubDestination::Campaign(1),
     };
-    if destination == "tutorial" {
-        // Both xSTART's first-use branch and xTUTORIAL use these inventory
-        // values. Only the former consumes the firstTime sentinel.
-        game.world.level = 0;
-        game.player.bombs = 0.0;
-        game.player.ropes = 2.0;
-    }
-    if destination == "scores" {
-        let start = if game.flags.contains("hub_sun") {
-            1
-        } else if game.flags.contains("hub_moon") {
-            2
-        } else if game.flags.contains("hub_stars") {
-            3
-        } else {
-            0
-        };
-        game.flags.retain(|f| !f.starts_with("scores_start:"));
-        game.flags.insert(format!("scores_start:{start}"));
-    }
-    if destination == "title" {
-        if game.flags.contains("hub_scores") || game.flags.contains("tutorial") {
+    match destination {
+        HubDestination::Tutorial => {
+            // Both xSTART's first-use branch and xTUTORIAL use these inventory
+            // values. Only the former consumes the firstTime sentinel.
+            game.world.level = 0;
+            game.player.bombs = 0.0;
+            game.player.ropes = 2.0;
+        }
+        HubDestination::Hub(HubKind::Scores) => {
+            let start = if game.flags.contains("hub_sun") {
+                1
+            } else if game.flags.contains("hub_moon") {
+                2
+            } else if game.flags.contains("hub_stars") {
+                3
+            } else {
+                0
+            };
+            game.flags.retain(|f| !f.starts_with("scores_start:"));
+            game.flags.insert(format!("scores_start:{start}"));
+        }
+        HubDestination::Hub(HubKind::Title)
+            if game.flags.contains("hub_scores") || game.flags.contains("tutorial") =>
+        {
             let start = if game.flags.contains("tutorial") {
+                game.flags.insert("reset_run_on_title".into());
                 3
             } else {
                 1
             };
-            if game.flags.contains("tutorial") {
-                game.flags.insert("reset_run_on_title".into());
-            }
             game.flags.retain(|f| !f.starts_with("title_start:"));
             game.flags.insert(format!("title_start:{start}"));
         }
+        _ => {}
     }
-    game.flags.retain(|f| !f.starts_with("hub_destination:"));
-    game.flags.insert(format!("hub_destination:{destination}"));
+    destination.queue(game);
     game.state = RunState::Transition;
 }

@@ -36,7 +36,7 @@ pub enum HubKind {
 }
 
 impl HubKind {
-    pub fn key(self) -> &'static str {
+    pub const fn key(self) -> &'static str {
         match self {
             Self::Title => "title",
             Self::Scores => "scores",
@@ -74,6 +74,70 @@ impl HubKind {
 
     pub fn challenge(self) -> bool {
         matches!(self, Self::Sun | Self::Moon | Self::Stars)
+    }
+}
+
+/// A completed hub portal's destination, carried in the replay's flag set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HubDestination {
+    Hub(HubKind),
+    Tutorial,
+    Campaign(u32),
+}
+
+impl HubDestination {
+    const PREFIX: &str = "hub_destination:";
+    const ROUTES: [(Self, &'static str); 9] = [
+        (Self::Hub(HubKind::Title), HubKind::Title.key()),
+        (Self::Hub(HubKind::Scores), HubKind::Scores.key()),
+        (Self::Hub(HubKind::Sun), HubKind::Sun.key()),
+        (Self::Hub(HubKind::Moon), HubKind::Moon.key()),
+        (Self::Hub(HubKind::Stars), HubKind::Stars.key()),
+        (Self::Tutorial, "tutorial"),
+        (Self::Campaign(5), "shortcut5"),
+        (Self::Campaign(9), "shortcut9"),
+        (Self::Campaign(13), "shortcut13"),
+    ];
+
+    fn key(self) -> &'static str {
+        Self::ROUTES
+            .into_iter()
+            .find_map(|(destination, key)| (self == destination).then_some(key))
+            .unwrap_or("campaign")
+    }
+
+    fn from_key(key: &str) -> Self {
+        // Unknown replay payloads follow the same route as the campaign door.
+        Self::ROUTES
+            .into_iter()
+            .find_map(|(destination, route)| (key == route).then_some(destination))
+            .unwrap_or(Self::Campaign(1))
+    }
+
+    fn pending_key(game: &Game) -> Option<&str> {
+        // Follow the flag set's lexical order if a replay carries several destinations.
+        game.flags
+            .iter()
+            .find_map(|flag| flag.strip_prefix(Self::PREFIX))
+    }
+
+    pub fn is_pending(game: &Game) -> bool {
+        Self::pending_key(game).is_some()
+    }
+
+    pub fn take(game: &mut Game) -> Option<Self> {
+        let destination = Self::pending_key(game).map(Self::from_key)?;
+        Self::clear(game);
+        Some(destination)
+    }
+
+    fn clear(game: &mut Game) {
+        game.flags.retain(|flag| !flag.starts_with(Self::PREFIX));
+    }
+
+    fn queue(self, game: &mut Game) {
+        Self::clear(game);
+        game.flags.insert(format!("{}{}", Self::PREFIX, self.key()));
     }
 }
 

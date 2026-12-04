@@ -17,7 +17,9 @@ use crate::{
 };
 #[cfg(test)]
 use spelunky_core::{Area, InputFrame};
-use spelunky_core::{Game, GameEvent, RunState, SourceMusicCommand, SourceMusicState};
+use spelunky_core::{
+    Game, GameEvent, RunState, SourceMusicCommand, SourceMusicState, hub::HubDestination,
+};
 use std::sync::Arc;
 use winit::{
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
@@ -1684,29 +1686,11 @@ impl App {
         }
         let game = &mut self.game;
         consume_onboarding(game, &mut self.store.data);
-        if let Some(destination) = game
-            .flags
-            .iter()
-            .find_map(|flag| flag.strip_prefix("hub_destination:"))
-            .map(str::to_owned)
-        {
-            game.flags
-                .retain(|flag| !flag.starts_with("hub_destination:"));
-            match destination.as_str() {
-                "title" => self.open_hub(spelunky_core::hub::HubKind::Title),
-                "scores" => self.open_hub(spelunky_core::hub::HubKind::Scores),
-                "sun" => self.open_hub(spelunky_core::hub::HubKind::Sun),
-                "moon" => self.open_hub(spelunky_core::hub::HubKind::Moon),
-                "stars" => self.open_hub(spelunky_core::hub::HubKind::Stars),
-                "tutorial" => self.start_from_hub(true, 1),
-                "shortcut5" | "shortcut9" | "shortcut13" => {
-                    let level = destination
-                        .trim_start_matches("shortcut")
-                        .parse::<u32>()
-                        .unwrap_or(1);
-                    self.start_from_hub(false, level);
-                }
-                _ => self.start_from_hub(false, 1),
+        if let Some(destination) = HubDestination::take(game) {
+            match destination {
+                HubDestination::Hub(kind) => self.open_hub(kind),
+                HubDestination::Tutorial => self.start_from_hub(true, 1),
+                HubDestination::Campaign(level) => self.start_from_hub(false, level),
             }
             return;
         }
@@ -2001,13 +1985,7 @@ impl App {
                     break;
                 }
                 let state = self.game.state;
-                if state == RunState::Transition
-                    || self
-                        .game
-                        .flags
-                        .iter()
-                        .any(|flag| flag.starts_with("hub_destination:"))
-                {
+                if state == RunState::Transition || HubDestination::is_pending(&self.game) {
                     self.transition();
                     break;
                 }
