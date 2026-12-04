@@ -83,10 +83,10 @@ fn non_enemy_builtin_draw_uses_source_scale_without_directional_inference() {
     for facing in [-1, 1] {
         actor.facing = facing;
         actor.data.remove("image_xscale");
-        assert!(!entity_mirrored(actor, "sWhipLeft"), "default +1 scale");
+        assert!(!entity_mirrored(actor), "default +1 scale");
         actor.data.insert("image_xscale".into(), 1.0);
-        assert!(!entity_mirrored(actor, "sWhipLeft"));
+        assert!(!entity_mirrored(actor));
         actor.data.insert("image_xscale".into(), -1.0);
-        assert!(entity_mirrored(actor, "sWhipLeft"));
+        assert!(entity_mirrored(actor));
     }
 }

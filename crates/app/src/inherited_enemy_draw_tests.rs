@@ -198,19 +198,15 @@ fn default_ufo_keeps_inherited_left_during_ordinary_steps() {
 
 #[test]
 fn enemy_own_draw_overrides_and_non_enemy_scale_remain_distinct() {
-    for (object, name) in [
-        ("oJaws", "sJawsRight"),
-        ("oYetiKing", "sYetiKingRight"),
-        ("oTombLord", "sTombLordLeft"),
-    ] {
+    for object in ["oJaws", "oYetiKing", "oTombLord"] {
         let mut actor = Entity::new(1, object, Vec2::new(80.0, 80.0));
         actor.facing = 1;
         actor.data.insert("image_xscale".into(), -1.0);
-        assert!(!entity_mirrored(&actor, name));
+        assert!(!entity_mirrored(&actor));
     }
     let mut item = Entity::new(1, "oDamsel", Vec2::new(80.0, 80.0));
     item.data.insert("image_xscale".into(), -1.0);
-    assert!(entity_mirrored(&item, "sDamselLeft"));
+    assert!(entity_mirrored(&item));
     assert_eq!(entity_draw_x("oDamsel", 80.0, true), 80.0);
 }
 

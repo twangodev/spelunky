@@ -8,6 +8,16 @@ use crate::{
     viewport::Viewport,
 };
 
+mod layers;
+mod lighting;
+
+use layers::{InstanceDrawOrder, SceneLayers};
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) use lighting::lighting_diagnostics;
+#[cfg(test)]
+use lighting::{darkness, illumination, red_lamp_distances, scene_lights};
+use lighting::{darkness_enabled, darkness_in_view, source_mask_rgb};
+
 const WHITE: [f32; 4] = [1.0; 4];
 
 pub fn rect(quads: &mut Vec<DrawQuad>, rect: [f32; 4], color: [f32; 4]) {
@@ -490,30 +500,21 @@ fn entity_draw_x(object: &str, x: f32, mirrored: bool) -> f32 {
     }
 }
 
-fn entity_mirrored(entity: &Entity, _name: &str) -> bool {
-    // These objects override oEnemy's Draw event and use their already
-    // directional sprite without the inherited horizontal flip.
-    if matches!(entity.object.as_str(), "oJaws" | "oYetiKing" | "oTombLord") {
-        false
-    } else if entity.object == "oPDummy6" {
-        // Its own Draw event unconditionally assigns image_xscale = -1.
-        true
-    } else if matches!(entity.object.as_str(), "oPDummy" | "oPDummy2" | "oPDummy3") {
-        // These Draw events assign the scale from facing on every draw.
-        entity.facing > 0
-    } else if catalog::is_a(&entity.object, "oEnemy") {
-        spelunky_core::enemies::source_facing(entity) > 0
-    } else if entity.data.contains_key("image_xscale") {
-        entity.value("image_xscale") < 0.0
-    } else if matches!(entity.object.as_str(), "oWhip" | "oWhipPre") {
-        // oDrawnSprite has no Draw override. These directional sprites keep
-        // the engine's default +1 scale, independent of port-facing metadata.
-        false
-    } else {
-        // Objects without a custom Draw override use the engine's default
-        // +1 image_xscale. Directional sprite names and port AI facing do
-        // not assign that source property (notably left muzzle flashes).
-        false
+fn entity_mirrored(entity: &Entity) -> bool {
+    match entity.object.as_str() {
+        // These bosses draw directional sprites without the inherited flip.
+        "oJaws" | "oYetiKing" | "oTombLord" => false,
+        "oPDummy6" => true,
+        "oPDummy" | "oPDummy2" | "oPDummy3" => entity.facing > 0,
+        object if catalog::is_a(object, "oEnemy") => {
+            spelunky_core::enemies::source_facing(entity) > 0
+        }
+        // Ordinary instances retain their image_xscale. Their direction or
+        // chosen sprite (for example, a left muzzle flash) doesn't set it.
+        _ => entity
+            .data
+            .get("image_xscale")
+            .is_some_and(|scale| *scale < 0.0),
     }
 }
 
@@ -722,23 +723,32 @@ pub fn game_scene(game: &Game, alpha: f64, pixel_snap: bool, atlas: &Atlas) -> V
     game_scene_in_view(game, alpha, pixel_snap, atlas, Viewport::canonical())
 }
 
-/// Draws the requested logical view; the host supplies the same extent to
-/// gameplay activation at each fixed tick. Scratch storage belongs to the host,
-/// not the simulation. Ranges index a
-/// flat sprite arena, preserving each actor's internal Draw order after sorting.
+#[derive(Clone, Copy)]
+enum EntityLocation {
+    World(usize),
+    Hidden(usize),
+}
+
+impl EntityLocation {
+    fn entity(self, game: &Game) -> &Entity {
+        match self {
+            Self::World(index) => &game.world.entities[index],
+            Self::Hidden(index) => &game.dispatcher.hidden_entities()[index],
+        }
+    }
+}
+
+/// Host-owned output and scratch buffers reused between frames.
 #[derive(Default)]
 pub struct SceneBuffers {
     pub quads: Vec<DrawQuad>,
-    sprites: Vec<DrawQuad>,
-    layers: Vec<(f64, u8, u64, std::ops::Range<usize>)>,
-    source_entity_order: HashMap<u64, u64>,
-    source_terrain_order: HashMap<usize, u64>,
-    current_entity_index: HashMap<u64, (bool, usize)>,
-    source_player_order: Option<u64>,
+    layers: SceneLayers,
+    draw_order: InstanceDrawOrder,
+    current_entities: HashMap<u64, EntityLocation>,
     visible_ids: HashSet<u64>,
     hidden_ids: HashSet<u64>,
     hidden_indices: Vec<usize>,
-    terrain_sprites: HashMap<(usize, usize), (bool, usize)>,
+    terrain_sprite_metadata: HashMap<(usize, usize), EntityLocation>,
 }
 
 #[cfg(test)]
@@ -764,96 +774,54 @@ pub fn game_scene_in_view_into(
 ) {
     let SceneBuffers {
         quads,
-        sprites,
         layers,
-        source_entity_order,
-        source_terrain_order,
-        current_entity_index,
-        source_player_order,
+        draw_order,
+        current_entities,
         visible_ids,
         hidden_ids,
         hidden_indices,
-        terrain_sprites,
+        terrain_sprite_metadata,
     } = buffers;
     quads.clear();
-    sprites.clear();
     layers.clear();
-    source_entity_order.clear();
-    source_terrain_order.clear();
-    current_entity_index.clear();
-    *source_player_order = None;
+    current_entities.clear();
     visible_ids.clear();
     hidden_ids.clear();
     hidden_indices.clear();
-    terrain_sprites.clear();
+    terrain_sprite_metadata.clear();
     let current_game = game;
     let game = current_game.presentation();
     let has_previous_arrow_draw =
         game.level_tick == game.render_history.arrow_level_tick.saturating_add(1);
     for (index, entity) in current_game.world.entities.iter().enumerate() {
         if entity.alive {
-            current_entity_index.insert(entity.id, (false, index));
+            current_entities.insert(entity.id, EntityLocation::World(index));
         }
     }
     for (index, entity) in current_game.dispatcher.hidden_entities().iter().enumerate() {
         if entity.alive {
-            current_entity_index.insert(entity.id, (true, index));
+            current_entities.insert(entity.id, EntityLocation::Hidden(index));
         }
     }
-    // Classic draws the global active list after sorting it by depth. The
-    // stable sort keeps the list's instance order for depth ties, including
-    // instances appended by region reactivation. Reuse that per-frame rank as
-    // the renderer's tie key so scene collection order and birth IDs cannot
-    // reverse overlapping instances.
-    let mut source_rank = 0_u64;
-    for instance in game
-        .dispatcher
-        .active_order
-        .iter()
-        .chain(&game.dispatcher.inactive_order)
-    {
-        match instance {
-            spelunky_core::dispatcher::Instance::Player => {
-                *source_player_order = Some(source_rank);
-            }
-            spelunky_core::dispatcher::Instance::Entity(id) => {
-                source_entity_order.entry(*id).or_insert(source_rank);
-            }
-            spelunky_core::dispatcher::Instance::Terrain(index) => {
-                source_terrain_order.entry(*index).or_insert(source_rank);
-            }
-        }
-        source_rank = source_rank.saturating_add(1);
-    }
-    let fallback_source_rank = source_rank.saturating_add(1);
-    let alpha = if game.flags.contains("render_discontinuity") {
-        1.0
-    } else if alpha.is_finite() {
+    draw_order.read_dispatcher(game);
+    let discontinuity = game.flags.contains("render_discontinuity");
+    let alpha = if !discontinuity && alpha.is_finite() {
         alpha.clamp(0.0, 1.0)
     } else {
         1.0
     };
-    let animation_alpha = if game.flags.contains("render_discontinuity") {
-        0.0
-    } else {
-        alpha
-    };
+    let animation_alpha = if discontinuity { 0.0 } else { alpha };
     // Keep camera follow phase-aligned with actors between fixed ticks. The
     // source moves actors on X and then Y; using the same path prevents a
     // tracked player from visibly drifting against a diagonally interpolated
     // viewport at high refresh rates.
     let canonical_camera = interpolated_move_to(game.previous_camera, game.camera, alpha);
     let expanded = view.width != 320.0 || view.height != 240.0;
-    // Canonical helper preserves authored room framing, including small rooms.
-    let camera = if expanded {
-        view.camera(
-            canonical_camera,
-            game.world.width as f64 * 16.0,
-            game.world.height as f64 * 16.0,
-        )
-    } else {
-        canonical_camera
-    };
+    let camera = view.camera(
+        canonical_camera,
+        game.world.width as f64 * 16.0,
+        game.world.height as f64 * 16.0,
+    );
     let sprite =
         |quads: &mut Vec<DrawQuad>, atlas: &Atlas, name: &str, frame, x, y, mirrored, color| {
             sprite_in_view(quads, atlas, name, frame, x, y, mirrored, color, view);
@@ -885,9 +853,7 @@ pub fn game_scene_in_view_into(
     let hidden_tiles = hidden_tile_storage
         .iter()
         .filter(|(index, _)| {
-            expanded
-                && *index < game.world.tiles.len()
-                && game.world.tiles[*index].object.is_empty()
+            *index < game.world.tiles.len() && game.world.tiles[*index].object.is_empty()
         })
         .map(|(index, tile)| (*index, tile));
     let tiles = game
@@ -904,18 +870,20 @@ pub fn game_scene_in_view_into(
         .as_ref()
         .filter(|ending| ending.stage != spelunky_core::ending::EndingStage::Exit);
     background_in_view(quads, game, camera, pixel_snap, atlas, view);
-    // Match the old collect's last-writer wins behavior: hidden first, then
-    // active physical metadata. Store locations, never stale borrowed sprites.
-    for (hidden, index, entity) in hidden_indices
+    // Active metadata takes precedence over borrowed inactive metadata.
+    for (location, entity) in hidden_indices
         .iter()
-        .map(|&i| (true, i, &game.dispatcher.hidden_entities()[i]))
+        .map(|&i| {
+            let location = EntityLocation::Hidden(i);
+            (location, location.entity(game))
+        })
         .chain(
             game.world
                 .entities
                 .iter()
                 .enumerate()
                 .filter(|(_, e)| e.engine_active)
-                .map(|(i, e)| (false, i, e)),
+                .map(|(i, e)| (EntityLocation::World(i), e)),
         )
     {
         if entity.alive
@@ -924,12 +892,12 @@ pub fn game_scene_in_view_into(
             && entity.pos.y >= 0.0
             && entity.text.contains_key("terrain_sprite")
         {
-            terrain_sprites.insert(
+            terrain_sprite_metadata.insert(
                 (
                     (entity.pos.x / 16.0).floor() as usize,
                     (entity.pos.y / 16.0).floor() as usize,
                 ),
-                (hidden, index),
+                location,
             );
         }
     }
@@ -939,14 +907,10 @@ pub fn game_scene_in_view_into(
         }
         let tile_x = index % game.world.width.max(1);
         let tile_y = index / game.world.width.max(1);
-        let override_sprite = terrain_sprites
+        let override_sprite = terrain_sprite_metadata
             .get(&(tile_x, tile_y))
-            .map(|&(hidden, index)| {
-                let entity = if hidden {
-                    &game.dispatcher.hidden_entities()[index]
-                } else {
-                    &game.world.entities[index]
-                };
+            .map(|location| {
+                let entity = location.entity(game);
                 (
                     entity.text["terrain_sprite"].as_str(),
                     entity.animation,
@@ -973,8 +937,8 @@ pub fn game_scene_in_view_into(
         if definition.is_some_and(|def| !def.visible) {
             continue;
         }
-        let layer_start = sprites.len();
-        let layer = &mut *sprites;
+        let layer_start = layers.sprites.len();
+        let layer = &mut layers.sprites;
         sprite(
             layer,
             atlas,
@@ -988,11 +952,7 @@ pub fn game_scene_in_view_into(
         let depth = override_sprite
             .and_then(|(_, _, depth)| depth)
             .unwrap_or_else(|| definition.map_or(100, |def| def.depth));
-        let order = source_terrain_order
-            .get(&index)
-            .copied()
-            .unwrap_or_else(|| fallback_source_rank.saturating_add(tile.creation_serial));
-        layers.push((f64::from(depth), 0, order, layer_start..layer.len()));
+        layers.finish_instance(layer_start, depth, draw_order.terrain(index, tile));
     }
     for metadata in entities
         .clone()
@@ -1043,18 +1003,10 @@ pub fn game_scene_in_view_into(
             )
         };
         let [x, y] = screen(position, position, camera, alpha, pixel_snap);
-        let layer_start = sprites.len();
-        let layer = &mut *sprites;
+        let layer_start = layers.sprites.len();
+        let layer = &mut layers.sprites;
         sprite(layer, atlas, name, 0.0, x, y, false, WHITE);
-        layers.push((
-            f64::from(depth),
-            0,
-            source_entity_order
-                .get(&metadata.id)
-                .copied()
-                .unwrap_or_else(|| fallback_source_rank.saturating_add(metadata.creation_serial)),
-            layer_start..layer.len(),
-        ));
+        layers.finish_instance(layer_start, depth, draw_order.entity(metadata));
     }
     for entity in entities.clone().filter(|entity| entity.alive) {
         if entity.data.get("visible") == Some(&0.0)
@@ -1074,8 +1026,8 @@ pub fn game_scene_in_view_into(
         let position =
             presented_entity_position(game, entity, alpha, hidden_ids.contains(&entity.id));
         let [x, y] = screen(position, position, camera, alpha, pixel_snap);
-        let layer_start = sprites.len();
-        let layer = &mut *sprites;
+        let layer_start = layers.sprites.len();
+        let layer = &mut layers.sprites;
         if entity.object == "oHintHand" && (game.player.pos.x - (entity.pos.x + 8.0)).abs() < 8.0 {
             // oHintHand Draw uses room coordinates, centered in the right
             // 320-pixel title view. Camera translation keeps the text attached
@@ -1138,21 +1090,11 @@ pub fn game_scene_in_view_into(
                     } else {
                         9005.0
                     }) as i32;
-                layers.push((
-                    f64::from(depth),
-                    0,
-                    source_entity_order
-                        .get(&entity.id)
-                        .copied()
-                        .unwrap_or_else(|| {
-                            fallback_source_rank.saturating_add(entity.creation_serial)
-                        }),
-                    layer_start..layer.len(),
-                ));
+                layers.finish_instance(layer_start, depth, draw_order.entity(entity));
             }
             continue;
         }
-        let mirror = entity_mirrored(entity, name);
+        let mirror = entity_mirrored(entity);
         let source_alpha = entity
             .data
             .get("image_alpha")
@@ -1171,17 +1113,9 @@ pub fn game_scene_in_view_into(
         } else {
             source_alpha as f32
         };
-        let current_sprite = current_entity_index
+        let current_sprite = current_entities
             .get(&entity.id)
-            .map(|&(hidden, index)| {
-                if hidden {
-                    current_game.dispatcher.hidden_entities()[index]
-                        .sprite
-                        .as_str()
-                } else {
-                    current_game.world.entities[index].sprite.as_str()
-                }
-            });
+            .map(|location| location.entity(current_game).sprite.as_str());
         let entity_animation =
             presentation_entity_animation(entity, current_sprite, animation_alpha);
         if matches!(entity.object.as_str(), "oPDummy" | "oPDummy2")
@@ -1285,15 +1219,7 @@ pub fn game_scene_in_view_into(
             view,
         );
         let depth = entity_draw_depth(game, entity, definition.map_or(60, |def| def.depth));
-        layers.push((
-            f64::from(depth),
-            0,
-            source_entity_order
-                .get(&entity.id)
-                .copied()
-                .unwrap_or_else(|| fallback_source_rank.saturating_add(entity.creation_serial)),
-            layer_start..layer.len(),
-        ));
+        layers.finish_instance(layer_start, depth, draw_order.entity(entity));
     }
     let player = &game.player;
     if cinematic.is_none()
@@ -1318,8 +1244,8 @@ pub fn game_scene_in_view_into(
                 .iter()
                 .any(|entity| entity.alive && entity.engine_active && entity.object == "oParachute")
         {
-            let canopy_start = sprites.len();
-            let canopy = &mut *sprites;
+            let canopy_start = layers.sprites.len();
+            let canopy = &mut layers.sprites;
             sprite(
                 canopy,
                 atlas,
@@ -1330,10 +1256,10 @@ pub fn game_scene_in_view_into(
                 false,
                 WHITE,
             );
-            layers.push((900.0, 0, u64::MAX - 2, canopy_start..canopy.len()));
+            layers.finish_instance(canopy_start, 900, u64::MAX - 2);
         }
-        let layer_start = sprites.len();
-        let layer = &mut *sprites;
+        let layer_start = layers.sprites.len();
+        let layer = &mut layers.sprites;
         if jetpack && !back_jetpack {
             sprite(
                 layer,
@@ -1410,37 +1336,14 @@ pub fn game_scene_in_view_into(
                 50.0
             }
         }) as i32;
-        layers.push((
-            f64::from(depth),
-            0,
-            // The source player is created before level terrain and actors.
-            // This fallback is used only before its dispatcher entry exists.
-            source_player_order.unwrap_or(0),
-            layer_start..layer.len(),
-        ));
+        layers.finish_instance(layer_start, depth, draw_order.player());
     }
     for (index, tile) in game.world.generated_graphic_tiles.iter().enumerate() {
         if let Some(quad) = generated_graphic_quad(&tile.graphic, atlas, camera, pixel_snap) {
-            // Graphics order is current record order, never a fabricated actor
-            // identity. Finite equal-depth actors are emitted before graphics.
-            let start = sprites.len();
-            sprites.push(quad);
-            layers.push((tile.graphic.depth, 2, index as u64, start..sprites.len()));
+            layers.push_generated_graphic(quad, tile.graphic.depth, index);
         }
     }
-    // Equal-depth player, terrain and entity layers follow Classic's stable
-    // global instance order. Generated graphics follow those instances at a
-    // depth tie. partial_cmp preserves finite equal signed zero; total_cmp
-    // would reorder it.
-    layers.sort_by(|a, b| {
-        b.0.partial_cmp(&a.0)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(a.1.cmp(&b.1))
-            .then(a.2.cmp(&b.2))
-    });
-    for (_, _, _, range) in layers.iter() {
-        quads.extend_from_slice(&sprites[range.clone()]);
-    }
+    layers.append_to(quads);
     let mut panel_start = quads.len();
     if let Some(ending) = cinematic {
         use spelunky_core::ending::EndingStage;
@@ -1944,225 +1847,6 @@ fn background_in_view(
     }
 }
 
-#[derive(Debug)]
-struct Light {
-    position: Vec2,
-    radius: f64,
-    tint: [f64; 3],
-}
-
-// Classic 1.1 does not set circle precision; GameMaker 8's default is a
-// 24-sided polygon. Keep the source draw-circle geometry instead of treating
-// its edge as an analytic circle.
-const SOURCE_CIRCLE_SEGMENTS: usize = 24;
-type SourceCircleVertices = [[f64; 2]; SOURCE_CIRCLE_SEGMENTS];
-
-fn source_circle_vertices(light: &Light) -> SourceCircleVertices {
-    std::array::from_fn(|index| {
-        let angle = std::f64::consts::TAU * index as f64 / SOURCE_CIRCLE_SEGMENTS as f64;
-        [
-            light.position.x + light.radius * angle.cos(),
-            light.position.y + light.radius * angle.sin(),
-        ]
-    })
-}
-
-fn source_circle_scanline_span(vertices: &SourceCircleVertices, y: f64) -> Option<(f64, f64)> {
-    let mut left = f64::INFINITY;
-    let mut right = f64::NEG_INFINITY;
-    let mut intersections = 0;
-    for index in 0..SOURCE_CIRCLE_SEGMENTS {
-        let first = vertices[index];
-        let second = vertices[(index + 1) % SOURCE_CIRCLE_SEGMENTS];
-        // Half-open vertical edges count a shared vertex once, matching the
-        // non-antialiased scan conversion used for the source polygon.
-        if (first[1] <= y && y < second[1]) || (second[1] <= y && y < first[1]) {
-            let fraction = (y - first[1]) / (second[1] - first[1]);
-            let x = first[0] + (second[0] - first[0]) * fraction;
-            left = left.min(x);
-            right = right.max(x);
-            intersections += 1;
-        }
-    }
-    (intersections >= 2).then_some((left, right))
-}
-
-fn darkness_enabled(game: &Game) -> bool {
-    game.world.dark
-        && game.player.state != PlayerState::Dead
-        && game.state != spelunky_core::RunState::Dead
-}
-
-fn scene_lights(game: &Game, alpha: f64) -> Vec<Light> {
-    scene_lights_in_view(game, alpha, None)
-}
-
-fn scene_lights_in_view(
-    game: &Game,
-    alpha: f64,
-    presentation_view: Option<(Vec2, Viewport)>,
-) -> Vec<Light> {
-    let game = game.presentation();
-    let presentation_view =
-        presentation_view.filter(|(_, view)| view.width != 320.0 || view.height != 240.0);
-    let player = interpolated_move_to(game.player.previous_pos, game.player.pos, alpha);
-    let darkness = game
-        .data
-        .get("darkness")
-        .copied()
-        .filter(|value| value.is_finite())
-        .unwrap_or(1.0);
-    // GM8 packs rounded components by addition before extracting RGB bytes.
-    // Negative explosion darkness therefore carries overflow into other
-    // channels instead of clamping to white.
-    let channel = 255.0 - 255.0 * darkness;
-    let mut tint = source_mask_rgb(channel, channel, 255.0);
-    // Source selects the nearest static red lamp, then the nearest carried-lamp
-    // class. The latter overrides the former; instance creation order does not.
-    for distance in red_lamp_distances(game).into_iter().flatten() {
-        if distance <= 96.0 {
-            tint = source_mask_rgb(255.0 - distance, 24.0 + distance, 24.0 + distance);
-        }
-    }
-    let mut lights = vec![Light {
-        position: player,
-        radius: 96.0 - 64.0 * darkness,
-        tint,
-    }];
-    for entity in game
-        .world
-        .entities
-        .iter()
-        .filter(|entity| entity.alive && entity.engine_active)
-    {
-        let Some((radius, dx, dy)) = source_light(&entity.object) else {
-            continue;
-        };
-        let radius = entity.data.get("light_radius").copied().unwrap_or(radius);
-        if !radius.is_finite() || radius <= 0.0 {
-            continue;
-        }
-        let mut position = entity_position(game, entity, alpha);
-        position.x += entity.data.get("light_offset_x").copied().unwrap_or(dx);
-        position.y += entity.data.get("light_offset_y").copied().unwrap_or(dy);
-        lights.push(Light {
-            position,
-            radius,
-            tint,
-        });
-    }
-    if let Some((camera, view)) = presentation_view {
-        let visible_ids: HashSet<_> = game.world.entities.iter().map(|entity| entity.id).collect();
-        for entity in game.dispatcher.hidden_entities().iter().filter(|entity| {
-            entity.alive && !entity.engine_active && !visible_ids.contains(&entity.id)
-        }) {
-            let Some((radius, dx, dy)) = source_light(&entity.object) else {
-                continue;
-            };
-            let radius = entity.data.get("light_radius").copied().unwrap_or(radius);
-            if !radius.is_finite() || radius <= 0.0 {
-                continue;
-            }
-            let position = Vec2::new(
-                entity.pos.x + entity.data.get("light_offset_x").copied().unwrap_or(dx),
-                entity.pos.y + entity.data.get("light_offset_y").copied().unwrap_or(dy),
-            );
-            if circle_intersects_view(position, radius, camera, view) {
-                lights.push(Light {
-                    position,
-                    radius,
-                    tint,
-                });
-            }
-        }
-        for (index, tile) in game
-            .dispatcher
-            .hidden_tiles()
-            .iter()
-            .filter(|(index, tile)| {
-                !tile.engine_active
-                    && *index < game.world.tiles.len()
-                    && game.world.tiles[*index].object.is_empty()
-            })
-        {
-            let Some((radius, dx, dy)) = source_light(&tile.object) else {
-                continue;
-            };
-            let position = Vec2::new(
-                (*index % game.world.width.max(1)) as f64 * 16.0 + dx,
-                (*index / game.world.width.max(1)) as f64 * 16.0 + dy,
-            );
-            if circle_intersects_view(position, radius, camera, view) {
-                lights.push(Light {
-                    position,
-                    radius,
-                    tint,
-                });
-            }
-        }
-    }
-    for (index, tile) in game.world.tiles.iter().enumerate() {
-        if !tile.engine_active {
-            continue;
-        }
-        let Some((radius, dx, dy)) = source_light(&tile.object) else {
-            continue;
-        };
-        let position = Vec2::new(
-            (index % game.world.width.max(1)) as f64 * 16.0 + dx,
-            (index / game.world.width.max(1)) as f64 * 16.0 + dy,
-        );
-        lights.push(Light {
-            position,
-            radius,
-            tint,
-        });
-    }
-    lights
-}
-
-fn circle_intersects_view(position: Vec2, radius: f64, camera: Vec2, view: Viewport) -> bool {
-    let closest_x = position.x.clamp(camera.x, camera.x + f64::from(view.width));
-    let closest_y = position
-        .y
-        .clamp(camera.y, camera.y + f64::from(view.height));
-    let dx = position.x - closest_x;
-    let dy = position.y - closest_y;
-    dx * dx + dy * dy <= radius * radius
-}
-
-fn red_lamp_distances(game: &Game) -> [Option<f64>; 2] {
-    spelunky_core::world_events::screen_red_lamp_distances(game.presentation())
-}
-
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) fn lighting_diagnostics(game: &Game, alpha: f64) -> serde_json::Value {
-    let game = game.presentation();
-    let lights = scene_lights(game, alpha);
-    serde_json::json!({
-        "active": darkness_enabled(game),
-        "final_tint_rgb": lights[0].tint.map(|channel| (channel * 255.0).round() as u8),
-        "final_tint": lights[0].tint,
-        "red_lamp_distances": red_lamp_distances(game),
-        "circles": lights.iter().map(|light| serde_json::json!({
-            "x": light.position.x, "y": light.position.y, "radius": light.radius,
-        })).collect::<Vec<_>>(),
-    })
-}
-
-fn source_mask_rgb(red: f64, green: f64, blue: f64) -> [f64; 3] {
-    // Canonical Spelunky.exe initializes x87 rounding to nearest-even.
-    // make_color_rgb at VA 0x55359c rounds to signed 64-bit integers, then
-    // adds r + 256*g + 65536*b without per-channel masks. draw_set_color's
-    // VA 0x49c813..0x49c833 extracts the three low bytes; alpha is separate.
-    // Source mask inputs are finite and small; special/out-of-i64 inputs are
-    // outside this narrowly reproduced runtime contract.
-    let packed = (red.round_ties_even() as i64)
-        .wrapping_add((green.round_ties_even() as i64).wrapping_mul(256))
-        .wrapping_add((blue.round_ties_even() as i64).wrapping_mul(65536));
-    [0, 8, 16].map(|shift| ((packed >> shift) & 255) as f64 / 255.0)
-}
-
 fn player_tint(red: f64) -> [f32; 4] {
     if red > 0.0 {
         let [r, g, b] = source_mask_rgb(200.0 + red, 0.0, 0.0);
@@ -2197,101 +1881,6 @@ fn interpolate_effect(previous: f64, current: f64, alpha: f64) -> f64 {
         0.0 => previous,
         1.0 => current,
         alpha => previous + (current - previous) * alpha,
-    }
-}
-
-fn source_light(object: &str) -> Option<(f64, f64, f64)> {
-    Some(match object {
-        "oFlare" | "oFlareCrate" | "oExplosion" => (96.0, 0.0, 0.0),
-        // oScreen's `with oLamp` includes its red-lamp child. The carried red
-        // lamp has oItem as parent and therefore supplies no separate circle.
-        "oLamp" | "oLampRed" => (96.0, 8.0, 8.0),
-        "oLampItem" => (96.0, 0.0, -4.0),
-        "oArrowTrapLeftLit" | "oArrowTrapRightLit" | "oTikiTorch" | "oFireFrog"
-        | "oSpearTrapLit" | "oSmashTrapLit" | "oLava" => (32.0, 8.0, 8.0),
-        "oScarab" => (16.0, 8.0, 8.0),
-        "oGhost" => (64.0, 16.0, 16.0),
-        _ => return None,
-    })
-}
-
-#[cfg(test)]
-fn illumination(lights: &[Light], point: Vec2) -> [f64; 3] {
-    lights
-        .iter()
-        .find(|light| light.position.distance(point) <= light.radius)
-        .map_or([0.0; 3], |light| light.tint)
-}
-
-#[cfg(test)]
-fn darkness(quads: &mut Vec<DrawQuad>, game: &Game, camera: Vec2, alpha: f64) {
-    darkness_in_view(quads, game, camera, alpha, Viewport::canonical());
-}
-
-fn darkness_in_view(
-    quads: &mut Vec<DrawQuad>,
-    game: &Game,
-    camera: Vec2,
-    alpha: f64,
-    view: Viewport,
-) {
-    let columns = view.width.ceil() as i32;
-    let rows = view.height.ceil() as i32;
-    let lights = scene_lights_in_view(game, alpha, Some((camera, view)));
-    let tint = lights[0].tint.map(|channel| channel as f32);
-    let mut intervals: Vec<(i32, i32)> = Vec::with_capacity(lights.len());
-    let circles: Vec<_> = lights.iter().map(source_circle_vertices).collect();
-    // oScreen builds one colored union of filled circles, then multiplies that
-    // mask into the scene. Intersections must not multiply the scene twice.
-    // Scanline runs retain logical-pixel edges without an offscreen framebuffer
-    // or an arbitrary GPU light-count limit. Pixel centers are tested against
-    // the default 24-sided GameMaker circle polygon.
-    for y in 0..rows {
-        intervals.clear();
-        let sample_y = camera.y + f64::from(y) + 0.5;
-        for vertices in &circles {
-            let Some((left, right)) = source_circle_scanline_span(vertices, sample_y) else {
-                continue;
-            };
-            let left = left - camera.x;
-            let right = right - camera.x;
-            let start = (left - 0.5).ceil().clamp(0.0, f64::from(columns)) as i32;
-            let end = (right - 0.5).ceil().clamp(0.0, f64::from(columns)) as i32;
-            if start < end {
-                intervals.push((start, end));
-            }
-        }
-        intervals.sort_unstable();
-        let mut cursor = 0;
-        let mut active: Option<(i32, i32)> = None;
-        for (start, end) in intervals
-            .iter()
-            .copied()
-            .chain(std::iter::once((columns + 1, columns + 1)))
-        {
-            if let Some((left, right)) = active {
-                if start <= right {
-                    active = Some((left, right.max(end)));
-                    continue;
-                }
-                mask_run(quads, cursor, left, y, [0.0; 3]);
-                mask_run(quads, left, right, y, tint);
-                cursor = right;
-            }
-            active = (start < columns).then_some((start, end));
-        }
-        mask_run(quads, cursor, columns, y, [0.0; 3]);
-    }
-}
-
-fn mask_run(quads: &mut Vec<DrawQuad>, left: i32, right: i32, y: i32, color: [f32; 3]) {
-    if right > left {
-        quads.push(DrawQuad {
-            rect: [left as f32, y as f32, (right - left) as f32, 1.0],
-            color: [color[0], color[1], color[2], 1.0],
-            blend: QuadBlend::Multiply,
-            ..DrawQuad::default()
-        });
     }
 }
 
@@ -4196,7 +3785,7 @@ mod tests {
             quads.iter().any(|quad| quad.uv == frame.uv),
             "expanded paused view should borrow the flare sprite"
         );
-        let lights = scene_lights_in_view(&game, 1.0, Some((camera, view)));
+        let lights = lighting::scene_lights_in_view(&game, 1.0, Some((camera, view)));
         assert!(
             lights
                 .iter()
@@ -5451,7 +5040,7 @@ mod tests {
         let mut actor = Entity::new(1, "oPDummy6", Vec2::new(144.0, 184.0));
         actor.facing = -1;
         actor.data.insert("image_xscale".into(), 1.0);
-        assert!(entity_mirrored(&actor, "sStandLeft"));
+        assert!(entity_mirrored(&actor));
     }
 
     #[test]
