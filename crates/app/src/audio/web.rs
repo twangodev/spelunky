@@ -1,7 +1,7 @@
 //! Browser playback scheduling, autoplay recovery, and context lifecycle.
 
 use super::{
-    assets::{asset, effect_assets, is_music_resource, needs_pcm_decode},
+    assets::{AssetKind, AudioAsset, asset, effect_assets},
     deferred::{
         EffectSchedule, QueuedEffect, defer_effect, effect_preload_ready, effect_schedule,
         pending_effect_offset, require_effect_preload_if_available, resumed_unlock_state,
@@ -44,7 +44,7 @@ fn finish_decode(cache: &mut DecodeCache, name: &'static str, buffer: Option<Aud
     }
 }
 struct Effect {
-    name: &'static str,
+    asset: &'static AudioAsset,
     voice: Voice,
     position: f32,
 }
@@ -121,8 +121,8 @@ impl Audio {
     }
     fn preload_effects(&self) {
         if self.context.is_some() {
-            for (name, _) in effect_assets() {
-                self.decode(name);
+            for asset in effect_assets() {
+                self.decode_effect(asset);
             }
         }
     }
@@ -207,24 +207,19 @@ impl Audio {
             self.start_requested_music();
         }
     }
-    fn decode(&self, name: &'static str) {
+    fn decode_effect(&self, asset: &AudioAsset) {
         if self.shutdown {
-            return;
-        }
-        if !needs_pcm_decode(name) {
             return;
         }
         let Some(context) = &self.context else {
             return;
         };
+        let name = asset.name;
         let mut cache = self.cache.borrow_mut();
         let Entry::Vacant(entry) = cache.entry(name) else {
             return;
         };
-        let Some((_, bytes)) = asset(name) else {
-            return;
-        };
-        let array = js_sys::Uint8Array::from(bytes);
+        let array = js_sys::Uint8Array::from(asset.bytes);
         let Ok(promise) = context.decode_audio_data(&array.buffer()) else {
             entry.insert(DecodeState::Failed);
             return;
@@ -238,47 +233,46 @@ impl Audio {
             finish_decode(&mut cache.borrow_mut(), name, result.ok());
         });
     }
-    fn music_object_url(&mut self, name: &'static str) -> Option<String> {
-        if let Some(url) = self.music_urls.get(name) {
+    fn music_object_url(&mut self, asset: &AudioAsset) -> Option<String> {
+        if let Some(url) = self.music_urls.get(asset.name) {
             return Some(url.clone());
         }
-        let (_, bytes) = asset(name)?;
         let parts = js_sys::Array::new();
-        let data = js_sys::Uint8Array::from(bytes);
+        let data = js_sys::Uint8Array::from(asset.bytes);
         parts.push(data.as_ref());
         let options = BlobPropertyBag::new();
         options.set_type("audio/ogg");
         let blob = Blob::new_with_u8_array_sequence_and_options(parts.as_ref(), &options).ok()?;
         let url = Url::create_object_url_with_blob(&blob).ok()?;
-        self.music_urls.insert(name, url.clone());
+        self.music_urls.insert(asset.name, url.clone());
         Some(url)
     }
     fn create_streamed_source(
         &mut self,
-        name: &'static str,
+        asset: &AudioAsset,
         looping: bool,
         rate: f32,
     ) -> Option<PlaybackSource> {
-        let url = self.music_object_url(name)?;
+        let url = self.music_object_url(asset)?;
         let context = self.context.as_ref()?;
         PlaybackSource::streamed(context, &url, looping, rate)
     }
     pub fn play(&mut self, name: &str, position: f32) {
-        if self.shutdown {
+        if self.shutdown || self.paused {
             return;
         }
-        if self.paused {
-            return;
+        if let Some(asset) = asset(name) {
+            self.play_asset(asset, position);
         }
-        let Some((name, _)) = asset(name) else {
-            return;
-        };
+    }
+    fn play_asset(&mut self, asset: &'static AudioAsset, position: f32) {
+        let name = asset.name;
         self.stop_named_track(name);
         self.stop_effect_voice(name);
         let position = pan(position);
         let requested_at_ms = browser_now_ms();
-        let buffer_ready = if needs_pcm_decode(name) {
-            self.decode(name);
+        let buffer_ready = if asset.kind == AssetKind::Effect {
+            self.decode_effect(asset);
             matches!(self.cache.borrow().get(name), Some(DecodeState::Ready(_)))
         } else {
             true
@@ -289,36 +283,35 @@ impl Audio {
             buffer_ready,
             self.queued.is_empty(),
         ) {
-            EffectSchedule::Immediate => self.start_effect(name, position, 0.0),
+            EffectSchedule::Immediate => self.start_effect(asset, position, 0.0),
             EffectSchedule::Deferred => {
-                defer_effect(&mut self.queued, name, position, requested_at_ms)
+                defer_effect(&mut self.queued, asset, position, requested_at_ms)
             }
         }
     }
     /// Gate on the audio clock and pending playback, so asynchronous decode
     /// cannot turn repeated per-tick requests into a burst of duplicates.
     pub fn play_if_idle(&mut self, name: &str, position: f32) {
-        if self.shutdown {
+        if self.shutdown || self.paused {
             return;
         }
-        let Some((name, _)) = asset(name) else {
+        let Some(asset) = asset(name) else {
             return;
         };
-        if self.resource_is_playing_or_queued(name) {
-            return;
+        if !self.resource_is_playing_or_queued(asset.name) {
+            self.play_asset(asset, position);
         }
-        self.play(name, position);
     }
     fn resource_is_playing_or_queued(&self, name: &str) -> bool {
         let now = self
             .context
             .as_ref()
             .map_or(0.0, AudioContext::current_time);
-        self.queued.iter().any(|queued| queued.name == name)
+        self.queued.iter().any(|queued| queued.asset.name == name)
             || self
                 .effects
                 .iter()
-                .any(|effect| effect.name == name && !effect.voice.source.is_finished(now))
+                .any(|effect| effect.asset.name == name && !effect.voice.source.is_finished(now))
             || self
                 .tracks
                 .iter()
@@ -327,25 +320,26 @@ impl Audio {
     /// Clearing queued playback prevents a pending decode from resurrecting
     /// the effect. Decode completion only populates the reusable buffer cache.
     pub fn stop_sound(&mut self, name: &str) {
-        let Some((name, _)) = asset(name) else {
+        let Some(asset) = asset(name) else {
             return;
         };
-        self.queued.retain(|queued| queued.name != name);
-        self.stop_effect_voice(name);
-        self.stop_named_track(name);
+        self.queued.retain(|queued| queued.asset.name != asset.name);
+        self.stop_effect_voice(asset.name);
+        self.stop_named_track(asset.name);
     }
     /// Source SS_SetSoundPan updates the single loaded voice for this handle.
     pub fn set_sound_pan(&mut self, name: &str, position: f32) {
-        if let Some((name, _)) = asset(name) {
+        if let Some(asset) = asset(name) {
+            let name = asset.name;
             let position = self.mix.set_position(name, position);
             let (panner_position, pan_gain) = web_panner_controls(position);
             for effect in &mut self.effects {
-                if effect.name == name {
+                if effect.asset.name == name {
                     effect.position = position;
                     effect.voice.set_pan(panner_position);
                     effect
                         .voice
-                        .set_gain(self.mix.resource_gain(name) * pan_gain);
+                        .set_gain(self.mix.resource_gain(asset) * pan_gain);
                 }
             }
             for track in &self.tracks {
@@ -363,7 +357,7 @@ impl Audio {
         }
         if include_literal_music {
             for effect in &self.effects {
-                if effect.name == name {
+                if effect.asset.name == name {
                     effect.voice.source.set_stream_rate(rate);
                 }
             }
@@ -373,13 +367,14 @@ impl Audio {
         if self.shutdown {
             return;
         }
-        let Some((name, _)) = asset(name) else {
-            return;
-        };
         if !if_idle {
             self.play(name, 0.0);
             return;
         }
+        let Some(asset) = asset(name) else {
+            return;
+        };
+        let name = asset.name;
         if self.resource_is_playing_or_queued(name)
             || (self
                 .requested_music
@@ -406,9 +401,9 @@ impl Audio {
             for track in &mut self.tracks {
                 track.target = 0.0;
             }
-        } else if let Some((name, _)) = asset(name) {
-            self.cancel_stale_waiting_tracks(Some(name));
-            self.requested_music = Some((name, looping, true));
+        } else if let Some(asset) = asset(name) {
+            self.cancel_stale_waiting_tracks(Some(asset.name));
+            self.requested_music = Some((asset.name, looping, true));
         }
     }
     /// Clearing the track request also stops retries after this boundary.
@@ -449,10 +444,10 @@ impl Audio {
             }
         }
         for effect in &self.effects {
-            if scope.includes_effect(effect.name) {
+            if scope.includes_effect(effect.asset) {
                 effect
                     .voice
-                    .set_gain(self.mix.web_effect_gain(effect.name, effect.position));
+                    .set_gain(self.mix.web_effect_gain(effect.asset, effect.position));
             }
         }
     }
@@ -489,15 +484,16 @@ impl Audio {
             }
         }
     }
-    fn start_effect(&mut self, name: &'static str, position: f32, offset_seconds: f64) {
+    fn start_effect(&mut self, asset: &'static AudioAsset, position: f32, offset_seconds: f64) {
         let Some(context) = self.context.clone() else {
             return;
         };
+        let name = asset.name;
         self.stop_named_track(name);
         self.stop_effect_voice(name);
-        let source = if is_music_resource(name) {
+        let source = if asset.kind == AssetKind::Music {
             let rate = self.mix.playback_rate(name);
-            self.create_streamed_source(name, false, rate)
+            self.create_streamed_source(asset, false, rate)
         } else {
             let now = context.current_time();
             match self.cache.borrow().get(name) {
@@ -516,21 +512,21 @@ impl Audio {
         let position = self.mix.position(name, position);
         let (panner_position, _) = web_panner_controls(position);
         let voice = Voice::new(source, gain, panner);
-        voice.set_gain(self.mix.web_effect_gain(name, position));
+        voice.set_gain(self.mix.web_effect_gain(asset, position));
         voice.set_pan(panner_position);
         if voice.connect(&context).is_err() || voice.source.start().is_err() {
             voice.disconnect();
             return;
         }
         self.effects.push(Effect {
-            name,
+            asset,
             voice,
             position,
         });
     }
     fn stop_effect_voice(&mut self, name: &'static str) {
         self.effects.retain(|effect| {
-            if effect.name == name {
+            if effect.asset.name == name {
                 effect.voice.mute_and_stop();
                 false
             } else {
@@ -571,8 +567,11 @@ impl Audio {
         let Some(context) = self.context.clone() else {
             return;
         };
+        let Some(asset) = asset(name) else {
+            return;
+        };
         let rate = self.mix.playback_rate(name);
-        let Some(source) = self.create_streamed_source(name, looping, rate) else {
+        let Some(source) = self.create_streamed_source(asset, looping, rate) else {
             return;
         };
         let Ok(gain_node) = context.create_gain() else {
@@ -629,25 +628,25 @@ impl Audio {
                 break;
             };
             let QueuedEffect {
-                name,
+                asset,
                 position,
                 requested_at_ms,
             } = queued;
-            if is_music_resource(name) {
-                self.start_effect(name, position, 0.0);
+            if asset.kind == AssetKind::Music {
+                self.start_effect(asset, position, 0.0);
                 continue;
             }
-            let duration = match self.cache.borrow().get(name) {
+            let duration = match self.cache.borrow().get(asset.name) {
                 Some(DecodeState::Ready(buffer)) => Some(buffer.duration()),
                 Some(DecodeState::Failed) => continue,
                 Some(DecodeState::Pending) | None => None,
             };
             if let Some(duration) = duration {
                 if let Some(offset) = pending_effect_offset(duration, requested_at_ms, now_ms) {
-                    self.start_effect(name, position, offset);
+                    self.start_effect(asset, position, offset);
                 }
             } else {
-                self.decode(name);
+                self.decode_effect(asset);
                 self.queued.push_back(queued);
             }
         }

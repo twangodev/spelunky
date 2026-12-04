@@ -20,7 +20,7 @@ mod policy_tests;
 #[cfg(test)]
 mod tests;
 
-use assets::{MUSIC_RESOURCES, asset, is_music_resource};
+use assets::{AssetKind, asset};
 use mix::{VolumeScope, playback_rate};
 
 impl Audio {
@@ -29,7 +29,7 @@ impl Audio {
     /// transitions that do not represent a source stopAllMusic call.
     pub fn stop_all_music(&mut self) {
         self.stop_music();
-        for name in MUSIC_RESOURCES {
+        for name in spelunky_core::music::RESOURCES {
             self.stop_sound(name);
         }
     }
@@ -46,12 +46,12 @@ impl Audio {
 
     /// Classic's live effects slider changes the named sound resource only.
     pub fn set_effect_volume(&mut self, name: &str, effects: f32) {
-        let Some((name, _)) = asset(name) else {
+        let Some(asset) = asset(name) else {
             return;
         };
-        if !is_music_resource(name) {
-            self.mix.set_effect_volume(name, effects);
-            self.refresh_playback_volumes(VolumeScope::NamedEffect(name));
+        if asset.kind == AssetKind::Effect {
+            self.mix.set_effect_volume(asset.name, effects);
+            self.refresh_playback_volumes(VolumeScope::NamedEffect(asset.name));
         }
     }
 
@@ -72,17 +72,17 @@ impl Audio {
     }
 
     fn set_resource_frequency(&mut self, name: &str, hz: u32, include_literal_music: bool) {
-        let Some((name, _)) = asset(name) else {
+        let Some(asset) = asset(name) else {
             return;
         };
         if hz == 0 {
             return;
         }
-        self.mix.set_frequency(name, hz);
+        self.mix.set_frequency(asset.name, hz);
         self.apply_music_rate(
-            name,
+            asset.name,
             playback_rate(hz),
-            include_literal_music && is_music_resource(name),
+            include_literal_music && asset.kind == AssetKind::Music,
         );
     }
 }

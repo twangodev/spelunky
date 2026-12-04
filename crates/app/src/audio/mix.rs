@@ -1,6 +1,6 @@
 //! Classic mixer settings and DirectSound gain and pan curves.
 
-use super::assets::is_music_resource;
+use super::assets::{AssetKind, AudioAsset};
 use std::collections::HashMap;
 
 const CROSSFADE_SECONDS: f64 = 0.35;
@@ -18,11 +18,11 @@ impl VolumeScope {
         !matches!(self, Self::NamedEffect(_))
     }
 
-    pub(super) fn includes_effect(self, name: &str) -> bool {
+    pub(super) fn includes_effect(self, asset: &AudioAsset) -> bool {
         match self {
             Self::AllVoices => true,
-            Self::MusicVoices => is_music_resource(name),
-            Self::NamedEffect(effect) => effect == name,
+            Self::MusicVoices => asset.kind == AssetKind::Music,
+            Self::NamedEffect(effect) => effect == asset.name,
         }
     }
 }
@@ -70,13 +70,13 @@ impl PlaybackMix {
         music_gain(self.music_volume, self.music_muted)
     }
 
-    pub(super) fn resource_gain(&self, name: &str) -> f32 {
+    pub(super) fn resource_gain(&self, asset: &AudioAsset) -> f32 {
         source_volume_gain(resource_volume_with_override(
-            name,
+            asset.kind,
             self.music_volume,
             self.effects_volume,
             self.music_muted,
-            self.effect_volume_overrides.get(name).copied(),
+            self.effect_volume_overrides.get(asset.name).copied(),
         ))
     }
 
@@ -85,9 +85,9 @@ impl PlaybackMix {
     }
 
     #[cfg(target_arch = "wasm32")]
-    pub(super) fn web_effect_gain(&self, name: &str, position: f32) -> f32 {
+    pub(super) fn web_effect_gain(&self, asset: &AudioAsset, position: f32) -> f32 {
         let (_, pan_gain) = web_panner_controls(position);
-        self.resource_gain(name) * pan_gain
+        self.resource_gain(asset) * pan_gain
     }
 
     pub(super) fn position(&self, name: &str, fallback: f32) -> f32 {
@@ -187,20 +187,19 @@ pub(super) fn music_gain(music: f32, music_muted: bool) -> f32 {
 }
 
 #[cfg(test)]
-pub(super) fn resource_volume(name: &str, music: f32, effects: f32, music_muted: bool) -> f32 {
-    resource_volume_with_override(name, music, effects, music_muted, None)
+pub(super) fn resource_volume(kind: AssetKind, music: f32, effects: f32, music_muted: bool) -> f32 {
+    resource_volume_with_override(kind, music, effects, music_muted, None)
 }
 
 pub(super) fn resource_volume_with_override(
-    name: &str,
+    kind: AssetKind,
     music: f32,
     effects: f32,
     music_muted: bool,
     effect_override: Option<f32>,
 ) -> f32 {
-    if is_music_resource(name) {
-        effective_music_volume(music, music_muted)
-    } else {
-        effect_override.unwrap_or(effects)
+    match kind {
+        AssetKind::Music => effective_music_volume(music, music_muted),
+        AssetKind::Effect => effect_override.unwrap_or(effects),
     }
 }

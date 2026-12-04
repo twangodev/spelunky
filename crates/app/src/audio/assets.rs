@@ -1,20 +1,35 @@
 //! Embedded Classic resources and their source aliases.
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum AssetKind {
+    Effect,
+    Music,
+}
+
+pub(super) struct AudioAsset {
+    pub(super) name: &'static str,
+    pub(super) bytes: &'static [u8],
+    pub(super) kind: AssetKind,
+}
+
 macro_rules! embed_audio {
+    (@kind wav) => { AssetKind::Effect };
+    (@kind ogg) => { AssetKind::Music };
     ($($stem:ident.$extension:ident),* $(,)?) => {
-        &[$((
-            stringify!($stem),
-            include_bytes!(concat!(
+        &[$(AudioAsset {
+            name: stringify!($stem),
+            bytes: include_bytes!(concat!(
                 "../../../../assets/audio/",
                 stringify!($stem),
                 ".",
                 stringify!($extension)
             )),
-        )),*]
+            kind: embed_audio!(@kind $extension),
+        }),*]
     };
 }
 
-pub(super) static ASSETS: &[(&str, &[u8])] = embed_audio![
+pub(super) static ASSETS: &[AudioAsset] = embed_audio![
     alert.wav,
     alien.wav,
     arrowtrap.wav,
@@ -84,7 +99,7 @@ pub(super) static ASSETS: &[(&str, &[u8])] = embed_audio![
     zombie.wav,
 ];
 
-pub(super) fn asset(name: &str) -> Option<(&'static str, &'static [u8])> {
+pub(super) fn asset(name: &str) -> Option<&'static AudioAsset> {
     let name = name.strip_prefix("global.").unwrap_or(name);
     let name = name
         .strip_prefix("snd")
@@ -96,26 +111,11 @@ pub(super) fn asset(name: &str) -> Option<(&'static str, &'static [u8])> {
         .unwrap_or(name);
     ASSETS
         .iter()
-        .copied()
-        .find(|(stem, _)| stem.eq_ignore_ascii_case(name))
+        .find(|asset| asset.name.eq_ignore_ascii_case(name))
 }
 
-pub(super) const MUSIC_RESOURCES: [&str; 8] = [
-    "title", "cave", "lush", "ice", "temple", "boss", "victory", "credits",
-];
-
-pub(super) fn is_music_resource(name: &str) -> bool {
-    MUSIC_RESOURCES.contains(&name)
-}
-
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(super) fn needs_pcm_decode(name: &str) -> bool {
-    !is_music_resource(name)
-}
-
-pub(super) fn effect_assets() -> impl Iterator<Item = (&'static str, &'static [u8])> {
+pub(super) fn effect_assets() -> impl Iterator<Item = &'static AudioAsset> {
     ASSETS
         .iter()
-        .copied()
-        .filter(|(name, _)| !is_music_resource(name))
+        .filter(|asset| asset.kind == AssetKind::Effect)
 }

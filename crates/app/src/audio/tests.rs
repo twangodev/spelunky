@@ -5,15 +5,13 @@ use super::{
 };
 #[test]
 fn classic_music_assets_skip_web_pcm_decoding() {
-    for name in MUSIC_RESOURCES {
-        assert!(
-            !needs_pcm_decode(name),
-            "{name} should use streamed playback"
-        );
-        assert!(asset(name).is_some_and(|(stem, bytes)| stem == name && !bytes.is_empty()));
+    for name in spelunky_core::music::RESOURCES {
+        let asset = asset(name).unwrap_or_else(|| panic!("missing {name}"));
+        assert!(asset.kind == AssetKind::Music, "{name} should stream");
+        assert!(!asset.bytes.is_empty());
     }
     assert!(
-        needs_pcm_decode("jump"),
+        asset("jump").unwrap().kind == AssetKind::Effect,
         "WAV effects still use decoded buffers"
     );
 }
@@ -22,8 +20,7 @@ fn classic_music_assets_skip_web_pcm_decoding() {
 fn original_sound_and_music_aliases_resolve_to_embedded_assets() {
     let source =
         include_str!("../../../../references/classic-1.1/Objects/oMusic.events/Create.xml");
-    let effects: std::collections::HashSet<_> = effect_assets().map(|(name, _)| name).collect();
-    assert!(MUSIC_RESOURCES.iter().all(|name| !effects.contains(name)));
+    let effects: std::collections::HashSet<_> = effect_assets().map(|asset| asset.name).collect();
     let mut count = 0;
     let mut source_effects = std::collections::HashSet::new();
     for line in source
@@ -38,21 +35,21 @@ fn original_sound_and_music_aliases_resolve_to_embedded_assets() {
             .split('/')
             .next_back()
             .unwrap();
-        let (stem, bytes) = asset(alias).unwrap_or_else(|| panic!("missing {alias}"));
-        assert_eq!(stem, filename.split('.').next().unwrap());
-        assert!(!bytes.is_empty());
+        let asset = asset(alias).unwrap_or_else(|| panic!("missing {alias}"));
+        assert_eq!(asset.name, filename.split('.').next().unwrap());
+        assert!(!asset.bytes.is_empty());
         if filename.ends_with(".ogg") {
             assert!(
                 line.trim_end().ends_with(", 1);"),
                 "{alias} must use Classic stream mode"
             );
             assert!(
-                !needs_pcm_decode(stem),
+                asset.kind == AssetKind::Music,
                 "{alias} must skip whole-file PCM decoding"
             );
         }
         if line.trim_end().ends_with(", 0);") {
-            source_effects.insert(stem);
+            source_effects.insert(asset.name);
         }
         count += 1;
     }
@@ -61,12 +58,14 @@ fn original_sound_and_music_aliases_resolve_to_embedded_assets() {
         "all Classic nonstreamed sounds must be in the startup preload set"
     );
     assert!(count >= 60);
+    assert!(asset("global.musJump.ogg").unwrap().kind == AssetKind::Effect);
+    assert!(asset("global.sndTitle.wav").unwrap().kind == AssetKind::Music);
     assert!(asset("unknown").is_none());
 }
 
 #[test]
 fn effect_preload_waits_for_every_effect_but_not_music() {
-    let effect_names: Vec<_> = effect_assets().map(|(name, _)| name).collect();
+    let effect_names: Vec<_> = effect_assets().map(|asset| asset.name).collect();
     assert!(!effect_names.is_empty());
 
     let terminal: std::collections::HashSet<_> = effect_names
@@ -82,7 +81,7 @@ fn effect_preload_waits_for_every_effect_but_not_music() {
 
 #[test]
 fn failed_decodes_are_terminal_and_unavailable_contexts_fail_open() {
-    let effect_names: Vec<_> = effect_assets().map(|(name, _)| name).collect();
+    let effect_names: Vec<_> = effect_assets().map(|asset| asset.name).collect();
     let failed = *effect_names.last().expect("embedded effects");
     let decoded: std::collections::HashSet<_> = effect_names
         .iter()
@@ -112,9 +111,9 @@ fn sanitizes_public_volume_and_pan_values() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn native_decoder_accepts_every_original_asset() {
-    for (name, bytes) in ASSETS {
-        let mut source = rodio::Decoder::try_from(std::io::Cursor::new(*bytes))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        assert!(source.next().is_some(), "empty {name}");
+    for asset in ASSETS {
+        let mut source = rodio::Decoder::try_from(std::io::Cursor::new(asset.bytes))
+            .unwrap_or_else(|error| panic!("{}: {error}", asset.name));
+        assert!(source.next().is_some(), "empty {}", asset.name);
     }
 }

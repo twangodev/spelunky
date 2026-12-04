@@ -1,9 +1,9 @@
 //! Browser playback gates shared with the platform-independent policy tests.
 
-use super::assets::effect_assets;
+use super::assets::{AudioAsset, effect_assets};
 
 pub(super) fn effect_assets_ready(mut is_terminal: impl FnMut(&'static str) -> bool) -> bool {
-    effect_assets().all(|(name, _)| is_terminal(name))
+    effect_assets().all(|asset| is_terminal(asset.name))
 }
 
 pub(super) fn effect_preload_ready(
@@ -37,24 +37,23 @@ pub(super) fn effect_schedule(
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct QueuedEffect {
-    pub(super) name: &'static str,
+    pub(super) asset: &'static AudioAsset,
     pub(super) position: f32,
     pub(super) requested_at_ms: f64,
 }
 
 pub(super) fn defer_effect(
     queue: &mut std::collections::VecDeque<QueuedEffect>,
-    name: &'static str,
+    asset: &'static AudioAsset,
     position: f32,
     requested_at_ms: f64,
 ) {
     // Classic's loaded handle owns one voice, so a retrigger replaces its
     // pending voice and resets that voice's start time.
-    queue.retain(|queued| queued.name != name);
+    queue.retain(|queued| queued.asset.name != asset.name);
     queue.push_back(QueuedEffect {
-        name,
+        asset,
         position,
         requested_at_ms,
     });

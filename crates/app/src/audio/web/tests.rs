@@ -56,7 +56,7 @@ fn queued_routes(audio: &Audio) -> Vec<(&'static str, f32)> {
     audio
         .queued
         .iter()
-        .map(|queued| (queued.name, queued.position))
+        .map(|queued| (queued.asset.name, queued.position))
         .collect()
 }
 
@@ -70,7 +70,12 @@ fn source_stop_all_cancels_pending_music_in_both_lanes_and_keeps_settings() {
     audio.source_music("musCave", true, true);
     assert_eq!(audio.requested_music, Some(("cave", true, false)));
     audio.stop_music();
-    assert!(audio.queued.iter().any(|queued| queued.name == "title"));
+    assert!(
+        audio
+            .queued
+            .iter()
+            .any(|queued| queued.asset.name == "title")
+    );
     audio.source_music("musCave", true, true);
     audio.stop_all_music();
     assert_eq!(queued_routes(&audio), vec![("flame", 0.0)]);
@@ -78,7 +83,7 @@ fn source_stop_all_cancels_pending_music_in_both_lanes_and_keeps_settings() {
     assert_eq!(audio.mix.music_frequencies["title"], 34_100);
     assert_eq!(
         resource_volume(
-            "title",
+            asset("title").unwrap().kind,
             audio.mix.music_volume,
             audio.mix.effects_volume,
             audio.mix.music_muted
@@ -87,7 +92,7 @@ fn source_stop_all_cancels_pending_music_in_both_lanes_and_keeps_settings() {
     );
     assert_eq!(
         resource_volume(
-            "flame",
+            asset("flame").unwrap().kind,
             audio.mix.music_volume,
             audio.mix.effects_volume,
             audio.mix.music_muted
@@ -100,14 +105,14 @@ fn source_stop_all_cancels_pending_music_in_both_lanes_and_keeps_settings() {
         audio
             .queued
             .back()
-            .map(|queued| (queued.name, queued.position)),
+            .map(|queued| (queued.asset.name, queued.position)),
         Some(("title", 0.0))
     );
     assert_eq!(audio.requested_music, None);
     audio.set_volumes(0.8, 0.2);
     assert_eq!(
         resource_volume(
-            "title",
+            asset("title").unwrap().kind,
             audio.mix.music_volume,
             audio.mix.effects_volume,
             audio.mix.music_muted
@@ -189,7 +194,7 @@ fn stop_removes_pending_alias_requests_without_cancelling_other_resources() {
         audio
             .queued
             .back()
-            .map(|queued| (queued.name, queued.position)),
+            .map(|queued| (queued.asset.name, queued.position)),
         Some(("bowpull", 0.5))
     );
 }
@@ -206,7 +211,7 @@ fn named_settings_survive_deferred_music_and_effect_requests() {
         audio
             .queued
             .front()
-            .map(|queued| (queued.name, queued.position)),
+            .map(|queued| (queued.asset.name, queued.position)),
         Some(("damsel", 1.0))
     );
     audio.set_music_frequency("global.musCave", 22_050);

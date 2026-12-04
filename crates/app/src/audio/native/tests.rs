@@ -1,8 +1,5 @@
 use super::*;
-use crate::audio::{
-    assets::MUSIC_RESOURCES,
-    mix::{music_gain, source_volume_gain},
-};
+use crate::audio::mix::{music_gain, source_volume_gain};
 
 #[test]
 fn native_effect_samples_are_predecoded_and_music_stays_streamed() {
@@ -36,7 +33,11 @@ fn infinite_effect(mixer: &rodio::mixer::Mixer, name: &'static str) -> Effect {
         rodio::buffer::SamplesBuffer::new(2, 44_100, vec![0.25; 1024]).repeat_infinite(),
         pan.clone(),
     ));
-    Effect { name, sink, pan }
+    Effect {
+        asset: asset(name).unwrap(),
+        sink,
+        pan,
+    }
 }
 
 fn finite_effect(mixer: &rodio::mixer::Mixer, name: &'static str) -> Effect {
@@ -46,7 +47,11 @@ fn finite_effect(mixer: &rodio::mixer::Mixer, name: &'static str) -> Effect {
         rodio::buffer::SamplesBuffer::new(2, 44_100, vec![0.25; 4096]),
         pan.clone(),
     ));
-    Effect { name, sink, pan }
+    Effect {
+        asset: asset(name).unwrap(),
+        sink,
+        pan,
+    }
 }
 
 #[test]
@@ -124,7 +129,7 @@ fn source_effect_slider_changes_only_jump_for_active_and_future_voices() {
     audio.play_with_mixer(&mixer, "sndFlame", 0.0, false);
     assert_eq!(audio.effects.len(), 2, "each resource has one active voice");
     for effect in &audio.effects {
-        if effect.name == "jump" {
+        if effect.asset.name == "jump" {
             assert_eq!(effect.sink.volume(), source_volume_gain(0.2));
         } else {
             assert_eq!(effect.sink.volume(), source_volume_gain(0.8));
@@ -197,7 +202,7 @@ fn literal_title_oneshot_uses_music_volume_frequency_and_resource_idle_gate() {
     audio.set_source_music_frequency("musTitle", 34_100);
     audio.source_music_with_mixer(&mixer, "global.musTitle", false, false);
     audio.play_with_mixer(&mixer, "sndFlame", 0.0, false);
-    assert_eq!(audio.effects[0].name, "title");
+    assert_eq!(audio.effects[0].asset.name, "title");
     assert_eq!(audio.effects[0].sink.volume(), source_volume_gain(0.2));
     assert!((audio.effects[0].sink.speed() - 34_100.0 / 44_100.0).abs() < 1e-6);
     assert_eq!(audio.effects[1].sink.volume(), source_volume_gain(0.8));
@@ -208,14 +213,18 @@ fn literal_title_oneshot_uses_music_volume_frequency_and_resource_idle_gate() {
     );
     audio.source_music_with_mixer(&mixer, "musTitle", false, false);
     assert_eq!(
-        audio.effects.iter().filter(|e| e.name == "title").count(),
+        audio
+            .effects
+            .iter()
+            .filter(|effect| effect.asset.name == "title")
+            .count(),
         1,
         "literal producer is not idle-gated"
     );
     audio.set_volumes(0.8, 0.2);
     audio.set_source_music_frequency("musTitle", 22_050);
     for effect in &audio.effects {
-        if effect.name == "title" {
+        if effect.asset.name == "title" {
             assert_eq!(effect.sink.volume(), source_volume_gain(0.8));
             assert_eq!(effect.sink.speed(), 0.5);
         } else {
@@ -224,7 +233,7 @@ fn literal_title_oneshot_uses_music_volume_frequency_and_resource_idle_gate() {
         }
     }
     // Real decoder EOF proves this literal route is a one-shot.
-    let (_, bytes) = asset("musTitle").unwrap();
+    let bytes = asset("musTitle").unwrap().bytes;
     let decoder = Decoder::try_from(Cursor::new(bytes)).unwrap();
     let frames = decoder.count();
     for _ in 0..frames.saturating_mul(8).saturating_add(16_384) {
@@ -234,7 +243,7 @@ fn literal_title_oneshot_uses_music_volume_frequency_and_resource_idle_gate() {
         audio
             .effects
             .iter()
-            .filter(|e| e.name == "title")
+            .filter(|effect| effect.asset.name == "title")
             .all(|e| e.sink.empty())
     );
     audio.source_music_with_mixer(&mixer, "musTitle", true, true);
@@ -299,7 +308,7 @@ fn source_stop_all_reaches_music_effect_resources_without_changing_f1_stop() {
     let (selected, mut selected_output) = rodio::mixer::mixer(2, 44_100);
     let (other, mut other_output) = rodio::mixer::mixer(2, 44_100);
     let mut audio = headless_audio();
-    for name in MUSIC_RESOURCES {
+    for name in spelunky_core::music::RESOURCES {
         audio.effects.push(infinite_effect(&selected, name));
     }
     audio.effects.push(infinite_effect(&other, "flame"));
@@ -313,7 +322,7 @@ fn source_stop_all_reaches_music_effect_resources_without_changing_f1_stop() {
     );
     audio.stop_all_music();
     assert_eq!(audio.effects.len(), 1);
-    assert_eq!(audio.effects[0].name, "flame");
+    assert_eq!(audio.effects[0].asset.name, "flame");
     assert_eq!(audio.mix.music_frequencies["title"], 34_100);
     assert_eq!(
         (audio.mix.music_volume, audio.mix.effects_volume),
@@ -352,7 +361,7 @@ fn named_stop_cancels_all_matching_effects_and_preserves_other_lanes() {
         audio.stop_sound("BOWPULL.wav");
         audio.stop_sound("unknown");
         assert_eq!(audio.effects.len(), 1);
-        assert_eq!(audio.effects[0].name, "flame");
+        assert_eq!(audio.effects[0].asset.name, "flame");
         assert_eq!(audio.tracks.len(), 1);
         assert_eq!(audio.current, Some("title"));
         assert_eq!(audio.paused, paused);
@@ -461,7 +470,7 @@ fn explicit_stop_ends_all_mixer_tracks_without_fading_or_stopping_effects() {
         let mut audio = Audio {
             stream: None, // No host audio device is required for this test.
             effects: vec![Effect {
-                name: "flame",
+                asset: asset("flame").unwrap(),
                 sink: effect,
                 pan: PanGains::new(0.0),
             }],
@@ -513,7 +522,7 @@ fn natural_victory_plays_once_while_loop_requests_continue_and_stop_can_rearm() 
     let ending = game.ending.as_ref().unwrap();
     assert_eq!(ending.music, "musVictory");
     assert!(!ending.music_looping);
-    let (_, bytes) = asset(&ending.music).unwrap();
+    let bytes = asset(&ending.music).unwrap().bytes;
     let decoded = Decoder::try_from(Cursor::new(bytes)).unwrap();
     let channels = usize::from(decoded.channels());
     let sample_rate = decoded.sample_rate() as usize;
@@ -618,6 +627,6 @@ fn idle_gate_uses_clip_completion_and_normal_replay_restarts_the_resource() {
     assert!(audio.effects.iter().all(|effect| effect.sink.empty()));
     audio.play_with_mixer(&mixer, "flame.wav", 0.0, true);
     assert_eq!(audio.effects.len(), 1);
-    assert_eq!(audio.effects[0].name, "flame");
+    assert_eq!(audio.effects[0].asset.name, "flame");
     assert!(output.by_ref().take(4096).any(|sample| sample.abs() > 1e-8));
 }

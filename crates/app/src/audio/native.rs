@@ -1,7 +1,7 @@
 //! Rodio playback and the native output-device lifecycle.
 
 use super::{
-    assets::{asset, effect_assets, is_music_resource},
+    assets::{AssetKind, AudioAsset, asset, effect_assets},
     mix::{PlaybackMix, VolumeScope, advance_fade, fade_step, pan},
 };
 use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink, Source};
@@ -18,7 +18,7 @@ struct Track {
     target: f32,
 }
 struct Effect {
-    name: &'static str,
+    asset: &'static AudioAsset,
     sink: Sink,
     pan: Arc<PanGains>,
 }
@@ -29,14 +29,14 @@ fn native_effect_sources() -> &'static HashMap<&'static str, NativeEffectSource>
         std::sync::OnceLock::new();
     SOURCES.get_or_init(|| {
         effect_assets()
-            .filter_map(|(name, bytes)| {
-                let source = Decoder::try_from(Cursor::new(bytes)).ok()?.buffered();
+            .filter_map(|asset| {
+                let source = Decoder::try_from(Cursor::new(asset.bytes)).ok()?.buffered();
                 // Decode the full effect once before the first play. Clones
                 // share Rodio's immutable sample spans and start at frame 0.
                 let cached = source.clone();
                 let mut decode = source;
                 while decode.next().is_some() {}
-                Some((name, cached))
+                Some((asset.name, cached))
             })
             .collect()
     })
@@ -115,11 +115,12 @@ impl Audio {
             return;
         }
         self.effects.retain(|effect| !effect.sink.empty());
-        let Some((name, bytes)) = asset(name) else {
+        let Some(asset) = asset(name) else {
             return;
         };
+        let name = asset.name;
         if only_if_idle
-            && (self.effects.iter().any(|effect| effect.name == name)
+            && (self.effects.iter().any(|effect| effect.asset.name == name)
                 || self
                     .tracks
                     .iter()
@@ -131,7 +132,7 @@ impl Audio {
             self.stop_effect_voices(name);
             self.stop_named_track(name);
         }
-        let is_music = is_music_resource(name);
+        let is_music = asset.kind == AssetKind::Music;
         let source = if is_music {
             None
         } else {
@@ -143,20 +144,20 @@ impl Audio {
         let position = self.mix.position(name, pan(position));
         let pan = PanGains::new(position);
         let sink = Sink::connect_new(mixer);
-        sink.set_volume(self.mix.resource_gain(name));
+        sink.set_volume(self.mix.resource_gain(asset));
         if is_music {
             sink.set_speed(self.mix.playback_rate(name));
         }
         if let Some(source) = source {
             sink.append(PanSource::new(source, pan.clone()));
-        } else if let Ok(source) = Decoder::try_from(Cursor::new(bytes)) {
+        } else if let Ok(source) = Decoder::try_from(Cursor::new(asset.bytes)) {
             sink.append(PanSource::new(source, pan.clone()));
         }
-        self.effects.push(Effect { name, sink, pan });
+        self.effects.push(Effect { asset, sink, pan });
     }
     fn stop_effect_voices(&mut self, name: &'static str) {
         self.effects.retain(|effect| {
-            if effect.name == name {
+            if effect.asset.name == name {
                 effect.sink.stop();
                 false
             } else {
@@ -179,18 +180,19 @@ impl Audio {
     }
     /// Stop the named loaded resource across both playback paths.
     pub fn stop_sound(&mut self, name: &str) {
-        let Some((name, _)) = asset(name) else {
+        let Some(asset) = asset(name) else {
             return;
         };
-        self.stop_effect_voices(name);
-        self.stop_named_track(name);
+        self.stop_effect_voices(asset.name);
+        self.stop_named_track(asset.name);
     }
     /// Source SS_SetSoundPan updates the single loaded voice for this handle.
     pub fn set_sound_pan(&mut self, name: &str, position: f32) {
-        if let Some((name, _)) = asset(name) {
+        if let Some(asset) = asset(name) {
+            let name = asset.name;
             let position = self.mix.set_position(name, position);
             for effect in &self.effects {
-                if effect.name == name {
+                if effect.asset.name == name {
                     effect.pan.set(position);
                 }
             }
@@ -209,7 +211,7 @@ impl Audio {
         }
         if include_literal_music {
             for effect in &self.effects {
-                if effect.name == name {
+                if effect.asset.name == name {
                     effect.sink.set_speed(rate);
                 }
             }
@@ -229,9 +231,10 @@ impl Audio {
         looping: bool,
         if_idle: bool,
     ) {
-        let Some((name, _)) = asset(name) else {
+        let Some(asset) = asset(name) else {
             return;
         };
+        let name = asset.name;
         if !if_idle {
             // Source literal playSound ignores its second argument.
             self.play_with_mixer(mixer, name, 0.0, false);
@@ -240,7 +243,7 @@ impl Audio {
         if self
             .effects
             .iter()
-            .any(|effect| effect.name == name && !effect.sink.empty())
+            .any(|effect| effect.asset.name == name && !effect.sink.empty())
             || self
                 .tracks
                 .iter()
@@ -277,9 +280,10 @@ impl Audio {
         looping: bool,
         fade_in: bool,
     ) {
-        let Some((name, bytes)) = asset(name) else {
+        let Some(asset) = asset(name) else {
             return;
         };
+        let name = asset.name;
         if self.current == Some(name) {
             return;
         }
@@ -288,8 +292,8 @@ impl Audio {
             // buffers that span as EOF; the decoder loop reads through it
             // and rewinds the seekable embedded clip after real EOF.
             let Ok(source) = Decoder::builder()
-                .with_data(Cursor::new(bytes))
-                .with_byte_len(bytes.len() as u64)
+                .with_data(Cursor::new(asset.bytes))
+                .with_byte_len(asset.bytes.len() as u64)
                 .with_seekable(true)
                 .build_looped()
             else {
@@ -297,7 +301,7 @@ impl Audio {
             };
             self.start_music_source_policy(mixer, name, source, fade_in);
         } else {
-            let Ok(source) = Decoder::try_from(Cursor::new(bytes)) else {
+            let Ok(source) = Decoder::try_from(Cursor::new(asset.bytes)) else {
                 return;
             };
             self.start_music_source_policy(mixer, name, source, fade_in);
@@ -360,8 +364,8 @@ impl Audio {
             }
         }
         for effect in &self.effects {
-            if scope.includes_effect(effect.name) {
-                effect.sink.set_volume(self.mix.resource_gain(effect.name));
+            if scope.includes_effect(effect.asset) {
+                effect.sink.set_volume(self.mix.resource_gain(effect.asset));
             }
         }
     }

@@ -1,25 +1,29 @@
-use super::{deferred::*, mix::*};
+use super::{
+    assets::{AssetKind, asset},
+    deferred::*,
+    mix::*,
+};
 
 #[test]
 fn music_mute_only_silences_music_resource_routes() {
-    assert_eq!(resource_volume("title", 0.4, 0.7, false), 0.4);
-    assert_eq!(resource_volume("flame", 0.4, 0.7, false), 0.7);
-    assert_eq!(resource_volume("title", 0.4, 0.7, true), 0.0);
-    assert_eq!(resource_volume("flame", 0.4, 0.7, true), 0.7);
+    assert_eq!(resource_volume(AssetKind::Music, 0.4, 0.7, false), 0.4);
+    assert_eq!(resource_volume(AssetKind::Effect, 0.4, 0.7, false), 0.7);
+    assert_eq!(resource_volume(AssetKind::Music, 0.4, 0.7, true), 0.0);
+    assert_eq!(resource_volume(AssetKind::Effect, 0.4, 0.7, true), 0.7);
 }
 
 #[test]
 fn source_effect_slider_override_changes_only_the_named_effect() {
     assert_eq!(
-        resource_volume_with_override("jump", 0.4, 0.8, false, Some(0.2)),
+        resource_volume_with_override(AssetKind::Effect, 0.4, 0.8, false, Some(0.2)),
         0.2
     );
     assert_eq!(
-        resource_volume_with_override("flame", 0.4, 0.8, false, None),
+        resource_volume_with_override(AssetKind::Effect, 0.4, 0.8, false, None),
         0.8
     );
     assert_eq!(
-        resource_volume_with_override("title", 0.4, 0.8, true, Some(0.2)),
+        resource_volume_with_override(AssetKind::Music, 0.4, 0.8, true, Some(0.2)),
         0.0,
         "a named sound override cannot unmute a music resource"
     );
@@ -96,46 +100,38 @@ fn effects_defer_until_ready_and_never_overtake_queued_requests() {
         );
     }
 
+    let jump = asset("jump").unwrap();
+    let whip = asset("whip").unwrap();
+    let queued_requests = |queue: std::collections::VecDeque<QueuedEffect>| {
+        queue
+            .into_iter()
+            .map(|request| {
+                (
+                    request.asset.name,
+                    request.position,
+                    request.requested_at_ms,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
     let mut queue = std::collections::VecDeque::from([QueuedEffect {
-        name: "jump",
+        asset: jump,
         position: 0.0,
         requested_at_ms: 10.0,
     }]);
-    defer_effect(&mut queue, "whip", 0.5, 20.0);
+    defer_effect(&mut queue, whip, 0.5, 20.0);
     assert_eq!(
-        queue.into_iter().collect::<Vec<_>>(),
-        [
-            QueuedEffect {
-                name: "jump",
-                position: 0.0,
-                requested_at_ms: 10.0,
-            },
-            QueuedEffect {
-                name: "whip",
-                position: 0.5,
-                requested_at_ms: 20.0,
-            },
-        ]
+        queued_requests(queue),
+        [("jump", 0.0, 10.0), ("whip", 0.5, 20.0)],
     );
 
     let mut queue = std::collections::VecDeque::new();
-    defer_effect(&mut queue, "jump", -1.0, 10.0);
-    defer_effect(&mut queue, "whip", 0.0, 15.0);
-    defer_effect(&mut queue, "jump", 1.0, 20.0);
+    defer_effect(&mut queue, jump, -1.0, 10.0);
+    defer_effect(&mut queue, whip, 0.0, 15.0);
+    defer_effect(&mut queue, jump, 1.0, 20.0);
     assert_eq!(
-        queue.into_iter().collect::<Vec<_>>(),
-        [
-            QueuedEffect {
-                name: "whip",
-                position: 0.0,
-                requested_at_ms: 15.0,
-            },
-            QueuedEffect {
-                name: "jump",
-                position: 1.0,
-                requested_at_ms: 20.0,
-            },
-        ],
+        queued_requests(queue),
+        [("whip", 0.0, 15.0), ("jump", 1.0, 20.0)],
         "replaying a resource replaces its queued voice with the latest request"
     );
 }
@@ -143,8 +139,9 @@ fn effects_defer_until_ready_and_never_overtake_queued_requests() {
 #[test]
 fn deferred_retrigger_resumes_at_latest_playhead_and_drops_expired_audio() {
     let mut queue = std::collections::VecDeque::new();
-    defer_effect(&mut queue, "jump", 0.0, 100.0);
-    defer_effect(&mut queue, "jump", 1.0, 250.0);
+    let jump = asset("jump").unwrap();
+    defer_effect(&mut queue, jump, 0.0, 100.0);
+    defer_effect(&mut queue, jump, 1.0, 250.0);
 
     let current = queue.front().unwrap();
     assert_eq!(current.position, 1.0);
