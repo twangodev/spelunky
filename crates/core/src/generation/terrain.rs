@@ -29,6 +29,27 @@ const UNDERGROUND: [(&str, f64, f64); 19] = [
     ("oRopePile", 0.0, 0.0),
 ];
 
+fn roll_buried_treasure(rng: &mut Rng, terrain: &str) -> Option<(&'static str, f64, f64)> {
+    let denominators = match terrain {
+        "oBrick" => [100, 120, 140],
+        "oLush" => [80, 100, 120],
+        "oDark" => [40, 60, 80],
+        _ => [60, 80, 100],
+    };
+    for (gem, denominator) in ["oSapphireBig", "oEmeraldBig", "oRubyBig"]
+        .into_iter()
+        .zip(denominators)
+    {
+        if rng.chance(1, denominator) {
+            return Some((gem, 0.0, 0.0));
+        }
+    }
+    if rng.chance(1, 1200) {
+        return Some(UNDERGROUND[rng.range(UNDERGROUND.len() as u32) as usize]);
+    }
+    None
+}
+
 pub(super) fn metadata_at_center(world: &World, center: Vec2) -> Option<&Entity> {
     world
         .entities
@@ -277,9 +298,6 @@ pub(super) fn initialize_source_lava_create(entity: &mut Entity, time: f64) {
     entity.animation = 0.;
 }
 
-/// Complete the remaining room-script terrain constructors at actual birth.
-/// The grid/proxy representation is retained; duplicate overlapping instances
-/// and SetupWalls interleaving remain separately stated adapter debt.
 fn source_is_level(world: &World) -> bool {
     if world.name.starts_with('r') {
         matches!(
@@ -302,6 +320,7 @@ pub(super) fn create_source_room_terrain(
     create_source_room_terrain_for_object(world, rng, x, y, &object, context);
 }
 
+/// Run room-script terrain Create and any child Create before returning.
 pub(super) fn create_source_room_terrain_for_object(
     world: &mut World,
     rng: &mut Rng,
@@ -310,14 +329,11 @@ pub(super) fn create_source_room_terrain_for_object(
     object: &str,
     context: super::GenerationContext,
 ) {
-    if object == "oLush" {
-        create_source_ground_lush(world, rng, x, y, context);
-        return;
-    }
     assert!(matches!(
         object,
-        "oBrick" | "oDark" | "oTemple" | "oIce" | "oBlock"
+        "oBrick" | "oLush" | "oDark" | "oTemple" | "oIce" | "oBlock"
     ));
+    // A stale metadata proxy must not carry initialization into this birth.
     for old in &mut world.entities {
         if old.alive
             && old.object == "oTerrainMetadata"
@@ -334,26 +350,29 @@ pub(super) fn create_source_room_terrain_for_object(
     }
     parent.text.insert("type".into(), "None".into());
     parent.text.insert("treasure".into(), String::new());
+    let is_lush = object == "oLush";
     #[cfg(test)]
-    let trace = synchronous_room_terrain_tests::observe_before(world, rng, id);
+    let trace = if is_lush {
+        None
+    } else {
+        synchronous_room_terrain_tests::observe_before(world, rng, id)
+    };
     #[cfg(test)]
     let contents_trace = create_contents_tests::observe_before(world, rng, x, y, id, false);
     let city = world.name == "City of Gold" || context.has_city_of_gold;
-    let in_level = source_is_level(world);
-    let interior = in_level && x > 0 && y > 0 && x + 1 < world.width && y + 1 < world.height;
-    let mut sprite = format!("s{}", &object[1..]);
+    let mut sprite_override = None;
     let mut gold = 0;
     let mut selected = None;
     let mut frozen = false;
     if object == "oBlock" {
         if city {
-            sprite = "sGoldBlock".into();
+            sprite_override = Some("sGoldBlock".into());
         }
     } else if object == "oIce" {
         frozen = rng.range(80) == 0;
     } else {
         if object == "oBrick" && rng.range(10) == 0 {
-            sprite = "sBrick2".into();
+            sprite_override = Some("sBrick2".into());
         }
         let n = 1 + rng.range(100);
         world
@@ -362,40 +381,34 @@ pub(super) fn create_source_room_terrain_for_object(
             .data
             .insert("n".into(), f64::from(n));
         if object == "oTemple" && city {
-            sprite = "sGTemple".into();
+            sprite_override = Some("sGTemple".into());
             gold = 2;
         } else if object != "oDark" || world.name != "rIntro" {
             if n < 20 {
-                sprite = format!("s{}Gold", &object[1..]);
+                sprite_override = Some(format!("s{}Gold", &object[1..]));
                 gold = 1;
             } else if n < 30 {
-                sprite = format!("s{}GoldBig", &object[1..]);
+                sprite_override = Some(format!("s{}GoldBig", &object[1..]));
                 gold = 2;
-            } else if interior {
-                let chances = match object {
-                    "oBrick" => [100, 120, 140],
-                    "oDark" => [40, 60, 80],
-                    "oTemple" => [60, 80, 100],
-                    _ => unreachable!(),
-                };
-                for (name, width) in ["oSapphireBig", "oEmeraldBig", "oRubyBig"]
-                    .into_iter()
-                    .zip(chances)
-                {
-                    if rng.range(width) == 0 {
-                        selected = Some((name, 0., 0.));
-                        break;
-                    }
-                }
-                if selected.is_none() && rng.range(1200) == 0 {
-                    selected = Some(UNDERGROUND[rng.range(19) as usize]);
-                }
+            } else if source_is_level(world)
+                && x > 0
+                && y > 0
+                && x + 1 < world.width
+                && y + 1 < world.height
+            {
+                selected = roll_buried_treasure(rng, object);
             }
         }
     }
     let parent = world.entity_mut(id).unwrap();
     parent.data.insert("terrain_initialized".into(), 1.);
-    parent.data.insert("source_room_terrain_created".into(), 1.);
+    let created_flag = if is_lush {
+        "source_ground_lush_created"
+    } else {
+        "source_room_terrain_created"
+    };
+    parent.data.insert(created_flag.into(), 1.);
+    let sprite = sprite_override.unwrap_or_else(|| format!("s{}", &object[1..]));
     parent.text.insert("terrain_sprite".into(), sprite);
     if gold != 0 {
         parent.data.insert("gold_chunks".into(), 3.);
@@ -404,18 +417,14 @@ pub(super) fn create_source_room_terrain_for_object(
             .insert("gold_nuggets".into(), if gold == 2 { 1. } else { 0. });
     }
     if let Some((object, dx, dy)) = selected {
-        let child = crate::creation::spawn_generated_terrain_child(
+        spawn_live_terrain_child(
             world,
             rng,
             object,
             Vec2::new(x as f64 * 16. + 8. + dx, y as f64 * 16. + 8. + dy),
             context.has_spectacles,
+            None,
         );
-        if crate::catalog::is_a(object, "oItem") {
-            let child = world.entity_mut(child).unwrap();
-            child.data.insert("cost".into(), 0.);
-            child.data.insert("forSale".into(), 0.);
-        }
     }
     if frozen {
         // This is the source's real independent child. Do not record the old
@@ -431,93 +440,6 @@ pub(super) fn create_source_room_terrain_for_object(
     create_contents_tests::observe_after(world, rng, contents_trace);
     #[cfg(test)]
     synchronous_room_terrain_tests::observe_after(world, rng, trace);
-}
-
-/// Complete every SourceClassic room-script Lush birth, including its real
-/// child constructor, before later predicates, births, or caller overrides.
-/// Shared with the complete represented room-terrain constructor above.
-pub(super) fn create_source_ground_lush(
-    world: &mut World,
-    rng: &mut Rng,
-    x: usize,
-    y: usize,
-    context: super::GenerationContext,
-) {
-    // A stale metadata proxy must not carry old initialization/sprite/loot
-    // fields into this parent Create. This changes no lifetime of its children.
-    for old in &mut world.entities {
-        if old.alive
-            && old.object == "oTerrainMetadata"
-            && (old.pos.x / 16.).floor() as usize == x
-            && (old.pos.y / 16.).floor() as usize == y
-        {
-            old.alive = false;
-        }
-    }
-    let id = metadata(world, x, y);
-    let parent = world.entity_mut(id).unwrap();
-    parent.data.insert("blinkToggle".into(), 0.);
-    parent.data.insert("invincible".into(), 0.);
-    parent.data.insert("shopWall".into(), 0.);
-    parent.data.insert("cleanDeath".into(), 0.);
-    parent.text.insert("type".into(), "None".into());
-    parent.text.insert("treasure".into(), String::new());
-    #[cfg(test)]
-    let trace = create_contents_tests::observe_before(world, rng, x, y, id, false);
-    let n = 1 + rng.range(100);
-    let mut sprite = "sLush";
-    let mut gold = 0;
-    let mut selected = None;
-    if n < 20 {
-        sprite = "sLushGold";
-        gold = 1;
-    } else if n < 30 {
-        sprite = "sLushGoldBig";
-        gold = 2;
-    } else if source_is_level(world)
-        && x > 0
-        && x + 1 < world.width
-        && y > 0
-        && y + 1 < world.height
-    {
-        if rng.range(80) == 0 {
-            selected = Some(("oSapphireBig", 0., 0.));
-        } else if rng.range(100) == 0 {
-            selected = Some(("oEmeraldBig", 0., 0.));
-        } else if rng.range(120) == 0 {
-            selected = Some(("oRubyBig", 0., 0.));
-        } else if rng.range(1200) == 0 {
-            selected = Some(UNDERGROUND[rng.range(19) as usize]);
-        }
-    }
-    let parent = world.entity_mut(id).unwrap();
-    parent.data.insert("n".into(), f64::from(n));
-    parent.data.insert("terrain_initialized".into(), 1.);
-    parent.data.insert("source_ground_lush_created".into(), 1.);
-    parent.text.insert("terrain_sprite".into(), sprite.into());
-    if gold != 0 {
-        parent.data.insert("gold_chunks".into(), 3.);
-        parent
-            .data
-            .insert("gold_nuggets".into(), if gold == 2 { 1. } else { 0. });
-    }
-    if let Some((object, dx, dy)) = selected {
-        let child = crate::creation::spawn_generated_terrain_child(
-            world,
-            rng,
-            object,
-            Vec2::new(x as f64 * 16. + 8. + dx, y as f64 * 16. + 8. + dy),
-            context.has_spectacles,
-        );
-        if crate::catalog::is_a(object, "oItem") {
-            // scrGenerateItem Set2 assigns these only after own Create.
-            let child = world.entity_mut(child).unwrap();
-            child.data.insert("cost".into(), 0.);
-            child.data.insert("forSale".into(), 0.);
-        }
-    }
-    #[cfg(test)]
-    create_contents_tests::observe_after(world, rng, trace);
 }
 
 fn neighbors(world: &World, x: usize, y: usize, object: &str) -> (bool, bool, bool, bool) {
@@ -929,24 +851,7 @@ fn create_terrain_tile(
             sprite = format!("s{}GoldBig", &object[1..]);
             gold = 2;
         } else if x > 0 && y > 0 && x + 1 < world.width && y + 1 < world.height {
-            let chances = match object.as_str() {
-                "oBrick" => [100, 120, 140],
-                "oLush" => [80, 100, 120],
-                "oDark" => [40, 60, 80],
-                _ => [60, 80, 100],
-            };
-            for (name, chance) in ["oSapphireBig", "oEmeraldBig", "oRubyBig"]
-                .into_iter()
-                .zip(chances)
-            {
-                if rng.chance(1, chance) {
-                    treasure = Some((name, 0.0, 0.0));
-                    break;
-                }
-            }
-            if treasure.is_none() && rng.chance(1, 1200) {
-                treasure = Some(UNDERGROUND[rng.range(19) as usize]);
-            }
+            treasure = roll_buried_treasure(rng, &object);
         }
     }
     if let Some(explicit) = explicit_sprite {
@@ -1604,24 +1509,7 @@ fn initialize_custom_instance(
             && origin.y > 1.0
             && origin.y < (world.height - 1) as f64 * 16.0
         {
-            let chances = match object.as_str() {
-                "oBrick" => [100, 120, 140],
-                "oLush" => [80, 100, 120],
-                "oDark" => [40, 60, 80],
-                _ => [60, 80, 100],
-            };
-            for (name, chance) in ["oSapphireBig", "oEmeraldBig", "oRubyBig"]
-                .into_iter()
-                .zip(chances)
-            {
-                if rng.chance(1, chance) {
-                    treasure = Some((name, 0.0, 0.0));
-                    break;
-                }
-            }
-            if treasure.is_none() && rng.chance(1, 1200) {
-                treasure = Some(UNDERGROUND[rng.range(19) as usize]);
-            }
+            treasure = roll_buried_treasure(rng, &object);
         }
     }
     if let Some((object, dx, dy)) = treasure {
