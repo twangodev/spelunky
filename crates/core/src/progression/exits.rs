@@ -1,7 +1,10 @@
 //! Player exit selection, carried-item settlement, and room transitions.
 
 use super::acknowledge_game_over;
-use crate::model::{Area, Game, GameEvent, InputFrame, RunState, Vec2};
+use crate::{
+    collision_queries::player_door_contact,
+    model::{Area, Game, GameEvent, InputFrame, RunState, Vec2},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ExitAction {
@@ -155,32 +158,13 @@ pub(super) struct ExitContact {
     receiver: Option<u64>,
 }
 
-/// Player Step gates its door branches with collision_point(...,prec=false),
-/// then independently resolves instance_place with the Player's full mask.
-/// Both queries use source family order, independently of physical storage.
 pub(super) fn exit_query(game: &mut Game, family: &str) -> ExitContact {
-    crate::dispatcher::register_instances(game);
-    let doors: Vec<_> = crate::dispatcher::descendant_instances(game, family)
-        .into_iter()
-        .filter_map(|instance| match instance {
-            crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
-        .filter(|door| door.engine_active)
-        .collect();
-    if !doors
-        .iter()
-        .any(|door| door.mask_contains(game.player.pos, crate::CollisionPrecision::BoundingBox))
-    {
+    let Some(contact) = player_door_contact(game, family) else {
         return ExitContact::default();
-    }
-    let player_mask = game.player.collision_mask();
+    };
     ExitContact {
         contains_player_origin: true,
-        receiver: doors
-            .into_iter()
-            .find(|door| player_mask.intersects_mask(&door.collision_mask()))
-            .map(|door| door.id),
+        receiver: contact.receiver.map(|door| door.id),
     }
 }
 

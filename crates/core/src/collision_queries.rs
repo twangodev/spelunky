@@ -1,5 +1,5 @@
 use crate::catalog::{self, CollisionMask};
-use crate::dispatcher::{Instance, descendant_instances};
+use crate::dispatcher::{Instance, descendant_instances, register_instances};
 use crate::{CollisionPrecision, Entity, Game, Vec2};
 
 pub(crate) fn ordered_family_candidates(game: &Game, family: &str) -> Vec<Instance> {
@@ -58,4 +58,52 @@ pub(crate) fn any_active_family_mask(
             Instance::Player => None,
         })
         .any(matches)
+}
+
+pub(crate) struct PlayerDoorContact<'a> {
+    doors: Vec<&'a Entity>,
+    pub(crate) origin: Vec2,
+    pub(crate) receiver: Option<&'a Entity>,
+}
+
+impl PlayerDoorContact<'_> {
+    pub(crate) fn contains_subtype(&self, point: Vec2, object: &str) -> bool {
+        self.doors.iter().any(|door| {
+            door.object == object && door.mask_contains(point, CollisionPrecision::BoundingBox)
+        })
+    }
+}
+
+/// The origin-point gate and full-mask receiver are independent source queries.
+/// Both see the active registered family in order, before any player snap.
+pub(crate) fn player_door_contact<'a>(
+    game: &'a mut Game,
+    family: &str,
+) -> Option<PlayerDoorContact<'a>> {
+    register_instances(game);
+    let doors: Vec<_> = descendant_instances(game, family)
+        .into_iter()
+        .filter_map(|instance| match instance {
+            Instance::Entity(id) => game.world.entity(id),
+            _ => None,
+        })
+        .filter(|door| door.engine_active)
+        .collect();
+    let origin = game.player.pos;
+    if !doors
+        .iter()
+        .any(|door| door.mask_contains(origin, CollisionPrecision::BoundingBox))
+    {
+        return None;
+    }
+    let player_mask = game.player.collision_mask();
+    let receiver = doors
+        .iter()
+        .copied()
+        .find(|door| player_mask.intersects_mask(&door.collision_mask()));
+    Some(PlayerDoorContact {
+        doors,
+        origin,
+        receiver,
+    })
 }

@@ -1,7 +1,7 @@
 //! Source start-door selection and Animation End transitions.
 
 use super::authored::ShortcutUnlocks;
-use crate::{Game, PlayerState, RunState};
+use crate::{Game, PlayerState, RunState, collision_queries::player_door_contact};
 use serde::{Deserialize, Serialize};
 
 /// Source oPlayer1 pExit values for authored start-door descendants.
@@ -67,35 +67,14 @@ pub(super) fn activate_portal(game: &mut Game) {
         return;
     }
 
-    // Player Step first gates on collision_point(x, y, oXStart), then resolves
-    // `instance_place(x, y, oXStart)` separately. Both source queries see only
-    // active members and preserve the registered family order; the latter
-    // uses the Player's full sprite mask rather than its origin point.
-    crate::dispatcher::register_instances(game);
-    let doors: Vec<_> = crate::dispatcher::descendant_instances(game, "oXStart")
-        .into_iter()
-        .filter_map(|instance| match instance {
-            crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
-        .filter(|door| door.alive && door.engine_active)
-        .cloned()
-        .collect();
-    if !doors
-        .iter()
-        .any(|door| door.mask_contains(game.player.pos, crate::CollisionPrecision::BoundingBox))
-    {
+    let Some(contact) = player_door_contact(game, "oXStart") else {
         return;
-    }
-    let player_mask = game.player.collision_mask();
-    let receiver = doors
-        .iter()
-        .find(|door| player_mask.intersects_mask(&door.collision_mask()));
-    if let Some(receiver) = receiver {
-        game.player.pos.x = receiver.pos.x + 8.0;
-    }
+    };
+    let snapped_x = contact.receiver.map(|door| door.pos.x + 8.0);
+    let mut portal_point = contact.origin;
+    portal_point.x = snapped_x.unwrap_or(portal_point.x);
 
-    // pExit is resolved after the receiver snap, using the source's explicit
+    // pExit is resolved at the snapped position, using the source's explicit
     // subtype precedence rather than assuming it is the same instance that
     // `instance_place` selected.
     let portal = [
@@ -114,15 +93,14 @@ pub(super) fn activate_portal(game: &mut Game) {
     ]
     .into_iter()
     .find_map(|(object, portal)| {
-        doors
-            .iter()
-            .any(|door| {
-                door.object == object
-                    && door.mask_contains(game.player.pos, crate::CollisionPrecision::BoundingBox)
-            })
+        contact
+            .contains_subtype(portal_point, object)
             .then_some(portal)
     })
     .unwrap_or(HubPortal::Start);
+    if let Some(x) = snapped_x {
+        game.player.pos.x = x;
+    }
     let shortcuts = ShortcutUnlocks::from_flags(&game.flags);
     // The level-five shortcut is authored into rTitle and the source player
     // accepts it unconditionally. Only the later doors appear after their
