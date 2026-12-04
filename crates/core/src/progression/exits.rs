@@ -3,6 +3,7 @@
 use super::acknowledge_game_over;
 use crate::{
     collision_queries::player_door_contact,
+    game::set_transition_carry,
     model::{Area, Game, GameEvent, InputFrame, RunState, Vec2},
 };
 
@@ -230,10 +231,8 @@ fn settle_exit_carry(game: &mut Game, center: Vec2, ending: bool) {
     let restore_stashed_type = held.is_some_and(|id| settle_held_item(game, id, center, ending));
     game.player.held = None;
     if restore_stashed_type {
-        game.flags.retain(|flag| !flag.starts_with("carry:"));
-        if let Some(object) = crate::items::explosives::hold_object(&game.player.pickup_item_type) {
-            game.flags.insert(format!("carry:{object}"));
-        }
+        let object = crate::items::explosives::hold_object(&game.player.pickup_item_type);
+        set_transition_carry(&mut game.flags, object);
     }
     if ending || held.is_some() {
         game.player.pickup_item_type.clear();
@@ -282,8 +281,7 @@ fn settle_held_item(game: &mut Game, id: u64, center: Vec2, ending: bool) -> boo
         _ => {
             // Store only pickupItem's type. The old instance is destroyed
             // without spawning fragments before the exit animation.
-            game.flags.retain(|flag| !flag.starts_with("carry:"));
-            game.flags.insert(format!("carry:{object}"));
+            set_transition_carry(&mut game.flags, Some(object));
             if let Some(item) = game.world.entity_mut(id) {
                 item.data.insert("breakPieces".into(), 0.);
                 item.held = false;

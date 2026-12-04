@@ -6,7 +6,10 @@ mod challenges;
 mod portals;
 mod scores;
 
-use crate::{Game, GenerationRevision, InputFrame, Vec2, game::run_globals};
+use crate::{
+    Game, GenerationRevision, InputFrame, Vec2,
+    game::{run_globals, set_transition_carry},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -252,7 +255,7 @@ fn reset_run_on_entry(game: &mut Game, kind: HubKind) {
         ]) {
             game.flags.remove(flag);
         }
-        game.flags.retain(|flag| !flag.starts_with("carry:"));
+        set_transition_carry(&mut game.flags, None);
         for key in run_globals::reset_counters().chain(["darkness"]) {
             game.data.remove(key);
         }

@@ -4,6 +4,7 @@
 //! oPsychicWaveP and oFlare events in Classic 1.1. Enemy damage is dispatched
 //! by the enemy subsystem, after projectile movement.
 use crate::collision_queries::source_point_bbox;
+use crate::game::set_transition_carry;
 use crate::model::*;
 
 fn attack_sprite(game: &Game) -> &'static str {
@@ -884,7 +885,7 @@ fn mattock_sweeps(game: &mut Game) {
 fn mattock_break(game: &mut Game, origin: Vec2) {
     game.player.held = None;
     game.player.pickup_item_type.clear();
-    game.flags.retain(|flag| !flag.starts_with("carry:"));
+    set_transition_carry(&mut game.flags, None);
     let id = game.spawn("oMattockHead", origin);
     game.world.entity_mut(id).unwrap().vel.y = -2.0;
     game.sound("sndMattockBreak", origin);

@@ -7,7 +7,7 @@ use crate::{
 
 #[cfg(test)]
 use super::CAMPAIGN_ROOM_CREATE_HEALTH;
-use super::run_globals;
+use super::{rooms::is_transition_carry_flag, run_globals};
 
 pub(super) fn campaign_level_type(level: u32) -> u32 {
     match level {
@@ -170,7 +170,7 @@ impl Game {
             self.flags.remove(flag);
         }
         self.flags
-            .retain(|flag| !flag.starts_with("carry:") && !flag.starts_with("title_start:"));
+            .retain(|flag| !is_transition_carry_flag(flag) && !flag.starts_with("title_start:"));
         self.flags.insert("title_start:0".into());
         self.flags.insert("no_dark_level".into());
         for key in run_globals::reset_counters().chain([

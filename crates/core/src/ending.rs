@@ -145,13 +145,10 @@ impl EndingState {
                 .player
                 .held
                 .and_then(|id| game.world.entity(id))
-                .map(|e| e.object.clone())
-                .or_else(|| {
-                    game.flags
-                        .iter()
-                        .find_map(|f| f.strip_prefix("carry:").map(str::to_owned))
-                })
-                .unwrap_or_default(),
+                .map(|entity| entity.object.as_str())
+                .or_else(|| game.transition_carry())
+                .unwrap_or_default()
+                .to_owned(),
             scrolling: false,
             scroll_started: false,
             previous_up: false,

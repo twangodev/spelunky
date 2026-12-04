@@ -1,10 +1,25 @@
 //! Install custom and hub worlds and initialize their common room state.
 
+use std::collections::BTreeSet;
+
 use crate::{
     Area, Game, GenerationRevision, PlayerState, RunState, Vec2, ViewTarget, characters,
     dispatcher, enemies, generation, hub, items, level, music, player, progression, traps,
     world_events,
 };
+
+const TRANSITION_CARRY_PREFIX: &str = "carry:";
+
+pub(super) fn is_transition_carry_flag(flag: &str) -> bool {
+    flag.starts_with(TRANSITION_CARRY_PREFIX)
+}
+
+pub(crate) fn set_transition_carry(flags: &mut BTreeSet<String>, object: Option<&str>) {
+    flags.retain(|flag| !is_transition_carry_flag(flag));
+    if let Some(object) = object {
+        flags.insert(format!("{TRANSITION_CARRY_PREFIX}{object}"));
+    }
+}
 
 pub(super) const SOURCE_CUSTOM_ROOM_LAYOUT_FLAGS: [&str; 10] = [
     "snake_pit",
@@ -314,12 +329,15 @@ impl Game {
         }
     }
 
-    pub(super) fn take_transition_carry(&mut self) -> Option<String> {
-        let carry = self
-            .flags
+    pub(crate) fn transition_carry(&self) -> Option<&str> {
+        self.flags
             .iter()
-            .find_map(|f| f.strip_prefix("carry:").map(str::to_owned));
-        self.flags.retain(|f| !f.starts_with("carry:"));
+            .find_map(|flag| flag.strip_prefix(TRANSITION_CARRY_PREFIX))
+    }
+
+    pub(super) fn take_transition_carry(&mut self) -> Option<String> {
+        let carry = self.transition_carry().map(str::to_owned);
+        set_transition_carry(&mut self.flags, None);
         carry
     }
 
