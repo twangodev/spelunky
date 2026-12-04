@@ -1,0 +1,333 @@
+//! Source resource arrays, ordered registration, and identity queries.
+use super::Instance;
+use crate::{Entity, Game, catalog};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+pub(super) fn source_object(game: &Game, instance: Instance) -> String {
+    match instance {
+        Instance::Entity(id) => crate::world_events::source_object(game, id)
+            .unwrap_or_else(|| instance.object(game).to_owned()),
+        _ => instance.object(game).to_owned(),
+    }
+}
+pub(super) fn resource(game: &Game, instance: Instance) -> i32 {
+    catalog::object(&source_object(game, instance)).map_or(i32::MAX, |o| o.id)
+}
+pub(super) fn metadata_index(game: &Game, e: &Entity) -> Option<usize> {
+    if e.object != "oTerrainMetadata" {
+        return None;
+    }
+    let x = (e.pos.x / 16.0).floor() as i32;
+    let y = (e.pos.y / 16.0).floor() as i32;
+    (x >= 0 && y >= 0 && (x as usize) < game.world.width && (y as usize) < game.world.height)
+        .then_some(y as usize * game.world.width + x as usize)
+}
+pub(super) fn rebuild_resources(game: &mut Game) {
+    // Activation has already restored storage and applied this call's flags.
+    // Index that exact state locally; never retain an index across callbacks,
+    // storage partitioning, births, or later activation calls.
+    let entity_resources: HashMap<_, _> = game
+        .world
+        .entities
+        .iter()
+        .map(|e| {
+            let object = if e.alive {
+                metadata_index(game, e)
+                    .and_then(|i| game.world.tiles.get(i))
+                    .map(|t| t.object.as_str())
+                    .filter(|object| matches!(*object, "oTree" | "oLava"))
+                    .unwrap_or(&e.object)
+            } else {
+                &e.object
+            };
+            (e.id, catalog::object(object).map_or(i32::MAX, |o| o.id))
+        })
+        .collect();
+    let mut map: BTreeMap<i32, Vec<Instance>> = BTreeMap::new();
+    for &instance in &game.dispatcher.active_order {
+        let key = match instance {
+            Instance::Entity(id) => entity_resources
+                .get(&id)
+                .copied()
+                .unwrap_or_else(|| resource(game, instance)),
+            _ => resource(game, instance),
+        };
+        map.entry(key).or_default().push(instance);
+    }
+    game.dispatcher.resource_order = map;
+    game.dispatcher.registration_order = game.dispatcher.active_order.clone();
+}
+pub(super) fn remove_registration(game: &mut Game, instance: Instance) {
+    game.dispatcher.active_order.retain(|i| *i != instance);
+    game.dispatcher.inactive_order.retain(|i| *i != instance);
+    game.dispatcher
+        .registration_order
+        .retain(|i| *i != instance);
+    for instances in game.dispatcher.resource_order.values_mut() {
+        instances.retain(|i| *i != instance);
+    }
+}
+/// Register births without rebuilding or reordering existing source arrays.
+pub(crate) fn register_instances(game: &mut Game) {
+    sync_newborns(game);
+}
+
+pub(super) fn sync_newborns(game: &mut Game) {
+    let revision = (
+        game.world.next_id,
+        game.world.tile_revision,
+        game.level_tick,
+    );
+    if game.dispatcher.synced_revision == Some(revision) {
+        return;
+    }
+    game.dispatcher.synced_revision = Some(revision);
+    unregister_replaced_terrain(game);
+    register_births(game);
+    move_changed_instances(game);
+}
+
+fn unregister_replaced_terrain(game: &mut Game) {
+    let hidden: BTreeSet<_> = game
+        .dispatcher
+        .hidden_tiles
+        .iter()
+        .map(|(i, _)| *i)
+        .collect();
+    let changes: Vec<_> = game
+        .dispatcher
+        .known_terrain
+        .iter()
+        .filter_map(|(&i, (serial, object))| {
+            if hidden.contains(&i) {
+                return None;
+            }
+            let tile = game.world.tiles.get(i);
+            (tile.is_none_or(|tile| {
+                tile.object.is_empty() || tile.creation_serial != *serial || tile.object != *object
+            }))
+            .then_some(i)
+        })
+        .collect();
+    for i in changes {
+        remove_registration(game, Instance::Terrain(i));
+        game.dispatcher.known_terrain.remove(&i);
+        game.data.remove(&format!("traps_create_terrain:{i}"));
+        let prefix = format!("hazard:{i}:");
+        game.data.retain(|key, _| !key.starts_with(&prefix));
+    }
+}
+
+fn register_births(game: &mut Game) {
+    let known: BTreeSet<_> = game
+        .dispatcher
+        .active_order
+        .iter()
+        .chain(&game.dispatcher.inactive_order)
+        .copied()
+        .collect();
+    let mut births = Vec::new();
+    for (i, t) in game.world.tiles.iter().enumerate() {
+        if !t.object.is_empty() && !known.contains(&Instance::Terrain(i)) {
+            births.push((t.creation_serial, Instance::Terrain(i)));
+        }
+    }
+    if !known.contains(&Instance::Player) {
+        births.push((0, Instance::Player));
+    }
+    for e in &game.world.entities {
+        if !known.contains(&Instance::Entity(e.id)) {
+            births.push((e.creation_serial, Instance::Entity(e.id)));
+        }
+    }
+    births.sort_by_key(|(serial, _)| *serial);
+    for (_, instance) in births {
+        if game.dispatcher.active_order.contains(&instance)
+            || game.dispatcher.inactive_order.contains(&instance)
+        {
+            continue;
+        }
+        let key = resource(game, instance);
+        game.dispatcher.active_order.push(instance);
+        game.dispatcher.registration_order.push(instance);
+        game.dispatcher
+            .resource_order
+            .entry(key)
+            .or_default()
+            .push(instance);
+        if let Instance::Terrain(i) = instance {
+            let t = &game.world.tiles[i];
+            game.dispatcher
+                .known_terrain
+                .insert(i, (t.creation_serial, t.object.clone()));
+            crate::traps::create(game, instance);
+        }
+    }
+}
+
+fn move_changed_instances(game: &mut Game) {
+    // instance_change moves the existing identity into its new resource list.
+    let migrations: Vec<_> = game
+        .dispatcher
+        .resource_order
+        .iter()
+        .flat_map(|(&key, list)| list.iter().map(move |&instance| (key, instance)))
+        .filter(|(key, i)| {
+            !matches!(i,Instance::Entity(id) if !game.world.entities.iter().any(|e|e.id==*id))
+                && resource(game, *i) != *key
+        })
+        .collect();
+    for (old, i) in migrations {
+        if let Some(list) = game.dispatcher.resource_order.get_mut(&old) {
+            list.retain(|entry| *entry != i);
+        }
+        let key = resource(game, i);
+        game.dispatcher
+            .resource_order
+            .entry(key)
+            .or_default()
+            .push(i);
+    }
+}
+/// Notify the dispatcher of an explicit instance_change without a birth.
+pub fn changed_instance(game: &mut Game) {
+    game.dispatcher.synced_revision = None;
+}
+
+struct StoredEntityMatches<'a> {
+    first_stored: &'a Entity,
+    first_live: Option<&'a Entity>,
+    in_world: bool,
+}
+
+pub fn descendant_instances(game: &Game, parent: &str) -> Vec<Instance> {
+    // The query has no callbacks: index this immutable storage once instead of
+    // searching all actors for every registered identity. Retain both first
+    // physical and first live matches, as the existing lookup APIs do.
+    let mut entities: HashMap<u64, StoredEntityMatches<'_>> = HashMap::new();
+    for entity in &game.world.entities {
+        let matches = entities.entry(entity.id).or_insert(StoredEntityMatches {
+            first_stored: entity,
+            first_live: None,
+            in_world: true,
+        });
+        if matches.first_live.is_none() && entity.alive {
+            matches.first_live = Some(entity);
+        }
+    }
+    for entity in &game.dispatcher.hidden_entities {
+        entities.entry(entity.id).or_insert(StoredEntityMatches {
+            first_stored: entity,
+            first_live: None,
+            in_world: false,
+        });
+    }
+    game.dispatcher
+        .registration_order
+        .iter()
+        .copied()
+        .filter(|instance| {
+            let object = match instance {
+                Instance::Entity(id) => {
+                    let Some(matches) = entities.get(id) else {
+                        return catalog::is_a("", parent);
+                    };
+                    if matches.first_stored.object == "oTerrainMetadata" && matches.in_world {
+                        return false;
+                    }
+                    matches
+                        .first_live
+                        .and_then(|entity| {
+                            if entity.object != "oTerrainMetadata" {
+                                return Some(entity.object.as_str());
+                            }
+                            game.world
+                                .tile(
+                                    (entity.pos.x / 16.0).floor() as i32,
+                                    (entity.pos.y / 16.0).floor() as i32,
+                                )
+                                .map(|tile| tile.object.as_str())
+                                .filter(|object| matches!(*object, "oTree" | "oLava"))
+                        })
+                        .unwrap_or(matches.first_stored.object.as_str())
+                }
+                _ => instance.object(game),
+            };
+            catalog::is_a(object, parent)
+        })
+        .collect()
+}
+#[cfg(test)]
+mod descendant_query_tests {
+    use super::*;
+    use crate::{Area, RulesPreset, Vec2, World};
+
+    // Retain the pre-index lookup as an independent ordering/identity oracle.
+    fn original(game: &Game, parent: &str) -> Vec<Instance> {
+        game.dispatcher
+            .registration_order
+            .iter()
+            .copied()
+            .filter(|i| {
+                !matches!(i, Instance::Entity(id) if i.object(game) == "oTerrainMetadata"
+                && game.world.entities.iter().any(|e| e.id == *id))
+                    && catalog::is_a(&source_object(game, *i), parent)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn indexed_family_queries_preserve_order_hidden_storage_and_duplicate_identities() {
+        let mut game = Game::shell(7, RulesPreset::Classic);
+        game.world = World::new(16, 12, Area::Mines, 1);
+        game.world.set_tile(2, 3, "oLava");
+        game.world.set_tile(3, 3, "oTree");
+        game.world.entities = vec![
+            Entity::new(1, "oBomb", Vec2::new(40.0, 56.0)),
+            Entity::new(2, "oTerrainMetadata", Vec2::new(40.0, 56.0)),
+            Entity::new(3, "oRock", Vec2::default()),
+            Entity::new(3, "oTerrainMetadata", Vec2::new(56.0, 56.0)),
+            Entity::new(4, "oSnake", Vec2::default()),
+        ];
+        game.world.entities[2].alive = false;
+        game.dispatcher.hidden_entities = vec![
+            Entity::new(1, "oSnake", Vec2::default()),
+            Entity::new(5, "oTerrainMetadata", Vec2::default()),
+            Entity::new(6, "oBomb", Vec2::default()),
+        ];
+        game.dispatcher.registration_order = vec![
+            Instance::Entity(6),
+            Instance::Player,
+            Instance::Entity(3),
+            Instance::Terrain(50),
+            Instance::Entity(2),
+            Instance::Entity(1),
+            Instance::Entity(4),
+            Instance::Entity(5),
+            Instance::Entity(999),
+            Instance::Entity(1),
+        ];
+        for reversed in [false, true] {
+            if reversed {
+                game.world.entities.reverse();
+            }
+            for parent in [
+                "oItem",
+                "oEnemy",
+                "oSolid",
+                "oTree",
+                "oLava",
+                "oTerrainMetadata",
+                "oPlayer1",
+                "",
+                "unknown",
+            ] {
+                assert_eq!(
+                    descendant_instances(&game, parent),
+                    original(&game, parent),
+                    "family={parent}, reversed={reversed}"
+                );
+            }
+        }
+    }
+}

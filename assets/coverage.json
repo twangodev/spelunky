@@ -7110,7 +7110,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1092,
+          "line": 270,
           "module": "crates/core/src/dispatcher.rs"
         }
       ],
@@ -9397,7 +9397,7 @@
         },
         {
           "kind": "source_player_phase_adapter",
-          "line": 1169,
+          "line": 320,
           "module": "crates/core/src/dispatcher.rs"
         }
       ],

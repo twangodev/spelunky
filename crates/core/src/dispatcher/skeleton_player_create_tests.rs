@@ -1,5 +1,6 @@
 //! Declare as a dispatcher child cfg(test) module; uses real existing
 //! membership implementation, no production visibility/API change.
+use super::membership::deactivate_region_for_test;
 use super::*;
 use crate::{RulesPreset, Vec2};
 
@@ -14,7 +15,7 @@ fn skeleton_create_reads_first_player_after_actual_deactivation_and_reactivation
             vec![Instance::Player, Instance::Entity(other)]
         );
         // Actual shared region-deactivation operation; no engine_active write.
-        region_change(&mut g, Rect::new(32.0, 144.0, 16.0, 16.0), false, false);
+        deactivate_region_for_test(&mut g, Rect::new(32.0, 144.0, 16.0, 16.0));
         assert!(!g.player.engine_active);
         assert_eq!(
             descendant_instances(&g, "oPlayer1"),
