@@ -63,7 +63,11 @@ fn run_alarms(game: &mut Game, state: &mut EndingState, room: &str) -> bool {
     // GM8 dispatches one alarm number across object resources before moving
     // to the next alarm number. Fire immediately: a callback can set a later
     // alarm which is then decremented during this same source frame.
-    for index in 0..12 {
+    for index in 0..state.alarms.len() {
+        // Zero still needs a pass to retire to -1.
+        if state.alarms[index] < 0 && state.actor_alarms.values().all(|alarms| alarms[index] < 0) {
+            continue;
+        }
         let mut queue = DispatchQueue::new(game, state);
         while let Some((key, target)) = queue.pending.pop_first() {
             let due = match target {
@@ -125,12 +129,10 @@ fn run_steps(game: &mut Game, state: &mut EndingState, input: &InputFrame, room:
 
 fn capture_and_animate(game: &mut Game, state: &mut EndingState) {
     prepare_draw_order(game, state);
-    // Preserve the source Draw boundary before animation/callbacks mutate
-    // actors. The state is temporarily restored so the immutable view includes
-    // the same controller fields as the authored room's Draw event.
-    game.ending = Some(state.clone());
     game.capture_draw_view();
-    game.ending = None;
+    if let Some(draw) = game.draw_view.as_mut() {
+        draw.ending = Some(state.clone());
+    }
     // Animation traverses the same stable descending-depth global array as
     // Draw. Its resource Step arrays remain separate, and equal-depth actors
     // retain their preceding frame's global ordering.
