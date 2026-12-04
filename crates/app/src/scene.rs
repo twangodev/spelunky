@@ -27,7 +27,7 @@ pub use overlay::{game_over_overlay, source_message};
 #[cfg(test)]
 use primitives::sprite;
 pub(crate) use primitives::translate_quads;
-use primitives::{WHITE, sprite_in_view};
+use primitives::{WHITE, sprite_frame_in_view, sprite_in_view};
 pub use primitives::{rect, text};
 
 fn interpolated(previous: Vec2, current: Vec2, alpha: f64) -> Vec2 {
@@ -902,11 +902,10 @@ pub fn game_scene_in_view_into(
                 WHITE,
             );
         }
-        let name = if atlas.sprite(&player.sprite, player.animation).is_some() {
-            player.sprite.as_str()
-        } else {
-            "sStandLeft"
-        };
+        let animation = presentation_player_animation(player, &current_game.player.sprite);
+        let frame = atlas
+            .sprite(&player.sprite, animation)
+            .or_else(|| atlas.sprite("sStandLeft", animation));
         let red = player.data.get("red_color").copied().unwrap_or(0.0);
         let color = if back_jetpack {
             WHITE
@@ -915,16 +914,9 @@ pub fn game_scene_in_view_into(
             let current = player_tint(red);
             interpolate_color(previous, current, alpha)
         };
-        sprite(
-            layer,
-            atlas,
-            name,
-            presentation_player_animation(player, &current_game.player.sprite),
-            x,
-            y,
-            player.facing > 0,
-            color,
-        );
+        if let Some(frame) = frame {
+            sprite_frame_in_view(layer, &frame, [x, y], player.facing > 0, color, view);
+        }
         if back_jetpack {
             // characterDrawEvent draws the back-facing jetpack immediately
             // after the character, before its held-arrow decoration.
@@ -1002,10 +994,6 @@ fn background_in_view(
     atlas: &Atlas,
     view: Viewport,
 ) {
-    let sprite =
-        |quads: &mut Vec<DrawQuad>, atlas: &Atlas, name: &str, frame, x, y, mirrored, color| {
-            sprite_in_view(quads, atlas, name, frame, x, y, mirrored, color, view);
-        };
     let canonical = view.has_canonical_extent();
     let (name, tiled) = match game.world.name.as_str() {
         "rEnd" | "rEndCustom" | "rTransition1" | "rTransition1x" | "rTransition2"
@@ -1030,15 +1018,13 @@ fn background_in_view(
     };
     let [width, height] = frame.size;
     if !tiled && canonical {
-        sprite(
+        sprite_frame_in_view(
             quads,
-            atlas,
-            name,
-            0.0,
-            -camera.x as f32,
-            -camera.y as f32,
+            &frame,
+            [-camera.x as f32, -camera.y as f32],
             false,
             WHITE,
+            view,
         );
         return;
     }
@@ -1052,7 +1038,7 @@ fn background_in_view(
     while y < view.height {
         let mut x = start_x;
         while x < view.width {
-            sprite(quads, atlas, name, 0.0, x, y, false, WHITE);
+            sprite_frame_in_view(quads, &frame, [x, y], false, WHITE, view);
             x += width;
         }
         y += height;
@@ -1066,16 +1052,17 @@ fn background_in_view(
         // Greater GameMaker depths draw first, so preserve the oBlackBG then
         // oBlackFadeUp ordering where their one-pixel overlap is visible.
         for (sprite_name, world_y) in [("sBlack", 592.0_f32), ("sBlackFadeUp", 576.0_f32)] {
+            let Some(frame) = atlas.sprite(sprite_name, 0.0) else {
+                continue;
+            };
             for x in 0..42 {
-                sprite(
+                sprite_frame_in_view(
                     quads,
-                    atlas,
-                    sprite_name,
-                    0.0,
-                    x as f32 * 16.0 - camera.x as f32,
-                    world_y - camera.y as f32,
+                    &frame,
+                    [x as f32 * 16.0 - camera.x as f32, world_y - camera.y as f32],
                     false,
                     WHITE,
+                    view,
                 );
             }
         }

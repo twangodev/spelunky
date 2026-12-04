@@ -83,9 +83,13 @@ impl Atlas {
         &self.pixels
     }
 
+    pub fn frames(&self, name: &str) -> Option<&[AtlasFrame]> {
+        self.resources.get(name).map(Vec::as_slice)
+    }
+
     /// GameMaker floors fractional image indices and wraps them by frame count.
     pub fn sprite(&self, name: &str, frame: f64) -> Option<AtlasFrame> {
-        let frames = self.resources.get(name)?;
+        let frames = self.frames(name)?;
         let index = sprite_frame_index(frame, frames.len()).unwrap_or(0);
         frames.get(index).copied()
     }

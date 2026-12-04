@@ -1,5 +1,9 @@
 //! Atlas-backed sprite, bitmap text, and solid quads.
-use crate::{atlas::Atlas, renderer::DrawQuad, viewport::Viewport};
+use crate::{
+    atlas::{Atlas, AtlasFrame},
+    renderer::DrawQuad,
+    viewport::Viewport,
+};
 
 pub(super) const WHITE: [f32; 4] = [1.0; 4];
 pub(super) const YELLOW: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
@@ -51,7 +55,7 @@ pub(super) fn font(
     if !scale.is_finite() || scale <= 0.0 {
         return;
     }
-    let Some(base) = atlas.sprite(sprite, 0.0) else {
+    let Some(frames @ [base, ..]) = atlas.frames(sprite) else {
         return;
     };
     let mut cursor = [x, y];
@@ -67,19 +71,18 @@ pub(super) fn font(
         } else {
             '?' as u32 - 32
         };
-        if let Some(frame) = atlas.sprite(sprite, index as f64) {
-            quads.push(DrawQuad {
-                rect: [
-                    cursor[0],
-                    cursor[1],
-                    frame.size[0] * scale,
-                    frame.size[1] * scale,
-                ],
-                uv: frame.uv,
-                color,
-                ..DrawQuad::default()
-            });
-        }
+        let frame = &frames[index as usize % frames.len()];
+        quads.push(DrawQuad {
+            rect: [
+                cursor[0],
+                cursor[1],
+                frame.size[0] * scale,
+                frame.size[1] * scale,
+            ],
+            uv: frame.uv,
+            color,
+            ..DrawQuad::default()
+        });
         cursor[0] += base.size[0] * scale;
     }
 }
@@ -121,6 +124,17 @@ pub(super) fn sprite_in_view(
     let Some(frame) = atlas.sprite(name, frame) else {
         return;
     };
+    sprite_frame_in_view(quads, &frame, [x, y], mirrored, color, view);
+}
+
+pub(super) fn sprite_frame_in_view(
+    quads: &mut Vec<DrawQuad>,
+    frame: &AtlasFrame,
+    [x, y]: [f32; 2],
+    mirrored: bool,
+    color: [f32; 4],
+    view: Viewport,
+) {
     let [width, height] = frame.size;
     let mut uv = frame.uv;
     let left = if mirrored {

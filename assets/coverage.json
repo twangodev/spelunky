@@ -1304,7 +1304,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 997,
+          "line": 989,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -1321,7 +1321,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 997,
+          "line": 989,
           "module": "crates/app/src/scene.rs"
         }
       ],
