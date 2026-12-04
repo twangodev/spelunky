@@ -59,26 +59,32 @@ pub(crate) fn object_names() -> impl Iterator<Item = &'static str> {
 pub fn is_a(name: &str, parent: &str) -> bool {
     static ANCESTORS: OnceLock<HashMap<&'static str, Vec<&'static str>>> = OnceLock::new();
     ANCESTORS
-        .get_or_init(|| ancestry(&catalog().objects).into_iter().collect())
+        .get_or_init(|| ancestry(&catalog().objects))
         .get(name)
         .is_some_and(|ancestors| ancestors.contains(&parent))
 }
 
-/// Cache only bundled objects, never query strings. Use the original walk's
-/// lookup keys, compared names and iteration bound even for malformed metadata.
-fn ancestry(objects: &BTreeMap<String, ObjectDef>) -> BTreeMap<&str, Vec<&str>> {
+/// The source walk follows lookup keys and caps visits at the size of the catalog,
+/// even when a malformed parent chain cycles.
+fn object_lineage<'a>(
+    objects: &'a BTreeMap<String, ObjectDef>,
+    mut key: &'a str,
+) -> impl Iterator<Item = (&'a str, &'a ObjectDef)> {
+    (0..objects.len()).map_while(move |_| {
+        let def = objects.get(key)?;
+        let entry = (key, def);
+        key = &def.parent;
+        Some(entry)
+    })
+}
+
+fn ancestry(objects: &BTreeMap<String, ObjectDef>) -> HashMap<&str, Vec<&str>> {
     objects
         .keys()
         .map(|name| {
-            let mut ancestors = Vec::new();
-            let mut current = name.as_str();
-            for _ in 0..objects.len() {
-                let Some(def) = objects.get(current) else {
-                    break;
-                };
-                ancestors.push(def.name.as_str());
-                current = &def.parent;
-            }
+            let ancestors = object_lineage(objects, name)
+                .map(|(_, def)| def.name.as_str())
+                .collect();
             (name.as_str(), ancestors)
         })
         .collect()
@@ -115,7 +121,7 @@ pub fn sprite_dimensions(name: &str) -> Option<(u32, u32)> {
 
 /// Unscaled first-frame sprite mask at its original source origin.
 pub fn sprite_bounds(name: &str, pos: Vec2) -> Rect {
-    static BOUNDS: OnceLock<HashMap<String, Rect>> = OnceLock::new();
+    static BOUNDS: OnceLock<HashMap<&'static str, Rect>> = OnceLock::new();
     let bounds = BOUNDS
         .get_or_init(|| {
             catalog()
@@ -123,7 +129,7 @@ pub fn sprite_bounds(name: &str, pos: Vec2) -> Rect {
                 .keys()
                 .map(|name| {
                     (
-                        name.clone(),
+                        name.as_str(),
                         transformed_sprite_bounds(
                             name,
                             Vec2::default(),
@@ -176,22 +182,19 @@ pub(crate) fn terrain_mask_envelope(object: &str, sprite: &str, pos: Vec2) -> Re
 /// tile origins for a broad phase. Explicit per-instance sprite overrides are
 /// queried separately, so this envelope never limits their collision extent.
 pub fn group_bounds(group: &str) -> Option<Rect> {
-    static GROUPS: OnceLock<BTreeMap<String, Rect>> = OnceLock::new();
+    static GROUPS: OnceLock<HashMap<&'static str, Rect>> = OnceLock::new();
     GROUPS
         .get_or_init(|| {
-            let mut groups: BTreeMap<String, Rect> = BTreeMap::new();
-            for def in catalog().objects.values() {
+            let objects = &catalog().objects;
+            let mut groups: HashMap<&str, Rect> = HashMap::new();
+            for def in objects.values() {
                 let r = bounds(&def.name, Vec2::default());
                 if !r.is_valid() {
                     continue;
                 }
-                let mut current = def.name.as_str();
-                for _ in 0..catalog().objects.len() {
-                    let Some(parent) = object(current) else {
-                        break;
-                    };
+                for (key, _) in object_lineage(objects, &def.name) {
                     groups
-                        .entry(current.to_owned())
+                        .entry(key)
                         .and_modify(|envelope| {
                             let left = envelope.x.min(r.x);
                             let top = envelope.y.min(r.y);
@@ -200,7 +203,6 @@ pub fn group_bounds(group: &str) -> Option<Rect> {
                             *envelope = Rect::new(left, top, right - left, bottom - top);
                         })
                         .or_insert(r);
-                    current = &parent.parent;
                 }
             }
             groups
