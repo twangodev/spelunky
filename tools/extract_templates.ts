@@ -87,7 +87,7 @@ export class LiteralParser {
         const { end } = this.consume();
         activeCase = this.source.slice(start, end);
       } else {
-        this.statement(activeCase === undefined ? [...context] : [...context, activeCase]);
+        this.statement(activeCase === undefined ? context : [...context, activeCase]);
       }
     }
     if (this.peek() === "}") this.consume();
@@ -116,28 +116,35 @@ export class LiteralParser {
     const end = this.cursor;
     if (this.peek() === ";") this.consume();
     else if (this.peek() === "{") this.block([...context, "unknown"]);
-    this.captureLiterals(this.tokens.slice(start, end), context);
+    this.captureLiteral(start, end, context);
   }
 
-  private captureLiterals(tokens: Token[], context: string[]): void {
-    for (let index = 0; index < tokens.length - 2; index++) {
-      const { text: variable, line } = tokens[index];
-      if (!/^(?:strTemp|strObs[1234]?)$/.test(variable) || tokens[index + 1].text !== "=") continue;
-      const expression = tokens.slice(index + 2).filter(token => token.text !== "+");
-      if (expression.some(({ text }) => text[0] !== '"' && text[0] !== "'")) continue;
-      const value = expression.map(({ text }) => text.slice(1, -1)).join("");
-      const caseLabel = context.findLast(value => value.startsWith("case") && /\d+/.test(value));
-      const caseNumber = caseLabel?.match(/\d+/)?.[0];
-      this.records.push({
-        line,
-        variable,
-        value,
-        context,
-        source_line: this.sourceLines[line - 1].trim(),
-        ...(caseNumber === undefined ? {} : { case: Number(caseNumber) }),
-        kind: classify(variable, context),
-      });
+  private captureLiteral(start: number, end: number, context: string[]): void {
+    let assignment = end - 1;
+    for (; assignment > start; assignment--) {
+      const { text } = this.tokens[assignment];
+      if (text !== "+" && text[0] !== '"' && text[0] !== "'") break;
     }
+    if (assignment <= start || assignment === end - 1 || this.tokens[assignment].text !== "=") return;
+    const { text: variable, line } = this.tokens[assignment - 1];
+    if (!/^(?:strTemp|strObs[1234]?)$/.test(variable)) return;
+
+    const fragments = [];
+    for (let index = assignment + 1; index < end; index++) {
+      const { text } = this.tokens[index];
+      if (text !== "+") fragments.push(text.slice(1, -1));
+    }
+    const caseLabel = context.findLast(value => value.startsWith("case") && /\d+/.test(value));
+    const caseNumber = caseLabel?.match(/\d+/)?.[0];
+    this.records.push({
+      line,
+      variable,
+      value: fragments.join(""),
+      context: [...context],
+      source_line: this.sourceLines[line - 1].trim(),
+      ...(caseNumber === undefined ? {} : { case: Number(caseNumber) }),
+      kind: classify(variable, context),
+    });
   }
 
   parse(): LiteralRecord[] {
@@ -194,7 +201,15 @@ export function exportTemplates(reference: string) {
   const size = root.find("size")!;
   const title = {
     source: "Rooms/rTitle.xml", width: integer(size.get("width")), height: integer(size.get("height")), speed: integer(root.findText("speed")),
-    instances: root.findAll("instances/instance").map(node => ({ object: node.findText("object"), x: integer(node.find("position")!.get("x")), y: integer(node.find("position")!.get("y")), creation_code: node.findText("creationCode") || "" })),
+    instances: root.findAll("instances/instance").map(node => {
+      const position = node.find("position")!;
+      return {
+        object: node.findText("object"),
+        x: integer(position.get("x")),
+        y: integer(position.get("y")),
+        creation_code: node.findText("creationCode", ""),
+      };
+    }),
     create_code: readXml(join(reference, "Objects", "oTitle.events", "Create.xml")).findAll(".//argument[@kind='STRING']").map(node => node.text || "").join("\n"),
   };
   return { schema_version: 1, tile_size: 16, room_width: 10, room_height: 8, obstacle_width: 5, obstacle_height: 3, scripts, title };

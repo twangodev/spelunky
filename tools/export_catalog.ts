@@ -22,11 +22,11 @@ export function exportCatalog(source: string, atlasPath: string) {
     if (Object.hasOwn(objects, name)) throw new Error(`Duplicate object ${name}`);
     objects[name] = {
       name, id: integer(root.attrib.id),
-      sprite: root.findText("sprite", "") || "",
-      parent: root.findText("parent", "") || "",
+      sprite: root.findText("sprite", ""),
+      parent: root.findText("parent", ""),
       solid: root.findText("solid") === "true", visible: root.findText("visible") === "true",
       depth: integer(root.findText("depth", "0")), persistent: root.findText("persistent") === "true",
-      mask: root.findText("mask", "") || "",
+      mask: root.findText("mask", ""),
     };
   }
   if (!Object.keys(objects).length) throw new Error(`No objects in ${source}`);

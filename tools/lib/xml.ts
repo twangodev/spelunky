@@ -1,5 +1,17 @@
 import { readFileSync } from "node:fs";
 
+type XmlPathStep = readonly [tag: string, attribute?: string, value?: string];
+
+function* selectNodes(candidates: Iterable<XmlElement>, steps: XmlPathStep[], index = 0): Generator<XmlElement> {
+  const [tag, attribute, value] = steps[index];
+  for (const node of candidates) {
+    if (tag !== "*" && node.tag !== tag) continue;
+    if (attribute && node.get(attribute) !== value) continue;
+    if (index + 1 === steps.length) yield node;
+    else yield* selectNodes(node.children, steps, index + 1);
+  }
+}
+
 /** The ElementTree subset used by the untouched GameMaker XML export. */
 export class XmlElement {
   children: XmlElement[] = [];
@@ -16,22 +28,33 @@ export class XmlElement {
     if (tag === undefined || tag === "*" || tag === this.tag) yield this;
     for (const child of this.children) yield* child.iter(tag);
   }
-  findAll(path: string): XmlElement[] {
+  private *select(path: string): Generator<XmlElement> {
+    if (path === ".") {
+      yield this;
+      return;
+    }
     const descendant = path.startsWith(".//") || path.startsWith("//");
     const parts = path.replace(/^\.\/\//, "").replace(/^\/\//, "").replace(/^\.\//, "").split("/");
-    if (path === ".") return [this];
-    let candidates = descendant ? [...this.iter()].slice(1) : this.children;
-    let result: XmlElement[] = [];
-    for (let index = 0; index < parts.length; index++) {
-      const part = parts[index];
+    const steps = parts.map((part): XmlPathStep => {
       const match = /^([^\[]+)(?:\[@([^=\]]+)=(['"])(.*?)\3\])?$/.exec(part);
       if (!match) throw new Error(`Unsupported XML path: ${path}`);
-      result = candidates.filter(node => (match[1] === "*" || node.tag === match[1]) && (!match[2] || node.get(match[2]) === match[4]));
-      if (index + 1 < parts.length) candidates = result.flatMap(node => node.children);
+      return [match[1], match[2], match[4]];
+    });
+    if (descendant) {
+      const nodes = this.iter();
+      nodes.next(); // Skip the current element itself.
+      yield* selectNodes(nodes, steps);
+    } else {
+      yield* selectNodes(this.children, steps);
     }
-    return result;
   }
-  find(path: string): XmlElement | null { return this.findAll(path)[0] ?? null; }
+  findAll(path: string): XmlElement[] { return [...this.select(path)]; }
+  find(path: string): XmlElement | null {
+    for (const node of this.select(path)) return node;
+    return null;
+  }
+  findText(path: string, fallback: string): string;
+  findText(path: string, fallback?: string | null): string | null;
   findText(path: string, fallback: string | null = null): string | null {
     const node = this.find(path);
     return node ? node.text ?? "" : fallback;
