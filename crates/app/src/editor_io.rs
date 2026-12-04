@@ -215,6 +215,16 @@ fn portable_level_character(c: char) -> bool {
         )
 }
 
+pub(crate) fn classic_level_text_character(character: char) -> Option<char> {
+    let character = character.to_ascii_uppercase();
+    (character.is_ascii_alphanumeric()
+        || matches!(
+            character,
+            ' ' | '!' | '@' | '$' | '%' | '&' | '(' | ')' | '.' | '?'
+        ))
+    .then_some(character)
+}
+
 /// Normalize an authored link exactly as `string_lower(levelName)` does before
 /// Classic appends `.lvl`. Unlike a filename key, this keeps any `.lvl` in the
 /// target because `room.lvl` opens `room.lvl.lvl`.

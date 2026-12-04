@@ -49,70 +49,19 @@ fn source_custom_level_path_key(name: &str) -> Option<String> {
     (!name.is_empty()).then(|| crate::editor_io::canonical_level_path_key(&format!("{name}.lvl")))
 }
 
-fn source_custom_level_text(input: &mut String, key: KeyCode, text: Option<&str>) -> bool {
-    if matches!(key, KeyCode::Backspace | KeyCode::Delete) {
-        input.pop();
-        return true;
-    }
-    let typed = match (key, text) {
-        (KeyCode::Period, _) => ".",
-        // scrGetChar maps virtual key 191 to '?' independently of Shift.
-        (KeyCode::Slash, _) => "?",
-        (_, Some(text)) => text,
-        (_, None) => match key {
-            KeyCode::Space => " ",
-            KeyCode::Digit0 => "0",
-            KeyCode::Digit1 => "1",
-            KeyCode::Digit2 => "2",
-            KeyCode::Digit3 => "3",
-            KeyCode::Digit4 => "4",
-            KeyCode::Digit5 => "5",
-            KeyCode::Digit6 => "6",
-            KeyCode::Digit7 => "7",
-            KeyCode::Digit8 => "8",
-            KeyCode::Digit9 => "9",
-            KeyCode::KeyA => "A",
-            KeyCode::KeyB => "B",
-            KeyCode::KeyC => "C",
-            KeyCode::KeyD => "D",
-            KeyCode::KeyE => "E",
-            KeyCode::KeyF => "F",
-            KeyCode::KeyG => "G",
-            KeyCode::KeyH => "H",
-            KeyCode::KeyI => "I",
-            KeyCode::KeyJ => "J",
-            KeyCode::KeyK => "K",
-            KeyCode::KeyL => "L",
-            KeyCode::KeyM => "M",
-            KeyCode::KeyN => "N",
-            KeyCode::KeyO => "O",
-            KeyCode::KeyP => "P",
-            KeyCode::KeyQ => "Q",
-            KeyCode::KeyR => "R",
-            KeyCode::KeyS => "S",
-            KeyCode::KeyT => "T",
-            KeyCode::KeyU => "U",
-            KeyCode::KeyV => "V",
-            KeyCode::KeyW => "W",
-            KeyCode::KeyX => "X",
-            KeyCode::KeyY => "Y",
-            KeyCode::KeyZ => "Z",
-            _ => "",
-        },
-    };
-    let previous_length = input.len();
-    for character in typed.chars() {
-        let character = character.to_ascii_uppercase();
-        if character.is_ascii_alphanumeric()
-            || matches!(
-                character,
-                ' ' | '!' | '@' | '$' | '%' | '&' | '(' | ')' | '.' | '?'
-            )
-        {
-            input.push(character);
+fn source_custom_level_text(input: &mut String, key: KeyCode, text: Option<&str>) {
+    use crate::{editor_io::classic_level_text_character, input::classic_filename_key};
+
+    match (key, text) {
+        (KeyCode::Backspace | KeyCode::Delete, _) => {
+            input.pop();
         }
+        // These physical keys keep the source character regardless of Shift.
+        (KeyCode::Period | KeyCode::Slash, _) | (_, None) => {
+            input.extend(classic_filename_key(key));
+        }
+        (_, Some(text)) => input.extend(text.chars().filter_map(classic_level_text_character)),
     }
-    input.len() != previous_length
 }
 
 #[derive(Default)]

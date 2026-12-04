@@ -326,21 +326,6 @@ fn level_name_stem(name: &str) -> &str {
 }
 
 fn classic_editor_character(ch: char) -> Option<char> {
-    if ch.is_ascii_alphabetic() {
-        Some(ch.to_ascii_uppercase())
-    } else if ch == '/' {
-        // Classic scrGetChar maps virtual key 191 to '?' regardless of Shift.
-        // Browser/native text input reports the unshifted key as '/', so map
-        // that text back to the source editor's character in every field.
-        Some('?')
-    } else if ch.is_ascii_digit()
-        || matches!(
-            ch,
-            ' ' | '!' | '@' | '$' | '%' | '&' | '(' | ')' | '.' | '?'
-        )
-    {
-        Some(ch)
-    } else {
-        None
-    }
+    // Classic scrGetChar maps virtual key 191 to '?' regardless of Shift.
+    crate::editor_io::classic_level_text_character(if ch == '/' { '?' } else { ch })
 }
