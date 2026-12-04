@@ -4135,8 +4135,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 305,
-          "module": "crates/core/src/game.rs"
+          "line": 132,
+          "module": "crates/core/src/game/rooms.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6458,8 +6458,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 968,
-          "module": "crates/core/src/game.rs"
+          "line": 527,
+          "module": "crates/core/src/game/campaign.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -7271,8 +7271,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 974,
-          "module": "crates/core/src/game.rs"
+          "line": 533,
+          "module": "crates/core/src/game/campaign.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -8221,8 +8221,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 977,
-          "module": "crates/core/src/game.rs"
+          "line": 536,
+          "module": "crates/core/src/game/campaign.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -13988,8 +13988,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 980,
-          "module": "crates/core/src/game.rs"
+          "line": 539,
+          "module": "crates/core/src/game/campaign.rs"
         },
         {
           "kind": "manually_reviewed_shared_behavior",
