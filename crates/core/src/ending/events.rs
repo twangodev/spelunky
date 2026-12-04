@@ -134,19 +134,8 @@ fn capture_and_animate(game: &mut Game, state: &mut EndingState) {
     // Draw. Its resource Step arrays remain separate, and equal-depth actors
     // retain their preceding frame's global ordering.
     for &id in &state.animation_order {
-        if let Some(index) = game
-            .world
-            .entities
-            .iter()
-            .position(|entity| entity.id == id && entity.alive)
-        {
-            let mut entity = game.world.entities.remove(index);
-            animate(&mut entity);
-            if entity.alive {
-                game.world
-                    .entities
-                    .insert(index.min(game.world.entities.len()), entity);
-            }
+        if let Some(entity) = game.world.entity_mut(id) {
+            animate(entity);
         }
     }
 }
