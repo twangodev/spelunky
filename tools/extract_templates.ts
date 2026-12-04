@@ -7,84 +7,145 @@ import { readXml } from "./lib/xml.ts";
 import { pythonJson } from "./lib/python_json.ts";
 import { integer, parseArgs, writeOrCheck } from "./lib/common.ts";
 
-type Token = [string, number, number];
-type LiteralRecord = { line: number; variable: string; value: string; context: string[]; source_line: string; case?: number; kind: string };
+interface Token {
+  text: string;
+  start: number;
+  end: number;
+  line: number;
+}
+
+interface LiteralRecord {
+  line: number;
+  variable: string;
+  value: string;
+  context: string[];
+  source_line: string;
+  case?: number;
+  kind: string;
+}
+
+interface TemplateScript {
+  source: string;
+  source_sha256: string;
+  selection_source: string;
+  records: LiteralRecord[];
+}
+
+const CONTROL_STATEMENTS = new Set(["if", "switch", "for", "while", "with", "repeat"]);
+const STATEMENT_BOUNDARIES = new Set([";", "}", "{"]);
+
 export class LiteralParser {
-  private tokens: Token[] = [];
-  private i = 0;
-  private records: LiteralRecord[] = [];
-  constructor(private source: string) {
+  private readonly tokens: Token[] = [];
+  private readonly sourceLines: string[];
+  private readonly records: LiteralRecord[] = [];
+  private cursor = 0;
+
+  constructor(private readonly source: string) {
+    this.sourceLines = source.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/);
     const pattern = /(\/\*[\s\S]*?\*\/|\/\/[^\n]*)|("[^"\n]*"|'[^'\n]*')|([A-Za-z_][A-Za-z_0-9]*)|(\s+)|([\s\S])/g;
-    for (const match of source.matchAll(pattern)) if (!match[1] && !match[4]) this.tokens.push([match[0], match.index!, match.index! + match[0].length]);
+    let line = 1;
+    for (const match of source.matchAll(pattern)) {
+      const text = match[0];
+      if (match[1] || match[4]) {
+        line += text.split("\n").length - 1;
+        continue;
+      }
+      this.tokens.push({ text, start: match.index, end: match.index + text.length, line });
+    }
   }
-  private peek(): string | null { return this.tokens[this.i]?.[0] ?? null; }
+
+  private peek(): string | null {
+    return this.tokens[this.cursor]?.text ?? null;
+  }
+
   private consume(): Token {
-    if (this.i >= this.tokens.length) throw new Error("Unexpected end of template source");
-    return this.tokens[this.i++];
+    const token = this.tokens[this.cursor];
+    if (!token) throw new Error("Unexpected end of template source");
+    this.cursor++;
+    return token;
   }
+
   private condition(): string {
     if (this.peek() !== "(") throw new Error("Expected parenthesized condition");
-    const start = this.consume()[1];
+    const { start } = this.consume();
     let depth = 1;
-    while (this.i < this.tokens.length) {
-      const [token, , end] = this.consume();
-      depth += Number(token === "(") - Number(token === ")");
+    while (this.peek() !== null) {
+      const { text, end } = this.consume();
+      if (text === "(") depth++;
+      if (text === ")") depth--;
       if (depth === 0) return this.source.slice(start, end);
     }
     throw new Error("Unclosed condition");
   }
+
   private block(context: string[]): void {
     this.consume();
-    let caseContext: string[] = [];
-    while (this.peek() !== null && this.peek() !== "}") {
-      if (this.peek() === "case" || this.peek() === "default") {
-        const start = this.consume()[1];
+    let activeCase: string | undefined;
+    for (let next = this.peek(); next !== null && next !== "}"; next = this.peek()) {
+      if (next === "case" || next === "default") {
+        const { start } = this.consume();
         while (this.peek() !== null && this.peek() !== ":") this.consume();
-        const end = this.consume()[2];
-        caseContext = [this.source.slice(start, end)];
-      } else this.statement([...context, ...caseContext]);
+        const { end } = this.consume();
+        activeCase = this.source.slice(start, end);
+      } else {
+        this.statement(activeCase === undefined ? [...context] : [...context, activeCase]);
+      }
     }
     if (this.peek() === "}") this.consume();
   }
+
   private statement(context: string[]): void {
-    if (this.peek() === "{") { this.block(context); return; }
-    if (["if", "switch", "for", "while", "with", "repeat"].includes(this.peek() ?? "")) {
-      const name = this.consume()[0];
-      const condition = this.condition();
-      this.statement([...context, name + condition]);
-      if (name === "if" && this.peek() === "else") { this.consume(); this.statement([...context, "else"]); }
+    const next = this.peek();
+    if (next === "{") {
+      this.block(context);
       return;
     }
-    const start = this.i;
-    while (this.peek() !== null && ![";", "}", "{"].includes(this.peek()!)) this.consume();
-    const end = this.i;
+    if (next !== null && CONTROL_STATEMENTS.has(next)) {
+      const { text: keyword } = this.consume();
+      this.statement([...context, keyword + this.condition()]);
+      if (keyword === "if" && this.peek() === "else") {
+        this.consume();
+        this.statement([...context, "else"]);
+      }
+      return;
+    }
+
+    const start = this.cursor;
+    for (let token = this.peek(); token !== null && !STATEMENT_BOUNDARIES.has(token); token = this.peek()) {
+      this.consume();
+    }
+    const end = this.cursor;
     if (this.peek() === ";") this.consume();
     else if (this.peek() === "{") this.block([...context, "unknown"]);
-    if (end <= start) return;
-    const tokens = this.tokens.slice(start, end);
-    for (let n = 0; n < tokens.length - 2; n++) {
-      const variable = tokens[n][0];
-      if (!/^(?:strTemp|strObs[1234]?)$/.test(variable) || tokens[n + 1][0] !== "=") continue;
-      const expression = tokens.slice(n + 2);
-      if (!expression.length || expression.some(([value]) => value !== "+" && value[0] !== '"' && value[0] !== "'")) continue;
-      const value = expression.filter(([value]) => value !== "+").map(([value]) => value.slice(1, -1)).join("");
-      const position = tokens[n][1];
-      const line = this.source.slice(0, position).split("\n").length;
-      const sourceLine = this.source.split(/\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/)[line - 1].trim();
-      const caseCondition = [...context].reverse().find(value => value.startsWith("case") && /\d+/.test(value));
-      const record: LiteralRecord = { line, variable, value, context, source_line: sourceLine, kind: "" };
-      // Match the original insertion order (kind follows the optional case).
-      delete (record as Partial<LiteralRecord>).kind;
-      if (caseCondition !== undefined) record.case = Number(/\d+/.exec(caseCondition)![0]);
-      record.kind = classify(variable, context);
-      this.records.push(record);
+    this.captureLiterals(this.tokens.slice(start, end), context);
+  }
+
+  private captureLiterals(tokens: Token[], context: string[]): void {
+    for (let index = 0; index < tokens.length - 2; index++) {
+      const { text: variable, line } = tokens[index];
+      if (!/^(?:strTemp|strObs[1234]?)$/.test(variable) || tokens[index + 1].text !== "=") continue;
+      const expression = tokens.slice(index + 2).filter(token => token.text !== "+");
+      if (expression.some(({ text }) => text[0] !== '"' && text[0] !== "'")) continue;
+      const value = expression.map(({ text }) => text.slice(1, -1)).join("");
+      const caseLabel = context.findLast(value => value.startsWith("case") && /\d+/.test(value));
+      const caseNumber = caseLabel?.match(/\d+/)?.[0];
+      this.records.push({
+        line,
+        variable,
+        value,
+        context,
+        source_line: this.sourceLines[line - 1].trim(),
+        ...(caseNumber === undefined ? {} : { case: Number(caseNumber) }),
+        kind: classify(variable, context),
+      });
     }
   }
+
   parse(): LiteralRecord[] {
     while (this.peek() !== null) {
-      const position = this.i;
+      const position = this.cursor;
       this.statement([]);
-      if (this.i === position) throw new Error("Unexpected closing brace in template source");
+      if (this.cursor === position) throw new Error("Unexpected closing brace in template source");
     }
     return this.records;
   }
@@ -110,7 +171,7 @@ export function classify(variable: string, context: string[]): string {
 }
 
 export function exportTemplates(reference: string) {
-  const scripts: Record<string, unknown> = {};
+  const scripts: Record<string, TemplateScript> = {};
   const directory = join(reference, "Scripts", "Level Generation");
   for (const filename of readdirSync(directory).filter(value => /^scrRoomGen.*\.gml$/.test(value)).sort()) {
     const path = join(directory, filename);
@@ -123,7 +184,12 @@ export function exportTemplates(reference: string) {
       if (record.variable === "strTemp" && record.value.length !== 80) throw new Error(`Invalid room literal in ${path}:${record.line}`);
       if (name === "scrRoomGen5" && record.kind === "drop") record.kind = "boss_lower";
     }
-    scripts[name] = { source: relative(reference, path).replaceAll("\\", "/"), source_sha256: createHash("sha256").update(raw).digest("hex"), selection_source: dataSource, records };
+    scripts[name] = {
+      source: relative(reference, path).replaceAll("\\", "/"),
+      source_sha256: createHash("sha256").update(raw).digest("hex"),
+      selection_source: dataSource,
+      records,
+    };
   }
   const root = readXml(join(reference, "Rooms", "rTitle.xml"));
   const size = root.find("size")!;
@@ -137,12 +203,16 @@ export function exportTemplates(reference: string) {
 
 if (import.meta.main) {
   try {
-    const values = parseArgs({ reference: "references/classic-1.1", output: "assets/generation.json" }, "Export Classic room/obstacle literals with source conditions");
-      const data = exportTemplates(String(values.reference));
-      const contents = pythonJson(data, { ensureAscii: false }) + "\n";
-      if (!values.check) mkdirSync(dirname(String(values.output)), { recursive: true });
-      writeOrCheck(String(values.output), contents, Boolean(values.check));
-      const records = Object.values(data.scripts) as { records: unknown[] }[];
-      console.log(`${values.check ? "Verified" : "Exported"} ${records.reduce((sum, script) => sum + script.records.length, 0)} literals from ${records.length} scripts and ${data.title.instances.length} title instances`);
-  } catch (error) { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; }
+    const args = parseArgs({ reference: "references/classic-1.1", output: "assets/generation.json" }, "Export Classic room/obstacle literals with source conditions");
+    const data = exportTemplates(String(args.reference));
+    const output = String(args.output);
+    if (!args.check) mkdirSync(dirname(output), { recursive: true });
+    writeOrCheck(output, pythonJson(data, { ensureAscii: false }) + "\n", Boolean(args.check));
+    const scripts = Object.values(data.scripts);
+    const count = scripts.reduce((sum, script) => sum + script.records.length, 0);
+    console.log(`${args.check ? "Verified" : "Exported"} ${count} literals from ${scripts.length} scripts and ${data.title.instances.length} title instances`);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  }
 }
