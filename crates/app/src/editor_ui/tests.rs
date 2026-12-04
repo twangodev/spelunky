@@ -796,7 +796,6 @@ fn mouse_edit_button_walks_source_metadata_fields_in_order() {
     }
     ui.key(KeyCode::Enter, None, false);
     assert!(ui.entry.is_none());
-    assert!(ui.metadata_wizard_step.is_none());
 }
 
 #[test]
@@ -1167,18 +1166,22 @@ fn filename_edits_participate_in_level_undo_and_redo_order() {
 #[test]
 fn tab_hint_matches_the_active_editor_flow() {
     let mut ui = EditorUi::new();
+    ui.begin_open_level_name(String::new());
     assert_eq!(
-        ui.entry_help(Field::OpenName),
+        ui.entry.as_ref().unwrap().help(),
         "ENTER OPEN OR CREATE   ESC TITLE"
     );
-    assert_eq!(ui.entry_help(Field::Link(1)), "ENTER APPLY  ESC CANCEL");
-    assert_eq!(ui.entry_help(Field::Sign(1)), "ENTER APPLY  ESC CANCEL");
 
-    ui.metadata_wizard_step = Some(0);
-    assert_eq!(ui.entry_help(Field::Name), "ENTER APPLY  ESC CANCEL");
-    ui.metadata_wizard_step = None;
+    for field in [Field::Link(1), Field::Sign(1)] {
+        ui.begin_entry(field, String::new());
+        assert_eq!(ui.entry.as_ref().unwrap().help(), "ENTER APPLY  ESC CANCEL");
+    }
+    ui.begin_metadata_wizard();
+    assert_eq!(ui.entry.as_ref().unwrap().help(), "ENTER APPLY  ESC CANCEL");
+
+    ui.begin_tabbed_metadata();
     assert_eq!(
-        ui.entry_help(Field::Author),
+        ui.entry.as_ref().unwrap().help(),
         "ENTER APPLY  TAB NEXT FIELD  ESC CANCEL"
     );
 }

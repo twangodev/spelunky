@@ -52,14 +52,46 @@ impl Field {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EntryFlow {
+    Single,
+    Tabbed,
+    Wizard,
+}
+
 pub(super) struct Entry {
     pub(super) field: Field,
     pub(super) value: String,
     pub(super) replace: bool,
+    flow: EntryFlow,
 }
 
 impl Entry {
+    fn next_metadata(&self, key: KeyCode) -> Option<Field> {
+        let next = METADATA_FIELDS
+            .iter()
+            .position(|&field| field == self.field)
+            .map(|index| index + 1);
+        match (self.flow, key) {
+            (EntryFlow::Tabbed, KeyCode::Tab) => Some(
+                next.map(|index| METADATA_FIELDS[index % METADATA_FIELDS.len()])
+                    .unwrap_or(Field::Music),
+            ),
+            (EntryFlow::Wizard, KeyCode::Enter | KeyCode::NumpadEnter) => {
+                METADATA_FIELDS.get(next.unwrap_or_default()).copied()
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn help(&self) -> &'static str {
+        match (self.field, self.flow) {
+            (Field::OpenName, _) => "ENTER OPEN OR CREATE   ESC TITLE",
+            (_, EntryFlow::Tabbed) => "ENTER APPLY  TAB NEXT FIELD  ESC CANCEL",
+            _ => "ENTER APPLY  ESC CANCEL",
+        }
+    }
+
     fn erase(&mut self) {
         if self.replace {
             self.clear_selection();
@@ -93,7 +125,6 @@ impl Entry {
 impl EditorUi {
     pub fn begin_open_level_name(&mut self, value: String) {
         self.status.clear();
-        self.metadata_wizard_step = None;
         self.begin_entry(Field::OpenName, value);
     }
 
@@ -111,7 +142,6 @@ impl EditorUi {
                 let stays_in_editor = entry.field.is_record();
                 self.entry = None;
                 if !stays_in_editor {
-                    self.metadata_wizard_step = None;
                     return EditorCommand::Back;
                 }
             }
@@ -122,23 +152,17 @@ impl EditorUi {
                     return EditorCommand::OpenLevel { name };
                 }
             }
-            KeyCode::Enter | KeyCode::NumpadEnter => {
+            KeyCode::Tab if entry.flow != EntryFlow::Tabbed => {}
+            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Tab => {
+                let next = entry.next_metadata(key);
+                let flow = entry.flow;
                 self.commit_entry();
                 if self.entry.is_none()
-                    && let Some(step) = self.metadata_wizard_step
+                    && let Some(field) = next
                 {
-                    self.advance_metadata_wizard(step);
+                    self.begin_metadata_field(field, flow);
                 }
             }
-            // Classic sign/door prompts and the mouse Edit flow ignore Tab.
-            KeyCode::Tab if self.metadata_wizard_step.is_none() && !entry.field.is_record() => {
-                self.commit_entry();
-                if self.entry.is_none() {
-                    self.metadata_tab_index = (self.metadata_tab_index + 1) % METADATA_FIELDS.len();
-                    self.begin_metadata_field(METADATA_FIELDS[self.metadata_tab_index]);
-                }
-            }
-            KeyCode::Tab => {}
             KeyCode::Backspace | KeyCode::Delete => entry.erase(),
             KeyCode::KeyA if control => entry.replace = true,
             _ if !control => {
@@ -152,43 +176,34 @@ impl EditorUi {
     }
 
     pub(super) fn begin_entry(&mut self, field: Field, value: String) {
+        let flow = if field == Field::OpenName || field.is_record() {
+            EntryFlow::Single
+        } else {
+            EntryFlow::Tabbed
+        };
+        self.begin_entry_in_flow(field, value, flow);
+    }
+
+    fn begin_entry_in_flow(&mut self, field: Field, value: String, flow: EntryFlow) {
         self.state.previews.room_instance_destroyed();
         self.entry = Some(Entry {
             field,
             value,
-            // Classic appends typed characters and removes one at a time in
-            // existing metadata, sign, and door strings. The host filename
-            // prompt keeps its select-on-first-input convenience.
-            replace: matches!(field, Field::Name | Field::OpenName),
+            replace: flow != EntryFlow::Wizard && matches!(field, Field::Name | Field::OpenName),
+            flow,
         });
     }
 
     pub(super) fn begin_tabbed_metadata(&mut self) {
-        self.metadata_wizard_step = None;
-        self.metadata_tab_index = 0;
-        self.begin_metadata_field(METADATA_FIELDS[0]);
+        self.begin_metadata_field(METADATA_FIELDS[0], EntryFlow::Tabbed);
     }
 
     pub(super) fn begin_metadata_wizard(&mut self) {
-        self.metadata_wizard_step = Some(0);
         let stem = level_name_stem(self.level_name()).to_owned();
-        self.begin_entry(Field::Name, stem);
-        // The mouse Edit flow edits the current name one character at a time.
-        if let Some(entry) = self.entry.as_mut() {
-            entry.replace = false;
-        }
+        self.begin_entry_in_flow(Field::Name, stem, EntryFlow::Wizard);
     }
 
-    fn advance_metadata_wizard(&mut self, step: usize) {
-        if let Some(&field) = METADATA_FIELDS.get(step) {
-            self.metadata_wizard_step = Some(step + 1);
-            self.begin_metadata_field(field);
-        } else {
-            self.metadata_wizard_step = None;
-        }
-    }
-
-    fn begin_metadata_field(&mut self, field: Field) {
+    fn begin_metadata_field(&mut self, field: Field, flow: EntryFlow) {
         let level = &self.state.level;
         let [life, bombs, ropes] = self.state.raw_starting_inventory();
         let value = match field {
@@ -200,7 +215,7 @@ impl EditorUi {
             Field::Next => &level.next_level,
             _ => unreachable!("only metadata fields can be selected"),
         };
-        self.begin_entry(field, value.clone());
+        self.begin_entry_in_flow(field, value.clone(), flow);
     }
 
     pub(super) fn record_at_cursor(&mut self, filter: Option<RecordKind>) {
@@ -299,16 +314,6 @@ impl EditorUi {
             return entry.value.to_ascii_uppercase();
         }
         level_name_stem(self.level_name()).to_ascii_uppercase()
-    }
-
-    pub(super) fn entry_help(&self, field: Field) -> &'static str {
-        if matches!(field, Field::OpenName) {
-            "ENTER OPEN OR CREATE   ESC TITLE"
-        } else if self.metadata_wizard_step.is_some() || field.is_record() {
-            "ENTER APPLY  ESC CANCEL"
-        } else {
-            "ENTER APPLY  TAB NEXT FIELD  ESC CANCEL"
-        }
     }
 }
 

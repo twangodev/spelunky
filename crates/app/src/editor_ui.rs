@@ -117,8 +117,6 @@ pub struct EditorUi {
     pan: [f32; 2],
     cursor: Option<(usize, usize)>,
     entry: Option<Entry>,
-    metadata_tab_index: usize,
-    metadata_wizard_step: Option<usize>,
     confirmation: Option<Confirmation>,
     armed_button: Option<ToolbarButton>,
     pointer_left: bool,
@@ -148,8 +146,6 @@ impl EditorUi {
             pan: [0.0, 0.0],
             cursor: None,
             entry: None,
-            metadata_tab_index: 0,
-            metadata_wizard_step: None,
             confirmation: None,
             armed_button: None,
             pointer_left: false,
@@ -185,7 +181,6 @@ impl EditorUi {
     pub(crate) fn install_loaded_level(&mut self, state: EditorState) {
         self.state = state;
         self.entry = None;
-        self.metadata_wizard_step = None;
         self.confirmation = None;
         self.armed_button = None;
         self.pointer_left = false;
@@ -853,8 +848,7 @@ impl EditorUi {
                 0.6,
                 WHITE,
             );
-            let help = self.entry_help(entry.field);
-            text(quads, atlas, help, 10.0, 126.0, 0.5, WHITE);
+            text(quads, atlas, entry.help(), 10.0, 126.0, 0.5, WHITE);
             text(
                 quads,
                 atlas,
