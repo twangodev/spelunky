@@ -149,7 +149,7 @@ fn unregister_replaced_terrain(game: &mut Game) {
 }
 
 fn register_births(game: &mut Game) {
-    let known: BTreeSet<_> = game
+    let mut known: HashSet<_> = game
         .dispatcher
         .active_order
         .iter()
@@ -172,9 +172,7 @@ fn register_births(game: &mut Game) {
     }
     births.sort_by_key(|(serial, _)| *serial);
     for (_, instance) in births {
-        if game.dispatcher.active_order.contains(&instance)
-            || game.dispatcher.inactive_order.contains(&instance)
-        {
+        if !known.insert(instance) {
             continue;
         }
         let key = resource(game, instance);
@@ -190,6 +188,7 @@ fn register_births(game: &mut Game) {
             game.dispatcher
                 .known_terrain
                 .insert(i, (t.creation_serial, t.object.clone()));
+            // Terrain Create initializes local source fields and alarms.
             crate::traps::create(game, instance);
         }
     }
