@@ -193,9 +193,7 @@ pub(crate) fn alarm(game: &mut Game, instance: Instance, index: u8) {
                 let center = Vec2::new(pos.x + 8., pos.y + 8.);
                 let id = game
                     .world
-                    .entities
-                    .iter()
-                    .find(|e| e.alive && e.object == "oTerrainMetadata" && e.pos == center)
+                    .terrain_metadata_at_center(center)
                     .map(|e| e.id)
                     .unwrap_or_else(|| game.spawn("oTerrainMetadata", center));
                 game.world

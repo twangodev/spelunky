@@ -1818,12 +1818,7 @@ fn destroy_terrain_impl(game: &mut Game, x: usize, y: usize, respect_invincibili
     }
     let object = tile.object.clone();
     let center = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
-    let mut metadata = game
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oTerrainMetadata" && entity.pos == center)
-        .cloned();
+    let mut metadata = game.world.terrain_metadata_at_center(center).cloned();
     if respect_invincibility
         && metadata
             .as_ref()

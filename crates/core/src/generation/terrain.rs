@@ -70,13 +70,6 @@ impl BuriedTreasure {
     }
 }
 
-pub(super) fn metadata_at_center(world: &World, center: Vec2) -> Option<&Entity> {
-    world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oTerrainMetadata" && entity.pos == center)
-}
-
 pub(super) fn metadata(world: &mut World, x: usize, y: usize) -> u64 {
     let p = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
     if let Some(index) = world.terrain_metadata_index_in_cell(x, y) {

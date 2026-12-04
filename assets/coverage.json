@@ -322,7 +322,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 1962,
+          "line": 1957,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -342,7 +342,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 1962,
+          "line": 1957,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -381,7 +381,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2073,
+          "line": 2068,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -400,7 +400,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2073,
+          "line": 2068,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -506,7 +506,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2076,
+          "line": 2071,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -526,7 +526,7 @@
         },
         {
           "kind": "hazard_dispatch_registration",
-          "line": 403,
+          "line": 401,
           "module": "crates/core/src/traps.rs"
         },
         {
@@ -554,7 +554,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2076,
+          "line": 2071,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -574,7 +574,7 @@
         },
         {
           "kind": "hazard_dispatch_registration",
-          "line": 404,
+          "line": 402,
           "module": "crates/core/src/traps.rs"
         },
         {
@@ -602,7 +602,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2074,
+          "line": 2069,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -622,7 +622,7 @@
         },
         {
           "kind": "hazard_dispatch_registration",
-          "line": 399,
+          "line": 397,
           "module": "crates/core/src/traps.rs"
         },
         {
@@ -665,7 +665,7 @@
         },
         {
           "kind": "hazard_dispatch_registration",
-          "line": 401,
+          "line": 399,
           "module": "crates/core/src/traps.rs"
         },
         {
@@ -687,7 +687,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2074,
+          "line": 2069,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -707,7 +707,7 @@
         },
         {
           "kind": "hazard_dispatch_registration",
-          "line": 400,
+          "line": 398,
           "module": "crates/core/src/traps.rs"
         },
         {
@@ -750,7 +750,7 @@
         },
         {
           "kind": "hazard_dispatch_registration",
-          "line": 402,
+          "line": 400,
           "module": "crates/core/src/traps.rs"
         },
         {
@@ -1338,7 +1338,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2078,
+          "line": 2073,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -1916,17 +1916,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 497,
+          "line": 490,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 913,
+          "line": 906,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1213,
+          "line": 1206,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
@@ -1936,7 +1936,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2072,
+          "line": 2067,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -1956,7 +1956,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2073,
+          "line": 2068,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -2384,7 +2384,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 494,
+          "line": 487,
           "module": "crates/core/src/generation/terrain.rs"
         }
       ],
@@ -2540,7 +2540,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2075,
+          "line": 2070,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -3236,12 +3236,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 509,
+          "line": 502,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1224,
+          "line": 1217,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
@@ -4758,7 +4758,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 846,
+          "line": 839,
           "module": "crates/core/src/generation/terrain.rs"
         }
       ],
@@ -5164,7 +5164,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 120,
+          "line": 113,
           "module": "crates/core/src/generation/terrain.rs"
         }
       ],
@@ -5275,7 +5275,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 123,
+          "line": 116,
           "module": "crates/core/src/generation/terrain.rs"
         }
       ],
@@ -5318,7 +5318,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 105,
+          "line": 103,
           "module": "crates/core/src/progression/door_unlocks.rs"
         }
       ],
@@ -5414,7 +5414,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2073,
+          "line": 2068,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -5711,7 +5711,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 538,
+          "line": 531,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
@@ -6687,7 +6687,7 @@
         },
         {
           "kind": "hazard_dispatch_registration",
-          "line": 395,
+          "line": 393,
           "module": "crates/core/src/traps.rs"
         },
         {
@@ -7122,17 +7122,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 503,
+          "line": 496,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1214,
+          "line": 1207,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2077,
+          "line": 2072,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -9508,7 +9508,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2078,
+          "line": 2073,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -10162,7 +10162,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2073,
+          "line": 2068,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -10873,7 +10873,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2073,
+          "line": 2068,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -11133,7 +11133,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2075,
+          "line": 2070,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -11174,7 +11174,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2075,
+          "line": 2070,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -11364,7 +11364,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2075,
+          "line": 2070,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -11389,7 +11389,7 @@
         },
         {
           "kind": "hazard_dispatch_registration",
-          "line": 406,
+          "line": 404,
           "module": "crates/core/src/traps.rs"
         }
       ],
@@ -11431,7 +11431,7 @@
         },
         {
           "kind": "hazard_dispatch_registration",
-          "line": 407,
+          "line": 405,
           "module": "crates/core/src/traps.rs"
         }
       ],
@@ -11482,7 +11482,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2074,
+          "line": 2069,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -11507,7 +11507,7 @@
         },
         {
           "kind": "hazard_dispatch_registration",
-          "line": 405,
+          "line": 403,
           "module": "crates/core/src/traps.rs"
         }
       ],
@@ -11539,7 +11539,7 @@
         },
         {
           "kind": "hazard_dispatch_registration",
-          "line": 408,
+          "line": 406,
           "module": "crates/core/src/traps.rs"
         }
       ],
@@ -11806,7 +11806,7 @@
         },
         {
           "kind": "hazard_dispatch_registration",
-          "line": 394,
+          "line": 392,
           "module": "crates/core/src/traps.rs"
         }
       ],
@@ -12234,22 +12234,22 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 515,
+          "line": 508,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 914,
+          "line": 907,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1225,
+          "line": 1218,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2077,
+          "line": 2072,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -12641,7 +12641,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2074,
+          "line": 2069,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -12706,7 +12706,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2072,
+          "line": 2067,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -13249,7 +13249,7 @@
       "handlers": [
         {
           "kind": "hazard_dispatch_registration",
-          "line": 396,
+          "line": 394,
           "module": "crates/core/src/traps.rs"
         },
         {
@@ -13278,7 +13278,7 @@
         },
         {
           "kind": "hazard_dispatch_registration",
-          "line": 397,
+          "line": 395,
           "module": "crates/core/src/traps.rs"
         },
         {
@@ -13324,7 +13324,7 @@
         },
         {
           "kind": "hazard_dispatch_registration",
-          "line": 398,
+          "line": 396,
           "module": "crates/core/src/traps.rs"
         },
         {
@@ -13847,7 +13847,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2078,
+          "line": 2073,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],

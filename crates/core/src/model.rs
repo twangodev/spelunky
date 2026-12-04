@@ -780,6 +780,12 @@ impl World {
             .position(|entity| entity.is_live_terrain_metadata_in_cell(x, y))
     }
 
+    pub(crate) fn terrain_metadata_at_center(&self, center: Vec2) -> Option<&Entity> {
+        self.entities.iter().find(|entity| {
+            entity.alive && entity.object == "oTerrainMetadata" && entity.pos == center
+        })
+    }
+
     /// Exact metadata allocation supplying a tile's explicit sprite/frame.
     /// A preferred Source binding excludes coordinate aliases. With no binding,
     /// the first live coordinate provider with terrain_sprite retains authority.

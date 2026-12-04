@@ -328,7 +328,7 @@ fn solid_receiver(
                 return None;
             }
             let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
-            let metadata = super::terrain::metadata_at_center(world, center);
+            let metadata = world.terrain_metadata_at_center(center);
             let mut source = crate::model::Entity::new(0, &tile.object, origin);
             source.creation_serial = serial;
             if let Some(metadata) = metadata {

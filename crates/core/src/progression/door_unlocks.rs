@@ -84,9 +84,7 @@ fn set_terrain_instance_invincible(game: &mut Game, index: usize) {
     );
     let existing = game
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oTerrainMetadata" && entity.pos == center)
+        .terrain_metadata_at_center(center)
         .map(|entity| entity.id);
     let metadata = match existing {
         Some(id) => game.world.entity_mut(id).unwrap(),
