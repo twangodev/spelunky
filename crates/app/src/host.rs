@@ -2502,7 +2502,7 @@ impl App {
                 GOLD,
             );
         }
-        offset_fixed_ui(&mut quads[ui_start..], viewport.ui_origin());
+        scene::translate_quads(&mut quads[ui_start..], viewport.ui_origin());
         if self.profiler.enabled {
             let x = (viewport.width - 298.0).max(0.0);
             rect(quads, [x, 0.0, 298.0, 79.0], [0.0, 0.0, 0.0, 0.88]);
@@ -3680,13 +3680,6 @@ fn wall_seed() -> u32 {
     #[cfg(target_arch = "wasm32")]
     {
         fold_seed_entropy(u128::from(js_sys::Date::now().to_bits()))
-    }
-}
-
-fn offset_fixed_ui(quads: &mut [DrawQuad], origin: [f32; 2]) {
-    for quad in quads {
-        quad.rect[0] += origin[0];
-        quad.rect[1] += origin[1];
     }
 }
 

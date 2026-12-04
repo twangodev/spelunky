@@ -121,8 +121,7 @@ pub(super) fn scene_lights_in_view(
     presentation_view: Option<(Vec2, Viewport)>,
 ) -> Vec<Light> {
     let game = game.presentation();
-    let presentation_view =
-        presentation_view.filter(|(_, view)| view.width != 320.0 || view.height != 240.0);
+    let presentation_view = presentation_view.filter(|(_, view)| !view.has_canonical_extent());
     let player = interpolated_move_to(game.player.previous_pos, game.player.pos, alpha);
     let darkness = game
         .data

@@ -1287,7 +1287,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 105,
+          "line": 106,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -1304,7 +1304,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 1004,
+          "line": 1005,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -1321,7 +1321,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 1004,
+          "line": 1005,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -2350,7 +2350,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 105,
+          "line": 106,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -2367,7 +2367,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 105,
+          "line": 106,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -3944,7 +3944,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 105,
+          "line": 106,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -4037,7 +4037,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 105,
+          "line": 106,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -5831,7 +5831,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 673,
+          "line": 674,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -6541,7 +6541,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 231,
+          "line": 230,
           "module": "crates/app/src/scene/lighting.rs"
         }
       ],
@@ -6614,7 +6614,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 231,
+          "line": 230,
           "module": "crates/app/src/scene/lighting.rs"
         }
       ],
@@ -7077,7 +7077,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 105,
+          "line": 106,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -7116,7 +7116,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 105,
+          "line": 106,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -8421,7 +8421,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 105,
+          "line": 106,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -8463,7 +8463,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 105,
+          "line": 106,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -8885,7 +8885,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 105,
+          "line": 106,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -8902,7 +8902,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 105,
+          "line": 106,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -11029,7 +11029,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 105,
+          "line": 106,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -11046,7 +11046,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 105,
+          "line": 106,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -12625,7 +12625,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 233,
+          "line": 232,
           "module": "crates/app/src/scene/lighting.rs"
         }
       ],
@@ -13048,7 +13048,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 105,
+          "line": 106,
           "module": "crates/app/src/scene.rs"
         }
       ],

@@ -9,6 +9,13 @@ pub(super) fn centered_text_x(glyph_count: usize) -> f32 {
     ((320.0 - glyph_count as f32 * 8.0) / 2.0).ceil()
 }
 
+pub(crate) fn translate_quads(quads: &mut [DrawQuad], [x, y]: [f32; 2]) {
+    for quad in quads {
+        quad.rect[0] += x;
+        quad.rect[1] += y;
+    }
+}
+
 pub fn rect(quads: &mut Vec<DrawQuad>, rect: [f32; 4], color: [f32; 4]) {
     quads.push(DrawQuad {
         rect,

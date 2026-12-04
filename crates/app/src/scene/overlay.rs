@@ -9,7 +9,7 @@ use crate::{atlas::Atlas, renderer::DrawQuad, viewport::Viewport};
 
 use super::{
     hud::{self, hub_value},
-    primitives::{WHITE, YELLOW, centered_text_x, font, rect, text},
+    primitives::{WHITE, YELLOW, centered_text_x, font, rect, text, translate_quads},
 };
 
 pub(super) struct Overlay<'a> {
@@ -25,11 +25,7 @@ impl<'a> Overlay<'a> {
     fn authored(&mut self, draw: impl FnOnce(&mut Vec<DrawQuad>)) {
         let start = self.quads.len();
         draw(self.quads);
-        let [x, y] = self.view.ui_origin();
-        for quad in &mut self.quads[start..] {
-            quad.rect[0] += x;
-            quad.rect[1] += y;
-        }
+        translate_quads(&mut self.quads[start..], self.view.ui_origin());
     }
 
     fn fade(&mut self, opacity: f64) {

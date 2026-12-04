@@ -25,6 +25,7 @@ use lighting::{darkness_enabled, darkness_in_view, source_mask_rgb};
 pub use overlay::{game_over_overlay, source_message};
 #[cfg(test)]
 use primitives::sprite;
+pub(crate) use primitives::translate_quads;
 use primitives::{WHITE, sprite_in_view};
 pub use primitives::{rect, text};
 
