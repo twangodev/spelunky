@@ -3306,36 +3306,16 @@ fn controller_menu_key(screen: Screen, button: UiButton, capturing: bool) -> Opt
     if capturing {
         return None;
     }
-    if matches!(screen, Screen::Title | Screen::Finished) && button == UiButton::Pause {
-        // Classic's title and end-screen Steps treat Start as activation.
-        // Confirm the selected row instead of interpreting Start as back.
-        return Some(KeyCode::Enter);
-    }
-    if screen == Screen::Title && button == UiButton::Cancel {
-        // Classic's title Step polls Attack and Start; it has no East/Cancel
-        // action. Do not turn that button into a menu confirmation.
-        return None;
-    }
-    if screen == Screen::Pause && button == UiButton::Cancel {
-        // The Classic paused controller handler has no East/Cancel action.
-        // Resume is bound to Start/Pause, so Jump must not dismiss the menu.
-        return None;
-    }
-    if screen == Screen::Custom && button == UiButton::Pause {
-        // Classic's custom-level load button accepts both Start and Attack.
-        return Some(KeyCode::Enter);
-    }
-    if screen == Screen::Editor && button == UiButton::Confirm {
-        // Classic starts its editor test level from checkAttackPressed().
-        return Some(KeyCode::F5);
-    }
-    Some(match button {
-        UiButton::Up => KeyCode::ArrowUp,
-        UiButton::Down => KeyCode::ArrowDown,
-        UiButton::Left => KeyCode::ArrowLeft,
-        UiButton::Right => KeyCode::ArrowRight,
-        UiButton::Confirm => KeyCode::Enter,
-        UiButton::Cancel | UiButton::Pause => KeyCode::Escape,
+    Some(match (screen, button) {
+        (Screen::Title | Screen::Finished | Screen::Custom, UiButton::Pause) => KeyCode::Enter,
+        (Screen::Title | Screen::Pause, UiButton::Cancel) => return None,
+        (Screen::Editor, UiButton::Confirm) => KeyCode::F5,
+        (_, UiButton::Up) => KeyCode::ArrowUp,
+        (_, UiButton::Down) => KeyCode::ArrowDown,
+        (_, UiButton::Left) => KeyCode::ArrowLeft,
+        (_, UiButton::Right) => KeyCode::ArrowRight,
+        (_, UiButton::Confirm) => KeyCode::Enter,
+        (_, UiButton::Cancel | UiButton::Pause) => KeyCode::Escape,
     })
 }
 
@@ -3346,10 +3326,7 @@ fn source_editor_key(
     _control: bool,
     cursor: [f32; 2],
 ) -> KeyCode {
-    if editor.can_playtest_action()
-        && source_editor_pointer_in_view(cursor)
-        && input.action_key("attack", key)
-    {
+    if source_editor_attack_key(input, editor, key, cursor) {
         // Classic's editor Step checks the configured Attack edge.
         KeyCode::F5
     } else {
@@ -3399,9 +3376,7 @@ fn source_editor_key_before_port_shortcut(
 ) -> KeyCode {
     if matches!(key, KeyCode::KeyN | KeyCode::KeyM | KeyCode::KeyL)
         && !control
-        && editor.can_playtest_action()
-        && source_editor_pointer_in_view(cursor)
-        && input.action_key("attack", key)
+        && source_editor_attack_key(input, editor, key, cursor)
     {
         // These port-only shortcuts correspond to no-op Classic editor key
         // events in EDIT, so the configured Attack check wins before them.
