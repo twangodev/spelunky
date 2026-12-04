@@ -7,7 +7,7 @@ pub(super) fn source_object(game: &Game, instance: Instance) -> String {
     source_name(game, instance).to_owned()
 }
 
-fn source_name(game: &Game, instance: Instance) -> &str {
+pub(super) fn source_name(game: &Game, instance: Instance) -> &str {
     if let Instance::Entity(id) = instance
         && let Some(name) = live_entity_source_name(game, id)
     {

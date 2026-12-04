@@ -1,7 +1,7 @@
 //! Resource-ordered phase runners. Births are reconciled between resource lists.
 use super::{
-    Instance, Phase, advance_alarm, alive, is_active, level_step, normal_instance, source_object,
-    sync_newborns,
+    EntityHandler, Instance, ItemTrapPrecedence, Phase, advance_alarm, alive, is_active,
+    level_step, normal_instance, source_name, sync_newborns,
 };
 use crate::{Game, InputFrame, PlayerState, RunState, catalog};
 use std::{
@@ -143,25 +143,20 @@ fn dispatch_alarm(game: &mut Game, i: Instance, index: u8) {
         Instance::Player => crate::player::alarm(game, index),
         Instance::Terrain(_) => crate::traps::alarm(game, i, index),
         Instance::Entity(id) => {
-            let object = source_object(game, i);
-            if crate::enemies::handles(&object) {
-                crate::enemies::alarm(game, id, index);
-                // oDamsel is dispatched through the NPC adapter, but its
-                // source parent is oItem and it inherits oItem Alarm 2.
-                if catalog::is_a(&object, "oItem") {
-                    crate::items::alarm(game, id, index);
-                }
-            } else if crate::items::handles(&object) {
+            let object = source_name(game, i);
+            let handler = EntityHandler::for_event(object, ItemTrapPrecedence::ItemFirst);
+            // oDamsel and oBall/oBall2 retain their inherited oItem alarms
+            // after the primary handler, using the original receiver's class.
+            let inherits_item = matches!(handler, EntityHandler::Enemy | EntityHandler::Trap)
+                && catalog::is_a(object, "oItem");
+            match handler {
+                EntityHandler::Enemy => crate::enemies::alarm(game, id, index),
+                EntityHandler::Item => crate::items::alarm(game, id, index),
+                EntityHandler::Trap => crate::traps::alarm(game, i, index),
+                EntityHandler::World => crate::world_events::alarm(game, id, index),
+            }
+            if inherits_item {
                 crate::items::alarm(game, id, index);
-            } else if crate::traps::handles(&object) {
-                crate::traps::alarm(game, i, index);
-                // oBall/oBall2 use the curse adapter but retain their oItem
-                // Alarm events through their source parent relationship.
-                if catalog::is_a(&object, "oItem") {
-                    crate::items::alarm(game, id, index);
-                }
-            } else {
-                crate::world_events::alarm(game, id, index);
             }
         }
     }

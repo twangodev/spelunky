@@ -18,7 +18,7 @@ pub(crate) use membership::{
 use registry::resource;
 pub use registry::{changed_instance, descendant_instances};
 pub(crate) use registry::{live_entity_source_name, register_instances};
-use registry::{remove_registration, source_object, sync_newborns};
+use registry::{remove_registration, source_name, sync_newborns};
 pub(crate) fn collision_owner(this: &str, other: &str) -> Option<&'static str> {
     collision_events::owner(this, other)
 }
@@ -445,24 +445,53 @@ fn player_step(game: &mut Game, input: &InputFrame) {
     crate::items::player_collectibles(game);
     crate::progression::player_deposits(game);
 }
+enum EntityHandler {
+    Enemy,
+    Item,
+    Trap,
+    World,
+}
+
+enum ItemTrapPrecedence {
+    ItemFirst,
+    TrapFirst,
+}
+
+impl EntityHandler {
+    fn for_event(object: &str, precedence: ItemTrapPrecedence) -> Self {
+        if crate::enemies::handles(object) {
+            return Self::Enemy;
+        }
+        let item = || crate::items::handles(object).then_some(Self::Item);
+        let trap = || crate::traps::handles(object).then_some(Self::Trap);
+        match precedence {
+            ItemTrapPrecedence::ItemFirst => item().or_else(trap),
+            ItemTrapPrecedence::TrapFirst => trap().or_else(item),
+        }
+        .unwrap_or(Self::World)
+    }
+}
+
 fn normal_instance(game: &mut Game, i: Instance, input: &InputFrame) {
     match i {
         Instance::Player => player_step(game, input),
         Instance::Entity(id) => {
-            let object = source_object(game, i);
-            if crate::enemies::handles(&object) {
-                crate::enemies::step_instance(game, id);
-            } else if crate::traps::handles(&object) {
-                crate::traps::step_instance(game, i);
-            } else if crate::items::handles(&object) {
-                crate::items::step_instance(game, id);
-            } else if crate::world_events::handles(&object) {
-                crate::world_events::step_instance(game, id);
+            let object = source_name(game, i);
+            let final_boss = object == "oFinalBoss";
+            let tunnel_man = object == "oTunnelMan";
+            match EntityHandler::for_event(object, ItemTrapPrecedence::TrapFirst) {
+                EntityHandler::Enemy => crate::enemies::step_instance(game, id),
+                EntityHandler::Trap => crate::traps::step_instance(game, i),
+                EntityHandler::Item => crate::items::step_instance(game, id),
+                EntityHandler::World if crate::world_events::handles(object) => {
+                    crate::world_events::step_instance(game, id);
+                }
+                EntityHandler::World => {}
             }
-            if object == "oFinalBoss" {
+            if final_boss {
                 crate::progression::final_boss_step(game, Some(id));
             }
-            if object == "oTunnelMan" {
+            if tunnel_man {
                 crate::progression::tunnel_step(game, input);
             }
         }
@@ -513,15 +542,11 @@ fn advance_one(game: &mut Game, i: Instance) {
             crate::player::animation_end(game);
         }
         Instance::Entity(id) => {
-            let object = source_object(game, i);
-            if crate::enemies::handles(&object) {
-                crate::enemies::animation_end(game, id);
-            } else if crate::items::handles(&object) {
-                crate::items::animation_end(game, id);
-            } else if crate::traps::handles(&object) {
-                crate::traps::animation_end(game, i);
-            } else {
-                crate::world_events::animation_end(game, id);
+            match EntityHandler::for_event(source_name(game, i), ItemTrapPrecedence::ItemFirst) {
+                EntityHandler::Enemy => crate::enemies::animation_end(game, id),
+                EntityHandler::Item => crate::items::animation_end(game, id),
+                EntityHandler::Trap => crate::traps::animation_end(game, i),
+                EntityHandler::World => crate::world_events::animation_end(game, id),
             }
         }
         Instance::Terrain(_) => crate::traps::animation_end(game, i),
@@ -716,15 +741,11 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
                 e.pos.x += e.value("hspeed");
                 e.pos.y += e.value("vspeed");
             }
-            let object = source_object(game, i);
-            if crate::enemies::handles(&object) {
-                crate::enemies::builtin_motion(game, id);
-            } else if crate::items::handles(&object) {
-                crate::items::builtin_motion(game, id);
-            } else if crate::traps::handles(&object) {
-                crate::traps::builtin_motion(game, i);
-            } else {
-                crate::world_events::builtin_motion(game, id);
+            match EntityHandler::for_event(source_name(game, i), ItemTrapPrecedence::ItemFirst) {
+                EntityHandler::Enemy => crate::enemies::builtin_motion(game, id),
+                EntityHandler::Item => crate::items::builtin_motion(game, id),
+                EntityHandler::Trap => crate::traps::builtin_motion(game, i),
+                EntityHandler::World => crate::world_events::builtin_motion(game, id),
             }
         }
     }
@@ -745,15 +766,12 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
         };
         if outside {
             if let Instance::Entity(id) = i {
-                let object = source_object(game, i);
-                if crate::enemies::handles(&object) {
-                    crate::enemies::outside_room(game, id);
-                } else if crate::traps::handles(&object) {
-                    crate::traps::outside_room(game, i);
-                } else if crate::items::handles(&object) {
-                    crate::items::outside_room(game, id);
-                } else {
-                    crate::world_events::outside_room(game, id);
+                match EntityHandler::for_event(source_name(game, i), ItemTrapPrecedence::TrapFirst)
+                {
+                    EntityHandler::Enemy => crate::enemies::outside_room(game, id),
+                    EntityHandler::Trap => crate::traps::outside_room(game, i),
+                    EntityHandler::Item => crate::items::outside_room(game, id),
+                    EntityHandler::World => crate::world_events::outside_room(game, id),
                 }
             }
         }
