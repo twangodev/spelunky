@@ -221,6 +221,27 @@ pub(super) enum PauseMenuAction {
     Cheats,
 }
 
+impl PauseMenuAction {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Resume => "RESUME",
+            Self::Settings => "SETTINGS",
+            Self::Editor => "RETURN TO EDITOR",
+            Self::Title => "TITLE",
+            Self::Cheats => "CHEATS",
+        }
+    }
+}
+
+pub(super) fn pause_menu_actions(editor_play: bool) -> &'static [PauseMenuAction] {
+    use PauseMenuAction::*;
+    if editor_play {
+        &[Resume, Settings, Editor, Title, Cheats]
+    } else {
+        &[Resume, Settings, Title, Cheats]
+    }
+}
+
 pub(super) fn cheats_return_screen(from: Screen) -> Screen {
     match from {
         Screen::Playing | Screen::Pause => from,
@@ -233,19 +254,17 @@ pub(super) fn pause_menu_action(
     editor_play: bool,
     game: Option<&mut Game>,
 ) -> PauseMenuAction {
-    match selection {
-        0 => PauseMenuAction::Resume,
-        1 => PauseMenuAction::Settings,
-        2 if editor_play => PauseMenuAction::Editor,
-        2 => {
-            if let Some(game) = game {
-                game.flags.insert("reset_run_on_hub".into());
-            }
-            PauseMenuAction::Title
-        }
-        3 if editor_play => PauseMenuAction::Title,
-        _ => PauseMenuAction::Cheats,
+    let action = pause_menu_actions(editor_play)
+        .get(selection)
+        .copied()
+        .unwrap_or(PauseMenuAction::Cheats);
+    if action == PauseMenuAction::Title
+        && !editor_play
+        && let Some(game) = game
+    {
+        game.flags.insert("reset_run_on_hub".into());
     }
+    action
 }
 
 pub(super) fn configured_pause_key(

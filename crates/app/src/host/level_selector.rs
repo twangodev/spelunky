@@ -441,9 +441,7 @@ impl App {
                 hydrate_run_with_session(&mut game, &self.store.data, tunnel_session);
                 load_custom_catalog(&mut game, &level, name, "");
                 self.game = Some(game);
-                self.editor_play = false;
-                self.recorded = false;
-                self.screen(Screen::Playing);
+                self.show_new_run();
             }
             Err(error) => self.toast(error),
         }

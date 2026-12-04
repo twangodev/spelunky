@@ -743,12 +743,12 @@ fn finished_menu_confirmation_matches_classic_end_screen_inputs() {
 #[test]
 fn title_high_scores_and_run_history_keep_their_distinct_destinations() {
     use super::{
-        Screen, StatsMenuAction, TITLE_MENU_ITEMS, TitleMenuConfirm, menu_escape_routes_back,
+        STATS_MENU, Screen, StatsMenuAction, TITLE_MENU, TitleMenuConfirm, menu_escape_routes_back,
         stats_menu_action, title_menu_confirm,
     };
     use spelunky_core::hub::HubKind;
 
-    assert_eq!(TITLE_MENU_ITEMS[7], "HIGH SCORES");
+    assert_eq!(TITLE_MENU[7].0, "HIGH SCORES");
     assert_eq!(
         title_menu_confirm(7),
         Some(TitleMenuConfirm::OpenHub(HubKind::Scores))
@@ -756,6 +756,7 @@ fn title_high_scores_and_run_history_keep_their_distinct_destinations() {
     assert_eq!(title_menu_confirm(8), Some(TitleMenuConfirm::ExtendedStats));
     assert_eq!(stats_menu_action(2), Some(StatsMenuAction::RunHistory));
     assert_eq!(stats_menu_action(3), Some(StatsMenuAction::Back));
+    assert_eq!(STATS_MENU[2].0, "RUN HISTORY");
     assert_eq!(title_menu_confirm(11), None);
     assert!(menu_escape_routes_back(Screen::Records));
 }
@@ -792,11 +793,12 @@ fn game_over_hints_use_classic_numbered_controller_buttons() {
 #[test]
 fn title_start_consumes_onboarding_but_explicit_tutorial_preserves_it() {
     let mut fresh = crate::storage::SaveData::default();
-    let mut first_run = if title_adventure_starts_tutorial(fresh.first_time) {
-        Game::tutorial(42, fresh.settings.rules)
-    } else {
-        Game::new(42, fresh.settings.rules)
-    };
+    let mut first_run =
+        if CampaignEntry::for_title_adventure(fresh.first_time) == CampaignEntry::Tutorial {
+            Game::tutorial(42, fresh.settings.rules)
+        } else {
+            Game::new(42, fresh.settings.rules)
+        };
     hydrate_run(&mut first_run, &fresh);
     assert!(first_run.flags.contains("tutorial"));
     assert!(first_run.flags.contains("first_time"));
@@ -822,7 +824,10 @@ fn title_start_consumes_onboarding_but_explicit_tutorial_preserves_it() {
     }
     assert!(first_run.flags.contains("hub_destination:title"));
     first_run.load_hub(spelunky_core::hub::HubKind::Title);
-    assert!(!title_adventure_starts_tutorial(fresh.first_time));
+    assert_eq!(
+        CampaignEntry::for_title_adventure(fresh.first_time),
+        CampaignEntry::Adventure
+    );
     let mut next_adventure = Game::new(43, fresh.settings.rules);
     hydrate_run(&mut next_adventure, &fresh);
     assert!(!next_adventure.flags.contains("tutorial"));
@@ -840,11 +845,12 @@ fn title_start_consumes_onboarding_but_explicit_tutorial_preserves_it() {
 
     let mut established = crate::storage::SaveData::default();
     established.first_time = false;
-    let mut campaign = if title_adventure_starts_tutorial(established.first_time) {
-        Game::tutorial(43, established.settings.rules)
-    } else {
-        Game::new(43, established.settings.rules)
-    };
+    let mut campaign =
+        if CampaignEntry::for_title_adventure(established.first_time) == CampaignEntry::Tutorial {
+            Game::tutorial(43, established.settings.rules)
+        } else {
+            Game::new(43, established.settings.rules)
+        };
     hydrate_run(&mut campaign, &established);
     assert!(!campaign.flags.contains("tutorial"));
     assert!(!campaign.flags.contains("first_time"));
@@ -2373,25 +2379,18 @@ fn source_title_function_keys_exist_during_title_opening_but_not_intro_or_pause(
     );
     assert!(SourceHostControl::CustomLevels.stops_all_music());
     assert!(!SourceHostControl::Suicide.stops_all_music());
-    assert_eq!(
-        title_menu_source_control(3),
-        Some(SourceHostControl::CustomLevels)
-    );
-    assert_eq!(
-        title_menu_source_control(3),
-        source_host_control(Screen::Title, None, KeyCode::F3)
-    );
-    assert_eq!(
-        title_menu_source_control(4),
-        Some(SourceHostControl::Editor)
-    );
-    assert_eq!(
-        title_menu_source_control(4),
-        source_host_control(Screen::Title, None, KeyCode::F2)
-    );
-    assert!(title_menu_source_control(3).unwrap().stops_all_music());
-    assert!(title_menu_source_control(4).unwrap().stops_all_music());
-    assert_eq!(title_menu_source_control(2), None);
+    for (selection, key) in [(3, KeyCode::F3), (4, KeyCode::F2)] {
+        let control = source_host_control(Screen::Title, None, key).unwrap();
+        assert_eq!(
+            title_menu_confirm(selection),
+            Some(TitleMenuConfirm::SourceControl(control))
+        );
+        assert!(control.stops_all_music());
+    }
+    assert!(!matches!(
+        title_menu_confirm(2),
+        Some(TitleMenuConfirm::SourceControl(_))
+    ));
     for key in [KeyCode::F2, KeyCode::F3] {
         assert_eq!(source_host_control(Screen::Settings, None, key), None);
         assert_eq!(source_host_control(Screen::Custom, None, key), None);
@@ -3653,7 +3652,7 @@ fn editor_palette_progress_comes_from_persisted_shortcut_unlocks() {
     ];
     for &(flags, expected) in cases {
         let unlocks = flags.iter().map(|flag| (*flag).to_owned()).collect();
-        let progress = editor_palette_progress(&unlocks);
+        let progress = editor_palette_progress_for_game(&unlocks, None);
         assert_eq!(
             (
                 progress.shortcut_5,
@@ -3676,7 +3675,7 @@ fn live_shortcuts_are_available_to_the_editor_before_the_score_save_boundary() {
     assert!(progress.shortcut_5);
     assert!(progress.shortcut_9);
     assert!(!progress.shortcut_13);
-    assert!(effective_shortcut_unlocks(&unlocks, Some(&game)).contains("shortcut_9"));
+    assert!(shortcut_unlocked(&unlocks, Some(&game), "shortcut_9"));
 }
 
 #[test]
@@ -4239,7 +4238,10 @@ fn host_classic_stats_import_replaces_once_and_persists_the_legacy_marker() {
     current_game.lifetime_stats = save.lifetime_stats.clone();
     apply_classic_stats_import(&mut save, Some(&mut current_game), &report).unwrap();
     assert!(save.first_time);
-    assert!(title_adventure_starts_tutorial(save.first_time));
+    assert_eq!(
+        CampaignEntry::for_title_adventure(save.first_time),
+        CampaignEntry::Tutorial
+    );
     assert_eq!(save.lifetime_stats, legacy);
     assert_eq!(current_game.lifetime_stats, legacy);
     assert!(save.classic_stats_imported);
