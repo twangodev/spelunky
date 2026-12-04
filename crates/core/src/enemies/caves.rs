@@ -372,13 +372,7 @@ fn cave_contact_damage(
     } else {
         6.0
     };
-    if game.player.health > 0.0 {
-        game.player.lose_health(amount);
-        game.events.push(crate::GameEvent::Damage { amount });
-        if game.player.health <= 0.0 && crate::statistics::is_real_level(game) {
-            game.lifetime_stats.enemy_death(cause);
-        }
-    }
+    super::damage_living_player(game, amount, Some(cause));
     game.sound("sndHurt", game.player.pos);
 }
 

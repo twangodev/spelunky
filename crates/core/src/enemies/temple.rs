@@ -9,9 +9,9 @@ mod olmec;
 #[path = "temple_boss_with_order_tests.rs"]
 mod boss_with_order_tests;
 
-use super::{center, move_body, move_body_preserving_velocity};
+use super::{center, damage_living_player, move_body, move_body_preserving_velocity};
 use crate::dispatcher::Instance;
-use crate::model::{CollisionPrecision, Entity, Game, GameEvent, Rect, Vec2, World};
+use crate::model::{CollisionPrecision, Entity, Game, Rect, Vec2, World};
 
 pub fn matches(object: &str) -> bool {
     matches!(
@@ -135,18 +135,6 @@ pub(super) fn animation_end(game: &mut Game, e: &mut Entity, sprite: &str) {
     }
 }
 
-fn hurt_player(game: &mut Game, amount: i32, cause: Option<crate::statistics::EnemyDeath>) {
-    if game.player.health > 0.0 {
-        game.player.lose_health(amount);
-        game.events.push(GameEvent::Damage { amount });
-        if game.player.health <= 0.0 && crate::statistics::is_real_level(game) {
-            if let Some(cause) = cause {
-                game.lifetime_stats.enemy_death(cause);
-            }
-        }
-    }
-}
-
 fn character_collision(game: &mut Game, e: &mut Entity) {
     use crate::statistics::EnemyDeath;
     if matches!(e.object.as_str(), "oMagmaMan" | "oMagma") {
@@ -167,7 +155,7 @@ fn character_collision(game: &mut Game, e: &mut Entity) {
             -4.0,
         );
         crate::world_events::spawn_detritus(game, "oBlood", game.player.pos);
-        hurt_player(
+        damage_living_player(
             game,
             2,
             (e.object == "oMagmaMan").then_some(EnemyDeath::MagmaMan),
@@ -180,7 +168,7 @@ fn character_collision(game: &mut Game, e: &mut Entity) {
         if game.player.is_exiting() {
             return;
         }
-        hurt_player(game, 2, Some(EnemyDeath::TombLord));
+        damage_living_player(game, 2, Some(EnemyDeath::TombLord));
         game.player.vel = Vec2::new(e.vel.x, -4.0);
         crate::player::enter_stunned(game);
         game.player.stun = 20;
@@ -275,7 +263,7 @@ fn character_collision(game: &mut Game, e: &mut Entity) {
             } else if game.player.pos.y < e.pos.y {
                 game.player.vel.y = -6.0;
             }
-            hurt_player(
+            damage_living_player(
                 game,
                 if hawk { 1 } else { 2 },
                 Some(if hawk {
@@ -1008,7 +996,7 @@ fn magma(game: &mut Game, e: &mut Entity) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Area, RulesPreset};
+    use crate::model::{Area, GameEvent, RulesPreset};
 
     #[test]
     fn hawk_idle_wall_uses_active_bbox_solid_point_queries() {

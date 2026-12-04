@@ -1184,13 +1184,7 @@ pub(super) fn player_hurt(game: &mut Game) {
             continue;
         };
         let (id, pos) = (target.id, target.pos);
-        if game.player.health > 0.0 {
-            game.player.lose_health(damage);
-            game.events.push(GameEvent::Damage { amount: damage });
-            if game.player.health <= 0.0 && crate::statistics::is_real_level(game) {
-                game.lifetime_stats.enemy_death(cause);
-            }
-        }
+        super::damage_living_player(game, damage, Some(cause));
         game.player.vel = Vec2::new(if pos.x < game.player.pos.x { 2.0 } else { -2.0 }, -4.0);
         if object == "oLaser" {
             crate::player::script_player_blood(game, 3);

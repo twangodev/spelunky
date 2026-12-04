@@ -629,6 +629,23 @@ pub(crate) fn player_hurt(game: &mut Game) {
     ice::player_hurt(game);
 }
 
+fn damage_living_player(
+    game: &mut Game,
+    amount: i32,
+    cause: Option<crate::statistics::EnemyDeath>,
+) {
+    if game.player.health > 0.0 {
+        game.player.lose_health(amount);
+        game.events.push(GameEvent::Damage { amount });
+        if game.player.health <= 0.0
+            && crate::statistics::is_real_level(game)
+            && let Some(cause) = cause
+        {
+            game.lifetime_stats.enemy_death(cause);
+        }
+    }
+}
+
 /// Explicit imprecise rectangle queries in the inherited item Step.
 pub(crate) fn item_step_impacts(game: &mut Game, item_id: u64) {
     if game
