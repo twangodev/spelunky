@@ -2,6 +2,26 @@
 use crate::{Rect, VIEW_HEIGHT, VIEW_WIDTH, Vec2};
 use serde::{Deserialize, Deserializer, Serialize};
 
+pub fn camera_origin(canonical: Vec2, view_extent: Vec2, room_extent: Vec2) -> Vec2 {
+    // The original view uses the camera as authored, including beyond room edges.
+    if view_extent == Vec2::new(VIEW_WIDTH, VIEW_HEIGHT) {
+        return canonical;
+    }
+
+    fn axis(origin: f64, extent: f64, canonical_extent: f64, room: f64) -> f64 {
+        if room <= extent {
+            (room - extent) * 0.5
+        } else {
+            (origin - (extent - canonical_extent) * 0.5).clamp(0.0, room - extent)
+        }
+    }
+
+    Vec2::new(
+        axis(canonical.x, view_extent.x, VIEW_WIDTH, room_extent.x),
+        axis(canonical.y, view_extent.y, VIEW_HEIGHT, room_extent.y),
+    )
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 pub enum SimulationView {
     #[default]
@@ -76,29 +96,13 @@ impl SimulationView {
             Self::Adaptive(extent) => extent.width == VIEW_WIDTH && extent.height == VIEW_HEIGHT,
         }
     }
-    /// Same centering/clamping as app Viewport::camera, using live camera only.
     pub fn rect(self, camera: Vec2, room_width: f64, room_height: f64) -> Rect {
-        let Self::Adaptive(extent) = self else {
-            return Rect::new(camera.x, camera.y, VIEW_WIDTH, VIEW_HEIGHT);
+        let extent = match self {
+            Self::Original => Vec2::new(VIEW_WIDTH, VIEW_HEIGHT),
+            Self::Adaptive(extent) => Vec2::new(extent.width, extent.height),
         };
-        // An explicitly deserialized 320x240 extent is also the exact original
-        // camera, including authored cinematics or cameras beyond room edges.
-        if extent.width == VIEW_WIDTH && extent.height == VIEW_HEIGHT {
-            return Rect::new(camera.x, camera.y, VIEW_WIDTH, VIEW_HEIGHT);
-        }
-        fn axis(origin: f64, extent: f64, original_extent: f64, room: f64) -> f64 {
-            if room <= extent {
-                (room - extent) * 0.5
-            } else {
-                (origin - (extent - original_extent) * 0.5).clamp(0.0, room - extent)
-            }
-        }
-        Rect::new(
-            axis(camera.x, extent.width, VIEW_WIDTH, room_width),
-            axis(camera.y, extent.height, VIEW_HEIGHT, room_height),
-            extent.width,
-            extent.height,
-        )
+        let origin = camera_origin(camera, extent, Vec2::new(room_width, room_height));
+        Rect::new(origin.x, origin.y, extent.x, extent.y)
     }
 }
 

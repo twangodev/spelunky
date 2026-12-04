@@ -1,5 +1,5 @@
 //! Uniform logical view shared by rendering and gameplay activation.
-use spelunky_core::Vec2;
+use spelunky_core::{Vec2, simulation_view::camera_origin};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Viewport {
@@ -53,19 +53,10 @@ impl Viewport {
     }
 
     pub fn camera(self, canonical: Vec2, room_width: f64, room_height: f64) -> Vec2 {
-        if self.width == 320.0 && self.height == 240.0 {
-            return canonical;
-        }
-        fn axis(origin: f64, extent: f64, canonical_extent: f64, room: f64) -> f64 {
-            if room <= extent {
-                (room - extent) * 0.5
-            } else {
-                (origin - (extent - canonical_extent) * 0.5).clamp(0.0, room - extent)
-            }
-        }
-        Vec2::new(
-            axis(canonical.x, f64::from(self.width), 320.0, room_width),
-            axis(canonical.y, f64::from(self.height), 240.0, room_height),
+        camera_origin(
+            canonical,
+            Vec2::new(f64::from(self.width), f64::from(self.height)),
+            Vec2::new(room_width, room_height),
         )
     }
 }
