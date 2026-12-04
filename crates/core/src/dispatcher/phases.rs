@@ -1,6 +1,7 @@
 //! Resource-ordered phase runners. Births are reconciled between resource lists.
 use super::{
-    Instance, Phase, alive, is_active, level_step, normal_instance, source_object, sync_newborns,
+    Instance, Phase, advance_alarm, alive, is_active, level_step, normal_instance, source_object,
+    sync_newborns,
 };
 use crate::{Game, InputFrame, PlayerState, RunState, catalog};
 use std::{
@@ -93,14 +94,6 @@ fn alarm_slots<'a>(
     None
 }
 
-fn alarm_due(timer: &mut i32) -> bool {
-    if *timer < 0 {
-        return false;
-    }
-    *timer -= 1;
-    *timer == 0
-}
-
 pub(super) fn alarms(game: &mut Game) {
     for index in 0..12u8 {
         game.dispatcher.phase = Phase::Alarm(index);
@@ -117,7 +110,7 @@ pub(super) fn alarms(game: &mut Game) {
         ) {
             if resource == GAME_CONTROLLER && controller_pending {
                 controller_pending = false;
-                if alarm_due(&mut game.alarms[index as usize]) {
+                if advance_alarm(&mut game.alarms[index as usize]) {
                     crate::progression::game_alarm(game, index as usize);
                 }
             }
@@ -133,7 +126,7 @@ pub(super) fn alarms(game: &mut Game) {
             let mut indices = None;
             for instance in instances {
                 let due = alarm_slots(game, instance, singleton, &mut indices)
-                    .is_some_and(|slots| alarm_due(&mut slots[index as usize]));
+                    .is_some_and(|slots| advance_alarm(&mut slots[index as usize]));
                 if due {
                     // Callbacks can repartition storage or invalidate this index.
                     indices = None;

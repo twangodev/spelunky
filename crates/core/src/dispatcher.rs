@@ -70,6 +70,16 @@ impl Instance {
 pub const fn unset_alarms() -> [i32; 12] {
     [-1; 12]
 }
+
+/// Report when a slot reaches zero. A later pass retires zero to -1.
+pub(crate) fn advance_alarm(timer: &mut i32) -> bool {
+    if *timer < 0 {
+        return false;
+    }
+    *timer -= 1;
+    *timer == 0
+}
+
 pub const fn initially_active() -> bool {
     true
 }

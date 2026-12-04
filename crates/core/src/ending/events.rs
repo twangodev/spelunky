@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
-use crate::model::{Game, InputFrame};
+use crate::{
+    dispatcher::advance_alarm,
+    model::{Game, InputFrame},
+};
 
 use super::{
     EndingKind, EndingStage, EndingState,
@@ -247,14 +250,4 @@ impl DispatchQueue {
         }
         self.next_birth_id = game.world.next_id;
     }
-}
-
-fn advance_alarm(value: &mut i32) -> bool {
-    if *value < 0 {
-        return false;
-    }
-    *value -= 1;
-    // Source leaves an expired alarm at zero for the rest of this frame;
-    // a subsequent alarm pass changes zero to -1 without another callback.
-    *value == 0
 }
