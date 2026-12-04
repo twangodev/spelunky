@@ -557,6 +557,7 @@ pub fn add67_chop(a: F128, b: F128) -> Result<F128, ArithmeticError> {
 pub fn mul67_chop(a: F128, b: F128) -> Result<F128, ArithmeticError> {
     mul_at(a, b, 67, Rounding::ToZero)
 }
+#[cfg(test)]
 pub fn div67_chop(a: F128, b: F128) -> Result<F128, ArithmeticError> {
     div_at(a, b, 67, Rounding::ToZero)
 }
@@ -682,6 +683,7 @@ mod tests;
 // to 64 significant bits, NOT the Bochs RN113-then-RN64 transcendental helpers.
 // The nearest caller's materialized binary64 X/Y provenance bounds every
 // nonzero intermediate inside normal Ext80 range: conservative top±2200.
+#[cfg(test)]
 fn nearest_domain(a: F128) -> Result<(), ArithmeticError> {
     let n = a.number()?;
     if n.significand != 0 {
@@ -692,6 +694,7 @@ fn nearest_domain(a: F128) -> Result<(), ArithmeticError> {
     }
     Ok(())
 }
+#[cfg(test)]
 pub(crate) fn nearest_add_pc64_rn(a: F128, b: F128) -> Result<F128, ArithmeticError> {
     nearest_domain(a)?;
     nearest_domain(b)?;
@@ -699,9 +702,11 @@ pub(crate) fn nearest_add_pc64_rn(a: F128, b: F128) -> Result<F128, ArithmeticEr
     nearest_domain(value)?;
     Ok(value)
 }
+#[cfg(test)]
 pub(crate) fn nearest_sub_pc64_rn(a: F128, b: F128) -> Result<F128, ArithmeticError> {
     nearest_add_pc64_rn(a, b.neg())
 }
+#[cfg(test)]
 pub(crate) fn nearest_mul_pc64_rn(a: F128, b: F128) -> Result<F128, ArithmeticError> {
     nearest_domain(a)?;
     nearest_domain(b)?;
@@ -732,6 +737,7 @@ pub(crate) fn nearest_compare_finite(a: F128, b: F128) -> Result<Ordering, Arith
 // This rounds each exact integer operation directly to 53 significant bits,
 // retaining the extended exponent. In particular 2^-1074 squared is 2^-2148,
 // not a binary64 zero until the separate QWORD best-distance store.
+#[cfg(test)]
 pub(crate) fn nearest_add_pc53_rn(a: F128, b: F128) -> Result<F128, ArithmeticError> {
     nearest_domain(a)?;
     nearest_domain(b)?;
@@ -739,9 +745,11 @@ pub(crate) fn nearest_add_pc53_rn(a: F128, b: F128) -> Result<F128, ArithmeticEr
     nearest_domain(value)?;
     Ok(value)
 }
+#[cfg(test)]
 pub(crate) fn nearest_sub_pc53_rn(a: F128, b: F128) -> Result<F128, ArithmeticError> {
     nearest_add_pc53_rn(a, b.neg())
 }
+#[cfg(test)]
 pub(crate) fn nearest_mul_pc53_rn(a: F128, b: F128) -> Result<F128, ArithmeticError> {
     nearest_domain(a)?;
     nearest_domain(b)?;
@@ -751,10 +759,13 @@ pub(crate) fn nearest_mul_pc53_rn(a: F128, b: F128) -> Result<F128, ArithmeticEr
 }
 
 // Additive direct PC53/PC64 operation-rounding metadata; historical APIs unchanged.
+#[cfg(test)]
 include!("finite_pc64_arithmetic_info.rs");
 
 // Additive all-RC QWORD store response and exact rounding facts; old APIs unchanged.
+#[cfg(test)]
 include!("finite_pc64_store_info.rs");
 
 // Additive direct all-RC DWORD store response; historical APIs unchanged.
+#[cfg(test)]
 include!("finite_pc64_store_f32_info.rs");
