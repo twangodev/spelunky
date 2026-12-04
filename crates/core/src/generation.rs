@@ -39,9 +39,23 @@ struct Archive {
     scripts: BTreeMap<String, Script>,
 }
 #[derive(Deserialize)]
+#[serde(from = "ScriptRecords")]
 struct Script {
+    rooms: BTreeMap<String, Vec<RoomTemplate>>,
+    obstacle_records: Vec<Record>,
+}
+
+struct RoomTemplate {
+    case: u32,
+    value: String,
+    rightmost_shop: bool,
+}
+
+#[derive(Deserialize)]
+struct ScriptRecords {
     records: Vec<Record>,
 }
+
 #[derive(Deserialize)]
 struct Record {
     variable: String,
@@ -52,6 +66,29 @@ struct Record {
     #[serde(default)]
     context: Vec<String>,
 }
+
+impl From<ScriptRecords> for Script {
+    fn from(source: ScriptRecords) -> Self {
+        let mut rooms: BTreeMap<String, Vec<RoomTemplate>> = BTreeMap::new();
+        let mut obstacle_records = Vec::new();
+        for record in source.records {
+            if record.variable == "strTemp" {
+                rooms.entry(record.kind).or_default().push(RoomTemplate {
+                    case: record.case.unwrap_or(0),
+                    value: record.value,
+                    rightmost_shop: record.context.iter().any(|c| c.contains("x == 496")),
+                });
+            } else {
+                obstacle_records.push(record);
+            }
+        }
+        Self {
+            rooms,
+            obstacle_records,
+        }
+    }
+}
+
 fn archive() -> &'static Archive {
     static DATA: OnceLock<Archive> = OnceLock::new();
     DATA.get_or_init(|| {
@@ -714,38 +751,24 @@ fn choose_room<'a>(
         };
         ("drop".into(), rand(rng, lo, hi))
     };
-    let mut choices: Vec<&Record> = script
-        .records
-        .iter()
-        .filter(|r| r.variable == "strTemp" && r.kind == kind && (r.case.unwrap_or(0) == number))
-        .collect();
-    if choices.is_empty() {
-        choices = script
-            .records
-            .iter()
-            .filter(|r| r.variable == "strTemp" && r.kind == kind)
-            .collect();
-    }
+    let templates = script.rooms.get(&kind).map(Vec::as_slice).unwrap_or(&[]);
+    let has_case = templates.iter().any(|room| room.case == number);
     // The cemetery idol switches between the tomb and water trap in one case.
-    if jungle && kind == "side" && number == 9 {
-        choices.retain(|r| r.value.contains('C') == has(flags, "cemetery"));
-    }
-    if market && kind == "shop_left" {
-        choices.retain(|r| r.context.iter().any(|c| c.contains("x == 496")) == (col == 3));
-    }
+    let cemetery = (jungle && kind == "side" && number == 9).then(|| has(flags, "cemetery"));
+    let rightmost_shop = (market && kind == "shop_left").then_some(col == 3);
+    let mut choices = templates.iter().filter(|room| {
+        (!has_case || room.case == number)
+            && cemetery.is_none_or(|cemetery| room.value.contains('C') == cemetery)
+            && rightmost_shop.is_none_or(|rightmost| room.rightmost_shop == rightmost)
+    });
+    let choice_count = choices.clone().count();
     let chosen = choices
-        .get(if choices.len() > 1 {
-            rng.range(choices.len() as u32) as usize
+        .nth(if choice_count > 1 {
+            rng.range(choice_count as u32) as usize
         } else {
             0
         })
-        .copied()
-        .or_else(|| {
-            script
-                .records
-                .iter()
-                .find(|r| r.kind == "default" && r.variable == "strTemp")
-        })
+        .or_else(|| script.rooms.get("default").and_then(|rooms| rooms.first()))
         .expect("every source generator has a default template");
     (&chosen.value, shop)
 }
@@ -756,7 +779,7 @@ fn expand(script: &Script, rng: &mut Rng, template: &str) -> String {
         let marker = bytes[index] as char;
         let kind = format!("obstacle_{marker}");
         let options: Vec<&Record> = script
-            .records
+            .obstacle_records
             .iter()
             .filter(|r| r.kind == kind && r.variable == "strObs1")
             .collect();
@@ -792,7 +815,7 @@ fn expand(script: &Script, rng: &mut Rng, template: &str) -> String {
         for row in 0..if marker == 'V' { 4 } else { 3 } {
             let var = format!("strObs{}", row + 1);
             let value = script
-                .records
+                .obstacle_records
                 .iter()
                 .find(|r| r.kind == kind && r.variable == var && r.case == Some(case))
                 .map(|r| r.value.as_bytes());
