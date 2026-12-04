@@ -1,5 +1,6 @@
 //! oShopkeeper Step dialogue, including the source's welcome-time name draw.
 use crate::{Entity, Game, GameEvent, SourceMessage, Vec2};
+use std::borrow::Cow;
 
 const NAMES: [&str; 32] = [
     "AHKMED", "TERRY", "SMITHY", "LEON", "ALI", "ELBERT", "KAO", "DUKE", "TONY", "GUERT", "PANCHO",
@@ -98,52 +99,68 @@ pub(super) fn tick(game: &mut Game, keeper: &mut Entity, peaceful: bool) {
     keeper.data.insert("welcomed".into(), 1.0);
 }
 
-pub(crate) fn scaled_shop_description(item: &Entity) -> String {
+#[derive(Clone, Copy)]
+enum DescriptionStyle {
+    Base,
+    Scaled,
+}
+
+fn stock_description(object: &str, style: DescriptionStyle) -> Option<&'static str> {
+    Some(match (object, style) {
+        ("oRopePile", DescriptionStyle::Scaled) => "A ROPE PILE",
+        ("oSpectacles", DescriptionStyle::Scaled) => "A SPECTACLES",
+        ("oJetpack", DescriptionStyle::Scaled) => "A JETPACK",
+        ("oSpikeShoes", DescriptionStyle::Scaled) => "A SPIKE SHOES",
+        ("oBombBag", _) => "A BAG OF 3 BOMBS",
+        ("oBombBox", _) => "A BOX OF 12 BOMBS",
+        ("oPaste", _) => "BOMB PASTE",
+        ("oSpringShoes", _) => "SPRINGY SHOES",
+        ("oGloves", _) => "CLIMBING GLOVES",
+        ("oMitt", _) => "PITCHER'S MITT",
+        ("oBow", _) => "BOW AND ARROWS",
+        ("oRopePile", _) => "EXTRA ROPE",
+        ("oSpectacles", _) => "SPECTACLES",
+        ("oJetpack", _) => "JETPACK",
+        ("oSpikeShoes", _) => "SPIKE SHOES",
+        ("oAnkh", _) => "AN ANKH",
+        ("oCompass", _) => "A COMPASS",
+        ("oParaPickup", _) => "A PARACHUTE",
+        ("oCapePickup", _) => "A CAPE",
+        ("oMattock", _) => "A MATTOCK",
+        ("oPistol", _) => "A PISTOL",
+        ("oShotgun", _) => "A SHOTGUN",
+        ("oWebCannon", _) => "A WEB CANNON",
+        ("oMachete", _) => "A MACHETE",
+        ("oTeleporter", _) => "A TELEPORTER",
+        _ => return None,
+    })
+}
+
+pub(crate) fn pickup_buy_message(object: &str, cost: f64) -> String {
+    let description = stock_description(object, DescriptionStyle::Base).unwrap_or("AN ITEM");
+    format!("{description} FOR ${cost:.0}.")
+}
+
+pub(crate) fn scaled_shop_description(item: &Entity) -> Cow<'_, str> {
     if let Some(description) = item
         .text
         .get("shopDesc")
         .filter(|description| !description.is_empty())
     {
-        return description.clone();
+        return Cow::Borrowed(description);
     }
-    // Generated shop items are created before a Game exists, so their source
-    // Create-time type/shopDesc fields are supplied from this object mapping.
-    // Keep explicit shopDesc wording ahead of type for Bow, Bomb Bag, and
-    // other stock whose source type alone would produce a different label.
-    match item.object.as_str() {
-        "oBombBag" => "A BAG OF 3 BOMBS",
-        "oBombBox" => "A BOX OF 12 BOMBS",
-        "oPaste" => "BOMB PASTE",
-        "oSpringShoes" => "SPRINGY SHOES",
-        "oGloves" => "CLIMBING GLOVES",
-        "oMitt" => "PITCHER'S MITT",
-        "oBow" => "BOW AND ARROWS",
-        "oRopePile" => "A ROPE PILE",
-        "oSpectacles" => "A SPECTACLES",
-        "oJetpack" => "A JETPACK",
-        "oSpikeShoes" => "A SPIKE SHOES",
-        "oAnkh" => "AN ANKH",
-        "oCompass" => "A COMPASS",
-        "oParaPickup" => "A PARACHUTE",
-        "oCapePickup" => "A CAPE",
-        "oMattock" => "A MATTOCK",
-        "oPistol" => "A PISTOL",
-        "oShotgun" => "A SHOTGUN",
-        "oWebCannon" => "A WEB CANNON",
-        "oMachete" => "A MACHETE",
-        "oTeleporter" => "A TELEPORTER",
-        _ => {
-            if let Some(kind) = item
-                .text
-                .get("type")
-                .filter(|kind| !kind.is_empty() && kind.as_str() != "None")
-            {
-                return format!("A {}", kind.to_uppercase());
-            }
-            "AN ITEM"
-        }
+    // Generated stock can need its object fallback before source Create runs.
+    if let Some(description) = stock_description(&item.object, DescriptionStyle::Scaled) {
+        return Cow::Borrowed(description);
     }
-    .into()
+    if let Some(kind) = item
+        .text
+        .get("type")
+        .filter(|kind| !kind.is_empty() && kind.as_str() != "None")
+    {
+        return Cow::Owned(format!("A {}", kind.to_uppercase()));
+    }
+    Cow::Borrowed("AN ITEM")
 }
 
 fn purchase_description(game: &Game, item: &Entity) -> String {
@@ -172,34 +189,10 @@ fn purchase_description(game: &Game, item: &Entity) -> String {
     // retains source wording such as A SPECTACLES and A ROPE PILE there.
     let scaled_stock =
         item.value("forSale") > 0.0 && game.world.level > 2 && item.object != "oAnkh";
-    let description: String = if scaled_stock {
+    let description = if scaled_stock {
         scaled_shop_description(item)
     } else {
-        match item.object.as_str() {
-            "oBombBag" => "A BAG OF 3 BOMBS",
-            "oBombBox" => "A BOX OF 12 BOMBS",
-            "oPaste" => "BOMB PASTE",
-            "oSpringShoes" => "SPRINGY SHOES",
-            "oGloves" => "CLIMBING GLOVES",
-            "oMitt" => "PITCHER'S MITT",
-            "oBow" => "BOW AND ARROWS",
-            "oRopePile" => "EXTRA ROPE",
-            "oSpectacles" => "SPECTACLES",
-            "oJetpack" => "JETPACK",
-            "oSpikeShoes" => "SPIKE SHOES",
-            "oAnkh" => "AN ANKH",
-            "oCompass" => "A COMPASS",
-            "oParaPickup" => "A PARACHUTE",
-            "oCapePickup" => "A CAPE",
-            "oMattock" => "A MATTOCK",
-            "oPistol" => "A PISTOL",
-            "oShotgun" => "A SHOTGUN",
-            "oWebCannon" => "A WEB CANNON",
-            "oMachete" => "A MACHETE",
-            "oTeleporter" => "A TELEPORTER",
-            _ => "AN ITEM",
-        }
-        .into()
+        Cow::Borrowed(stock_description(&item.object, DescriptionStyle::Base).unwrap_or("AN ITEM"))
     };
     format!("{description} FOR ${cost}.")
 }

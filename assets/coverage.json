@@ -424,16 +424,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 125,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 190,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 85,
           "module": "crates/core/src/items/collectibles.rs"
         },
@@ -468,17 +458,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 141,
+          "line": 138,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1375,
+          "line": 1372,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1349,
+          "line": 1346,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -1511,16 +1501,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 114,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 179,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 129,
           "module": "crates/core/src/items/collectibles.rs"
         },
@@ -1569,16 +1549,6 @@
           "kind": "explicit_object_match_arm",
           "line": 25,
           "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 115,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 180,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -1789,16 +1759,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 120,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 185,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 1018,
           "module": "crates/core/src/generation/tiles.rs"
         },
@@ -1819,12 +1779,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 140,
+          "line": 137,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 221,
+          "line": 218,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -2010,27 +1970,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 1371,
+          "line": 1368,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1567,
+          "line": 1564,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1575,
+          "line": 1572,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1576,
+          "line": 1573,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1348,
+          "line": 1345,
           "module": "crates/core/src/items/weapons.rs"
         }
       ],
@@ -2208,16 +2168,6 @@
           "kind": "explicit_object_match_arm",
           "line": 26,
           "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 128,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 193,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -2762,16 +2712,6 @@
           "kind": "explicit_object_match_arm",
           "line": 20,
           "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 126,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 191,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -4412,17 +4352,17 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 144,
+          "line": 141,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1429,
+          "line": 1426,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1350,
+          "line": 1347,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -5035,16 +4975,6 @@
           "kind": "explicit_object_match_arm",
           "line": 24,
           "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 118,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 183,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -6002,16 +5932,6 @@
           "kind": "explicit_object_match_arm",
           "line": 28,
           "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 123,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 188,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -7092,16 +7012,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 133,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 198,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 1022,
           "module": "crates/core/src/generation/tiles.rs"
         },
@@ -7122,17 +7032,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 79,
+          "line": 232,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 235,
-          "module": "crates/core/src/items/weapons.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1150,
+          "line": 1147,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -7157,22 +7062,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 100,
+          "line": 97,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 156,
+          "line": 153,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1509,
+          "line": 1506,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1353,
+          "line": 1350,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -7502,16 +7407,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 129,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 194,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 1019,
           "module": "crates/core/src/generation/tiles.rs"
         },
@@ -7527,17 +7422,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 77,
+          "line": 232,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 235,
-          "module": "crates/core/src/items/weapons.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1151,
+          "line": 1148,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -7581,27 +7471,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 101,
+          "line": 98,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 159,
+          "line": 156,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1509,
+          "line": 1506,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1621,
+          "line": 1618,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1356,
+          "line": 1353,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -7627,22 +7517,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 102,
+          "line": 99,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 156,
+          "line": 153,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1509,
+          "line": 1506,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1354,
+          "line": 1351,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -7872,16 +7762,6 @@
           "kind": "explicit_object_match_arm",
           "line": 21,
           "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 119,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 184,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -8744,16 +8624,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 127,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 192,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 41,
           "module": "crates/core/src/items/buried_create.rs"
         },
@@ -8881,16 +8751,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 116,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 181,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 34,
           "module": "crates/core/src/items/buried_create.rs"
         },
@@ -8998,16 +8858,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 130,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 195,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 1020,
           "module": "crates/core/src/generation/tiles.rs"
         },
@@ -9028,12 +8878,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 78,
-          "module": "crates/core/src/items/weapons.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1147,
+          "line": 1144,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -9384,27 +9229,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 151,
+          "line": 148,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1452,
+          "line": 1449,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1567,
+          "line": 1564,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1622,
+          "line": 1619,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1351,
+          "line": 1348,
           "module": "crates/core/src/items/weapons.rs"
         }
       ],
@@ -9737,16 +9582,6 @@
           "kind": "explicit_object_match_arm",
           "line": 19,
           "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 121,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 186,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -10260,12 +10095,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 262,
+          "line": 259,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1149,
+          "line": 1146,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -10567,16 +10402,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 131,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 196,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 109,
           "module": "crates/core/src/generation/population.rs"
         },
@@ -10602,12 +10427,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 76,
-          "module": "crates/core/src/items/weapons.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1148,
+          "line": 1145,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -10637,22 +10457,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 161,
+          "line": 158,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1622,
+          "line": 1619,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1357,
+          "line": 1354,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 161,
+          "line": 158,
           "module": "crates/core/src/items/weapons.rs"
         }
       ],
@@ -10672,22 +10492,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 161,
+          "line": 158,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1622,
+          "line": 1619,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1358,
+          "line": 1355,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 161,
+          "line": 158,
           "module": "crates/core/src/items/weapons.rs"
         }
       ],
@@ -10906,27 +10726,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 99,
+          "line": 96,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 160,
+          "line": 157,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1509,
+          "line": 1506,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1622,
+          "line": 1619,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1355,
+          "line": 1352,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -11459,16 +11279,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 122,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 187,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 30,
           "module": "crates/core/src/items/buried_create.rs"
         },
@@ -11635,16 +11445,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 124,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 189,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 36,
           "module": "crates/core/src/items/buried_create.rs"
         },
@@ -11742,16 +11542,6 @@
           "kind": "explicit_object_match_arm",
           "line": 22,
           "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 117,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 182,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -11984,16 +11774,6 @@
           "kind": "explicit_object_match_arm",
           "line": 25,
           "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 134,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 199,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -13226,27 +13006,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 162,
+          "line": 159,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1484,
+          "line": 1481,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1581,
+          "line": 1578,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1613,
+          "line": 1610,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1352,
+          "line": 1349,
           "module": "crates/core/src/items/weapons.rs"
         }
       ],
@@ -13280,16 +13060,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 132,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 197,
-          "module": "crates/core/src/enemies/shop_dialogue.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 1023,
           "module": "crates/core/src/generation/tiles.rs"
         },
@@ -13310,7 +13080,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1152,
+          "line": 1149,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -13369,7 +13139,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 97,
+          "line": 94,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -13404,12 +13174,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 98,
+          "line": 95,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 156,
+          "line": 153,
           "module": "crates/core/src/items/weapons.rs"
         },
         {

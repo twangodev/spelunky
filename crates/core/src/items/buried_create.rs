@@ -2,7 +2,7 @@
 //! Underground-set items. The caller still owns post-Create sale overrides.
 use super::collectibles::treasure_definition;
 use crate::Entity;
-use crate::economy::classic_pickup_price;
+use crate::{economy::classic_pickup_price, enemies::shop_dialogue::pickup_buy_message};
 
 pub(super) fn initialize(entity: &mut Entity, has_spectacles: bool) {
     if !matches!(
@@ -20,32 +20,32 @@ pub(super) fn initialize_source_jungle(entity: &mut Entity, has_spectacles: bool
         _ => None,
     };
     let item = match entity.object.as_str() {
-        "oLampItem" | "oLampRedItem" => ("Lamp", "", ""),
-        "oJetpack" => ("Jetpack", "", "JETPACK FOR $"),
-        "oCapePickup" => ("Cape", "", "A CAPE FOR $"),
-        "oShotgun" => ("Shotgun", "", "A SHOTGUN FOR $"),
-        "oMattock" => ("Mattock", "", "A MATTOCK FOR $"),
-        "oTeleporter" => ("Teleporter", "", "A TELEPORTER FOR $"),
-        "oGloves" => ("Gloves", "CLIMBING GLOVES", "CLIMBING GLOVES FOR $"),
-        "oSpectacles" => ("Spectacles", "", "SPECTACLES FOR $"),
-        "oWebCannon" => ("Web Cannon", "", "A WEB CANNON FOR $"),
-        "oPistol" => ("Pistol", "", "A PISTOL FOR $"),
-        "oMitt" => ("Mitt", "PITCHER'S MITT", "PITCHER'S MITT FOR $"),
-        "oPaste" => ("Paste", "BOMB PASTE", "BOMB PASTE FOR $"),
-        "oSpringShoes" => ("Spring Shoes", "SPRINGY SHOES", "SPRINGY SHOES FOR $"),
-        "oSpikeShoes" => ("Spike Shoes", "", "SPIKE SHOES FOR $"),
-        "oMachete" => ("Machete", "", "A MACHETE FOR $"),
-        "oBombBox" => ("Bomb Box", "A BOX OF 12 BOMBS", "A BOX OF 12 BOMBS FOR $"),
-        "oBow" => ("Bow", "BOW AND ARROWS", "BOW AND ARROWS FOR $"),
-        "oCompass" => ("Compass", "", "A COMPASS FOR $"),
-        "oParaPickup" => ("Parachute", "", "A PARACHUTE FOR $"),
-        "oRopePile" => ("Rope Pile", "", "EXTRA ROPE FOR $"),
-        "oRopeBag" => ("Bomb Bag", "", ""),
+        "oLampItem" | "oLampRedItem" => ("Lamp", ""),
+        "oJetpack" => ("Jetpack", ""),
+        "oCapePickup" => ("Cape", ""),
+        "oShotgun" => ("Shotgun", ""),
+        "oMattock" => ("Mattock", ""),
+        "oTeleporter" => ("Teleporter", ""),
+        "oGloves" => ("Gloves", "CLIMBING GLOVES"),
+        "oSpectacles" => ("Spectacles", ""),
+        "oWebCannon" => ("Web Cannon", ""),
+        "oPistol" => ("Pistol", ""),
+        "oMitt" => ("Mitt", "PITCHER'S MITT"),
+        "oPaste" => ("Paste", "BOMB PASTE"),
+        "oSpringShoes" => ("Spring Shoes", "SPRINGY SHOES"),
+        "oSpikeShoes" => ("Spike Shoes", ""),
+        "oMachete" => ("Machete", ""),
+        "oBombBox" => ("Bomb Box", "A BOX OF 12 BOMBS"),
+        "oBow" => ("Bow", "BOW AND ARROWS"),
+        "oCompass" => ("Compass", ""),
+        "oParaPickup" => ("Parachute", ""),
+        "oRopePile" => ("Rope Pile", ""),
+        "oRopeBag" => ("Bomb Bag", ""),
         _ => {
             if treasure_can_collect.is_none() {
                 return;
             }
-            ("", "", "")
+            ("", "")
         }
     };
     if entity.value("source_pickup_create_initialized") != 0.0 {
@@ -124,7 +124,7 @@ pub(super) fn initialize_source_jungle(entity: &mut Entity, has_spectacles: bool
         ] {
             entity.data.insert(name.into(), value);
         }
-        let (kind, description, purchase) = item;
+        let (kind, description) = item;
         let cost = classic_pickup_price(&entity.object);
         entity.text.insert("type".into(), kind.into());
         entity.text.insert("shopDesc".into(), description.into());
@@ -133,9 +133,10 @@ pub(super) fn initialize_source_jungle(entity: &mut Entity, has_spectacles: bool
             entity.data.insert("heavy".into(), 1.0);
             entity.data.insert("value".into(), 1000.0);
         } else if entity.object != "oRopeBag" {
-            entity
-                .text
-                .insert("buyMessage".into(), format!("{purchase}{cost:.0}."));
+            entity.text.insert(
+                "buyMessage".into(),
+                pickup_buy_message(&entity.object, cost),
+            );
         }
         entity.data.insert("cost".into(), cost);
         if entity.object == "oRopeBag" {

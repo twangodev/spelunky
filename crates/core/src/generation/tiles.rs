@@ -1339,8 +1339,8 @@ fn shop_item(w: &mut World, r: &mut Rng, p: Vec2, style: &str) {
         // type/shopDesc fields come from the object-name fallback.
         let description = crate::enemies::shop_dialogue::scaled_shop_description(e);
         let cost = e.value("cost").max(0.0) as u32;
-        e.text
-            .insert("buyMessage".into(), format!("{description} FOR ${cost}."));
+        let message = format!("{description} FOR ${cost}.");
+        e.text.insert("buyMessage".into(), message);
     }
 }
 

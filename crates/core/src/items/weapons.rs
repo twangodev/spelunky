@@ -5,6 +5,7 @@
 //! by the enemy subsystem, after projectile movement.
 use crate::collision_queries::source_point_bbox;
 use crate::economy::classic_pickup_price;
+use crate::enemies::shop_dialogue::pickup_buy_message;
 use crate::game::set_transition_carry;
 use crate::model::*;
 
@@ -72,19 +73,15 @@ pub fn init_entity(e: &mut Entity) {
     // These weapon Creates set their source pickup price even when the item
     // was born through generation rather than Game::spawn. Keep the default
     // below producer overrides such as free crate prizes and shop stock.
-    let source_description = match e.object.as_str() {
-        "oShotgun" => Some("A SHOTGUN"),
-        "oMattock" => Some("A MATTOCK"),
-        "oPistol" => Some("A PISTOL"),
-        "oMachete" => Some("A MACHETE"),
-        _ => None,
-    };
-    if let Some(description) = source_description {
+    if matches!(
+        e.object.as_str(),
+        "oShotgun" | "oMattock" | "oPistol" | "oMachete"
+    ) {
         let cost = classic_pickup_price(&e.object);
         e.data.entry("cost".into()).or_insert(cost);
         e.text
             .entry("buyMessage".into())
-            .or_insert_with(|| format!("{description} FOR ${cost:.0}."));
+            .or_insert_with(|| pickup_buy_message(&e.object, cost));
     }
     if e.value("weapon_initialized") != 0.0 {
         return;
