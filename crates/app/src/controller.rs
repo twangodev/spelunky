@@ -38,6 +38,15 @@ pub enum TriggerAxis {
     Right,
 }
 
+impl TriggerAxis {
+    fn button(self) -> Button {
+        match self {
+            Self::Left => Button::LeftTrigger,
+            Self::Right => Button::RightTrigger,
+        }
+    }
+}
+
 /// A saved action input. The legacy trigger names remain accepted as a
 /// combined button/axis binding so existing Rust saves retain their behavior.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,8 +72,7 @@ impl Binding {
             Self::Button(button) => button.name(),
             Self::TriggerAxis(TriggerAxis::Left) => "LeftTriggerAxis",
             Self::TriggerAxis(TriggerAxis::Right) => "RightTriggerAxis",
-            Self::LegacyTrigger(TriggerAxis::Left) => "LeftTrigger",
-            Self::LegacyTrigger(TriggerAxis::Right) => "RightTrigger",
+            Self::LegacyTrigger(axis) => axis.button().name(),
         }
     }
 
@@ -74,8 +82,7 @@ impl Binding {
             Self::Button(button) => button.label(),
             Self::TriggerAxis(TriggerAxis::Left) => "LT (XB)",
             Self::TriggerAxis(TriggerAxis::Right) => "RT (XB)",
-            Self::LegacyTrigger(TriggerAxis::Left) => Button::LeftTrigger.label(),
-            Self::LegacyTrigger(TriggerAxis::Right) => Button::RightTrigger.label(),
+            Self::LegacyTrigger(axis) => axis.button().label(),
         }
     }
 
@@ -87,28 +94,22 @@ impl Binding {
             Self::Button(button) => format!("B{}", button as u8 + 1),
             // Old Rust saves did not record whether these were captured from
             // a button or Z axis. Keep the old visible label for compatibility.
-            Self::LegacyTrigger(axis) => {
-                let button = match axis {
-                    TriggerAxis::Left => Button::LeftTrigger,
-                    TriggerAxis::Right => Button::RightTrigger,
-                };
-                format!("B{}", button as u8 + 1)
-            }
+            Self::LegacyTrigger(axis) => format!("B{}", axis.button() as u8 + 1),
         }
     }
 }
 
 pub fn parse_binding(name: &str) -> Option<Binding> {
-    Some(match name {
-        "Unbound" => Binding::Unbound,
-        "LeftTrigger" => Binding::LegacyTrigger(TriggerAxis::Left),
-        "RightTrigger" => Binding::LegacyTrigger(TriggerAxis::Right),
-        "LeftTriggerButton" => Binding::Button(Button::LeftTrigger),
-        "RightTriggerButton" => Binding::Button(Button::RightTrigger),
-        "LeftTriggerAxis" => Binding::TriggerAxis(TriggerAxis::Left),
-        "RightTriggerAxis" => Binding::TriggerAxis(TriggerAxis::Right),
-        name => Binding::Button(parse(name)?),
-    })
+    [
+        Binding::Unbound,
+        Binding::LegacyTrigger(TriggerAxis::Left),
+        Binding::LegacyTrigger(TriggerAxis::Right),
+        Binding::TriggerAxis(TriggerAxis::Left),
+        Binding::TriggerAxis(TriggerAxis::Right),
+    ]
+    .into_iter()
+    .chain(ALL.into_iter().map(Binding::Button))
+    .find(|binding| binding.name() == name)
 }
 
 /// A raw browser gamepad control selected by the user for an unmapped pad.
@@ -244,10 +245,6 @@ impl Button {
     }
 }
 
-pub fn parse(name: &str) -> Option<Button> {
-    ALL.into_iter().find(|button| button.name() == name)
-}
-
 /// Classic's B1..B10 wizard values translated to standard physical positions.
 pub const ACTIONS: [(&str, &str, Button); 9] = [
     ("jump", "JUMP", Button::East),
@@ -323,12 +320,13 @@ mod tests {
     #[test]
     fn portable_buttons_round_trip_and_match_standard_browser_indices() {
         for (index, button) in ALL.into_iter().enumerate() {
-            assert_eq!(parse(button.name()), Some(button));
+            let binding = Binding::Button(button);
+            assert_eq!(parse_binding(binding.name()), Some(binding));
             assert_eq!(button.mask(), 1u32 << index);
             assert!(!button.label().is_empty());
         }
         for unsupported in ["", "B1", "Button18", "south"] {
-            assert_eq!(parse(unsupported), None);
+            assert_eq!(parse_binding(unsupported), None);
         }
         assert_eq!(
             ALL.len(),
@@ -344,10 +342,15 @@ mod tests {
         let left_button = Binding::Button(Button::LeftTrigger);
         let right_button = Binding::Button(Button::RightTrigger);
 
-        assert_eq!(parse_binding(left_axis.name()), Some(left_axis));
-        assert_eq!(parse_binding(right_axis.name()), Some(right_axis));
-        assert_eq!(parse_binding(left_button.name()), Some(left_button));
-        assert_eq!(parse_binding(right_button.name()), Some(right_button));
+        for (binding, name) in [
+            (left_axis, "LeftTriggerAxis"),
+            (right_axis, "RightTriggerAxis"),
+            (left_button, "LeftTriggerButton"),
+            (right_button, "RightTriggerButton"),
+        ] {
+            assert_eq!(binding.name(), name);
+            assert_eq!(parse_binding(name), Some(binding));
+        }
         assert_eq!(left_axis.source_label(), "B-1");
         assert_eq!(right_axis.source_label(), "B-2");
         assert_eq!(left_axis.label(), "LT (XB)");
