@@ -78,10 +78,6 @@ fn retain_registrations(state: &mut State, mut keep: impl FnMut(&Instance) -> bo
     }
 }
 
-pub(super) fn remove_registration(game: &mut Game, instance: Instance) {
-    retain_registrations(&mut game.dispatcher, |entry| *entry != instance);
-}
-
 pub(super) fn remove_entity_registrations(game: &mut Game, ids: &HashSet<u64>) {
     if !ids.is_empty() {
         retain_registrations(
@@ -117,7 +113,7 @@ fn unregister_replaced_terrain(game: &mut Game) {
         .iter()
         .map(|(i, _)| *i)
         .collect();
-    let changes: Vec<_> = game
+    let changes: HashSet<_> = game
         .dispatcher
         .known_terrain
         .iter()
@@ -132,13 +128,24 @@ fn unregister_replaced_terrain(game: &mut Game) {
             .then_some(i)
         })
         .collect();
-    for i in changes {
-        remove_registration(game, Instance::Terrain(i));
-        game.dispatcher.known_terrain.remove(&i);
-        game.data.remove(&format!("traps_create_terrain:{i}"));
-        let prefix = format!("hazard:{i}:");
-        game.data.retain(|key, _| !key.starts_with(&prefix));
+    if changes.is_empty() {
+        return;
     }
+    retain_registrations(
+        &mut game.dispatcher,
+        |entry| !matches!(entry, Instance::Terrain(index) if changes.contains(index)),
+    );
+    game.dispatcher
+        .known_terrain
+        .retain(|index, _| !changes.contains(index));
+    let changed_keys: HashSet<_> = changes.into_iter().map(|index| index.to_string()).collect();
+    game.data.retain(|key, _| {
+        let index = key.strip_prefix("traps_create_terrain:").or_else(|| {
+            let (index, _) = key.strip_prefix("hazard:")?.split_once(':')?;
+            Some(index)
+        });
+        !index.is_some_and(|index| changed_keys.contains(index))
+    });
 }
 
 fn register_births(game: &mut Game) {
