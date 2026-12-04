@@ -42,13 +42,27 @@ struct Archive {
 #[serde(from = "ScriptRecords")]
 struct Script {
     rooms: BTreeMap<String, Vec<RoomTemplate>>,
-    obstacle_records: Vec<Record>,
+    obstacles: BTreeMap<char, Obstacle>,
 }
 
 struct RoomTemplate {
     case: u32,
     value: String,
     rightmost_shop: bool,
+}
+
+const EMPTY_OBSTACLE_ROW: [u8; 5] = [b'0'; 5];
+
+struct Obstacle {
+    roll: ObstacleRoll,
+    width: usize,
+    height: usize,
+    rows_by_case: BTreeMap<u32, [Option<[u8; 5]>; 4]>,
+}
+
+enum ObstacleRoll {
+    SpecialGround,
+    Switch(u32),
 }
 
 #[derive(Deserialize)]
@@ -70,7 +84,7 @@ struct Record {
 impl From<ScriptRecords> for Script {
     fn from(source: ScriptRecords) -> Self {
         let mut rooms: BTreeMap<String, Vec<RoomTemplate>> = BTreeMap::new();
-        let mut obstacle_records = Vec::new();
+        let mut obstacle_records: BTreeMap<char, Vec<Record>> = BTreeMap::new();
         for record in source.records {
             if record.variable == "strTemp" {
                 rooms.entry(record.kind).or_default().push(RoomTemplate {
@@ -78,14 +92,76 @@ impl From<ScriptRecords> for Script {
                     value: record.value,
                     rightmost_shop: record.context.iter().any(|c| c.contains("x == 496")),
                 });
-            } else {
-                obstacle_records.push(record);
+            } else if let Some(marker) = record
+                .kind
+                .strip_prefix("obstacle_")
+                .and_then(|suffix| suffix.parse().ok())
+            {
+                obstacle_records.entry(marker).or_default().push(record);
             }
         }
-        Self {
-            rooms,
-            obstacle_records,
+        let obstacles = obstacle_records
+            .into_iter()
+            .filter_map(|(marker, records)| {
+                Obstacle::from_records(marker, records).map(|obstacle| (marker, obstacle))
+            })
+            .collect();
+        Self { rooms, obstacles }
+    }
+}
+
+impl Obstacle {
+    fn from_records(marker: char, records: Vec<Record>) -> Option<Self> {
+        let first_rows = records.iter().filter(|record| record.variable == "strObs1");
+        let first = first_rows.clone().next()?;
+        let roll = if marker == '5' && first_rows.clone().any(|record| record.case == Some(100)) {
+            ObstacleRoll::SpecialGround
+        } else {
+            // The source switch bound includes Olmec's two empty air cases.
+            let bound = first
+                .context
+                .iter()
+                .find_map(|clause| clause.strip_prefix("switch(rand(1,"))
+                .and_then(|bound| bound.split(')').next())
+                .and_then(|bound| bound.parse().ok())
+                .unwrap_or_else(|| {
+                    first_rows
+                        .filter_map(|record| record.case)
+                        .max()
+                        .unwrap_or(1)
+                });
+            ObstacleRoll::Switch(bound)
+        };
+        let mut rows_by_case = BTreeMap::new();
+        for record in records {
+            let Some(case) = record.case else { continue };
+            let row = match record.variable.as_str() {
+                "strObs1" => 0,
+                "strObs2" => 1,
+                "strObs3" => 2,
+                "strObs4" => 3,
+                _ => continue,
+            };
+            rows_by_case.entry(case).or_insert([None; 4])[row].get_or_insert_with(|| {
+                let value = record.value.as_bytes();
+                let mut bytes = EMPTY_OBSTACLE_ROW;
+                let length = bytes.len().min(value.len());
+                bytes[..length].copy_from_slice(&value[..length]);
+                bytes
+            });
         }
+        let width = match marker {
+            'F' => 3,
+            'r' => 4,
+            _ => 5,
+        };
+        let height = if marker == 'V' { 4 } else { 3 };
+        Some(Self {
+            roll,
+            width,
+            height,
+            rows_by_case,
+        })
     }
 }
 
@@ -774,57 +850,31 @@ fn choose_room<'a>(
 }
 
 fn expand(script: &Script, rng: &mut Rng, template: &str) -> String {
+    const ROOM_WIDTH: usize = 10;
+    const ROOM_TILES: usize = ROOM_WIDTH * 8;
     let mut bytes = template.as_bytes().to_vec();
-    for index in 0..80 {
-        let marker = bytes[index] as char;
-        let kind = format!("obstacle_{marker}");
-        let options: Vec<&Record> = script
-            .obstacle_records
-            .iter()
-            .filter(|r| r.kind == kind && r.variable == "strObs1")
-            .collect();
-        if options.is_empty() {
+    // An expanded row can place another marker at a later index.
+    for index in 0..ROOM_TILES {
+        let marker = char::from(bytes[index]);
+        let Some(obstacle) = script.obstacles.get(&marker) else {
             continue;
-        }
-        let special_ground = marker == '5' && options.iter().any(|r| r.case == Some(100));
-        let case = if special_ground {
-            if rng.chance(1, 8) {
-                rand(rng, 100, 102)
-            } else {
-                rand(rng, 1, 2)
-            }
-        } else {
-            // Read the source switch bound: boss air deliberately has two empty cases.
-            let max = options.iter().filter_map(|r| r.case).max().unwrap_or(1);
-            let bound = options
-                .first()
-                .and_then(|r| r.context.iter().find(|c| c.starts_with("switch(rand(1,")))
-                .and_then(|c| c.strip_prefix("switch(rand(1,"))
-                .and_then(|s| s.split(')').next())
-                .and_then(|s| s.parse::<u32>().ok())
-                .unwrap_or(max);
-            rand(rng, 1, bound)
         };
-        let width = if marker == 'F' {
-            3
-        } else if marker == 'r' {
-            4
-        } else {
-            5
+        let case = match obstacle.roll {
+            ObstacleRoll::SpecialGround if rng.chance(1, 8) => rand(rng, 100, 102),
+            ObstacleRoll::SpecialGround => rand(rng, 1, 2),
+            ObstacleRoll::Switch(bound) => rand(rng, 1, bound),
         };
-        for row in 0..if marker == 'V' { 4 } else { 3 } {
-            let var = format!("strObs{}", row + 1);
-            let value = script
-                .obstacle_records
-                .iter()
-                .find(|r| r.kind == kind && r.variable == var && r.case == Some(case))
-                .map(|r| r.value.as_bytes());
-            for col in 0..width {
-                let at = index + row * 10 + col;
-                if at < 80 {
-                    bytes[at] = value.and_then(|v| v.get(col)).copied().unwrap_or(b'0');
-                }
+        let rows = obstacle.rows_by_case.get(&case);
+        for row in 0..obstacle.height {
+            let start = index + row * ROOM_WIDTH;
+            if start >= ROOM_TILES {
+                break;
             }
+            let values = rows
+                .and_then(|rows| rows[row])
+                .unwrap_or(EMPTY_OBSTACLE_ROW);
+            let length = obstacle.width.min(ROOM_TILES - start);
+            bytes[start..start + length].copy_from_slice(&values[..length]);
         }
     }
     String::from_utf8(bytes).expect("ASCII source templates")
