@@ -130,7 +130,7 @@ fn normal_host_transition_loads_level_two_after_natural_seed_zero_exit() {
     app.game = Some(game);
     app.screen = Screen::Playing;
     app.epoch = Instant::now() - Duration::from_millis(40);
-    app.timing.last_frame = 0.0;
+    app.timing.reset(0.0);
     app.update();
 
     let game = app.game.as_ref().unwrap();
@@ -943,8 +943,7 @@ fn paused_host_shortcuts_wait_for_source_control_and_keep_keydown_order() {
         source_paused_control(Some(&game), &source_input, false),
         Some(SourcePausedControl::Suicide)
     );
-    let ready =
-        take_ready_paused_host_keys(Screen::Playing, &input, &controller, false, &mut pending);
+    let ready = take_ready_pause_actions(Screen::Playing, &input, &controller, false, &mut pending);
     assert!(ready.is_empty(), "leaving Pause drops later host shortcuts");
     assert!(pending.is_empty());
 }
@@ -971,8 +970,7 @@ fn paused_host_shortcut_runs_after_a_blocked_source_action() {
         Some(SourcePausedControl::Blocked)
     );
 
-    let ready =
-        take_ready_paused_host_keys(Screen::Pause, &input, &controller, false, &mut pending);
+    let ready = take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut pending);
     assert_eq!(ready, [KeyCode::F10]);
     assert_eq!(
         source_host_control(Screen::Pause, None, ready[0]),
@@ -991,7 +989,7 @@ fn paused_host_shortcut_waits_for_latched_controller_start() {
     input.sample_controller_buttons_for_test(crate::controller::Button::Start.mask());
 
     assert!(
-        take_ready_paused_host_keys(Screen::Pause, &input, &controller, false, &mut pending,)
+        take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut pending,)
             .is_empty()
     );
 
@@ -999,7 +997,7 @@ fn paused_host_shortcut_waits_for_latched_controller_start() {
     let first = controller.advance(sampled);
     assert!(!source_screen_start_pressed(false, first));
     assert!(
-        take_ready_paused_host_keys(Screen::Pause, &input, &controller, false, &mut pending,)
+        take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut pending,)
             .is_empty()
     );
 
@@ -1015,7 +1013,7 @@ fn paused_host_shortcut_waits_for_latched_controller_start() {
         Some(SourcePausedControl::Resume)
     );
     assert!(
-        take_ready_paused_host_keys(Screen::Playing, &input, &controller, false, &mut pending,)
+        take_ready_pause_actions(Screen::Playing, &input, &controller, false, &mut pending,)
             .is_empty()
     );
 }
@@ -1037,7 +1035,7 @@ fn paused_f1_f10_precede_deferred_port_transitions_in_either_key_order() {
         let input = InputState::default();
         let controller = SourceControllerStep::default();
         let ready_host =
-            take_ready_paused_host_keys(Screen::Pause, &input, &controller, false, &mut host_keys);
+            take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut host_keys);
         assert_eq!(ready_host, [KeyCode::F10]);
         assert_eq!(
             source_host_control(Screen::Pause, None, ready_host[0]),
@@ -1061,14 +1059,14 @@ fn paused_f1_f10_precede_deferred_port_transitions_in_either_key_order() {
         let controller = SourceControllerStep::default();
         let game = Game::shell(7, spelunky_core::RulesPreset::Classic);
         let ready_host =
-            take_ready_paused_host_keys(Screen::Pause, &input, &controller, false, &mut host_keys);
+            take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut host_keys);
         assert_eq!(ready_host, [KeyCode::F1]);
         assert_eq!(
             source_host_control(Screen::Pause, Some(&game), ready_host[0]),
             Some(SourceHostControl::Suicide)
         );
         assert!(
-            take_ready_paused_port_actions(
+            take_ready_pause_actions(
                 Screen::Playing,
                 &input,
                 &controller,
@@ -1101,20 +1099,15 @@ fn paused_f1_f10_precede_deferred_port_transitions_in_either_key_order() {
             let input = InputState::default();
             let controller = SourceControllerStep::default();
             let game = Game::shell(7, spelunky_core::RulesPreset::Classic);
-            let ready_host = take_ready_paused_host_keys(
-                Screen::Pause,
-                &input,
-                &controller,
-                false,
-                &mut host_keys,
-            );
+            let ready_host =
+                take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut host_keys);
             assert_eq!(
                 source_host_control(Screen::Pause, Some(&game), ready_host[0]),
                 Some(expected)
             );
             assert_eq!(port_actions, [PausePortAction::Cheats]);
             assert!(
-                take_ready_paused_port_actions(
+                take_ready_pause_actions(
                     Screen::Playing,
                     &input,
                     &controller,
@@ -1137,7 +1130,7 @@ fn paused_f1_f10_precede_deferred_port_transitions_in_either_key_order() {
             }
         }
         assert_eq!(
-            take_ready_paused_port_actions(
+            take_ready_pause_actions(
                 Screen::Pause,
                 &InputState::default(),
                 &SourceControllerStep::default(),
@@ -1197,23 +1190,11 @@ fn pause_menu_transition_keys_wait_for_source_controls() {
     let input = InputState::default();
     let controller = SourceControllerStep::default();
     assert!(
-        take_ready_paused_port_actions(
-            Screen::Pause,
-            &input,
-            &controller,
-            true,
-            &mut port_actions,
-        )
-        .is_empty()
+        take_ready_pause_actions(Screen::Pause, &input, &controller, true, &mut port_actions,)
+            .is_empty()
     );
     assert_eq!(
-        take_ready_paused_port_actions(
-            Screen::Pause,
-            &input,
-            &controller,
-            false,
-            &mut port_actions,
-        ),
+        take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut port_actions,),
         vec![
             PausePortAction::MenuKey(KeyCode::Enter),
             PausePortAction::MenuKey(KeyCode::Escape),
@@ -2744,7 +2725,7 @@ fn presentation_rates_draw_fractional_motion_with_authoritative_sprite_phase() {
                 game.step(&input);
                 assert_eq!(trace(&game), expected[tick], "{rate}Hz tick {tick}");
                 tick += 1;
-                timing.history_ready = true;
+                timing.mark_history_ready();
             }
             assert_eq!(
                 tick,
@@ -2908,8 +2889,8 @@ fn render_alpha_eight_ms_work_is_read_only_for_actual_core_traces() {
                 };
                 first.step(&input);
                 second.step(&input);
-                immediate.history_ready = true;
-                busy.history_ready = true;
+                immediate.mark_history_ready();
+                busy.mark_history_ready();
                 count += 1;
                 assert_eq!(first.state_hash(), second.state_hash());
                 assert_eq!(first.rng.clone().next_u64(), second.rng.clone().next_u64());
@@ -2951,7 +2932,7 @@ fn render_alpha_work_and_next_frame_share_one_phase_without_double_counting() {
         right: true,
         ..Default::default()
     });
-    timing.history_ready = true;
+    timing.mark_history_ready();
     let alpha = timing.render_alpha(boundary + 0.008, true);
     assert!((alpha - 0.24).abs() < 1e-10);
     assert!(
@@ -3013,7 +2994,7 @@ fn render_alpha_preserves_reset_history_and_rejects_invalid_sample_times() {
     let frame = timing.begin_frame(10. + 1. / 30.);
     assert_eq!(timing.advance(frame).ticks, 1);
     assert_eq!(timing.render_alpha(20., true), 1., "no room history yet");
-    timing.history_ready = true;
+    timing.mark_history_ready();
     let base = timing.alpha();
     for now in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 10.] {
         assert_eq!(timing.render_alpha(now, true), base);
@@ -3023,9 +3004,12 @@ fn render_alpha_preserves_reset_history_and_rejects_invalid_sample_times() {
     timing.reset(20.);
     assert_eq!(timing.advance(old_frame).ticks, 0);
     assert_eq!(timing.render_alpha(20.008, true), 1.);
-    assert!(timing.alpha_sample.is_none(), "old generation was retained");
+    assert!(
+        timing.alpha_sample_for_test().is_none(),
+        "old generation was retained"
+    );
     // Even a later history mark cannot resurrect an earlier room's sample.
-    timing.history_ready = true;
+    timing.mark_history_ready();
     assert_eq!(timing.render_alpha(20.008, true), timing.alpha());
     timing.reset(20.);
     for frame in 1..8 {
@@ -3037,11 +3021,11 @@ fn render_alpha_preserves_reset_history_and_rejects_invalid_sample_times() {
     let now = 20. + 1. / 30.;
     let sample = timing.begin_frame(now);
     assert_eq!(timing.advance(sample).ticks, 1);
-    timing.history_ready = true;
+    timing.mark_history_ready();
     assert!((timing.render_alpha(now + 0.008, true) - 0.24).abs() < 1e-10);
     let invalid = timing.begin_frame(f64::NAN);
     timing.advance(invalid);
-    assert!(timing.alpha_sample.is_none());
+    assert!(timing.alpha_sample_for_test().is_none());
     assert_eq!(timing.render_alpha(100., true), timing.alpha());
 }
 
@@ -3053,7 +3037,7 @@ fn render_alpha_gates_match_playing_and_finished_dead_only() {
     let now = 10. + 1. / 30.;
     let frame = timing.begin_frame(now);
     timing.advance(frame);
-    timing.history_ready = true;
+    timing.mark_history_ready();
     for screen in [
         Screen::Title,
         Screen::Pause,
@@ -3212,7 +3196,7 @@ fn sfx_warmup_does_not_stop_settings_editor_or_donation_ticks() {
 
     let mut timing = HostTiming::default();
     timing.reset(2.0);
-    let generation = timing.generation;
+    let generation = timing.generation_for_test();
     let mut preload_was_ready = false;
     let mut input = InputState::default();
     input.key(KeyCode::KeyZ, true, false);
@@ -3225,7 +3209,7 @@ fn sfx_warmup_does_not_stop_settings_editor_or_donation_ticks() {
         &mut input,
         &mut SourceControllerStep::default(),
     );
-    assert_eq!(timing.generation, generation);
+    assert_eq!(timing.generation_for_test(), generation);
     assert_ne!(input.take_tick(), spelunky_core::InputFrame::default());
 }
 
@@ -4465,11 +4449,7 @@ fn browser_snapshot_is_read_only_and_tracks_effective_presentation() {
     game.player.ropes = 3.0;
     game.player.money = 1234;
     let hash = game.state_hash();
-    let mut timing = HostTiming {
-        alpha: 0.25,
-        history_ready: true,
-        ..HostTiming::default()
-    };
+    let mut timing = HostTiming::with_interpolation_for_test(0.25);
     let snapshot = test_snapshot(Screen::Playing, Some(&game), timing.alpha(), false);
     assert_eq!(snapshot["screen"], "Playing");
     assert_eq!(snapshot["seed"], "42");
@@ -4496,7 +4476,7 @@ fn browser_snapshot_is_read_only_and_tracks_effective_presentation() {
     let paused = test_snapshot(Screen::Pause, Some(&game), timing.alpha(), false);
     assert_eq!(paused["alpha"], 1.);
     assert_eq!(paused["rendered"]["x"], paused["player"]["x"]);
-    timing.history_ready = true;
+    timing.mark_history_ready();
     game.flags.insert("render_discontinuity".into());
     let teleported = test_snapshot(Screen::Playing, Some(&game), timing.alpha(), false);
     assert_eq!(teleported["alpha"], 1.);
@@ -4651,11 +4631,7 @@ fn camera_follow_actual_scene_stays_continuous_across_high_refresh_ticks() {
             let anchor = drawn_player_anchor(&game, alpha, &atlas);
             assert!((anchor[0] - 192.).abs() < 0.0001, "{alpha}: {anchor:?}");
             assert!((anchor[1] - 144.).abs() < 0.0001, "{alpha}: {anchor:?}");
-            let timing = HostTiming {
-                alpha,
-                history_ready: true,
-                ..Default::default()
-            };
+            let timing = HostTiming::with_interpolation_for_test(alpha);
             let snapshot = test_snapshot(Screen::Playing, Some(&game), timing.alpha(), false);
             assert!((snapshot["rendered"]["screenX"].as_f64().unwrap() - anchor[0]).abs() < 0.0001);
             assert!((snapshot["rendered"]["screenY"].as_f64().unwrap() - anchor[1]).abs() < 0.0001);
@@ -4787,7 +4763,7 @@ fn reset_keeps_current_snapshot_until_a_new_tick_at_high_refresh() {
     let stamp = timing.begin_frame(10. + 1. / 30.);
     assert_eq!(timing.advance(stamp).ticks, 1);
     game.step(&spelunky_core::InputFrame::default());
-    timing.history_ready = true;
+    timing.mark_history_ready();
     assert!(timing.alpha() < 0.001);
 }
 #[test]
@@ -4851,7 +4827,10 @@ fn classic_pause_resume_advances_the_already_admitted_source_tick_once() {
 
     let resumed = timing.advance_source_resume_tick(source_tick_frame.sampled_at, None);
     assert_eq!(resumed.ticks, 1);
-    assert_eq!(timing.alpha_sample, Some(source_tick_frame.sampled_at));
+    assert_eq!(
+        timing.alpha_sample_for_test(),
+        Some(source_tick_frame.sampled_at)
+    );
     assert_eq!(timing.advance(source_tick_frame).ticks, 0);
 
     let mut game = Game::new(7, spelunky_core::RulesPreset::Classic);
@@ -7584,7 +7563,7 @@ fn host_input_natural_ledge_climb_lands_above_wall_at_all_refresh_rates() {
 
                     let was_hanging = game.player.state == PlayerState::Hanging;
                     game.step(&tick_input);
-                    timing.history_ready = true;
+                    timing.mark_history_ready();
 
                     assert_eq!(game.state, RunState::Playing, "{rate} Hz/{facing}");
                     assert!(!game.player.is_stunned(), "{rate} Hz/{facing}");
@@ -7765,7 +7744,7 @@ fn ordinary_ledge_snap_and_jump_away_keep_tick_edges_and_draw_phase_at_high_refr
                             serde_json::to_vec(reference.presentation()).unwrap()
                         );
                         ticks += 1;
-                        timing.history_ready = true;
+                        timing.mark_history_ready();
                         if ticks == 1 {
                             assert_eq!(game.player.state, PlayerState::Hanging);
                             // Source move_snap(1,8), before ordinary owner motion resumes.

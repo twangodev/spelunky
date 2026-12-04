@@ -1,34 +1,83 @@
 //! Window lifecycle, menus, platform services, and fixed-step game integration.
+#[cfg(test)]
+use crate::input::SourceScreenActionEdges;
 use crate::{
     atlas::Atlas,
     audio::Audio,
     cheat_ui::CheatUi,
     donation_ui::{self, TransitionDonation},
     editor_ui::{EditorCommand, EditorUi},
-    input::{InputState, SourceScreenActionEdges, UiButton, classic_keyboard_key},
-    performance::{FrameSample, Profiler, Stamp},
+    input::{InputState, UiButton},
+    performance::Profiler,
     renderer::{DrawQuad, Renderer},
     scene::{self, rect, text},
     settings_ui::{SettingsAudioAction, SettingsCommand, SettingsUi},
     storage::{Record, Store},
-    timing::FixedClock,
     viewport::Viewport,
 };
 #[cfg(test)]
-use spelunky_core::Area;
-use spelunky_core::{Game, GameEvent, InputFrame, RunState, SourceMusicCommand, SourceMusicState};
+use spelunky_core::{Area, InputFrame};
+use spelunky_core::{Game, GameEvent, RunState, SourceMusicCommand, SourceMusicState};
 use std::sync::Arc;
 use winit::{
-    application::ApplicationHandler,
-    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
-    event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
-    keyboard::{KeyCode, PhysicalKey},
-    window::{Fullscreen, Window, WindowId},
+    event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    keyboard::KeyCode,
+    window::Window,
 };
 
+#[cfg(any(test, target_arch = "wasm32"))]
+mod browser;
+mod clock;
+#[cfg(any(test, target_arch = "wasm32"))]
+mod diagnostics;
 mod level_selector;
+mod pause;
+mod window;
 
+#[cfg(target_arch = "wasm32")]
+use browser::{
+    BrowserHooks, browser_fullscreen_active, publish_browser_pause_menu_state,
+    set_browser_ended_status, toggle_browser_fullscreen,
+};
+#[cfg(test)]
+use browser::{
+    browser_resume_focus, clear_control_for_browser_lifecycle_suspension,
+    reconcile_fullscreen_preference,
+};
+#[cfg(test)]
+use clock::render_clock_running;
+use clock::{
+    HostTiming, apply_sfx_startup_gate, configure_simulation_view, simulation_clock_running,
+    ui_tick_clock_running,
+};
+#[cfg(target_arch = "wasm32")]
+use diagnostics::BrowserDiagnostics;
+#[cfg(test)]
+use diagnostics::{apply_viewport_snapshot, test_snapshot};
 use level_selector::LevelSelector;
+use pause::{
+    PauseFrame, PauseInput, PauseMenuAction, apply_source_suicide, can_source_suicide,
+    cheats_return_screen, configured_pause_key, pause_menu_action,
+    reactivate_instances_after_pause, reset_gameplay_input,
+    screen_transition_preserves_gameplay_levels, source_controller_pause_requested,
+    source_keyboard_pause_requested, source_pause_summary,
+};
+#[cfg(test)]
+use pause::{
+    PausePortAction, SourceControllerBeginStep, SourceControllerStep, SourcePausedControl,
+    apply_source_pause_suicide, queue_paused_cheats_key, queue_paused_host_key,
+    queue_paused_menu_key, source_pause_control_precedes_hardcoded_key, source_paused_control,
+    source_screen_control_input, source_screen_start_pressed,
+    suppress_pause_menu_screen_transition_edges, take_playing_pause_request,
+    take_playing_source_tick, take_ready_pause_actions,
+};
+use window::PresentationSchedule;
+#[cfg(not(target_arch = "wasm32"))]
+use window::fullscreen_attribute;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+use window::native_window_is_presentable;
+#[cfg(test)]
+use window::{browser_frame_is_needed, logical_pointer, startup_fullscreen_attribute};
 
 const WHITE: [f32; 4] = [1.0, 0.95, 0.85, 1.0];
 const GOLD: [f32; 4] = [1.0, 0.78, 0.30, 1.0];
@@ -46,8 +95,6 @@ const TITLE_MENU_ITEMS: [&str; 11] = [
     "ABOUT / LICENSE",
     "FULLSCREEN",
 ];
-#[cfg(target_arch = "wasm32")]
-const PAUSE_MENU_STATE_EVENT: &str = "spelunky-pause-menu-state";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Screen {
     Title,
@@ -127,205 +174,6 @@ fn lifetime_stats_summary_lines(stats: &spelunky_core::statistics::LifetimeStats
             stats.total_enemy_kills()
         ),
     ]
-}
-
-/// Presentation history becomes usable only after a tick in the current room.
-/// A frame sampled before a menu action must not advance a newly resumed game.
-struct HostTiming {
-    clock: FixedClock,
-    last_frame: f64,
-    generation: u64,
-    alpha: f64,
-    alpha_sample: Option<f64>,
-    history_ready: bool,
-}
-impl Default for HostTiming {
-    fn default() -> Self {
-        Self {
-            clock: FixedClock::new(),
-            last_frame: 0.,
-            generation: 0,
-            alpha: 0.,
-            alpha_sample: None,
-            history_ready: false,
-        }
-    }
-}
-#[derive(Clone, Copy)]
-struct HostFrame {
-    sampled_at: f64,
-    elapsed: f64,
-    generation: u64,
-}
-impl HostTiming {
-    fn reset(&mut self, now: f64) {
-        self.clock.reset();
-        self.last_frame = now;
-        self.generation = self.generation.wrapping_add(1);
-        self.history_ready = false;
-        self.alpha_sample = None;
-    }
-    fn reset_for_suspension(
-        &mut self,
-        now: f64,
-        input: &mut InputState,
-        source_controller_step: &mut SourceControllerStep,
-    ) {
-        self.reset(now);
-        input.clear_for_suspension();
-        source_controller_step.clear();
-    }
-    fn begin_frame(&mut self, now: f64) -> HostFrame {
-        let frame = HostFrame {
-            sampled_at: now,
-            elapsed: (now - self.last_frame).max(0.),
-            generation: self.generation,
-        };
-        self.last_frame = now;
-        frame
-    }
-    #[cfg(test)]
-    fn advance(&mut self, frame: HostFrame) -> crate::timing::FrameStep {
-        self.advance_with_presentation_cap(frame, None)
-    }
-    fn advance_with_presentation_cap(
-        &mut self,
-        frame: HostFrame,
-        cap: Option<u32>,
-    ) -> crate::timing::FrameStep {
-        let elapsed = if frame.generation == self.generation {
-            frame.elapsed
-        } else {
-            0.
-        };
-        let step = self.clock.advance_with_presentation_cap(elapsed, cap);
-        self.alpha = step.alpha;
-        self.alpha_sample = (frame.generation == self.generation && frame.sampled_at.is_finite())
-            .then_some(frame.sampled_at);
-        step
-    }
-    fn advance_source_resume_tick(
-        &mut self,
-        sampled_at: f64,
-        cap: Option<u32>,
-    ) -> crate::timing::FrameStep {
-        // Classic resolves Start/F1 in oScreen's Begin Step, then continues
-        // into oGame's Step on that same logical source tick. screen() has
-        // already reset the clock generation, so give only that admitted
-        // source tick to the resumed game; never reuse the stale HostFrame's
-        // elapsed time from before the transition.
-        let frame = HostFrame {
-            sampled_at,
-            elapsed: 1. / f64::from(spelunky_core::TICK_RATE),
-            generation: self.generation,
-        };
-        self.advance_with_presentation_cap(frame, cap)
-    }
-    fn alpha(&self) -> f64 {
-        if self.history_ready { self.alpha } else { 1. }
-    }
-    /// Account for update work without consuming it from the fixed clock.
-    /// The next advance still receives the complete elapsed frame interval.
-    fn render_alpha(&self, now: f64, running: bool) -> f64 {
-        let alpha = self.alpha();
-        if !running || !self.history_ready {
-            return alpha;
-        }
-        let Some(sampled_at) = self.alpha_sample else {
-            return alpha;
-        };
-        if !now.is_finite() || now < sampled_at {
-            return alpha;
-        }
-        (alpha + (now - sampled_at) * f64::from(spelunky_core::TICK_RATE)).clamp(0., 1.)
-    }
-}
-
-fn render_clock_running(
-    screen: Screen,
-    focused: bool,
-    occluded: bool,
-    game: Option<&Game>,
-) -> bool {
-    focused
-        && !occluded
-        && (screen == Screen::Playing
-            || (screen == Screen::Finished
-                && game.is_some_and(|game| game.state == RunState::Dead)))
-}
-
-fn simulation_clock_running(
-    screen: Screen,
-    focused: bool,
-    occluded: bool,
-    game: Option<&Game>,
-    sfx_preload_ready: bool,
-) -> bool {
-    sfx_preload_ready && render_clock_running(screen, focused, occluded, game)
-}
-
-/// Keep simulation activation aligned with the currently rendered world view.
-/// Classic still advances at its fixed source tick rate; this only controls
-/// which actors are in the viewport's active region on each admitted tick.
-fn configure_simulation_view(game: &mut Game, screen: Screen, viewport: Viewport) {
-    let expanded_world_is_ticking =
-        screen == Screen::Playing || (screen == Screen::Finished && game.state == RunState::Dead);
-    let (width, height) = if expanded_world_is_ticking {
-        (f64::from(viewport.width), f64::from(viewport.height))
-    } else {
-        (spelunky_core::VIEW_WIDTH, spelunky_core::VIEW_HEIGHT)
-    };
-    game.set_simulation_view_extent(width, height)
-        .expect("simulation view is a valid source-logical extent");
-}
-
-fn ui_tick_clock_running(screen: Screen, focused: bool, occluded: bool) -> bool {
-    focused
-        && !occluded
-        && matches!(
-            screen,
-            Screen::Pause | Screen::Settings | Screen::Editor | Screen::Donation
-        )
-}
-
-fn apply_sfx_startup_gate(
-    screen: Screen,
-    sfx_preload_ready: bool,
-    preload_was_ready: &mut bool,
-    now: f64,
-    timing: &mut HostTiming,
-    input: &mut InputState,
-    source_controller_step: &mut SourceControllerStep,
-) {
-    let gameplay_screen = matches!(screen, Screen::Playing | Screen::Finished);
-    if !sfx_preload_ready {
-        // The intro is already a live Game when App::new returns. Discard
-        // gameplay edges and elapsed time while its SFX warm-up completes.
-        if gameplay_screen {
-            input.clear_gameplay();
-            source_controller_step.clear();
-            timing.reset(now);
-        }
-        *preload_was_ready = false;
-    } else {
-        if gameplay_screen && !*preload_was_ready {
-            // The HostFrame was sampled before readiness was checked. Retire
-            // it so time spent waiting for the final decode cannot become a
-            // gameplay tick on the ready edge.
-            timing.reset(now);
-        }
-        *preload_was_ready = true;
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn native_window_is_presentable(focused: bool, occluded: bool, width: u32, height: u32) -> bool {
-    focused && !occluded && width > 0 && height > 0
-}
-
-#[cfg(any(target_arch = "wasm32", test))]
-fn browser_resume_focus(document_focused: bool, active_element_is_canvas: bool) -> bool {
-    document_focused && active_element_is_canvas
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -424,25 +272,14 @@ struct App {
     recorded: bool,
     cinematic_action: bool,
     credits_keyboard_skip: bool,
-    pause_start_requested: bool,
-    pending_pause_host_keys: Vec<KeyCode>,
-    pending_pause_port_actions: Vec<PausePortAction>,
-    source_controller_step: SourceControllerStep,
-    resume_gameplay_input: Option<InputFrame>,
+    pause_input: PauseInput,
     exit_requested: bool,
     browser_ended: bool,
     focused: bool,
     occluded: bool,
     #[cfg(target_arch = "wasm32")]
-    browser_render_sequence: u64,
-    #[cfg(target_arch = "wasm32")]
-    test_source_step: Option<js_sys::Function>,
-    #[cfg(not(target_arch = "wasm32"))]
-    next_frame: f64,
-    #[cfg(not(target_arch = "wasm32"))]
-    next_frame_cap: Option<u32>,
-    #[cfg(target_arch = "wasm32")]
-    presentation_cadence: crate::timing::PresentationCadence,
+    browser_diagnostics: BrowserDiagnostics,
+    presentation_schedule: PresentationSchedule,
     system_cursor_visible: bool,
     cursor: [f32; 2],
     cursor_physical: Option<[f64; 2]>,
@@ -450,11 +287,7 @@ struct App {
     mouse_right: bool,
     control: bool,
     #[cfg(target_arch = "wasm32")]
-    browser_shortcuts: Option<crate::browser_shortcuts::BrowserShortcutModifiers>,
-    #[cfg(target_arch = "wasm32")]
-    browser_fullscreen_listener: Option<wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>>,
-    #[cfg(target_arch = "wasm32")]
-    browser_focus_listener: Option<wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>>,
+    browser_hooks: BrowserHooks,
     message: String,
     message_until: f64,
     message_simulated: bool,
@@ -514,107 +347,6 @@ fn replace_host_toast(
 }
 
 /// Reset gameplay input without advancing the simulation.
-fn reset_gameplay_input(input: &mut InputState, game: Option<&mut Game>, preserve_levels: bool) {
-    if preserve_levels {
-        input.clear_gameplay_preserving_levels();
-    } else {
-        input.clear_gameplay();
-    }
-    if let Some(game) = game {
-        game.clear_direction_input_history();
-    }
-}
-
-fn screen_transition_preserves_gameplay_levels(previous: Screen, next: Screen) -> bool {
-    matches!(
-        (previous, next),
-        (Screen::Playing, Screen::Pause)
-            | (Screen::Pause, Screen::Playing)
-            | (Screen::Playing, Screen::Donation)
-    )
-}
-
-#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
-struct SourceControllerBeginStep {
-    bomb_pressed: bool,
-    rope_pressed: bool,
-    start_pressed: bool,
-}
-
-#[derive(Default)]
-struct SourceControllerStep {
-    previous: SourceControllerBeginStep,
-}
-
-impl SourceControllerStep {
-    fn has_pending_pause_action(&self) -> bool {
-        self.previous.bomb_pressed || self.previous.rope_pressed || self.previous.start_pressed
-    }
-
-    /// Return the gamepad state visible to this source Begin Step, then retain
-    /// the just-sampled edges for the next fixed source tick.
-    fn advance(&mut self, sampled: SourceScreenActionEdges) -> SourceControllerBeginStep {
-        let next = SourceControllerBeginStep {
-            bomb_pressed: sampled.bomb_pressed,
-            rope_pressed: sampled.rope_pressed,
-            start_pressed: sampled.start_pressed,
-        };
-        std::mem::replace(&mut self.previous, next)
-    }
-
-    fn clear(&mut self) {
-        *self = Self::default();
-    }
-}
-
-fn source_screen_control_input(
-    keyboard: SourceScreenActionEdges,
-    controller: SourceControllerBeginStep,
-) -> spelunky_core::InputFrame {
-    spelunky_core::InputFrame {
-        bomb_pressed: keyboard.bomb_pressed || controller.bomb_pressed,
-        rope_pressed: keyboard.rope_pressed || controller.rope_pressed,
-        ..Default::default()
-    }
-}
-
-fn source_screen_start_pressed(keyboard: bool, controller: SourceControllerBeginStep) -> bool {
-    keyboard || controller.start_pressed
-}
-
-fn take_playing_source_tick(
-    input: &mut InputState,
-    source_controller_step: &mut SourceControllerStep,
-    resume_input: &mut Option<InputFrame>,
-) -> (
-    InputFrame,
-    SourceScreenActionEdges,
-    SourceControllerBeginStep,
-    bool,
-) {
-    if let Some(input) = resume_input.take() {
-        // Pause's Begin Step already advanced controller edges for this source
-        // tick. Reuse its exact Player input and do not advance the latch twice.
-        return (
-            input,
-            SourceScreenActionEdges::default(),
-            SourceControllerBeginStep::default(),
-            true,
-        );
-    }
-    let (input, keyboard_edges, controller_edges) = input.take_source_tick_phased();
-    let controller = source_controller_step.advance(controller_edges);
-    (input, keyboard_edges, controller, false)
-}
-
-fn reactivate_instances_after_pause(previous: Screen, next: Screen, game: Option<&mut Game>) {
-    if previous == Screen::Pause && next == Screen::Playing {
-        if let Some(game) = game {
-            spelunky_core::dispatcher::activate_all(game);
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TitleMenuAction {
     OpenTitleHub,
@@ -796,25 +528,14 @@ impl App {
             recorded: false,
             cinematic_action: false,
             credits_keyboard_skip: false,
-            pause_start_requested: false,
-            pending_pause_host_keys: Vec::new(),
-            pending_pause_port_actions: Vec::new(),
-            source_controller_step: SourceControllerStep::default(),
-            resume_gameplay_input: None,
+            pause_input: PauseInput::default(),
             exit_requested: false,
             browser_ended: false,
             focused: true,
             occluded: false,
             #[cfg(target_arch = "wasm32")]
-            browser_render_sequence: 0,
-            #[cfg(target_arch = "wasm32")]
-            test_source_step: test_source_step_callback(),
-            #[cfg(not(target_arch = "wasm32"))]
-            next_frame: 0.,
-            #[cfg(not(target_arch = "wasm32"))]
-            next_frame_cap: None,
-            #[cfg(target_arch = "wasm32")]
-            presentation_cadence: crate::timing::PresentationCadence::default(),
+            browser_diagnostics: BrowserDiagnostics::new(),
+            presentation_schedule: PresentationSchedule::default(),
             system_cursor_visible: false,
             cursor: [0.; 2],
             cursor_physical: None,
@@ -822,11 +543,7 @@ impl App {
             mouse_right: false,
             control: false,
             #[cfg(target_arch = "wasm32")]
-            browser_shortcuts: None,
-            #[cfg(target_arch = "wasm32")]
-            browser_fullscreen_listener: None,
-            #[cfg(target_arch = "wasm32")]
-            browser_focus_listener: None,
+            browser_hooks: BrowserHooks::default(),
             message: String::new(),
             message_until: 0.,
             message_simulated: false,
@@ -836,34 +553,18 @@ impl App {
             epoch: std::time::Instant::now(),
         }
     }
-    fn now(&self) -> f64 {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.epoch.elapsed().as_secs_f64()
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            web_sys::window()
-                .and_then(|w| w.performance())
-                .map(|p| p.now() / 1000.)
-                .unwrap_or_else(|| js_sys::Date::now() / 1000.)
-        }
-    }
     fn reset_timing(&mut self) {
         self.reset_timing_with_gameplay_levels(false);
     }
     fn reset_timing_for_suspension(&mut self) {
         self.cinematic_action = false;
         self.credits_keyboard_skip = false;
-        self.pause_start_requested = false;
-        self.pending_pause_host_keys.clear();
-        self.pending_pause_port_actions.clear();
-        self.resume_gameplay_input = None;
+        self.pause_input.clear_pending();
         let now = self.now();
         // Preserve Game's normalized controller levels too; the source gamepad
         // Step did not run while the room was frozen.
         self.timing
-            .reset_for_suspension(now, &mut self.input, &mut self.source_controller_step);
+            .reset_for_suspension(now, &mut self.input, &mut self.pause_input.controller);
         self.cancel_pointer_gestures();
     }
     fn set_focused(&mut self, focused: bool) {
@@ -900,135 +601,17 @@ impl App {
     fn reset_timing_with_gameplay_levels(&mut self, preserve_levels: bool) {
         self.cinematic_action = false;
         self.credits_keyboard_skip = false;
-        self.pause_start_requested = false;
+        self.pause_input.clear_start();
         self.timing.reset(self.now());
         reset_gameplay_input(&mut self.input, self.game.as_mut(), preserve_levels);
         self.cancel_pointer_gestures();
-    }
-    #[cfg(target_arch = "wasm32")]
-    fn resume_browser_lifecycle(&mut self) {
-        self.install_browser_fullscreen_listener();
-        self.install_browser_focus_listener();
-        if let Some(document) = web_sys::window().and_then(|window| window.document()) {
-            self.occluded = document.hidden();
-            if let Ok(document_focused) = document.has_focus() {
-                use wasm_bindgen::JsCast;
-                use winit::platform::web::WindowExtWebSys;
-
-                let canvas_focused = self
-                    .window
-                    .as_ref()
-                    .and_then(|window| window.canvas())
-                    .zip(document.active_element())
-                    .is_some_and(|(canvas, active_element)| {
-                        let canvas: web_sys::Element = canvas.unchecked_into();
-                        active_element == canvas
-                    });
-                self.focused = browser_resume_focus(document_focused, canvas_focused);
-            }
-        }
-        self.reset_timing_for_suspension();
-        self.apply_audio_policy();
-        if !self.occluded
-            && let Some(window) = &self.window
-        {
-            window.request_redraw();
-        }
-    }
-    #[cfg(target_arch = "wasm32")]
-    fn install_browser_focus_listener(&mut self) {
-        use wasm_bindgen::JsCast;
-        use winit::platform::web::WindowExtWebSys;
-
-        if self.browser_focus_listener.is_some() {
-            return;
-        }
-        let Some(browser_window) = web_sys::window() else {
-            return;
-        };
-        let Some(document) = browser_window.document() else {
-            return;
-        };
-        let Some(canvas) = self.window.as_ref().and_then(|window| window.canvas()) else {
-            return;
-        };
-        let canvas: web_sys::Element = canvas.unchecked_into();
-        let focus_canvas = canvas.clone();
-        let Some(proxy) = self.proxy.clone() else {
-            return;
-        };
-        let listener =
-            wasm_bindgen::closure::Closure::wrap(Box::new(move |event: web_sys::Event| {
-                // The canvas can remain the active DOM element while its
-                // browser window loses OS focus. Also observe canvas focus
-                // directly: after a browser restore Winit can suppress a
-                // focus event because its cached canvas state is stale.
-                let focused = event.type_() == "focus"
-                    && document.has_focus().unwrap_or(false)
-                    && document
-                        .active_element()
-                        .is_some_and(|active_element| active_element == focus_canvas);
-                let _ = proxy.send_event(UserEvent::BrowserWindowFocusChanged(focused));
-            }) as Box<dyn FnMut(web_sys::Event)>);
-        let callback = listener.as_ref().unchecked_ref();
-        if let Err(error) = browser_window.add_event_listener_with_callback("blur", callback) {
-            self.toast(format!("Cannot observe browser focus state: {error:?}"));
-            return;
-        }
-        if let Err(error) = browser_window.add_event_listener_with_callback("focus", callback) {
-            let _ = browser_window.remove_event_listener_with_callback("blur", callback);
-            self.toast(format!("Cannot observe browser focus state: {error:?}"));
-            return;
-        }
-        if let Err(error) = canvas.add_event_listener_with_callback("blur", callback) {
-            let _ = browser_window.remove_event_listener_with_callback("blur", callback);
-            let _ = browser_window.remove_event_listener_with_callback("focus", callback);
-            self.toast(format!("Cannot observe game canvas focus state: {error:?}"));
-            return;
-        }
-        if let Err(error) = canvas.add_event_listener_with_callback("focus", callback) {
-            let _ = browser_window.remove_event_listener_with_callback("blur", callback);
-            let _ = browser_window.remove_event_listener_with_callback("focus", callback);
-            let _ = canvas.remove_event_listener_with_callback("blur", callback);
-            self.toast(format!("Cannot observe game canvas focus state: {error:?}"));
-            return;
-        }
-        self.browser_focus_listener = Some(listener);
-    }
-    #[cfg(target_arch = "wasm32")]
-    fn install_browser_fullscreen_listener(&mut self) {
-        use wasm_bindgen::JsCast;
-        if self.browser_fullscreen_listener.is_some() {
-            return;
-        }
-        let Some(document) = web_sys::window().and_then(|window| window.document()) else {
-            return;
-        };
-        let Some(proxy) = self.proxy.clone() else {
-            return;
-        };
-        let listener =
-            wasm_bindgen::closure::Closure::wrap(Box::new(move |_event: web_sys::Event| {
-                let _ = proxy.send_event(UserEvent::BrowserFullscreenChanged(
-                    browser_fullscreen_active(),
-                ));
-            }) as Box<dyn FnMut(web_sys::Event)>);
-        let callback = listener.as_ref().unchecked_ref();
-        if let Err(error) = document.add_event_listener_with_callback("fullscreenchange", callback)
-        {
-            self.toast(format!("Cannot observe fullscreen state: {error:?}"));
-            return;
-        }
-        // Safari's prefixed event is still used by older WebKit fullscreen APIs.
-        let _ = document.add_event_listener_with_callback("webkitfullscreenchange", callback);
-        self.browser_fullscreen_listener = Some(listener);
     }
     fn reset_room_timing(&mut self) {
         if let Some(game) = &mut self.game {
             resume_room_music(game);
         }
         self.credits_keyboard_skip = false;
-        self.source_controller_step.clear();
+        self.pause_input.controller.clear();
         self.timing.reset(self.now());
         self.input.clear_edges();
     }
@@ -1062,13 +645,7 @@ impl App {
             // selector run is a separate load session as well.
             self.editor_test_previous_level.clear();
         }
-        if previous_screen == Screen::Pause && screen != Screen::Pause {
-            self.pending_pause_host_keys.clear();
-            self.pending_pause_port_actions.clear();
-        }
-        if (previous_screen, screen) != (Screen::Pause, Screen::Playing) {
-            self.resume_gameplay_input = None;
-        }
+        self.pause_input.screen_changing(previous_screen, screen);
         reactivate_instances_after_pause(previous_screen, screen, self.game.as_mut());
         let entering_settings = screen == Screen::Settings && self.screen != Screen::Settings;
         if screen == Screen::Custom && previous_screen != Screen::Custom {
@@ -1110,7 +687,7 @@ impl App {
         self.screen = screen;
         self.apply_source_cursor_visibility();
         if !screen_transition_preserves_gameplay_levels(previous_screen, screen) {
-            self.source_controller_step.clear();
+            self.pause_input.controller.clear();
         }
         #[cfg(target_arch = "wasm32")]
         publish_browser_pause_menu_state(self.screen, self.settings_return);
@@ -1300,11 +877,7 @@ impl App {
                 .as_ref()
                 .is_none_or(|window| window.fullscreen().is_none());
             if let Some(window) = &self.window {
-                window.set_fullscreen(if fullscreen {
-                    Some(Fullscreen::Borderless(None))
-                } else {
-                    None
-                });
+                window.set_fullscreen(fullscreen_attribute(fullscreen));
             }
             self.store.data.settings.fullscreen = fullscreen;
         }
@@ -1538,16 +1111,16 @@ impl App {
                 g.state == RunState::Playing && g.opening.is_none() && g.ending.is_none()
             })
         {
-            if !queue_paused_cheats_key(self.screen, &mut self.pending_pause_port_actions) {
+            if !self.pause_input.queue_cheats(self.screen) {
                 self.open_cheats();
             }
             return;
         }
-        if queue_paused_host_key(self.screen, key, &mut self.pending_pause_host_keys) {
+        if self.pause_input.queue_host_key(self.screen, key) {
             // Preserve the source screen Begin Step even when its Start key
             // is itself one of the hardcoded host shortcut keys.
             let start_requested = self.pause_key(key);
-            self.pause_start_requested |= start_requested;
+            self.pause_input.request_start(start_requested);
             return;
         }
         // Deliver earlier room producers before a new F1/selector stop.
@@ -1571,21 +1144,7 @@ impl App {
                     self.continue_transition();
                 }
             }
-            Screen::Pause => {
-                self.pause_start_requested |= self.pause_key(key);
-                // Source BeginStep resolves all queued independent edges together.
-                // A rebound menu key must not also select a modern pause item.
-                if self.pause_start_requested
-                    || self.input.action_key("bomb", key)
-                    || self.input.action_key("rope", key)
-                {
-                    return;
-                }
-                if queue_paused_menu_key(self.screen, key, &mut self.pending_pause_port_actions) {
-                    return;
-                }
-                self.menu_key(key, None, self.control);
-            }
+            Screen::Pause => self.paused_keyboard_event(key),
             Screen::Playing => {
                 if self
                     .game
@@ -1631,7 +1190,7 @@ impl App {
                     // oScreen Begin Step. Defer keyboard Start until the
                     // gameplay tick so its higher-priority action edges are
                     // still available before a pause clears input.
-                    self.pause_start_requested = true;
+                    self.pause_input.request_start(true);
                 }
             }
             Screen::Settings => {
@@ -1691,9 +1250,6 @@ impl App {
             }
             _ => self.menu_key(key, text_value, shortcut_control.unwrap_or(self.control)),
         }
-    }
-    fn pause_key(&self, key: KeyCode) -> bool {
-        configured_pause_key(&self.store.data.settings.bindings, key)
     }
     fn menu_key(&mut self, key: KeyCode, text_value: Option<&str>, control: bool) {
         if self.screen == Screen::Custom {
@@ -2408,7 +1964,6 @@ impl App {
         }
         let now = self.now();
         let host_frame = self.timing.begin_frame(now);
-        let mut source_resume_tick = false;
         if self.focused && !self.occluded {
             self.input.update_gamepad();
         }
@@ -2416,12 +1971,8 @@ impl App {
         let browser_direction_controls = self.input.browser_direction_pressed();
         let mut buttons = self.input.ui_pressed();
         if self.screen == Screen::Pause {
-            suppress_pause_menu_screen_transition_edges(
-                &mut buttons,
-                &self.input,
-                &self.source_controller_step,
-                self.pause_start_requested,
-            );
+            self.pause_input
+                .suppress_menu_edges(&self.input, &mut buttons);
         }
         if self.screen == Screen::Settings {
             settings_controller_frame(
@@ -2528,11 +2079,7 @@ impl App {
                         // These are menu edges, not physical keyboard presses.
                         // Source action edges were resolved above; keyboard aliases
                         // must not swallow a controller navigation or confirmation.
-                        if !queue_paused_menu_key(
-                            self.screen,
-                            key,
-                            &mut self.pending_pause_port_actions,
-                        ) {
+                        if !self.pause_input.queue_menu_key(self.screen, key) {
                             self.menu_key(key, None, false);
                         }
                     } else {
@@ -2549,7 +2096,7 @@ impl App {
             now,
             &mut self.timing,
             &mut self.input,
-            &mut self.source_controller_step,
+            &mut self.pause_input.controller,
         );
         if ui_tick_clock_running(self.screen, self.focused, self.occluded)
             && self.screen == Screen::Settings
@@ -2619,108 +2166,9 @@ impl App {
                 }
             }
         }
-        if self.screen == Screen::Pause
-            && ui_tick_clock_running(self.screen, self.focused, self.occluded)
-        {
-            let frame = self
-                .timing
-                .advance_with_presentation_cap(host_frame, self.store.data.settings.frame_cap);
-            for _ in 0..frame.ticks {
-                let (tick_input, keyboard_edges, controller_edges) =
-                    self.input.take_source_tick_phased();
-                let controller = self.source_controller_step.advance(controller_edges);
-                let source_input = source_screen_control_input(keyboard_edges, controller);
-                let start = source_screen_start_pressed(
-                    std::mem::take(&mut self.pause_start_requested),
-                    controller,
-                );
-                if let Some(control) =
-                    source_paused_control(self.game.as_ref(), &source_input, start)
-                {
-                    // Any source pause-control branch consumes the parallel
-                    // port-menu edge, including Bomb when its suicide guard
-                    // blocks the actual action.
-                    self.pending_pause_port_actions.clear();
-                    // Bomb's branch consumes Rope/Start even if its room/life guard fails.
-                    match control {
-                        SourcePausedControl::Blocked => {}
-                        SourcePausedControl::Suicide => {
-                            self.resume_gameplay_input = Some(tick_input);
-                            let stop_music =
-                                self.game.as_mut().is_some_and(apply_source_pause_suicide);
-                            self.screen(Screen::Playing);
-                            source_resume_tick = true;
-                            if stop_music {
-                                self.audio.stop_all_music();
-                            }
-                        }
-                        SourcePausedControl::Quit => {
-                            self.request_app_exit();
-                            return;
-                        }
-                        SourcePausedControl::Resume => {
-                            // Classic resumes in oScreen Begin Step, then the
-                            // later player Step still sees this frame's action
-                            // edges, including newly sampled gamepad edges.
-                            self.resume_gameplay_input = Some(tick_input);
-                            self.screen(Screen::Playing);
-                            source_resume_tick = true;
-                        }
-                    }
-                    if self.screen != Screen::Pause {
-                        break;
-                    }
-                }
-
-                // Classic's Begin Step resolves Bomb, Rope, and Start before
-                // the object's F1/F10 key events. Keep the host shortcuts
-                // queued across the controller's one-tick source latch, then
-                // dispatch them in their original keydown order.
-                let ready_host_keys = take_ready_paused_host_keys(
-                    self.screen,
-                    &self.input,
-                    &self.source_controller_step,
-                    self.pause_start_requested,
-                    &mut self.pending_pause_host_keys,
-                );
-                for key in ready_host_keys {
-                    if self.screen != Screen::Pause || self.exit_requested {
-                        break;
-                    }
-                    self.flush_source_music();
-                    if let Some(control) = source_host_control(self.screen, self.game.as_ref(), key)
-                    {
-                        if control == SourceHostControl::Suicide {
-                            self.resume_gameplay_input = Some(tick_input);
-                            source_resume_tick = true;
-                        }
-                        self.dispatch_source_host_control(control);
-                    }
-                }
-                if self.screen != Screen::Pause || self.exit_requested {
-                    break;
-                }
-
-                let ready_port_actions = take_ready_paused_port_actions(
-                    self.screen,
-                    &self.input,
-                    &self.source_controller_step,
-                    self.pause_start_requested,
-                    &mut self.pending_pause_port_actions,
-                );
-                for action in ready_port_actions {
-                    if self.screen != Screen::Pause || self.exit_requested {
-                        break;
-                    }
-                    match action {
-                        PausePortAction::Cheats => self.open_cheats(),
-                        PausePortAction::MenuKey(key) => self.menu_key(key, None, false),
-                    }
-                }
-                if self.screen != Screen::Pause || self.exit_requested {
-                    break;
-                }
-            }
+        let pause_frame = self.advance_paused_frame(host_frame);
+        if pause_frame == PauseFrame::ExitUpdate {
+            return;
         }
         if self.screen == Screen::Playing
             && simulation_clock_running(
@@ -2731,7 +2179,7 @@ impl App {
                 sfx_preload_ready,
             )
         {
-            let frame = if source_resume_tick {
+            let frame = if pause_frame == PauseFrame::ResumeSourceTick {
                 self.timing.advance_source_resume_tick(
                     host_frame.sampled_at,
                     self.store.data.settings.frame_cap,
@@ -2741,24 +2189,8 @@ impl App {
                     .advance_with_presentation_cap(host_frame, self.store.data.settings.frame_cap)
             };
             for _ in 0..frame.ticks {
-                let (mut input, keyboard_edges, controller, resumed_source_tick) =
-                    take_playing_source_tick(
-                        &mut self.input,
-                        &mut self.source_controller_step,
-                        &mut self.resume_gameplay_input,
-                    );
-                let source_control_input = source_screen_control_input(keyboard_edges, controller);
-                let mut start = if resumed_source_tick {
-                    false
-                } else {
-                    source_screen_start_pressed(
-                        std::mem::take(&mut self.pause_start_requested),
-                        controller,
-                    )
-                };
-                if !resumed_source_tick
-                    && take_playing_pause_request(&source_control_input, &mut start)
-                {
+                let (mut input, pause_requested) = self.pause_input.playing_tick(&mut self.input);
+                if pause_requested {
                     self.screen(Screen::Pause);
                     break;
                 }
@@ -2775,11 +2207,9 @@ impl App {
                     game.step(&input);
                     self.cheat_ui.cheats.apply(game);
                     #[cfg(target_arch = "wasm32")]
-                    if let Some(callback) = &self.test_source_step {
-                        publish_test_source_step(callback, game);
-                    }
+                    self.browser_diagnostics.publish_source_step(game);
                     consume_source_music(&mut self.audio, &mut self.source_music, game);
-                    self.timing.history_ready = true;
+                    self.timing.mark_history_ready();
                     for event in &game.events {
                         match event {
                             GameEvent::SoundStop { name } => self.audio.stop_sound(name),
@@ -2883,7 +2313,7 @@ impl App {
                         ..Default::default()
                     });
                     consume_source_music(&mut self.audio, &mut self.source_music, game);
-                    self.timing.history_ready = true;
+                    self.timing.mark_history_ready();
                     for event in &game.events {
                         match event {
                             GameEvent::SoundStop { name } => self.audio.stop_sound(name),
@@ -3444,44 +2874,6 @@ impl App {
             window.set_cursor_visible(visible);
         }
     }
-    #[cfg(target_arch = "wasm32")]
-    fn publish_test_snapshot(&self, alpha: f64) {
-        let Some(window) = web_sys::window() else {
-            return;
-        };
-        let enabled = js_sys::Reflect::get(&window, &"__SPELUNKY_TEST_MODE__".into())
-            .ok()
-            .and_then(|value| value.as_bool())
-            == Some(true);
-        if !enabled {
-            return;
-        }
-        let mut snapshot = test_snapshot(
-            self.screen,
-            self.game.as_ref(),
-            alpha,
-            self.store.data.settings.pixel_snap,
-        );
-        snapshot["rendererReady"] = serde_json::Value::Bool(self.renderer.is_some());
-        snapshot["hostFocused"] = serde_json::Value::Bool(self.focused);
-        snapshot["hostOccluded"] = serde_json::Value::Bool(self.occluded);
-        snapshot["renderSequence"] = self.browser_render_sequence.into();
-        apply_viewport_snapshot(
-            &mut snapshot,
-            self.game.as_ref(),
-            self.viewport(),
-            self.store.data.settings.pixel_snap,
-        );
-        snapshot["sourceMessage"] = self.drawn_source_message.as_ref().map(|message| {
-            serde_json::json!({
-                "first": message.first, "second": message.second,
-                "timer": self.game.as_ref().and_then(|game| game.presentation().data.get("source_message_begin_timer")).copied().unwrap_or(0.),
-            })
-        }).unwrap_or(serde_json::Value::Null);
-        if let Ok(value) = js_sys::JSON::parse(&snapshot.to_string()) {
-            let _ = js_sys::Reflect::set(&window, &"__spelunkyTest".into(), &value);
-        }
-    }
     fn panel(&self, q: &mut Vec<DrawQuad>) {
         rect(q, [40., 35., 240., 165.], [0.025, 0.015, 0.015, 0.95]);
     }
@@ -3571,232 +2963,12 @@ impl App {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-fn publish_browser_pause_menu_state(screen: Screen, settings_return: Screen) {
-    let Some(window) = web_sys::window() else {
-        return;
-    };
-    let open =
-        screen == Screen::Pause || (screen == Screen::Settings && settings_return == Screen::Pause);
-    let _ = js_sys::Reflect::set(
-        &window,
-        &wasm_bindgen::JsValue::from_str("__spelunkyPauseMenuOpen"),
-        &wasm_bindgen::JsValue::from_bool(open),
-    );
-    if let Ok(event) = web_sys::Event::new(PAUSE_MENU_STATE_EVENT) {
-        let _ = window.dispatch_event(&event);
-    }
-}
-
-#[cfg(any(test, target_arch = "wasm32"))]
-fn adaptive_actor_snapshot(game: &Game) -> (Vec<serde_json::Value>, usize) {
-    // Explicit fixture families only; include parked source instances as well
-    // as published world instances. This reads state and never schedules work.
-    let mut selected: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .map(|entity| (entity, false))
-        .chain(
-            game.dispatcher
-                .hidden_entities()
-                .iter()
-                .map(|entity| (entity, true)),
-        )
-        .filter(|(entity, _)| {
-            matches!(
-                entity.object.as_str(),
-                "oSnake" | "oShopkeeper" | "oSpringTrap"
-            )
-        })
-        .collect();
-    selected.sort_by_key(|(entity, _)| entity.id);
-    let total = selected.len();
-    let records = selected
-        .into_iter()
-        .take(64)
-        .map(|(entity, hidden)| {
-            serde_json::json!({
-                "id": entity.id.to_string(), "object": entity.object, "hidden": hidden,
-                "alive": entity.alive, "engineActive": entity.engine_active,
-                "x": entity.pos.x, "y": entity.pos.y,
-                "previousX": entity.previous_pos.x, "previousY": entity.previous_pos.y,
-                "sprite": entity.sprite, "frame": entity.animation,
-            })
-        })
-        .collect();
-    (records, total)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn test_source_step_callback() -> Option<js_sys::Function> {
-    use wasm_bindgen::JsCast;
-
-    let window = web_sys::window()?;
-    if js_sys::Reflect::get(&window, &"__SPELUNKY_TEST_MODE__".into())
-        .ok()
-        .and_then(|value| value.as_bool())
-        != Some(true)
-    {
-        return None;
-    }
-    js_sys::Reflect::get(&window, &"__spelunkySourceStep".into())
-        .ok()?
-        .dyn_into()
-        .ok()
-}
-
-#[cfg(target_arch = "wasm32")]
-fn publish_test_source_step(callback: &js_sys::Function, game: &Game) {
-    let player = &game.player;
-    let snapshot = serde_json::json!({
-        "tick": game.tick,
-        "player": {
-            "x": player.pos.x, "y": player.pos.y, "vy": player.vel.y,
-            "state": format!("{:?}", player.state), "grounded": player.grounded,
-        },
-    });
-    if let Ok(value) = js_sys::JSON::parse(&snapshot.to_string()) {
-        let _ = callback.call1(&wasm_bindgen::JsValue::UNDEFINED, &value);
-    }
-}
-
-#[cfg(any(test, target_arch = "wasm32"))]
-fn test_snapshot(
-    screen: Screen,
-    game: Option<&Game>,
-    alpha: f64,
-    pixel_snap: bool,
-) -> serde_json::Value {
-    let Some(game) = game else {
-        return serde_json::json!({ "screen": format!("{screen:?}"), "player": null });
-    };
-    let presentation = game.presentation();
-    let alpha = if presentation.flags.contains("render_discontinuity") {
-        1.
-    } else {
-        alpha
-    };
-    let player = &game.player;
-    let drawn_player = &presentation.player;
-    let rendered = scene::interpolated_move_to(drawn_player.previous_pos, drawn_player.pos, alpha);
-    let camera =
-        scene::interpolated_move_to(presentation.previous_camera, presentation.camera, alpha);
-    let screen_pos = spelunky_core::Vec2::new(rendered.x - camera.x, rendered.y - camera.y);
-    let screen_x = if pixel_snap {
-        screen_pos.x.round()
-    } else {
-        screen_pos.x
-    };
-    let screen_y = if pixel_snap {
-        screen_pos.y.round()
-    } else {
-        screen_pos.y
-    };
-    let view = game.simulation_view_rect();
-    let (actors, actor_count) = adaptive_actor_snapshot(game);
-    let (draw_actors, draw_actor_count) = adaptive_actor_snapshot(presentation);
-    let flares: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|entity| entity.alive && spelunky_core::catalog::is_a(&entity.object, "oFlare"))
-        .map(|entity| {
-            serde_json::json!({
-                "id": entity.id, "x": entity.pos.x, "y": entity.pos.y,
-                "dist_to_player": entity.data.get("dist_to_player"),
-            })
-        })
-        .collect();
-    let mut snapshot = serde_json::json!({
-        "screen": format!("{screen:?}"), "state": format!("{:?}", game.state),
-        "tick": game.tick, "levelTick": game.level_tick, "alpha": alpha,
-        "seed": game.seed.to_string(),
-        "rngAlgorithm": game.rng.algorithm(),
-        "simulationVersion": game.simulation_version(),
-        "rngState": game.rng.state_bits().to_string(),
-        "deathTicks": game.data.get("death_ticks").copied().unwrap_or(0.),
-        "money": player.money,
-        "sourceTimeMs": game.source_elapsed_ms(),
-        "opening": game.opening.as_ref().map(|opening| serde_json::json!({
-            "kind": format!("{:?}", opening.kind), "stage": opening.stage,
-            "drawStatus": opening.draw_status, "canPause": opening.can_pause,
-            "playerPresent": opening.player_present, "fadeLevel": opening.fade_level,
-        })),
-        "gameOver": {
-            "drawStatus": game.game_over.draw_status, "moneyCount": game.game_over.money_count,
-            "acknowledged": game.game_over.acknowledged,
-            "destination": game.game_over.destination.map(|destination| format!("{destination:?}")),
-        },
-        "ending": game.ending.as_ref().map(|ending| serde_json::json!({
-            "kind": format!("{:?}", ending.kind), "stage": format!("{:?}", ending.stage),
-            "stageTick": ending.stage_tick, "drawStatus": ending.draw_status,
-            "drawLoot": ending.draw_loot,
-            "levelMoney": ending.level_money(),
-            "moneyCount": ending.money_count, "bonusAwarded": ending.bonus_awarded,
-            "recordReady": ending.record_ready, "sourceTimeMs": ending.source_time_ms,
-            "shortcutUsed": ending.shortcut_used, "fadeLevel": ending.fade_level,
-            "fadeIn": ending.fade_in, "fadeOut": ending.fade_out,
-            "creditsPage": ending.credits_page,
-        })),
-        "darkness": game.data.get("darkness"),
-        "darkness_lerp": game.data.get("darkness_lerp"),
-        "flares": flares,
-        "lighting": scene::lighting_diagnostics(game, alpha),
-        "world": {
-            "name": game.world.name, "width": game.world.width, "height": game.world.height,
-            "level": game.world.level, "entityCount": game.world.entities.len(),
-            "dark": game.world.dark,
-            "entrance": {"x": game.world.entrance.x, "y": game.world.entrance.y},
-            "exit": {"x": game.world.exit.x, "y": game.world.exit.y},
-        },
-        "player": {
-            "x": player.pos.x, "y": player.pos.y,
-            "previousX": player.previous_pos.x, "previousY": player.previous_pos.y,
-            "vx": player.vel.x, "vy": player.vel.y, "state": format!("{:?}", player.state),
-            "grounded": player.grounded, "sprite": player.sprite,
-            "health": player.health, "stun": player.stun, "invincible": player.invincible,
-            "bombs": player.bombs, "ropes": player.ropes,
-            "dist_to_nearest_light_source": player.data.get("dist_to_nearest_light_source"),
-        },
-        "rendered": {
-            "x": rendered.x, "y": rendered.y, "screenX": screen_x, "screenY": screen_y,
-            "previousX": drawn_player.previous_pos.x, "previousY": drawn_player.previous_pos.y,
-            "currentX": drawn_player.pos.x, "currentY": drawn_player.pos.y,
-            "sprite": drawn_player.sprite, "frame": drawn_player.animation,
-        },
-        "camera": {
-            "x": presentation.camera.x, "y": presentation.camera.y,
-            "previousX": presentation.previous_camera.x, "previousY": presentation.previous_camera.y,
-            "renderedX": camera.x, "renderedY": camera.y,
-            "authoritativeX": game.camera.x, "authoritativeY": game.camera.y,
-        },
-    });
-    // Keep the existing large macro unchanged; add diagnostics separately so
-    // both native cfg(test) and Wasm stay within the crate's recursion limit.
-    snapshot["simulationView"] = serde_json::to_value(game.simulation_view)
-        .expect("validated simulation view has finite serializable dimensions");
-    snapshot["simulationViewRect"] =
-        serde_json::json!({"x": view.x, "y": view.y, "w": view.w, "h": view.h});
-    snapshot["actorSnapshotLimit"] = 64.into();
-    snapshot["actorCounts"] =
-        serde_json::json!({"authoritative": actor_count, "draw": draw_actor_count});
-    snapshot["actors"] = serde_json::Value::Array(actors);
-    snapshot["drawActors"] = serde_json::Value::Array(draw_actors);
-    snapshot
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SourceHostControl {
     Suicide,
     Quit,
     Editor,
     CustomLevels,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PausePortAction {
-    Cheats,
-    MenuKey(KeyCode),
 }
 
 impl SourceHostControl {
@@ -3821,9 +2993,7 @@ fn source_host_control(
     }
     if screen == Screen::Pause {
         return match key {
-            KeyCode::F1 if game.is_some_and(|game| game.player.health > 0.0 && game.is_level()) => {
-                Some(SourceHostControl::Suicide)
-            }
+            KeyCode::F1 if game.is_some_and(can_source_suicide) => Some(SourceHostControl::Suicide),
             KeyCode::F10 => Some(SourceHostControl::Quit),
             _ => None,
         };
@@ -3837,60 +3007,12 @@ fn source_host_control(
     }
     None
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SourcePausedControl {
-    Blocked,
-    Suicide,
-    Quit,
-    Resume,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PauseMenuAction {
-    Resume,
-    Settings,
-    Editor,
-    Title,
-    Cheats,
-}
-
-fn cheats_return_screen(from: Screen) -> Screen {
-    match from {
-        Screen::Playing | Screen::Pause => from,
-        _ => Screen::Pause,
-    }
-}
-
-fn pause_menu_action(
-    selection: usize,
-    editor_play: bool,
-    game: Option<&mut Game>,
-) -> PauseMenuAction {
-    match selection {
-        0 => PauseMenuAction::Resume,
-        1 => PauseMenuAction::Settings,
-        2 if editor_play => PauseMenuAction::Editor,
-        2 => {
-            if let Some(game) = game {
-                game.flags.insert("reset_run_on_hub".into());
-            }
-            PauseMenuAction::Title
-        }
-        3 if editor_play => PauseMenuAction::Title,
-        _ => PauseMenuAction::Cheats,
-    }
-}
-
 // Focus return must not discard a fresh ModifiersChanged event. Winit's web
 // focus callback does not resend modifiers; blur clears them separately.
 fn clear_control_on_focus_loss(control: &mut bool, focused: bool) {
     if !focused {
         *control = false;
     }
-}
-
-fn clear_control_for_browser_lifecycle_suspension(control: &mut bool) {
-    clear_control_on_focus_loss(control, false);
 }
 
 // oScreen Begin Step permits Start to pause a living, active Player even
@@ -3906,17 +3028,6 @@ fn ending_uses_cinematic_controls(game: &Game) -> bool {
     game.state == RunState::Ending && !living_exit
 }
 
-fn configured_pause_key(
-    bindings: &std::collections::BTreeMap<String, String>,
-    key: KeyCode,
-) -> bool {
-    key == KeyCode::Escape
-        || bindings.get("pause").is_some_and(|keys| {
-            keys.split(',')
-                .any(|name| name.trim() == format!("{key:?}"))
-        })
-}
-
 fn configured_gameplay_binding(
     input: &InputState,
     bindings: &std::collections::BTreeMap<String, String>,
@@ -3929,153 +3040,6 @@ fn configured_gameplay_binding(
     .into_iter()
     .any(|action| input.action_key(action, key))
         || configured_pause_key(bindings, key)
-}
-
-fn queue_paused_host_key(screen: Screen, key: KeyCode, pending: &mut Vec<KeyCode>) -> bool {
-    if screen == Screen::Pause && matches!(key, KeyCode::F1 | KeyCode::F10) {
-        pending.push(key);
-        true
-    } else {
-        false
-    }
-}
-
-fn queue_paused_cheats_key(screen: Screen, pending: &mut Vec<PausePortAction>) -> bool {
-    if screen == Screen::Pause {
-        pending.push(PausePortAction::Cheats);
-        true
-    } else {
-        false
-    }
-}
-
-fn pause_menu_transition_key(key: KeyCode) -> bool {
-    matches!(key, KeyCode::Enter | KeyCode::Escape)
-}
-
-fn queue_paused_menu_key(screen: Screen, key: KeyCode, pending: &mut Vec<PausePortAction>) -> bool {
-    if screen == Screen::Pause && pause_menu_transition_key(key) {
-        pending.push(PausePortAction::MenuKey(key));
-        true
-    } else {
-        false
-    }
-}
-
-fn pause_source_control_pending(
-    input: &InputState,
-    controller_step: &SourceControllerStep,
-    keyboard_start_pending: bool,
-) -> bool {
-    let keyboard_edges = input.pending_keyboard_source_edges();
-    let controller_edges = input.pending_source_tick_controller_edges();
-    controller_step.has_pending_pause_action()
-        || keyboard_start_pending
-        || keyboard_edges.bomb_pressed
-        || keyboard_edges.rope_pressed
-        || controller_edges.bomb_pressed
-        || controller_edges.rope_pressed
-        || controller_edges.start_pressed
-}
-
-fn take_ready_paused_host_keys(
-    screen: Screen,
-    input: &InputState,
-    controller_step: &SourceControllerStep,
-    keyboard_start_pending: bool,
-    pending: &mut Vec<KeyCode>,
-) -> Vec<KeyCode> {
-    if screen != Screen::Pause {
-        pending.clear();
-        return Vec::new();
-    }
-    if pause_source_control_pending(input, controller_step, keyboard_start_pending) {
-        return Vec::new();
-    }
-    std::mem::take(pending)
-}
-
-fn take_ready_paused_port_actions(
-    screen: Screen,
-    input: &InputState,
-    controller_step: &SourceControllerStep,
-    keyboard_start_pending: bool,
-    pending: &mut Vec<PausePortAction>,
-) -> Vec<PausePortAction> {
-    if screen != Screen::Pause {
-        pending.clear();
-        return Vec::new();
-    }
-    if pause_source_control_pending(input, controller_step, keyboard_start_pending) {
-        return Vec::new();
-    }
-    std::mem::take(pending)
-}
-
-#[cfg(test)]
-fn source_pause_control_precedes_hardcoded_key(
-    screen: Screen,
-    input: &InputState,
-    bindings: &std::collections::BTreeMap<String, String>,
-    controller_step: &SourceControllerStep,
-    keyboard_start_pending: bool,
-    key: KeyCode,
-) -> bool {
-    if screen != Screen::Pause || !matches!(key, KeyCode::F1 | KeyCode::F10) {
-        return false;
-    }
-
-    // Classic resolves Bomb, Rope, and Start in oScreen Begin Step before its
-    // F1/F10 key-press events. Let that source-order resolve remapped keys.
-    input.action_key("bomb", key)
-        || input.action_key("rope", key)
-        || configured_pause_key(bindings, key)
-        || pause_source_control_pending(input, controller_step, keyboard_start_pending)
-}
-
-fn suppress_pause_menu_screen_transition_edges(
-    buttons: &mut Vec<UiButton>,
-    input: &InputState,
-    controller_step: &SourceControllerStep,
-    keyboard_start_pending: bool,
-) {
-    let keyboard_edges = input.pending_keyboard_source_edges();
-    let controller_edges = input.pending_source_tick_controller_edges();
-    let source_control_pending = keyboard_start_pending
-        || controller_step.has_pending_pause_action()
-        || keyboard_edges.bomb_pressed
-        || keyboard_edges.rope_pressed
-        || controller_edges.bomb_pressed
-        || controller_edges.rope_pressed
-        || controller_edges.start_pressed;
-
-    if source_control_pending {
-        // Classic resolves its pause Begin Step actions before the host's
-        // additional menu. Confirm/Cancel can leave Pause and clear the source
-        // edge, so defer those edges until the source control gets its tick.
-        buttons.retain(|button| !matches!(button, UiButton::Confirm | UiButton::Cancel));
-    }
-}
-
-fn source_keyboard_pause_requested(
-    game: Option<&Game>,
-    key: KeyCode,
-    bindings: &std::collections::BTreeMap<String, String>,
-) -> bool {
-    configured_pause_key(bindings, key)
-        && game
-            .is_none_or(|game| spelunky_core::opening::source_pause_allowed(game.opening.as_ref()))
-}
-
-fn take_playing_pause_request(input: &spelunky_core::InputFrame, pending: &mut bool) -> bool {
-    let start = std::mem::take(pending);
-    start && !input.bomb_pressed && !input.rope_pressed
-}
-
-fn source_controller_pause_requested(game: Option<&Game>, button: UiButton) -> bool {
-    button == UiButton::Pause
-        && game
-            .is_none_or(|game| spelunky_core::opening::source_pause_allowed(game.opening.as_ref()))
 }
 
 fn source_confirm_key(screen: Screen, input: &InputState, key: KeyCode) -> KeyCode {
@@ -4113,100 +3077,6 @@ fn menu_confirm_requested(screen: Screen, key: KeyCode) -> bool {
 }
 fn menu_escape_routes_back(screen: Screen) -> bool {
     screen != Screen::Title
-}
-fn source_paused_control(
-    game: Option<&Game>,
-    input: &spelunky_core::InputFrame,
-    start: bool,
-) -> Option<SourcePausedControl> {
-    if input.bomb_pressed {
-        Some(
-            if game.is_some_and(|game| game.player.health > 0.0 && game.is_level()) {
-                SourcePausedControl::Suicide
-            } else {
-                SourcePausedControl::Blocked
-            },
-        )
-    } else if input.rope_pressed {
-        Some(SourcePausedControl::Quit)
-    } else if start {
-        Some(SourcePausedControl::Resume)
-    } else {
-        None
-    }
-}
-fn source_pause_summary(
-    game: &Game,
-    controller_enabled: bool,
-    custom_levels: &std::collections::BTreeMap<String, String>,
-) -> Vec<String> {
-    let mut lines = Vec::new();
-    if game.is_level() {
-        let custom = game.flags.contains("custom") || game.flags.contains("custom_level");
-        if game.flags.contains("tutorial") {
-            lines.push("TUTORIAL CAVE".into());
-        } else if custom {
-            let author = game.custom_level_author.clone().or_else(|| {
-                custom_level_source(custom_levels, &game.world.name)
-                    .and_then(|source| spelunky_core::level::Level::parse(source).ok())
-                    .map(|level| level.author)
-            });
-            lines.push(truncate(&format!("LEVEL: {}", game.world.name), 22));
-            if let Some(author) = author {
-                lines.push(truncate(&format!("BY {author}"), 22));
-            }
-        } else {
-            lines.push(format!("LEVEL {}", game.world.level));
-        }
-        let depth = 174.8 * (f64::from(game.world.level) - 1.0) + (game.player.pos.y + 8.0) * 0.34;
-        lines.push(format!("DEPTH: {depth:.2} FEET"));
-        lines.push(format!("MONEY: {}", game.player.money));
-        lines.push(format!(
-            "KILLS: {}",
-            game.data.get("kills").copied().unwrap_or(0.0) as u32
-        ));
-        let level_time = game.data.get("xtime").copied().unwrap_or(0.0);
-        let run_time = game.data.get("time").copied().unwrap_or(0.0);
-        lines.push(format!(
-            "TIME:  {} / {}",
-            source_pause_clock(level_time),
-            source_pause_clock(run_time)
-        ));
-        lines.push(format!(
-            "SAVES: {}",
-            game.data.get("damsels").copied().unwrap_or(0.0) as u32
-        ));
-    }
-    lines.push(if controller_enabled {
-        if game.is_level() {
-            "START-RETURN  BOMB-DIE  ROPE-QUIT".into()
-        } else {
-            "START-RETURN  ROPE-QUIT".into()
-        }
-    } else if game.is_level() {
-        "ESC-RETURN  F1-DIE  F10-QUIT".into()
-    } else {
-        "ESC-RETURN  F10-QUIT".into()
-    });
-    lines
-}
-fn source_pause_clock(milliseconds: f64) -> String {
-    let seconds = (milliseconds.max(0.0) / 1000.0).floor() as u64;
-    format!("{}:{:02}", seconds / 60, seconds % 60)
-}
-fn apply_source_pause_suicide(game: &mut Game) -> bool {
-    game.player.vel = spelunky_core::Vec2::new(if game.player.facing < 0 { -3. } else { 3. }, -6.);
-    game.player.health = -99.0;
-    let stop_music = !game.player.equipment.contains("Ankh");
-    if stop_music {
-        game.flags.insert("source_music_stopped".into());
-    }
-    stop_music
-}
-fn apply_source_suicide(game: &mut Game) {
-    game.player.vel = spelunky_core::Vec2::new(if game.player.facing < 0 { -3. } else { 3. }, -6.);
-    game.player.health = -99.0;
-    game.flags.insert("source_music_stopped".into());
 }
 fn source_music_input_active(screen: Screen, game: Option<&Game>) -> bool {
     matches!(
@@ -4590,9 +3460,6 @@ fn session_exit_action(is_browser: bool) -> SessionExitAction {
     } else {
         SessionExitAction::CloseApplication
     }
-}
-fn browser_frame_is_needed(ended: bool, focused: bool, occluded: bool) -> bool {
-    !ended && focused && !occluded
 }
 fn finish_title_credits(
     game: &mut Option<Game>,
@@ -5396,707 +4263,11 @@ fn wall_seed() -> u32 {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-fn set_browser_start_status(error: Option<&str>) {
-    let Some(status) = web_sys::window()
-        .and_then(|window| window.document())
-        .and_then(|document| document.get_element_by_id("status"))
-    else {
-        return;
-    };
-    if let Some(error) = error {
-        status.set_text_content(Some(error));
-        let _ = status.remove_attribute("hidden");
-        let _ = status.set_attribute("class", "error");
-    } else {
-        let _ = status.set_attribute("hidden", "");
-        let _ = status.remove_attribute("class");
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn set_browser_ended_status() {
-    let Some(status) = web_sys::window()
-        .and_then(|window| window.document())
-        .and_then(|document| document.get_element_by_id("status"))
-    else {
-        return;
-    };
-    status.set_text_content(Some(
-        "The game has ended. You may close or reload this tab.",
-    ));
-    let _ = status.remove_attribute("hidden");
-    let _ = status.set_attribute("class", "ended");
-}
-
-impl ApplicationHandler<UserEvent> for App {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() {
-            #[cfg(target_arch = "wasm32")]
-            self.resume_browser_lifecycle();
-            return;
-        }
-        let attributes = Window::default_attributes()
-            .with_title("Spelunky Classic - Rust")
-            .with_fullscreen(startup_fullscreen_attribute(
-                cfg!(target_arch = "wasm32"),
-                self.store.data.settings.fullscreen,
-            ));
-        #[cfg(not(target_arch = "wasm32"))]
-        let attributes = attributes.with_inner_size(winit::dpi::LogicalSize::new(960., 720.));
-        #[cfg(target_arch = "wasm32")]
-        let attributes = {
-            use wasm_bindgen::JsCast;
-            use winit::platform::web::WindowAttributesExtWebSys;
-            let canvas = web_sys::window()
-                .and_then(|w| w.document())
-                .and_then(|d| d.get_element_by_id("spelunky-canvas"))
-                .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok());
-            attributes.with_canvas(canvas).with_prevent_default(true)
-        };
-        let window = match event_loop.create_window(attributes) {
-            Ok(window) => Arc::new(window),
-            Err(error) => {
-                let error = error.to_string();
-                #[cfg(target_arch = "wasm32")]
-                set_browser_start_status(Some(&error));
-                self.toast(error);
-                event_loop.exit();
-                return;
-            }
-        };
-        // Classic hides the system pointer during startup and outside the
-        // level editor's edit mode (`scrInit` and `oLevelEditor.Step`).
-        self.system_cursor_visible = source_cursor_visible(self.screen, &self.editor);
-        window.set_cursor_visible(self.system_cursor_visible);
-        #[cfg(target_arch = "wasm32")]
-        {
-            use winit::platform::web::WindowExtWebSys;
-            if let Some(canvas) = window.canvas() {
-                match crate::browser_shortcuts::BrowserShortcutModifiers::new(canvas) {
-                    Ok(observer) => self.browser_shortcuts = Some(observer),
-                    Err(error) => self.toast(error),
-                }
-            }
-        }
-        self.window = Some(window.clone());
-        #[cfg(target_arch = "wasm32")]
-        {
-            self.install_browser_fullscreen_listener();
-            self.install_browser_focus_listener();
-        }
-        self.timing.reset(self.now());
-        self.settings_changed();
-        let atlas = match Atlas::load() {
-            Ok(atlas) => atlas,
-            Err(error) => {
-                #[cfg(target_arch = "wasm32")]
-                set_browser_start_status(Some(&error));
-                self.toast(error);
-                event_loop.exit();
-                return;
-            }
-        };
-        if let Some(proxy) = self.proxy.clone() {
-            let task = async move {
-                let result = Renderer::new(window, atlas.rgba(), atlas.width, atlas.height)
-                    .await
-                    .map(|renderer| (renderer, atlas));
-                let _ = proxy.send_event(UserEvent::Ready(result));
-            };
-            #[cfg(not(target_arch = "wasm32"))]
-            pollster::block_on(task);
-            #[cfg(target_arch = "wasm32")]
-            wasm_bindgen_futures::spawn_local(task);
-        }
-    }
-    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
-        #[cfg(target_arch = "wasm32")]
-        {
-            // A persisted page is frozen before it can process ordinary
-            // visibility events. Treat suspension as hidden and reconcile the
-            // actual document state when Winit reports Resumed.
-            // Winit may not deliver a ModifiersChanged release before this
-            // callback, so retire the old modifier state here; a fresh modifier
-            // event after resume remains authoritative.
-            clear_control_for_browser_lifecycle_suspension(&mut self.control);
-            self.occluded = true;
-            self.reset_timing_for_suspension();
-            self.apply_audio_policy();
-        }
-    }
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
-        match event {
-            UserEvent::Ready(Ok((mut renderer, atlas))) => {
-                renderer.set_vsync(self.store.data.settings.vsync);
-                if let Some(window) = &self.window {
-                    let size = window.inner_size();
-                    renderer.resize(size.width, size.height);
-                }
-                self.timing.reset(self.now());
-                self.renderer = Some(renderer);
-                self.atlas = Some(atlas);
-                #[cfg(target_arch = "wasm32")]
-                set_browser_start_status(None);
-                if let Some(window) = &self.window {
-                    window.request_redraw();
-                }
-            }
-            UserEvent::Ready(Err(error)) => {
-                eprintln!("Graphics initialization failed: {error}");
-                #[cfg(target_arch = "wasm32")]
-                set_browser_start_status(Some(&error));
-                event_loop.exit()
-            }
-            #[cfg(target_arch = "wasm32")]
-            UserEvent::BrowserFullscreenChanged(fullscreen) => {
-                if reconcile_fullscreen_preference(
-                    &mut self.store.data.settings.fullscreen,
-                    fullscreen,
-                ) {
-                    if let Err(error) = self.store.save() {
-                        self.toast(error);
-                    }
-                }
-                browser_fullscreen_succeeded();
-            }
-            #[cfg(target_arch = "wasm32")]
-            UserEvent::BrowserWindowFocusChanged(focused) => self.set_focused(focused),
-            #[cfg(target_arch = "wasm32")]
-            UserEvent::Imported(name, text) => self.import_level(name, text),
-            #[cfg(target_arch = "wasm32")]
-            UserEvent::ImportedDirectory(files) => self.import_level_directory(files),
-            #[cfg(target_arch = "wasm32")]
-            UserEvent::ImportError(error) => {
-                self.editor.message(error.clone());
-                self.toast(error)
-            }
-            #[cfg(target_arch = "wasm32")]
-            UserEvent::StatsImported(report) => self.import_classic_stats(&report),
-            #[cfg(target_arch = "wasm32")]
-            UserEvent::StatsImportError(error) => self.toast(error),
-        }
-    }
-    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-        // Winit emits LoopExiting for a non-persisted browser pagehide. That
-        // path does not produce WindowEvent::CloseRequested, so flush the
-        // latest source counters directly before the browser destroys WASM.
-        if !self.exit_requested {
-            self.exit_requested = true;
-            self.persist_exit_state();
-        }
-    }
-    fn window_event(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        window_id: WindowId,
-        event: WindowEvent,
-    ) {
-        if self.exit_requested {
-            self.shutdown(event_loop);
-            return;
-        }
-        if self
-            .window
-            .as_ref()
-            .is_some_and(|window| window.id() != window_id)
-        {
-            return;
-        }
-        match event {
-            WindowEvent::CloseRequested => self.shutdown(event_loop),
-            WindowEvent::Resized(size) => {
-                if let Some(renderer) = &mut self.renderer {
-                    renderer.resize(size.width, size.height);
-                }
-                // A resize changes the editor's inverse projection even if
-                // the mouse is stationary. End the old stroke before remapping.
-                self.cancel_pointer_gestures();
-                if let Some([x, y]) = self.cursor_physical {
-                    self.cursor = logical_pointer(x, y, size.width, size.height);
-                }
-            }
-            WindowEvent::Focused(focused) => self.set_focused(focused),
-            WindowEvent::Occluded(occluded) => {
-                let occlusion_changed = self.occluded != occluded;
-                self.occluded = occluded;
-                if occlusion_changed {
-                    self.reset_timing_for_suspension();
-                }
-                self.apply_audio_policy();
-            }
-            WindowEvent::ModifiersChanged(modifiers) => {
-                self.control = modifiers.state().control_key()
-            }
-            WindowEvent::KeyboardInput {
-                event,
-                is_synthetic,
-                ..
-            } => {
-                if let PhysicalKey::Code(physical_key) = event.physical_key {
-                    let key = classic_keyboard_key(&event.logical_key, physical_key);
-                    let pressed = event.state == ElementState::Pressed;
-                    // Winit can recreate held key-downs on focus gain. The
-                    // matching focus loss already cleared input and reset timing;
-                    // restoring an old Escape/Confirm must not resume play.
-                    if is_synthetic && pressed {
-                        return;
-                    }
-                    if pressed {
-                        self.audio.unlock();
-                    }
-                    self.input.music_key(
-                        key,
-                        pressed,
-                        event.repeat,
-                        is_synthetic,
-                        source_music_input_active(self.screen, self.game.as_ref()),
-                    );
-                    if matches!(
-                        self.screen,
-                        Screen::Playing | Screen::Donation | Screen::Pause
-                    ) {
-                        self.input.key(key, pressed, event.repeat);
-                    }
-                    if pressed && !event.repeat {
-                        #[cfg(target_arch = "wasm32")]
-                        let shortcut_control = self
-                            .browser_shortcuts
-                            .as_ref()
-                            .and_then(|observer| observer.take(physical_key));
-                        #[cfg(not(target_arch = "wasm32"))]
-                        let shortcut_control = None;
-                        self.key(key, event.text.as_deref(), shortcut_control);
-                        if self.exit_requested {
-                            self.shutdown(event_loop);
-                            return;
-                        }
-                    }
-                }
-            }
-            WindowEvent::CursorMoved { position, .. } => {
-                self.cursor_physical = Some([position.x, position.y]);
-                if let Some(window) = &self.window {
-                    self.cursor = logical_pointer(
-                        position.x,
-                        position.y,
-                        window.inner_size().width,
-                        window.inner_size().height,
-                    );
-                    self.pointer();
-                }
-            }
-            WindowEvent::CursorLeft { .. } => {
-                self.window_cursor_left();
-            }
-            WindowEvent::MouseInput { state, button, .. } => {
-                let pressed = state == ElementState::Pressed;
-                let was_left_pressed = self.mouse_left;
-                if pressed {
-                    self.audio.unlock();
-                }
-                match button {
-                    MouseButton::Left => self.mouse_left = pressed,
-                    MouseButton::Right => self.mouse_right = pressed,
-                    _ => {}
-                }
-                self.pointer();
-                if button == MouseButton::Left {
-                    if pressed && !was_left_pressed {
-                        self.pointer_press();
-                    } else if !pressed && was_left_pressed {
-                        self.pointer_release();
-                    }
-                }
-            }
-            WindowEvent::MouseWheel { delta, .. } if self.screen == Screen::Editor => {
-                let vertical = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y,
-                    MouseScrollDelta::PixelDelta(position) => position.y as f32,
-                };
-                self.editor.wheel(vertical);
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            WindowEvent::DroppedFile(path) => {
-                if self.screen == Screen::Stats {
-                    match std::fs::read(&path) {
-                        Ok(bytes) => {
-                            let text = spelunky_core::level::decode_classic_text_bytes(&bytes)
-                                .into_owned();
-                            self.import_classic_stats(&text);
-                        }
-                        Err(error) => self.toast(format!("IMPORT FAILED: {error}")),
-                    }
-                } else {
-                    match crate::editor_io::read_native_level_contents(&path) {
-                        Ok(text) => self.import_level(path.to_string_lossy().into_owned(), text),
-                        Err(error) => self.toast(format!("IMPORT FAILED: {error}")),
-                    }
-                }
-            }
-            WindowEvent::RedrawRequested => {
-                if !browser_frame_is_needed(self.browser_ended, self.focused, self.occluded) {
-                    return;
-                }
-                let frame_started = self.now();
-                #[cfg(target_arch = "wasm32")]
-                if self.renderer.is_none() {
-                    // Renderer initialization is asynchronous in the browser.
-                    // Keep the source simulation frozen until the first renderer
-                    // is ready instead of consuming startup time in hidden frames.
-                    return;
-                }
-                #[cfg(target_arch = "wasm32")]
-                if !self
-                    .presentation_cadence
-                    .ready(frame_started, self.store.data.settings.frame_cap)
-                {
-                    // Sample browser controllers at display cadence even when
-                    // presentation is capped. InputState retains press/release
-                    // and menu edges until the next rendered update consumes them.
-                    if self.focused && !self.occluded {
-                        self.input.update_gamepad();
-                    }
-                    // Leave timing and queued input untouched until presentation
-                    // is due. about_to_wait schedules the next browser RAF.
-                    return;
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                if !crate::timing::presentation_deadline_reached(frame_started, self.next_frame) {
-                    // Expose/resize events can request native redraws between
-                    // scheduled presentation frames. Keep them from bypassing
-                    // the user's cap; about_to_wait will request the due frame.
-                    return;
-                }
-                let profile = self.profiler.enabled;
-                let timer = Stamp::start(profile);
-                self.update();
-                let update_ms = Stamp::elapsed_ms(&timer);
-                if self.exit_requested {
-                    self.shutdown(event_loop);
-                    return;
-                }
-                // Sample once after simulation; scene and diagnostics share this fraction.
-                let alpha = self.timing.render_alpha(
-                    self.now(),
-                    simulation_clock_running(
-                        self.screen,
-                        self.focused,
-                        self.occluded,
-                        self.game.as_ref(),
-                        self.audio.sfx_preload_ready(),
-                    ),
-                );
-                let timer = Stamp::start(profile);
-                let mut buffers = std::mem::take(&mut self.scene_buffers);
-                self.draw(alpha, &mut buffers);
-                let scene_ms = Stamp::elapsed_ms(&timer);
-                let quad_count = buffers.quads.len();
-                #[cfg(target_arch = "wasm32")]
-                {
-                    self.browser_render_sequence = self.browser_render_sequence.wrapping_add(1);
-                    self.publish_test_snapshot(alpha);
-                }
-                if let Some(window) = &self.window {
-                    window.pre_present_notify();
-                }
-                let result = self
-                    .renderer
-                    .as_mut()
-                    .map(|r| r.render(&buffers.quads, [0.0, 0.0, 0.0, 1.0], profile));
-                self.scene_buffers = buffers;
-                let render_sample = result
-                    .as_ref()
-                    .and_then(|result| result.as_ref().ok())
-                    .copied()
-                    .unwrap_or_default();
-                if profile {
-                    self.profiler.record(
-                        frame_started,
-                        FrameSample {
-                            update_ms,
-                            scene_ms,
-                            quads: quad_count,
-                            render: render_sample,
-                            ..FrameSample::default()
-                        },
-                    );
-                }
-                match result {
-                    Some(Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated)) => {
-                        if let (Some(renderer), Some(window)) = (&mut self.renderer, &self.window) {
-                            let size = window.inner_size();
-                            renderer.resize(size.width, size.height)
-                        }
-                    }
-                    Some(Err(wgpu::SurfaceError::OutOfMemory)) => event_loop.exit(),
-                    Some(Err(_)) => {}
-                    _ => {}
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let cap = self.store.data.settings.frame_cap;
-                    self.next_frame = crate::timing::next_native_presentation_deadline(
-                        frame_started,
-                        self.next_frame,
-                        self.next_frame_cap,
-                        cap,
-                    );
-                    self.next_frame_cap = cap;
-                }
-            }
-            _ => {}
-        }
-    }
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        #[cfg(target_arch = "wasm32")]
-        {
-            // Winit's web request_redraw is requestAnimationFrame. Keep one RAF
-            // chain instead of polling browser tasks between display frames.
-            event_loop.set_control_flow(ControlFlow::Wait);
-            if !browser_frame_is_needed(self.browser_ended, self.focused, self.occluded) {
-                return;
-            }
-            if let Some(window) = &self.window {
-                window.request_redraw();
-            }
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let presentable = self.window.as_ref().is_some_and(|window| {
-                let size = window.inner_size();
-                native_window_is_presentable(self.focused, self.occluded, size.width, size.height)
-            });
-            if !presentable {
-                // Classic freezes on focus loss. Do not keep requesting redraws
-                // or rebuilding scenes when the native surface cannot be seen.
-                // Focus/occlusion/resize events wake the loop and schedule the
-                // next frame when the window becomes presentable again.
-                event_loop.set_control_flow(ControlFlow::Wait);
-                return;
-            }
-            let delay = (self.next_frame - self.now()).max(0.);
-            if delay > 0. {
-                event_loop.set_control_flow(ControlFlow::WaitUntil(
-                    std::time::Instant::now() + std::time::Duration::from_secs_f64(delay),
-                ));
-            } else {
-                event_loop.set_control_flow(ControlFlow::Poll);
-                if let Some(window) = &self.window {
-                    window.request_redraw();
-                }
-            }
-        }
-    }
-}
 fn offset_fixed_ui(quads: &mut [DrawQuad], origin: [f32; 2]) {
     for quad in quads {
         quad.rect[0] += origin[0];
         quad.rect[1] += origin[1];
     }
-}
-
-#[cfg(any(test, target_arch = "wasm32"))]
-fn apply_viewport_snapshot(
-    snapshot: &mut serde_json::Value,
-    game: Option<&Game>,
-    viewport: Viewport,
-    pixel_snap: bool,
-) {
-    let [ui_x, ui_y] = viewport.ui_origin();
-    snapshot["viewport"] = serde_json::json!({
-        "surfaceWidth": viewport.surface_width,
-        "surfaceHeight": viewport.surface_height,
-        "logicalWidth": viewport.width,
-        "logicalHeight": viewport.height,
-        "scale": viewport.scale,
-        "uiOriginX": ui_x,
-        "uiOriginY": ui_y,
-    });
-    let Some(game) = game else { return };
-    let Some(x) = snapshot["camera"]["renderedX"].as_f64() else {
-        return;
-    };
-    let Some(y) = snapshot["camera"]["renderedY"].as_f64() else {
-        return;
-    };
-    let presentation = game.presentation();
-    let canonical_camera = spelunky_core::Vec2::new(x, y);
-    let camera = if viewport.width != 320. || viewport.height != 240. {
-        viewport.camera(
-            canonical_camera,
-            presentation.world.width as f64 * 16.,
-            presentation.world.height as f64 * 16.,
-        )
-    } else {
-        canonical_camera
-    };
-    snapshot["camera"]["renderedX"] = camera.x.into();
-    snapshot["camera"]["renderedY"] = camera.y.into();
-    for (coordinate, camera_position, key) in
-        [("x", camera.x, "screenX"), ("y", camera.y, "screenY")]
-    {
-        if let Some(position) = snapshot["rendered"][coordinate].as_f64() {
-            let projected = position - camera_position;
-            snapshot["rendered"][key] = if pixel_snap {
-                projected.round()
-            } else {
-                projected
-            }
-            .into();
-        }
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn toggle_browser_fullscreen() {
-    use wasm_bindgen::{JsCast, JsValue};
-    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
-        return;
-    };
-    let active = browser_fullscreen_active_for(&document);
-    let (target, methods): (JsValue, &[&str]) = if active {
-        (
-            document.clone().into(),
-            &["exitFullscreen", "webkitExitFullscreen"],
-        )
-    } else if let Some(root) = document.document_element() {
-        (
-            root.into(),
-            &[
-                "requestFullscreen",
-                "webkitRequestFullscreen",
-                "webkitRequestFullScreen",
-            ],
-        )
-    } else {
-        return;
-    };
-    // web-sys 0.3.91's generated fullscreen methods discard the DOM Promise.
-    // Invoke the platform method directly to retain and handle its rejection.
-    // The fullscreenchange event, rather than the request itself, updates the
-    // saved setting so rejected requests cannot leave it out of sync.
-    let result = call_browser_fullscreen_method(&target, methods);
-    match result {
-        Ok(value) => {
-            if let Ok(promise) = value.dyn_into::<js_sys::Promise>() {
-                wasm_bindgen_futures::spawn_local(async move {
-                    if wasm_bindgen_futures::JsFuture::from(promise).await.is_err() {
-                        browser_fullscreen_failed();
-                    }
-                    focus_browser_canvas();
-                });
-            } else {
-                focus_browser_canvas();
-            }
-        }
-        Err(_) => {
-            browser_fullscreen_failed();
-            focus_browser_canvas();
-        }
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn call_browser_fullscreen_method(
-    target: &wasm_bindgen::JsValue,
-    methods: &[&str],
-) -> Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue> {
-    use wasm_bindgen::JsCast;
-    for method in methods {
-        let value = js_sys::Reflect::get(target, &(*method).into())?;
-        if let Ok(function) = value.dyn_into::<js_sys::Function>() {
-            return function.call0(target);
-        }
-    }
-    Err(wasm_bindgen::JsValue::from_str(
-        "Fullscreen API is unavailable",
-    ))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn browser_fullscreen_active() -> bool {
-    web_sys::window()
-        .and_then(|window| window.document())
-        .is_some_and(|document| browser_fullscreen_active_for(&document))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn browser_fullscreen_active_for(document: &web_sys::Document) -> bool {
-    use wasm_bindgen::JsValue;
-    if document.fullscreen_element().is_some() {
-        return true;
-    }
-    let document: JsValue = document.clone().into();
-    js_sys::Reflect::get(&document, &"webkitFullscreenElement".into())
-        .is_ok_and(|element| !element.is_null() && !element.is_undefined())
-}
-
-#[cfg(target_arch = "wasm32")]
-fn browser_fullscreen_failed() {
-    const MESSAGE: &str = "Could not change fullscreen. Use your browser's fullscreen controls.";
-    if let Some(status) = web_sys::window()
-        .and_then(|window| window.document())
-        .and_then(|document| document.get_element_by_id("fullscreen-status"))
-    {
-        status.set_text_content(Some(MESSAGE));
-        let _ = status.remove_attribute("hidden");
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn browser_fullscreen_succeeded() {
-    if let Some(status) = web_sys::window()
-        .and_then(|window| window.document())
-        .and_then(|document| document.get_element_by_id("fullscreen-status"))
-    {
-        let _ = status.set_attribute("hidden", "");
-        let _ = status.remove_attribute("class");
-        status.set_text_content(None);
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn focus_browser_canvas() {
-    use wasm_bindgen::JsCast;
-    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
-        return;
-    };
-    if document.has_focus().unwrap_or(false) {
-        if let Some(canvas) = document
-            .get_element_by_id("spelunky-canvas")
-            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-        {
-            let _ = canvas.focus();
-        }
-    }
-}
-
-fn logical_pointer(x: f64, y: f64, width: u32, height: u32) -> [f32; 2] {
-    Viewport::from_surface(width, height).logical_pointer(x, y)
-}
-
-fn reconcile_fullscreen_preference(saved: &mut bool, actual: bool) -> bool {
-    let changed = *saved != actual;
-    *saved = actual;
-    changed
-}
-
-/// Classic starts fullscreen. Browsers require a user gesture, so web startup
-/// leaves the canvas in its already full-viewport layout and defers API entry.
-fn startup_fullscreen_attribute(
-    browser_requires_gesture: bool,
-    saved_preference: bool,
-) -> Option<Fullscreen> {
-    if browser_requires_gesture {
-        None
-    } else {
-        fullscreen_attribute(saved_preference)
-    }
-}
-
-fn fullscreen_attribute(saved_preference: bool) -> Option<Fullscreen> {
-    saved_preference.then_some(Fullscreen::Borderless(None))
 }
 
 #[cfg(test)]
