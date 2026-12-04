@@ -115,7 +115,11 @@ pub(crate) fn level_track(game: &Game) -> Option<&'static str> {
     if !level_room(game) {
         return None;
     }
-    match game.world.area {
+    area_track(game, game.world.area)
+}
+
+fn area_track(game: &Game, area: Area) -> Option<&'static str> {
+    match area {
         Area::Jungle => Some("musLush"),
         Area::Ice => Some("musIce"),
         Area::Temple => Some("musTemple"),
@@ -144,24 +148,26 @@ pub(crate) fn start_music(game: &mut Game) {
     if !game.source_music.enabled {
         return;
     }
-    let track = if level_room(game) && game.is_load_level() {
-        match game.data.get("custom_music").copied().unwrap_or(0.0) {
-            1.0 => Some("musLush"),
-            2.0 => Some("musIce"),
-            3.0 => Some("musTemple"),
-            4.0 if !boss_active(game) => None,
-            4.0 => Some("musBoss"),
-            _ => Some("musCave"),
-        }
-    } else if level_room(game) {
-        level_track(game)
+    let track = if level_room(game) {
+        let area = if game.is_load_level() {
+            match game.data.get("custom_music").copied().unwrap_or_default() {
+                1.0 => Area::Jungle,
+                2.0 => Area::Ice,
+                3.0 => Area::Temple,
+                4.0 => Area::Boss,
+                _ => Area::Mines,
+            }
+        } else {
+            game.world.area
+        };
+        area_track(game, area)
     } else if matches!(game.world.name.as_str(), "rSun" | "rMoon" | "rStars") {
         Some("musBoss")
     } else {
         None
     };
     if let Some(track) = track {
-        play(game, track, true);
+        emit_play(game, track, true, true);
         game.set_music_frequency(track, 44_100);
         game.data.insert("music_frequency".into(), 44_100.0);
     }
