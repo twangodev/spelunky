@@ -937,7 +937,7 @@ fn paused_host_shortcuts_wait_for_source_control_and_keep_keydown_order() {
     let mut input = InputState::default();
     input.set_bindings(&bindings);
     input.key(KeyCode::KeyB, true, false);
-    let (_, keyboard, controller_edges) = input.take_tick_phased();
+    let (_, keyboard, controller_edges) = input.take_source_tick_phased();
     let mut controller = SourceControllerStep::default();
     let source_input = source_screen_control_input(keyboard, controller.advance(controller_edges));
 
@@ -966,7 +966,7 @@ fn paused_host_shortcut_runs_after_a_blocked_source_action() {
     let mut input = InputState::default();
     input.set_bindings(&bindings);
     input.key(KeyCode::KeyB, true, false);
-    let (_, keyboard, controller_edges) = input.take_tick_phased();
+    let (_, keyboard, controller_edges) = input.take_source_tick_phased();
     let mut controller = SourceControllerStep::default();
     let source_input = source_screen_control_input(keyboard, controller.advance(controller_edges));
     assert_eq!(
@@ -7530,7 +7530,7 @@ fn host_input_natural_ledge_climb_lands_above_wall_at_all_refresh_rates() {
                     // This is the same phased input read used by App's
                     // Playing update, after Winit key events have reached
                     // InputState and before the source controller runs.
-                    let (tick_input, _, _) = input.take_tick_phased();
+                    let (tick_input, _, _) = input.take_source_tick_phased();
                     assert_eq!(tick_input.left, phase > 0 && facing < 0);
                     assert_eq!(tick_input.right, phase > 0 && facing > 0);
                     assert_eq!(tick_input.jump, jump_held);

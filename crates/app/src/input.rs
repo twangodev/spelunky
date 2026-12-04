@@ -110,6 +110,75 @@ impl Actions {
     fn has(self, action: Action) -> bool {
         self.0 & (1 << action as u8) != 0
     }
+
+    fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ActionTransition {
+    held: Actions,
+    pressed: Actions,
+    released: Actions,
+}
+
+impl ActionTransition {
+    fn between(previous: Actions, held: Actions, allowed_directions: u8) -> Self {
+        let mut blocked_directions = Actions::default();
+        for action in [Action::Left, Action::Right, Action::Up, Action::Down] {
+            blocked_directions.set(action, !action.direction_press_allowed(allowed_directions));
+        }
+        // A diagonal still holds both directions, but suppresses their presses and
+        // releases any previously held cardinal direction.
+        let admitted = held.without(blocked_directions);
+        Self {
+            held,
+            pressed: admitted.without(previous),
+            released: previous.without(admitted),
+        }
+    }
+
+    fn merge(self, other: Self) -> Self {
+        Self {
+            held: self.held.union(other.held),
+            pressed: self.pressed.union(other.pressed),
+            released: self.released.union(other.released),
+        }
+    }
+
+    fn accumulate(self, frame: &mut InputFrame) {
+        let Self {
+            held,
+            pressed,
+            released,
+        } = self;
+        frame.left = held.has(Action::Left);
+        frame.right = held.has(Action::Right);
+        frame.up = held.has(Action::Up);
+        frame.down = held.has(Action::Down);
+        frame.run = held.has(Action::Run);
+        frame.jump = held.has(Action::Jump);
+        frame.attack = held.has(Action::Attack);
+
+        frame.left_released |= released.has(Action::Left);
+        frame.right_released |= released.has(Action::Right);
+        frame.up_pressed |= pressed.has(Action::Up);
+        frame.down_pressed |= pressed.has(Action::Down);
+        frame.jump_pressed |= pressed.has(Action::Jump);
+        frame.jump_released |= released.has(Action::Jump);
+        frame.attack_pressed |= pressed.has(Action::Attack);
+        frame.attack_released |= released.has(Action::Attack);
+        frame.bomb_pressed |= pressed.has(Action::Bomb);
+        frame.rope_pressed |= pressed.has(Action::Rope);
+        frame.flare_pressed |= pressed.has(Action::Flare);
+        frame.cycle_pressed |= pressed.has(Action::Cycle);
+        frame.pay_pressed |= pressed.has(Action::Pay);
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -293,35 +362,6 @@ pub(crate) struct SourceScreenActionEdges {
     pub start_pressed: bool,
 }
 
-fn accumulate_action_frame(
-    frame: &mut InputFrame,
-    held: Actions,
-    pressed: impl Fn(Action) -> bool,
-    released: impl Fn(Action) -> bool,
-) {
-    frame.left = held.has(Action::Left);
-    frame.right = held.has(Action::Right);
-    frame.up = held.has(Action::Up);
-    frame.down = held.has(Action::Down);
-    frame.run = held.has(Action::Run);
-    frame.jump = held.has(Action::Jump);
-    frame.attack = held.has(Action::Attack);
-
-    frame.left_released |= released(Action::Left);
-    frame.right_released |= released(Action::Right);
-    frame.up_pressed |= pressed(Action::Up);
-    frame.down_pressed |= pressed(Action::Down);
-    frame.jump_pressed |= pressed(Action::Jump);
-    frame.jump_released |= released(Action::Jump);
-    frame.attack_pressed |= pressed(Action::Attack);
-    frame.attack_released |= released(Action::Attack);
-    frame.bomb_pressed |= pressed(Action::Bomb);
-    frame.rope_pressed |= pressed(Action::Rope);
-    frame.flare_pressed |= pressed(Action::Flare);
-    frame.cycle_pressed |= pressed(Action::Cycle);
-    frame.pay_pressed |= pressed(Action::Pay);
-}
-
 fn merge_input_frames(mut keyboard: InputFrame, controller: InputFrame) -> InputFrame {
     keyboard.left |= controller.left;
     keyboard.right |= controller.right;
@@ -378,8 +418,6 @@ pub struct InputState {
     source_gamepad_held: Actions,
     source_gamepad_start_held: bool,
     source_gamepad_frame: InputFrame,
-    keyboard_source_edges: SourceScreenActionEdges,
-    controller_source_edges: SourceScreenActionEdges,
     gamepad_ui: u8,
     // Cardinal joystick directions before Classic's diagonal holds are added.
     gamepad_direction_press_allowed: u8,
@@ -420,8 +458,6 @@ impl Default for InputState {
             source_gamepad_held: Actions::default(),
             source_gamepad_start_held: false,
             source_gamepad_frame: InputFrame::default(),
-            keyboard_source_edges: SourceScreenActionEdges::default(),
-            controller_source_edges: SourceScreenActionEdges::default(),
             gamepad_ui: 0,
             gamepad_direction_press_allowed: UiButton::DIRECTION_MASK,
             blocked_gamepad_ui: 0,
@@ -846,32 +882,20 @@ impl InputState {
     }
 
     pub fn take_tick(&mut self) -> InputFrame {
-        self.take_tick_phased().0
-    }
-
-    fn current_source_controller_edges(&self) -> SourceScreenActionEdges {
-        let current = self.gamepad_actions;
-        let previous = self.source_gamepad_held;
-        let current_start_held = self.controller_ui_held(UiButton::Pause);
-        SourceScreenActionEdges {
-            bomb_pressed: current.has(Action::Bomb) && !previous.has(Action::Bomb),
-            rope_pressed: current.has(Action::Rope) && !previous.has(Action::Rope),
-            start_pressed: current_start_held && !self.source_gamepad_start_held,
-        }
-    }
-
-    /// Take the merged simulation input plus the source-screen Bomb/Rope
-    /// edges split by device. Classic's screen Begin Step observes keyboard
-    /// edges immediately, while gamepad edges were latched by a later Step.
-    pub(crate) fn take_tick_phased(
-        &mut self,
-    ) -> (InputFrame, SourceScreenActionEdges, SourceScreenActionEdges) {
         let frame = self.frame;
         self.frame.clear_edges();
         self.keyboard_frame.clear_edges();
-        let keyboard = std::mem::take(&mut self.keyboard_source_edges);
-        let controller = std::mem::take(&mut self.controller_source_edges);
-        (frame, keyboard, controller)
+        frame
+    }
+
+    fn current_source_controller_edges(&self) -> SourceScreenActionEdges {
+        let pressed = self.gamepad_actions.without(self.source_gamepad_held);
+        SourceScreenActionEdges {
+            bomb_pressed: pressed.has(Action::Bomb),
+            rope_pressed: pressed.has(Action::Rope),
+            start_pressed: self.controller_ui_held(UiButton::Pause)
+                && !self.source_gamepad_start_held,
+        }
     }
 
     /// Sample gameplay input as the source Player Step does: keyboard state is
@@ -884,46 +908,38 @@ impl InputState {
         let frame = merge_input_frames(self.keyboard_frame, self.source_gamepad_frame);
         // Sample screen controls at the fixed source-tick boundary. The
         // caller's SourceControllerStep applies the one Begin-Step delay.
+        let keyboard = self.pending_keyboard_source_edges();
         let controller = self.current_source_controller_edges();
         self.keyboard_frame.clear_edges();
         self.frame.clear_edges();
-        let keyboard = std::mem::take(&mut self.keyboard_source_edges);
         self.publish_source_gamepad_step();
         (frame, keyboard, controller)
     }
 
     fn publish_source_gamepad_step(&mut self) {
-        let current = self.gamepad_actions;
-        let previous = self.source_gamepad_held;
-        let allowed = self.gamepad_direction_press_allowed;
-        let pressed = |action: Action| {
-            current.has(action) && !previous.has(action) && action.direction_press_allowed(allowed)
-        };
-        let released = |action: Action| {
-            previous.has(action)
-                && (!current.has(action) || !action.direction_press_allowed(allowed))
-        };
-
         let current_start_held = self.controller_ui_held(UiButton::Pause);
         let mut frame = InputFrame {
             start_pressed: current_start_held && !self.source_gamepad_start_held,
             ..InputFrame::default()
         };
-        accumulate_action_frame(&mut frame, current, pressed, released);
-        self.source_gamepad_held = current;
+        ActionTransition::between(
+            self.source_gamepad_held,
+            self.gamepad_actions,
+            self.gamepad_direction_press_allowed,
+        )
+        .accumulate(&mut frame);
+        self.source_gamepad_held = self.gamepad_actions;
         self.source_gamepad_start_held = current_start_held;
         self.source_gamepad_frame = frame;
     }
 
     /// Immediate keyboard source-screen edges wait for the next host tick.
     pub(crate) fn pending_keyboard_source_edges(&self) -> SourceScreenActionEdges {
-        self.keyboard_source_edges
-    }
-
-    /// Render-poll controller edges retained for immediate non-source paths.
-    /// Source gameplay and Pause use `pending_source_tick_controller_edges`.
-    pub(crate) fn pending_controller_source_edges(&self) -> SourceScreenActionEdges {
-        self.controller_source_edges
+        SourceScreenActionEdges {
+            bomb_pressed: self.keyboard_frame.bomb_pressed,
+            rope_pressed: self.keyboard_frame.rope_pressed,
+            start_pressed: false,
+        }
     }
 
     /// Fixed-tick controller edges waiting to be sampled by the next source
@@ -941,8 +957,6 @@ impl InputState {
     }
 
     fn clear_edge_queues(&mut self) {
-        self.keyboard_source_edges = SourceScreenActionEdges::default();
-        self.controller_source_edges = SourceScreenActionEdges::default();
         self.ui_edges.clear();
         self.controller_edges.clear();
         self.browser_direction_edges.clear();
@@ -1028,37 +1042,18 @@ impl InputState {
                     .is_some_and(|keys| keys.iter().any(|key| self.keys.contains(key))),
             );
         }
-        let next = Actions(keyboard.0 | self.gamepad_actions.0);
-        // Classic's check*Pressed/Released scripts OR the keyboard and gamepad
-        // edges independently. A fresh press on one device must survive even
-        // when the other device already holds the same action.
-        let previous_keyboard = self.keyboard_held;
-        let previous_gamepad = self.gamepad_held;
-        let gamepad = self.gamepad_actions;
-        let allowed = self.gamepad_direction_press_allowed;
-        let keyboard_pressed = |action| keyboard.has(action) && !previous_keyboard.has(action);
-        let keyboard_released = |action| previous_keyboard.has(action) && !keyboard.has(action);
-        let gamepad_pressed = |action| gamepad.has(action) && !previous_gamepad.has(action);
-        let pressed = |action: Action| {
-            keyboard_pressed(action)
-                || (gamepad_pressed(action) && action.direction_press_allowed(allowed))
-        };
-        let released = |action: Action| {
-            keyboard_released(action)
-                || (previous_gamepad.has(action)
-                    && (!gamepad.has(action) || !action.direction_press_allowed(allowed)))
-        };
-        self.keyboard_source_edges.bomb_pressed |= keyboard_pressed(Action::Bomb);
-        self.keyboard_source_edges.rope_pressed |= keyboard_pressed(Action::Rope);
-        self.controller_source_edges.bomb_pressed |= gamepad_pressed(Action::Bomb);
-        self.controller_source_edges.rope_pressed |= gamepad_pressed(Action::Rope);
-        accumulate_action_frame(
-            &mut self.keyboard_frame,
-            keyboard,
-            keyboard_pressed,
-            keyboard_released,
+        let keyboard_transition =
+            ActionTransition::between(self.keyboard_held, keyboard, UiButton::DIRECTION_MASK);
+        let gamepad_transition = ActionTransition::between(
+            self.gamepad_held,
+            self.gamepad_actions,
+            self.gamepad_direction_press_allowed,
         );
-        accumulate_action_frame(&mut self.frame, next, pressed, released);
+        keyboard_transition.accumulate(&mut self.keyboard_frame);
+        // A fresh edge survives even while the other device holds the action.
+        keyboard_transition
+            .merge(gamepad_transition)
+            .accumulate(&mut self.frame);
         self.keyboard_held = keyboard;
         self.gamepad_held = self.gamepad_actions;
     }
@@ -2092,28 +2087,10 @@ mod tests {
         input.sample_controller_buttons_for_test(0);
         input.take_source_tick_phased();
 
-        for (button, expected_event) in [
-            (
-                ControllerButton::LeftTrigger,
-                SourceScreenActionEdges {
-                    bomb_pressed: true,
-                    ..Default::default()
-                },
-            ),
-            (
-                ControllerButton::RightTrigger,
-                SourceScreenActionEdges {
-                    rope_pressed: true,
-                    ..Default::default()
-                },
-            ),
-            (
-                ControllerButton::Start,
-                SourceScreenActionEdges {
-                    start_pressed: true,
-                    ..Default::default()
-                },
-            ),
+        for (button, bomb_pressed, rope_pressed) in [
+            (ControllerButton::LeftTrigger, true, false),
+            (ControllerButton::RightTrigger, false, true),
+            (ControllerButton::Start, false, false),
         ] {
             input.sample_controller_buttons_for_test(button.mask());
             input.sample_controller_buttons_for_test(0);
@@ -2126,16 +2103,13 @@ mod tests {
                 SourceScreenActionEdges::default(),
                 "{button:?} tap released before the fixed tick must not enter the source latch"
             );
+            // The immediate input frame still receives the event-rate edges.
+            let immediate = input.take_tick();
+            assert_eq!(immediate.bomb_pressed, bomb_pressed);
+            assert_eq!(immediate.rope_pressed, rope_pressed);
+
             let (_, _, sampled) = input.take_source_tick_phased();
             assert_eq!(sampled, SourceScreenActionEdges::default());
-
-            // Event-rate edges remain available to the immediate path; the
-            // fixed source tick intentionally did not consume that queue.
-            if button == ControllerButton::LeftTrigger || button == ControllerButton::RightTrigger {
-                assert_eq!(input.pending_controller_source_edges(), expected_event);
-                let (_, _, immediate) = input.take_tick_phased();
-                assert_eq!(immediate, expected_event);
-            }
         }
     }
 
@@ -3465,8 +3439,8 @@ mod tests {
         actions.set(Action::Bomb, true);
         input.accept_gamepads(actions, 0);
 
-        let (frame, keyboard, controller) = input.take_tick_phased();
-        assert!(frame.bomb_pressed);
+        let (frame, keyboard, controller) = input.take_source_tick_phased();
+        assert!(!frame.bomb_pressed);
         assert_eq!(keyboard, SourceScreenActionEdges::default());
         assert_eq!(
             controller,
@@ -3478,7 +3452,9 @@ mod tests {
         );
 
         input.key(KeyCode::KeyA, true, false);
-        let (frame, keyboard, controller) = input.take_tick_phased();
+        input.key(KeyCode::KeyA, false, false);
+        assert!(input.pending_keyboard_source_edges().bomb_pressed);
+        let (frame, keyboard, controller) = input.take_source_tick_phased();
         assert!(frame.bomb_pressed);
         assert_eq!(
             keyboard,
@@ -3489,6 +3465,10 @@ mod tests {
             }
         );
         assert_eq!(controller, SourceScreenActionEdges::default());
+        assert_eq!(
+            input.pending_keyboard_source_edges(),
+            SourceScreenActionEdges::default()
+        );
     }
 
     #[test]
