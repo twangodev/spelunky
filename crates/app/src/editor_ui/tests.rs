@@ -122,23 +122,28 @@ fn editor_header_matches_classic_name_without_filename_extension() {
 }
 
 #[test]
-fn preparing_an_import_on_a_clone_keeps_the_active_editor_unchanged() {
+fn preparing_an_import_keeps_the_active_editor_until_installation() {
     let mut active = EditorUi::new();
     let mut existing = Level::default();
     existing.author = "ACTIVE DRAFT".into();
     active.load("active.lvl", &existing.to_text()).unwrap();
 
-    let mut candidate = active.clone();
     let mut imported = Level::default();
     imported.author = "IMPORTED LEVEL".into();
-    candidate
-        .load_catalog_key("imported", &imported.to_text())
+    let prepared = active
+        .prepare_catalog_level(
+            "imported",
+            &imported.to_text(),
+            active.state.previews.context,
+            active.source_rng().clone(),
+        )
         .unwrap();
 
     assert_eq!(active.level_name(), "active.lvl");
     assert_eq!(active.state.level.author, "ACTIVE DRAFT");
-    assert_eq!(candidate.level_name(), "imported.lvl");
-    assert_eq!(candidate.state.level.author, "IMPORTED LEVEL");
+    active.install_loaded_level(prepared);
+    assert_eq!(active.level_name(), "imported.lvl");
+    assert_eq!(active.state.level.author, "IMPORTED LEVEL");
 }
 
 #[test]
