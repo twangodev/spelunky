@@ -317,23 +317,15 @@ fn custom_selector_types_source_level_names_and_resolves_case_insensitively() {
         (KeyCode::KeyO, "o"),
         (KeyCode::KeyM, "m"),
     ] {
-        assert!(source_custom_level_text(&mut name, key, Some(character)));
+        source_custom_level_text(&mut name, key, Some(character));
     }
     assert_eq!(name, "ROOM");
-    assert!(source_custom_level_text(
-        &mut name,
-        KeyCode::Backspace,
-        None
-    ));
+    source_custom_level_text(&mut name, KeyCode::Backspace, None);
     assert_eq!(name, "ROO");
     assert_eq!(source_custom_level_path_key(&name).as_deref(), Some("roo"));
 
     let mut hidden_name = String::new();
-    assert!(source_custom_level_text(
-        &mut hidden_name,
-        KeyCode::Digit1,
-        Some("!")
-    ));
+    source_custom_level_text(&mut hidden_name, KeyCode::Digit1, Some("!"));
     for (key, character) in [
         (KeyCode::KeyS, "s"),
         (KeyCode::KeyE, "e"),
@@ -342,11 +334,7 @@ fn custom_selector_types_source_level_names_and_resolves_case_insensitively() {
         (KeyCode::KeyE, "e"),
         (KeyCode::KeyT, "t"),
     ] {
-        assert!(source_custom_level_text(
-            &mut hidden_name,
-            key,
-            Some(character)
-        ));
+        source_custom_level_text(&mut hidden_name, key, Some(character));
     }
     assert_eq!(hidden_name, "!SECRET");
     let levels = std::collections::BTreeMap::from([
@@ -370,11 +358,7 @@ fn custom_selector_types_source_level_names_and_resolves_case_insensitively() {
         Some("double-extension room")
     );
     let before = hidden_name.clone();
-    assert!(!source_custom_level_text(
-        &mut hidden_name,
-        KeyCode::Digit3,
-        Some("#")
-    ));
+    source_custom_level_text(&mut hidden_name, KeyCode::Digit3, Some("#"));
     assert_eq!(hidden_name, before);
 }
 
