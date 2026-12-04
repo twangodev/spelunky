@@ -17,19 +17,15 @@ impl Game {
         }
     }
 
-    /// Normalize held-only callers against actual input frames, independently
-    /// of whether the Player controller is active. Explicit device edges win.
-    /// Repeating this on an already normalized frame is idempotent.
-    pub(crate) fn normalize_direction_releases(&mut self, input: &InputFrame) -> InputFrame {
+    /// Record held input and infer missing edges before any callback can be skipped.
+    pub(crate) fn normalize_input_edges(&mut self, input: &InputFrame) -> InputFrame {
         let mut frame = *input;
         frame.left_released |= self.remember_held(LEFT, input.left) && !input.left;
         frame.right_released |= self.remember_held(RIGHT, input.right) && !input.right;
-        frame
+        self.normalize_action_edges(&frame)
     }
 
-    /// Held-only action compatibility belongs to admitted engine frames,
-    /// never to a Player or cinematic callback cache. Explicit device edges
-    /// remain independently authoritative, including short taps and OR holds.
+    /// Direct cinematic callers record action edges only.
     pub(crate) fn normalize_action_edges(&mut self, input: &InputFrame) -> InputFrame {
         let mut frame = *input;
         frame.attack_released |= self.remember_held(ATTACK, input.attack) && !input.attack;

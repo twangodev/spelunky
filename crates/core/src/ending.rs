@@ -21,6 +21,7 @@ mod tests;
 
 use actors::spawn;
 pub use events::tick;
+pub(crate) use events::tick_with_normalized_input;
 use rooms::enter;
 pub use rooms::load_room;
 

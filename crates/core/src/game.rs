@@ -25,9 +25,7 @@ std::thread_local! {
 impl Game {
     /// Advance exactly one original 1/30-second tick.
     pub fn step(&mut self, input: &InputFrame) {
-        let frame = self.normalize_direction_releases(input);
-        let frame = self.normalize_action_edges(&frame);
-        let input = &frame;
+        let input = &self.normalize_input_edges(input);
         self.capture_render_history();
         if self.opening.is_some() {
             opening::tick(self, input);
@@ -37,7 +35,7 @@ impl Game {
             s.stage == ending::EndingStage::Exit && s.kind != ending::EndingKind::TitleCredits
         });
         if self.state == RunState::Ending && !live_exit {
-            ending::tick(self, input);
+            ending::tick_with_normalized_input(self, input);
             return;
         }
         if !matches!(self.state, RunState::Playing | RunState::Dead) && !live_exit {

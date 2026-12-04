@@ -9312,7 +9312,7 @@
       "handlers": [
         {
           "kind": "player_tick_replacement",
-          "line": 105,
+          "line": 104,
           "module": "crates/core/src/player.rs"
         },
         {

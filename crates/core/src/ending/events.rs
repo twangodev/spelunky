@@ -11,12 +11,13 @@ use super::{
     controller::{controller_alarm, controller_step},
 };
 
-/// Cinematics have their own source Step/Alarm events. They do not run enemy
-/// combat, hazard damage, campaign clocks, or normal player input.
+/// Advance the cinematic with action-edge inference for direct callers.
 pub fn tick(game: &mut Game, input: &InputFrame) {
-    // Preserve the direct cinematic driver's held-only input contract using
-    // the same engine-frame normalization as Game.step (idempotent after it).
-    let input = &game.normalize_action_edges(input);
+    let input = game.normalize_action_edges(input);
+    tick_with_normalized_input(game, &input);
+}
+
+pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
     let Some(mut s) = game.ending.take() else {
         return;
     };

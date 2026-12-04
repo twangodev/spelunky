@@ -100,14 +100,13 @@ fn gm_round(n: f64) -> f64 {
     n.round_ties_even()
 }
 
-/// Advance exactly one authoritative Classic tick. Presentation interpolation
-/// belongs to the host; this function never accepts a frame delta.
+/// Run Player Step with held-edge inference for direct callers.
 pub fn tick(game: &mut Game, input: &InputFrame) {
-    // Direct controller callers retain held-transition inference. Game::step
-    // already normalized this actual frame before all dispatcher/state guards.
-    let frame = game.normalize_direction_releases(input);
-    let frame = game.normalize_action_edges(&frame);
-    let input = &frame;
+    let input = game.normalize_input_edges(input);
+    tick_with_normalized_input(game, &input);
+}
+
+pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
     let engine_time = game.engine_time();
     prepare_step(game);
     if game.state == RunState::Dead {

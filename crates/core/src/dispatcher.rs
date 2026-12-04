@@ -348,7 +348,7 @@ fn player_step(game: &mut Game, input: &InputFrame) {
     crate::items::player_balance_step(game);
     crate::items::weapons::firing_tick(game);
     crate::hub::begin_title_exit(game);
-    crate::player::tick(game, input);
+    crate::player::tick_with_normalized_input(game, input);
     crate::items::player_attack_step(game, input);
     crate::economy::player_held_step(game);
     let container_consumed = crate::items::player_containers(game, input);
@@ -1052,16 +1052,14 @@ mod source_action_abort_dispatch_tests {
         let idol = game.spawn("oGoldIdol", game.player.pos);
         let nugget = game.spawn("oGoldNugget", game.player.pos);
 
-        player_step(
-            &mut game,
-            &InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                pay_pressed: true,
-                ..Default::default()
-            },
-        );
+        let input = game.normalize_input_edges(&InputFrame {
+            down: true,
+            attack: true,
+            attack_pressed: true,
+            pay_pressed: true,
+            ..Default::default()
+        });
+        player_step(&mut game, &input);
 
         assert_eq!(game.player.held, Some(idol));
         assert_eq!(game.world.entity(idol).unwrap().value("trigger"), 1.0);
