@@ -18,7 +18,9 @@ use crate::{
 #[cfg(test)]
 use spelunky_core::{Area, InputFrame};
 use spelunky_core::{
-    Game, GameEvent, RunState, SourceMusicCommand, SourceMusicState, hub::HubDestination,
+    Game, GameEvent, RunState, SourceMusicCommand, SourceMusicState,
+    hub::HubDestination,
+    progression::{CAMPAIGN_TUNNELS, reset_tunnel_balances, reset_tunnel_profile},
 };
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
@@ -86,7 +88,6 @@ use window::{browser_frame_is_needed, logical_pointer, startup_fullscreen_attrib
 const WHITE: [f32; 4] = [1.0, 0.95, 0.85, 1.0];
 const GOLD: [f32; 4] = [1.0, 0.78, 0.30, 1.0];
 const ABOUT_CONTROL_HINT: &str = "C CYCLE, A BOMB, S ROPE, F FLARE";
-const SHORTCUTS: [(u32, &str); 3] = [(5, "shortcut_5"), (9, "shortcut_9"), (13, "shortcut_13")];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Screen {
     Title,
@@ -1666,7 +1667,7 @@ impl App {
         self.store
             .data
             .tunnel_remaining
-            .extend(tunnel_progress(game));
+            .extend(donation_ui::profile_progress(game));
         self.store
             .data
             .unlocks
@@ -1833,11 +1834,17 @@ impl App {
     fn shortcuts(&self) -> Vec<u32> {
         // rTitle authors oXShortcut5 unconditionally; only the later doors
         // depend on Tunnel Man donations (oTitle Create and the room events).
-        SHORTCUTS
+        CAMPAIGN_TUNNELS
             .into_iter()
-            .filter_map(|(level, flag)| {
-                (level == 5 || shortcut_unlocked(&self.store.data.unlocks, Some(&self.game), flag))
-                    .then_some(level)
+            .filter_map(|tunnel| {
+                let level = tunnel.destination();
+                (level == 5
+                    || shortcut_unlocked(
+                        &self.store.data.unlocks,
+                        Some(&self.game),
+                        tunnel.shortcut_flag,
+                    ))
+                .then_some(level)
             })
             .collect()
     }
@@ -2995,18 +3002,6 @@ fn hydrate_run(game: &mut Game, data: &crate::storage::SaveData) {
     let character = spelunky_core::characters::selected(game);
     spelunky_core::characters::apply(game, character);
 }
-fn tunnel_progress(game: &Game) -> std::collections::BTreeMap<String, u32> {
-    let mut progress = donation_ui::progress(game);
-    // Store source max+1 markers for every stage; tunnel3 maps to tunnel1 in
-    // Classic after tunnel2 has been completed.
-    for (stage, maximum) in [(1, 100_000), (2, 200_000), (3, 300_000)] {
-        let key = format!("tunnel{stage}_remaining");
-        if game.data.get(&key) == Some(&f64::from(maximum + 1)) {
-            progress.insert(key, maximum + 1);
-        }
-    }
-    progress
-}
 #[derive(Default)]
 struct TunnelSessionState {
     progress: std::collections::BTreeMap<String, u32>,
@@ -3014,7 +3009,7 @@ struct TunnelSessionState {
 }
 fn tunnel_session_state(game: &Game) -> TunnelSessionState {
     TunnelSessionState {
-        progress: tunnel_progress(game),
+        progress: donation_ui::profile_progress(game),
         shortcuts: game
             .flags
             .iter()
@@ -3080,7 +3075,8 @@ fn editor_palette_progress_for_game(
     unlocks: &std::collections::BTreeSet<String>,
     game: Option<&Game>,
 ) -> spelunky_core::editor::EditorPaletteProgress {
-    let [five, nine, thirteen] = SHORTCUTS.map(|(_, flag)| shortcut_unlocked(unlocks, game, flag));
+    let [five, nine, thirteen] =
+        CAMPAIGN_TUNNELS.map(|tunnel| shortcut_unlocked(unlocks, game, tunnel.shortcut_flag));
     spelunky_core::editor::EditorPaletteProgress::from_shortcuts(five, nine, thirteen)
 }
 
@@ -3223,14 +3219,9 @@ fn consume_highscores_reset(game: &mut Game, data: &mut crate::storage::SaveData
             && !flag.starts_with("trophy_")
             && !flag.starts_with("shortcut_")
     });
-    data.tunnel_remaining = std::collections::BTreeMap::from([
-        ("tunnel1_remaining".into(), 100_001),
-        ("tunnel2_remaining".into(), 200_001),
-    ]);
+    data.tunnel_remaining = reset_tunnel_profile();
     game.flags.retain(|flag| !flag.starts_with("shortcut_"));
-    game.data.insert("tunnel1_remaining".into(), 100_001.);
-    game.data.insert("tunnel2_remaining".into(), 200_001.);
-    game.data.remove("tunnel3_remaining");
+    reset_tunnel_balances(game);
     true
 }
 fn highscores_with_records(
@@ -3774,7 +3765,8 @@ fn commit_source_highscore_update(game: &mut Game, data: &mut crate::storage::Sa
     changed |= refresh_profile_score_unlocks(data);
 
     let old_tunnels = data.tunnel_remaining.clone();
-    data.tunnel_remaining.extend(tunnel_progress(game));
+    data.tunnel_remaining
+        .extend(donation_ui::profile_progress(game));
     changed |= data.tunnel_remaining != old_tunnels;
 
     let old_unlock_count = data.unlocks.len();

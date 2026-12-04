@@ -16,10 +16,13 @@ pub(crate) use exits::{player_actions, player_deposits, record_damsel_rescue};
 pub use game_over::{GameOverDestination, GameOverState, acknowledge_game_over};
 pub(crate) use revival::player_revival;
 pub(crate) use room::{game_alarm, game_step, initialize_level, level_music_step};
-pub use tunnels::{TunnelOffer, donate_to_tunnel, tunnel_offer};
+pub use tunnels::{
+    CAMPAIGN_TUNNELS, CampaignTunnel, TunnelOffer, donate_to_tunnel, payable_tunnel_balance,
+    reset_tunnel_balances, reset_tunnel_profile, tunnel_offer, tunnel_shortcut_flag,
+};
 pub(crate) use tunnels::{
     TunnelStage, apply_donation, campaign_shortcuts_allowed, consume_tunnel_first_encounter,
-    reset_tunnel_balances, tunnel_step,
+    tunnel_step,
 };
 
 fn active_family_entities(game: &Game, family: &str) -> Vec<u64> {

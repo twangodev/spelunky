@@ -13070,7 +13070,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 225,
+          "line": 306,
           "module": "crates/core/src/progression/tunnels.rs"
         }
       ],

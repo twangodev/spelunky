@@ -1,6 +1,9 @@
 //! Versioned settings and run history, shared by the native and web hosts.
 use serde::{Deserialize, Serialize};
-use spelunky_core::{RngAlgorithm, RulesPreset};
+use spelunky_core::{
+    RngAlgorithm, RulesPreset,
+    progression::{CAMPAIGN_TUNNELS, reset_tunnel_profile},
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(target_arch = "wasm32")]
@@ -122,15 +125,6 @@ fn ineligible_legacy_record() -> bool {
 
 fn existing_save_first_time() -> bool {
     false
-}
-
-fn source_reset_tunnel_balances() -> BTreeMap<String, u32> {
-    // `scrResetHighscores` stores max+1 for Tunnel 1 and 2. The transition
-    // room consumes these markers before creating the first Tunnel Man.
-    BTreeMap::from([
-        ("tunnel1_remaining".into(), 100_001),
-        ("tunnel2_remaining".into(), 200_001),
-    ])
 }
 
 fn legacy_record_algorithm() -> RngAlgorithm {
@@ -313,18 +307,15 @@ impl SaveData {
                 return Err("Frame cap must be between 1 and 1000, or unlimited".into());
             }
         }
-        for (key, cost) in [
-            // scrResetHighscores uses max+1 to defer the first tunnel visit.
-            ("tunnel1_remaining", 100_001),
-            ("tunnel2_remaining", 200_001),
-            ("tunnel3_remaining", 300_001),
-        ] {
+        for tunnel in CAMPAIGN_TUNNELS {
+            let key = tunnel.progress_key;
+            let limit = tunnel.profile_limit();
             if self
                 .tunnel_remaining
                 .get(key)
-                .is_some_and(|remaining| *remaining > cost)
+                .is_some_and(|remaining| *remaining > limit)
             {
-                return Err(format!("{key} cannot exceed its source limit of {cost}"));
+                return Err(format!("{key} cannot exceed its source limit of {limit}"));
             }
         }
         Ok(())
@@ -389,7 +380,7 @@ impl Store {
             }
             Ok(None) => (
                 SaveData {
-                    tunnel_remaining: source_reset_tunnel_balances(),
+                    tunnel_remaining: reset_tunnel_profile(),
                     ..SaveData::default()
                 },
                 true,
@@ -523,7 +514,7 @@ impl Store {
     /// Explicit user action permitting replacement of unreadable/future data.
     pub fn reset(&mut self) -> Result<(), String> {
         self.data = SaveData::default();
-        self.data.tunnel_remaining = source_reset_tunnel_balances();
+        self.data.tunnel_remaining = reset_tunnel_profile();
         self.overwrite_blocked = false;
         self.save()
     }
@@ -702,7 +693,7 @@ mod tests {
         assert!(fresh.data.first_time);
         assert_eq!(
             fresh.data.tunnel_remaining,
-            source_reset_tunnel_balances(),
+            reset_tunnel_profile(),
             "a fresh Classic profile suppresses each shortcut's first encounter"
         );
         let json = fresh.persistence_json().unwrap();

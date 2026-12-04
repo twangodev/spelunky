@@ -22,15 +22,11 @@ impl TransitionDonation {
         })
     }
     pub fn remaining(&self, game: &Game) -> u32 {
-        game.data
-            .get(&format!("tunnel{}_remaining", self.stage))
-            .copied()
-            .unwrap_or(f64::from(self.stage) * 100_000.)
-            .clamp(0., f64::from(self.stage) * 100_000.) as u32
+        progression::payable_tunnel_balance(game, self.stage)
     }
     pub fn complete(&self, game: &Game) -> bool {
         game.flags
-            .contains(&format!("shortcut_{}", self.destination))
+            .contains(&progression::tunnel_shortcut_flag(self.destination))
     }
     /// Called at the original 30 Hz cadence. Press changes selection by $100;
     /// hold repeats after 20 ticks and accelerates after 100 ticks.
@@ -93,17 +89,24 @@ pub fn hydrate(game: &mut Game, remaining: &BTreeMap<String, u32>) {
             .or_insert_with(|| f64::from(*amount));
     }
 }
-pub fn progress(game: &Game) -> BTreeMap<String, u32> {
-    let mut remaining = BTreeMap::new();
-    for (stage, destination) in [(1, 5), (2, 9), (3, 13)] {
-        let key = format!("tunnel{stage}_remaining");
-        if game.flags.contains(&format!("shortcut_{destination}")) {
-            remaining.insert(key, 0);
-        } else if let Some(value) = game.data.get(&key).filter(|value| value.is_finite()) {
-            remaining.insert(key, value.clamp(0., f64::from(stage) * 100_000.) as u32);
-        }
-    }
-    remaining
+pub fn profile_progress(game: &Game) -> BTreeMap<String, u32> {
+    progression::CAMPAIGN_TUNNELS
+        .into_iter()
+        .filter_map(|tunnel| {
+            let raw = game.data.get(tunnel.progress_key).copied();
+            let profile_limit = tunnel.profile_limit();
+            // Preserve the exact first-encounter marker before checking unlocks.
+            let balance = if raw == Some(f64::from(profile_limit)) {
+                profile_limit
+            } else if game.flags.contains(tunnel.shortcut_flag) {
+                0
+            } else {
+                raw.filter(|value| value.is_finite())?
+                    .clamp(0., f64::from(tunnel.maximum_cost())) as u32
+            };
+            Some((tunnel.progress_key.to_owned(), balance))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -155,7 +158,7 @@ mod tests {
         assert!(game.flags.contains("carry:oShotgun"));
         assert_eq!(game.tick, 0);
         let mut save = crate::storage::SaveData::default();
-        save.tunnel_remaining = progress(&game);
+        save.tunnel_remaining = profile_progress(&game);
         let decoded = crate::storage::SaveData::from_json(&save.to_json().unwrap()).unwrap();
         let mut reloaded = exited(4, 200);
         hydrate(&mut reloaded, &decoded.tunnel_remaining);

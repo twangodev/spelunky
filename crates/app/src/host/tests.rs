@@ -3924,7 +3924,8 @@ fn scores_reset_persists_source_sentinels_and_preserves_the_selected_character_a
             ("tunnel2_remaining".into(), 200_001),
         ])
     );
-    save.tunnel_remaining.extend(tunnel_progress(&game));
+    save.tunnel_remaining
+        .extend(donation_ui::profile_progress(&game));
     assert_eq!(save.tunnel_remaining["tunnel1_remaining"], 100_001);
     assert_eq!(save.tunnel_remaining["tunnel2_remaining"], 200_001);
     let mut reset_profile = crate::storage::Store::fresh_for_test();
@@ -3962,7 +3963,7 @@ fn completed_second_tunnel_marker_survives_profile_round_trip() {
     );
 
     let mut save = crate::storage::SaveData::default();
-    save.tunnel_remaining = tunnel_progress(&game);
+    save.tunnel_remaining = donation_ui::profile_progress(&game);
     assert_eq!(save.tunnel_remaining["tunnel3_remaining"], 300_001);
     let reopened = crate::storage::SaveData::from_json(&save.to_json().unwrap()).unwrap();
 
