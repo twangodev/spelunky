@@ -47,7 +47,7 @@ impl InputState {
             }
         }
         let final_sample = self.native_controller.sample(&gilrs);
-        self.gamepad_available = gilrs.gamepads().next().is_some();
+        self.gamepad_available = final_sample.is_some();
         self.primary_gamepad_connected = self.gamepad_available;
         self.accept_native_gamepad_samples(event_samples, final_sample);
         self.native_controller.gilrs = Some(gilrs);
@@ -72,18 +72,9 @@ impl InputState {
 impl NativeController {
     fn sample(&mut self, gilrs: &gilrs::Gilrs) -> Option<ControllerSample> {
         use gilrs::{Axis, Button};
-        // Gilrs IDs are stable device identities, not Classic joystick slots:
-        // unplugging a pad can leave a gap and later devices receive higher IDs.
-        // Classic chooses the first two currently connected devices instead.
-        let gamepads = first_two_connected_gamepads(gilrs.gamepads().map(|(_id, gamepad)| gamepad));
-        let slots = gamepads
-            .iter()
-            .enumerate()
-            .filter_map(|(slot, pad)| pad.is_some().then_some(slot));
-        let Some(slot) = controller::classic_gamepad_slot(slots) else {
-            return None;
-        };
-        let pad = gamepads[slot].expect("selected native gamepad slot is connected");
+        // The first connected device occupies Classic's primary slot even
+        // when hotplugging leaves gaps in Gilrs' stable device IDs.
+        let (_, pad) = gilrs.gamepads().next()?;
         let extra_codes = self.extra_button_codes(&pad);
         let x = pad.value(Axis::LeftStickX);
         let y = pad.value(Axis::LeftStickY);
@@ -168,13 +159,6 @@ impl NativeController {
         fill_native_extra_button_slots(slots, unknown_codes);
         *slots
     }
-}
-
-pub(super) fn first_two_connected_gamepads<T>(
-    connected: impl IntoIterator<Item = T>,
-) -> [Option<T>; 2] {
-    let mut connected = connected.into_iter();
-    [connected.next(), connected.next()]
 }
 
 pub(super) fn native_trigger_axis(button: gilrs::Button) -> Option<controller::TriggerAxis> {

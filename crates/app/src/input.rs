@@ -1303,42 +1303,13 @@ mod tests {
     use super::browser::BrowserButtonSample;
     #[cfg(not(target_arch = "wasm32"))]
     use super::native::{
-        fill_native_extra_button_slots, first_two_connected_gamepads, native_controller_button,
-        native_extra_slot, native_trigger_axis,
+        fill_native_extra_button_slots, native_controller_button, native_extra_slot,
+        native_trigger_axis,
     };
     use super::trigger::{
         analog_trigger_button_values, classic_trigger_axis_values,
         classic_trigger_axis_values_with_buttons, classic_trigger_routes,
     };
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn native_gamepad_slots_follow_connected_order_instead_of_sparse_ids() {
-        // Gilrs retains IDs across hotplug, so connected IDs can begin at 2 or
-        // have gaps. The first connected device is still Classic joystick 1.
-        let candidates = first_two_connected_gamepads([2, 5, 7]);
-        assert_eq!(candidates, [Some(2), Some(5)]);
-        assert_eq!(
-            crate::controller::classic_gamepad_slot(
-                candidates
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(slot, pad)| pad.map(|_| slot))
-            ),
-            Some(0)
-        );
-        let candidates = first_two_connected_gamepads([4]);
-        assert_eq!(candidates, [Some(4), None]);
-        assert_eq!(
-            crate::controller::classic_gamepad_slot(
-                candidates
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(slot, pad)| pad.map(|_| slot))
-            ),
-            Some(0)
-        );
-    }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]

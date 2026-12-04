@@ -264,6 +264,7 @@ pub fn default_bindings() -> BTreeMap<String, String> {
 
 /// Classic's `oGlobals` chooses joystick 1, using joystick 2 only when
 /// joystick 1 is absent. Higher-index devices are never selected.
+#[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) fn classic_gamepad_slot(
     connected_slots: impl IntoIterator<Item = usize>,
 ) -> Option<usize> {
@@ -287,6 +288,7 @@ pub(crate) fn classic_gamepad_slot(
 
 /// Classic warns when joystick 1 is absent even if gameplay can fall back to
 /// joystick 2.
+#[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) fn classic_primary_gamepad_connected(
     connected_slots: impl IntoIterator<Item = usize>,
 ) -> bool {
