@@ -1742,10 +1742,10 @@ fn controller_remap_host_keeps_ordinary_menu_navigation_unchanged() {
         UiButton::Pause,
     ];
     let mut menu = original.clone();
-    assert!(!settings_controller_frame(
+    assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[crate::controller::Button::South],
+        &[],
         &mut menu
     ));
     assert_eq!(menu, original);
@@ -1759,29 +1759,32 @@ fn controller_remap_uses_source_step_held_samples() {
     controller_remap_enter_wizard(&mut ui, &mut settings);
 
     let mut input = crate::input::InputState::default();
-    let mut menu = Vec::new();
     input.sample_controller_buttons_for_test(0);
-    assert_eq!(input.source_controller_capture_step(true), None);
+    assert_eq!(
+        capture_settings_controller(&mut input, &mut ui, &mut settings),
+        SettingsCommand::None
+    );
 
     // A full event-sampled stroke between source Steps leaves the current
     // controller neutral, so Classic's JoyConfig does not bind it.
     input.sample_controller_buttons_for_test(crate::controller::Button::South.mask());
     input.sample_controller_buttons_for_test(0);
-    assert_eq!(input.source_controller_capture_step(true), None);
+    assert_eq!(
+        capture_settings_controller(&mut input, &mut ui, &mut settings),
+        SettingsCommand::None
+    );
     assert_eq!(settings.controller_bindings["jump"], "East");
 
     input.sample_controller_buttons_for_test(crate::controller::Button::North.mask());
-    let binding = input
-        .source_controller_capture_step(true)
-        .expect("North remains held at this source Step");
-    assert!(settings_controller_frame(
-        &mut ui,
-        &mut settings,
-        &[binding],
-        &mut menu
-    ));
+    assert_eq!(
+        capture_settings_controller(&mut input, &mut ui, &mut settings),
+        SettingsCommand::Changed
+    );
     assert_eq!(settings.controller_bindings["jump"], "North");
-    assert_eq!(input.source_controller_capture_step(true), None);
+    assert_eq!(
+        capture_settings_controller(&mut input, &mut ui, &mut settings),
+        SettingsCommand::None
+    );
 }
 
 #[test]
@@ -1800,23 +1803,27 @@ fn donation_cancel_tap_between_source_steps_is_ignored_but_held_east_is_sampled(
 }
 
 #[test]
-fn controller_capture_advances_at_most_one_slot_per_host_frame() {
+fn controller_setup_and_browser_calibration_accept_one_control_per_sample() {
     let mut ui = SettingsUi::new();
     let mut settings = crate::storage::Settings::default();
     controller_remap_enter_wizard(&mut ui, &mut settings);
     let mut menu = vec![UiButton::Confirm, UiButton::Cancel];
 
-    assert!(settings_controller_frame(
+    assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[
-            crate::controller::Button::East,
-            crate::controller::Button::North
-        ],
+        &[],
         &mut menu
     ));
-
     assert!(menu.is_empty());
+    let mut input = InputState::default();
+    input.sample_controller_buttons_for_test(
+        crate::controller::Button::East.mask() | crate::controller::Button::North.mask(),
+    );
+    assert_eq!(
+        capture_settings_controller(&mut input, &mut ui, &mut settings),
+        SettingsCommand::Changed
+    );
     assert!(ui.awaiting_controller_binding());
     assert_eq!(settings.controller_bindings["jump"], "East");
     assert_eq!(settings.controller_bindings["attack"], "South");
@@ -1832,7 +1839,7 @@ fn controller_capture_advances_at_most_one_slot_per_host_frame() {
         },
         crate::controller::BrowserGamepadControl::Button { index: 3 },
     ];
-    assert!(settings_browser_direction_frame(
+    assert!(settings_controller_menu_frame(
         &mut ui,
         &mut settings,
         &controls,
@@ -1855,12 +1862,18 @@ fn controller_remap_host_does_not_convert_controller_menu_edges_to_keyboard_bind
     assert!(ui.awaiting_binding() && !ui.awaiting_controller_binding());
     let before = settings.bindings.clone();
     let mut menu = vec![UiButton::Confirm, UiButton::Up, UiButton::Cancel];
-    assert!(!settings_controller_frame(
+    assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[crate::controller::Button::West],
+        &[],
         &mut menu
     ));
+    let mut input = InputState::default();
+    input.sample_controller_buttons_for_test(crate::controller::Button::West.mask());
+    assert_eq!(
+        capture_settings_controller(&mut input, &mut ui, &mut settings),
+        SettingsCommand::None
+    );
     assert!(menu.is_empty());
     assert_eq!(settings.bindings, before);
     assert!(ui.awaiting_binding());
@@ -1878,24 +1891,37 @@ fn controller_remap_host_consumes_capturing_and_completing_menu_edges_and_persis
     let keyboard = settings.bindings.clone();
     controller_remap_enter_wizard(&mut ui, &mut settings);
     let mut menu = vec![UiButton::Cancel];
-    assert!(settings_controller_frame(
+    let mut input = InputState::default();
+    input.sample_controller_buttons_for_test(crate::controller::Button::East.mask());
+    assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[crate::controller::Button::East],
+        &[],
         &mut menu
     ));
+    assert_eq!(
+        capture_settings_controller(&mut input, &mut ui, &mut settings),
+        SettingsCommand::Changed
+    );
     assert!(menu.is_empty());
     assert_eq!(settings.controller_bindings["jump"], "East");
     for _ in 1..8 {
         ui.key(KeyCode::Escape, &mut settings);
     }
     let mut menu = vec![UiButton::Pause, UiButton::Confirm];
-    assert!(settings_controller_frame(
+    input.sample_controller_buttons_for_test(0);
+    capture_settings_controller(&mut input, &mut ui, &mut settings);
+    input.sample_controller_buttons_for_test(crate::controller::Button::Mode.mask());
+    assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[crate::controller::Button::Mode],
+        &[],
         &mut menu
     ));
+    assert_eq!(
+        capture_settings_controller(&mut input, &mut ui, &mut settings),
+        SettingsCommand::Changed
+    );
     assert!(!ui.awaiting_binding());
     assert!(menu.is_empty(), "completion leaked a menu activation");
     assert_eq!(settings.controller_bindings["start"], "Mode");
@@ -1918,13 +1944,21 @@ fn controller_remap_host_consumes_capturing_and_completing_menu_edges_and_persis
     }
     let mappings = settings.controller_bindings.clone();
     let mut pending_menu = vec![UiButton::Pause, UiButton::Confirm];
-    assert!(!settings_controller_frame(
+    assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[crate::controller::Button::Start],
+        &[],
         &mut pending_menu
     ));
     assert!(pending_menu.is_empty(), "final Escape skip leaked Start");
+    pending_menu.push(UiButton::Confirm);
+    assert!(!settings_controller_menu_frame(
+        &mut ui,
+        &mut settings,
+        &[],
+        &mut pending_menu
+    ));
+    assert_eq!(pending_menu, [UiButton::Confirm]);
     assert_eq!(settings.controller_bindings, mappings);
 }
 
@@ -1937,23 +1971,23 @@ fn controller_remap_host_does_not_capture_the_button_that_opened_the_wizard() {
     }
     let before = settings.controller_bindings.clone();
     let mut menu = vec![UiButton::Confirm];
-    assert!(!settings_controller_frame(
+    assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[crate::controller::Button::South],
+        &[],
         &mut menu
     ));
     assert_eq!(menu, vec![UiButton::Confirm]);
     // This is the same ordinary Confirm-to-Enter path used by the host.
     ui.key(KeyCode::Enter, &mut settings);
     assert!(ui.awaiting_controller_binding());
-    let mut menu = vec![];
-    assert!(!settings_controller_frame(
-        &mut ui,
-        &mut settings,
-        &[] as &[crate::controller::Button],
-        &mut menu
-    ));
+    let mut input = InputState::default();
+    input.sample_controller_buttons_for_test(crate::controller::Button::South.mask());
+    input.arm_source_controller_capture();
+    assert_eq!(
+        capture_settings_controller(&mut input, &mut ui, &mut settings),
+        SettingsCommand::None
+    );
     assert_eq!(settings.controller_bindings, before);
     assert!(ui.awaiting_controller_binding());
 }
@@ -1979,7 +2013,7 @@ fn browser_direction_capture_flows_through_settings_host_and_round_trips() {
         let mut menu = vec![UiButton::Up, UiButton::Confirm];
         // Keyboard navigation must not move the settings cursor while
         // the direction wizard is waiting for a raw gamepad control.
-        assert!(!settings_browser_direction_frame(
+        assert!(!settings_controller_menu_frame(
             &mut ui,
             &mut settings,
             &[],
@@ -1988,7 +2022,7 @@ fn browser_direction_capture_flows_through_settings_host_and_round_trips() {
         assert!(menu.is_empty(), "calibration leaked menu navigation");
 
         let mut menu = vec![UiButton::Up, UiButton::Confirm];
-        assert!(settings_browser_direction_frame(
+        assert!(settings_controller_menu_frame(
             &mut ui,
             &mut settings,
             &[control],

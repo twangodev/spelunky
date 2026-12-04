@@ -1786,13 +1786,7 @@ impl App {
                 .suppress_menu_edges(&self.input, &mut buttons);
         }
         if self.screen == Screen::Settings {
-            settings_controller_frame(
-                &mut self.settings_ui,
-                &mut self.store.data.settings,
-                &[] as &[crate::controller::Binding],
-                &mut buttons,
-            );
-            let directions_changed = settings_browser_direction_frame(
+            let directions_changed = settings_controller_menu_frame(
                 &mut self.settings_ui,
                 &mut self.store.data.settings,
                 &browser_direction_controls,
@@ -1890,15 +1884,12 @@ impl App {
                 .timing
                 .advance_with_presentation_cap(host_frame, self.store.data.settings.frame_cap);
             for _ in 0..frame.ticks {
-                if let Some(binding) = self
-                    .input
-                    .source_controller_capture_step(self.settings_ui.awaiting_controller_binding())
-                {
-                    let command = self
-                        .settings_ui
-                        .controller(binding, &mut self.store.data.settings);
-                    self.apply_settings_command(command);
-                }
+                let command = capture_settings_controller(
+                    &mut self.input,
+                    &mut self.settings_ui,
+                    &mut self.store.data.settings,
+                );
+                self.apply_settings_command(command);
                 if self.settings_ui.tick_music_preview() {
                     self.apply_settings_audio_action();
                 }
@@ -3360,58 +3351,37 @@ fn source_editor_controller_edge_allowed(button: UiButton, cursor: [f32; 2]) -> 
     button != UiButton::Confirm || source_editor_pointer_in_view(cursor)
 }
 
-fn settings_controller_frame<B: Copy + Into<crate::controller::Binding>>(
+fn capture_settings_controller(
+    input: &mut InputState,
     ui: &mut SettingsUi,
     settings: &mut crate::storage::Settings,
-    physical: &[B],
-    menu: &mut Vec<UiButton>,
-) -> bool {
-    let capture = ui.awaiting_controller_binding();
-    let awaiting = ui.awaiting_binding();
-    let mut changed = false;
-    if capture {
-        for &binding in physical {
-            if ui.controller(binding, settings) == SettingsCommand::Changed {
-                changed = true;
-                break;
-            }
-        }
-    }
-    // Controller navigation never masquerades as physical keyboard input.
-    // Suppress the completing capture too, even after the wizard closes.
-    if awaiting {
-        menu.clear();
-    }
-    if ui.take_controller_menu_edge_suppression() {
-        menu.clear();
-    }
-    changed
+) -> SettingsCommand {
+    input
+        .source_controller_capture_step(ui.awaiting_controller_binding())
+        .map_or(SettingsCommand::None, |binding| {
+            ui.controller(binding, settings)
+        })
 }
 
 fn donation_controller_cancel_requested(edge_pending: bool, input: &InputState) -> bool {
     edge_pending && input.controller_ui_held(UiButton::Cancel)
 }
 
-fn settings_browser_direction_frame(
+fn settings_controller_menu_frame(
     ui: &mut SettingsUi,
     settings: &mut crate::storage::Settings,
     controls: &[crate::controller::BrowserGamepadControl],
     menu: &mut Vec<UiButton>,
 ) -> bool {
-    let capture = ui.awaiting_direction_binding();
-    let mut changed = false;
-    if capture {
-        for &control in controls {
-            if ui.controller_direction(control, settings) == SettingsCommand::Changed {
-                changed = true;
-                break;
-            }
-        }
-    }
-    if capture || ui.awaiting_binding() {
+    let skipped_last_binding = ui.take_controller_menu_edge_suppression();
+    // Check before applying calibration so its completing stroke cannot navigate.
+    if ui.awaiting_binding() || skipped_last_binding {
         menu.clear();
     }
-    changed
+    ui.awaiting_direction_binding()
+        && controls.first().is_some_and(|&control| {
+            ui.controller_direction(control, settings) == SettingsCommand::Changed
+        })
 }
 
 fn apply_cinematic_start(input: &mut spelunky_core::InputFrame, pending: &mut bool) {
