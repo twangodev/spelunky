@@ -4172,7 +4172,8 @@ fn challenge_score_thresholds_project_saved_trophies_and_doors() {
 
     let mut old_save = crate::storage::SaveData::default();
     old_save.source_highscores.kills = 120;
-    assert!(refresh_profile_score_unlocks(&mut old_save));
+    let scores = ProfileScores::calculate(old_save.source_highscores, &old_save.records);
+    assert!(scores.capture_unlocks(&mut old_save.unlocks));
     assert!(old_save.unlocks.contains("unlock_stars"));
 }
 

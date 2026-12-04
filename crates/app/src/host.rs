@@ -12,7 +12,7 @@ use crate::{
     renderer::{DrawQuad, Renderer},
     scene::{self, rect, text},
     settings_ui::{SettingsAudioAction, SettingsCommand, SettingsUi},
-    storage::{Record, Store},
+    storage::{Record, SourceHighscores, Store},
     viewport::Viewport,
 };
 #[cfg(test)]
@@ -24,7 +24,10 @@ use spelunky_core::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 use winit::{
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     keyboard::KeyCode,
@@ -1030,7 +1033,9 @@ impl App {
     fn open_hub(&mut self, kind: spelunky_core::hub::HubKind) {
         self.snapshot_lifetime_stats();
         self.messages.clear_dialogue();
-        if refresh_profile_score_unlocks(&mut self.store.data) {
+        let scores =
+            ProfileScores::calculate(self.store.data.source_highscores, &self.store.data.records);
+        if scores.capture_unlocks(&mut self.store.data.unlocks) {
             if let Err(error) = self.store.save() {
                 self.toast(error);
             }
@@ -1049,16 +1054,19 @@ impl App {
         for (key, value) in &self.store.data.challenge_records {
             game.data.insert(format!("best_{key}"), f64::from(*value));
         }
-        let records = &self.store.data.records;
-        let highscores = highscores_with_records(self.store.data.source_highscores, records);
-        let wins = records.iter().filter(|record| record.won).count();
+        let plays = self.store.data.records.len();
+        let ProfileScores {
+            highscores,
+            fastest_win,
+            wins,
+        } = scores;
         for (key, value) in [
             ("best_money", f64::from(highscores.money)),
-            ("best_time", best_record_time(records).unwrap_or(0) as f64),
+            ("best_time", fastest_win.unwrap_or(0) as f64),
             ("best_kills", f64::from(highscores.kills)),
             ("best_saves", f64::from(highscores.saves)),
-            ("total_plays", records.len() as f64),
-            ("total_deaths", (records.len() - wins) as f64),
+            ("total_plays", plays as f64),
+            ("total_deaths", (plays - wins) as f64),
             ("total_wins", wins as f64),
         ] {
             game.data.insert(key.into(), value);
@@ -3224,55 +3232,78 @@ fn consume_highscores_reset(game: &mut Game, data: &mut crate::storage::SaveData
     reset_tunnel_balances(game);
     true
 }
-fn highscores_with_records(
-    mut highscores: crate::storage::SourceHighscores,
-    records: &[Record],
-) -> crate::storage::SourceHighscores {
-    for record in records {
-        highscores.include(record.score, record.kills, record.rescues);
+struct ProfileScores {
+    highscores: SourceHighscores,
+    fastest_win: Option<u64>,
+    wins: usize,
+}
+
+impl ProfileScores {
+    fn calculate(highscores: SourceHighscores, records: &[Record]) -> Self {
+        let mut scores = Self {
+            highscores,
+            fastest_win: None,
+            wins: 0,
+        };
+        for record in records {
+            scores
+                .highscores
+                .include(record.score, record.kills, record.rescues);
+            if record.won {
+                scores.wins += 1;
+                if record.fastest_eligible {
+                    let time = record.elapsed_seconds();
+                    scores.fastest_win =
+                        Some(scores.fastest_win.map_or(time, |best| best.min(time)));
+                }
+            }
+        }
+        scores
     }
-    highscores
+
+    fn capture_unlocks(&self, unlocks: &mut BTreeSet<String>) -> bool {
+        let previous_count = unlocks.len();
+        unlocks.extend(spelunky_core::hub::record_unlocks(
+            self.highscores.money,
+            self.fastest_win.map(|seconds| seconds as f64),
+            self.highscores.kills,
+            self.highscores.saves,
+        ));
+        unlocks.len() != previous_count
+    }
 }
-fn best_record_time(records: &[Record]) -> Option<u64> {
-    records
-        .iter()
-        .filter(|record| record.won && record.fastest_eligible)
-        .map(Record::elapsed_seconds)
-        .min()
+
+fn highscore_improvements(
+    current: SourceHighscores,
+    previous: SourceHighscores,
+) -> impl Iterator<Item = String> {
+    [
+        ("new_money", current.money, previous.money),
+        ("new_kills", current.kills, previous.kills),
+        ("new_saves", current.saves, previous.saves),
+    ]
+    .into_iter()
+    .filter(|&(_, current, best)| current > best)
+    .map(|(flag, _, _)| flag.to_owned())
 }
+
 fn commit_campaign_source_highscores(data: &mut crate::storage::SaveData, record: &Record) {
     data.source_highscores
         .include(record.score, record.kills, record.rescues);
 }
-fn refresh_profile_score_unlocks(data: &mut crate::storage::SaveData) -> bool {
-    let highscores = highscores_with_records(data.source_highscores, &data.records);
-    let best_time = best_record_time(&data.records).map(|seconds| seconds as f64);
-    let previous_count = data.unlocks.len();
-    data.unlocks.extend(spelunky_core::hub::record_unlocks(
-        highscores.money,
-        best_time,
-        highscores.kills,
-        highscores.saves,
-    ));
-    data.unlocks.len() != previous_count
-}
 fn record_improvements(
     record: &Record,
     records: &[Record],
-    source_highscores: crate::storage::SourceHighscores,
-) -> std::collections::BTreeSet<String> {
-    let previous = highscores_with_records(source_highscores, records);
-    let mut flags = std::collections::BTreeSet::new();
-    for (name, current, best) in [
-        ("new_money", record.score, previous.money),
-        ("new_kills", record.kills, previous.kills),
-        ("new_saves", record.rescues, previous.saves),
-    ] {
-        if current > best {
-            flags.insert(name.into());
-        }
-    }
-    let best_time = best_record_time(records).unwrap_or(0);
+    source_highscores: SourceHighscores,
+) -> BTreeSet<String> {
+    let previous = ProfileScores::calculate(source_highscores, records);
+    let current = SourceHighscores {
+        money: record.score,
+        kills: record.kills,
+        saves: record.rescues,
+    };
+    let mut flags: BTreeSet<_> = highscore_improvements(current, previous.highscores).collect();
+    let best_time = previous.fastest_win.unwrap_or(0);
     if record.won
         && record.fastest_eligible
         && (best_time == 0 || record.elapsed_seconds() < best_time)
@@ -3734,7 +3765,7 @@ fn commit_source_highscore_update(game: &mut Game, data: &mut crate::storage::Sa
         return false;
     }
 
-    let previous = highscores_with_records(data.source_highscores, &data.records);
+    let mut scores = ProfileScores::calculate(data.source_highscores, &data.records);
     let lethal_stats = (game.state == RunState::Dead)
         .then_some(game.death_stats_snapshot)
         .flatten();
@@ -3748,21 +3779,20 @@ fn commit_source_highscore_update(game: &mut Game, data: &mut crate::storage::Sa
         },
         |snapshot| (snapshot.money, snapshot.kills, snapshot.saves),
     );
-    if money > previous.money {
-        game.flags.insert("new_money".into());
-    }
-    if kills > previous.kills {
-        game.flags.insert("new_kills".into());
-    }
-    if saves > previous.saves {
-        game.flags.insert("new_saves".into());
-    }
+    let current = SourceHighscores {
+        money,
+        kills,
+        saves,
+    };
+    game.flags
+        .extend(highscore_improvements(current, scores.highscores));
 
     let old_highscores = data.source_highscores;
     data.source_highscores.include(money, kills, saves);
+    scores.highscores.include(money, kills, saves);
     let mut changed = data.source_highscores != old_highscores;
     changed |= capture_challenge_records(game, &mut data.challenge_records);
-    changed |= refresh_profile_score_unlocks(data);
+    changed |= scores.capture_unlocks(&mut data.unlocks);
 
     let old_tunnels = data.tunnel_remaining.clone();
     data.tunnel_remaining
@@ -3779,9 +3809,9 @@ fn commit_source_highscore_update(game: &mut Game, data: &mut crate::storage::Sa
     changed |= data.unlocks.len() != old_unlock_count;
 
     for (key, value) in [
-        ("best_money", previous.money.max(money)),
-        ("best_kills", previous.kills.max(kills)),
-        ("best_saves", previous.saves.max(saves)),
+        ("best_money", scores.highscores.money),
+        ("best_kills", scores.highscores.kills),
+        ("best_saves", scores.highscores.saves),
     ] {
         game.data.insert(key.into(), f64::from(value));
     }
