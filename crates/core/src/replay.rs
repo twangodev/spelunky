@@ -1,6 +1,6 @@
 //! Shared native/Wasm deterministic diagnostic replays.
 use crate::{Game, InputFrame, Rng, RngAlgorithm, RulesPreset, RunState};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::value::MapDeserializer};
 use serde_json::Value;
 
 pub const MAX_REPLAY_TICKS: u32 = 100_000;
@@ -236,22 +236,30 @@ pub fn parse_recording_json(text: &str) -> Result<ReplayRecording, String> {
         return Err("Replay exceeds the 100000 tick limit".into());
     }
     let defaults = serde_json::to_value(InputFrame::default()).map_err(|e| e.to_string())?;
+    let defaults = defaults
+        .as_object()
+        .expect("InputFrame serializes as a JSON object");
     let mut parsed = Vec::with_capacity(frames.len());
     for (i, frame) in frames.iter().enumerate() {
-        let mut merged = defaults.clone();
         let fields = frame
             .as_object()
             .ok_or_else(|| format!("Frame {i} must be an object"))?;
         for (key, value) in fields {
-            if merged.get(key).is_none() {
+            if !defaults.contains_key(key) {
                 return Err(format!("Frame {i} has unknown input {key}"));
             }
             if !value.is_boolean() {
                 return Err(format!("Frame {i} input {key} must be boolean"));
             }
-            merged[key] = value.clone();
         }
-        parsed.push(serde_json::from_value(merged).map_err(|e| format!("Invalid frame {i}: {e}"))?);
+        let complete_fields = defaults
+            .iter()
+            .map(|(key, default)| (key.as_str(), fields.get(key).unwrap_or(default)));
+        let input = InputFrame::deserialize(MapDeserializer::<_, serde_json::Error>::new(
+            complete_fields,
+        ))
+        .map_err(|e| format!("Invalid frame {i}: {e}"))?;
+        parsed.push(input);
     }
     if let Some(view) = &adaptive_view {
         view.validate(parsed.len())?;
