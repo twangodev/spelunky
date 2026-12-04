@@ -49,7 +49,7 @@ pub(crate) use source_create::{
 pub(crate) use vegetation::{initialize_leaves, initialize_tree};
 
 #[cfg(test)]
-use particles::{bubble_water_point, displacement};
+use particles::displacement;
 #[cfg(test)]
 use source_create::{SOURCE_CREATE_SKIPS_DRAWN_SPRITE, source_uses_make_active};
 
