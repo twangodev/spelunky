@@ -15,13 +15,11 @@ Press **F2** from the title and enter a level name. An existing name opens that 
 | Import or export a `.lvl` | **Ctrl+I** / **Ctrl+E** |
 | Save edits | **Ctrl+S** |
 
-On Linux, Save writes to the `levels/` catalog and Export creates a file in the working directory. In the browser, Save updates that site's local catalog and Export downloads a file. Use Export to share a level. Press **F3** from the title to open the custom level list.
+On Linux, Save writes to `levels/` and Export writes to the working directory. In the browser, Save updates the site's local catalog and Export downloads a file. Press **F3** from the title to open the custom level list.
 
 ## Classic files
 
-A `.lvl` stores a 40 × 32 map, author, music, starting life, bombs, ropes, and the next level name. Door and sign records follow the metadata. Door records correspond to entrances (`@`) and exits (`X`) together in row order. Sign records follow the same order for `I` tiles.
-
-Classic files use Windows-1252. The importer also accepts files marked with a UTF-8 BOM and handles Classic's old writer quirks. The editor exports Windows-1252 for use in Classic. [Level codec](../crates/core/src/level/codec.rs)
+A Classic `.lvl` stores a 40 × 32 map in Windows-1252. Entrances (`@`) and exits (`X`) share one sequence of door records in row order. Signs (`I`) have their own sequence. Import also accepts a UTF-8 BOM, and export uses Classic's format. [Level codec](../crates/core/src/level/codec.rs)
 
 ```sh
 cargo run -p spelunky-tools --locked -- validate-level levels/example.lvl
