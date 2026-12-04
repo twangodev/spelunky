@@ -5549,7 +5549,7 @@ fn linked_custom_exit_retains_filename_through_the_authored_transition_room() {
     game.world = World::new(40, 20, Area::Mines, 2);
     game.world.name = "previous".into();
     game.flags.insert("custom".into());
-    set_custom_previous_level(&mut game, "PREVIOUS");
+    game.set_custom_previous_level("PREVIOUS");
     for x in 0..game.world.width {
         game.world.set_tile(x, 4, "oBrick");
     }

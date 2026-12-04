@@ -1116,9 +1116,6 @@ impl App {
         }
         self.show_new_run();
     }
-    fn is_custom(&self) -> bool {
-        self.game.flags.contains("custom")
-    }
     fn key(&mut self, key: KeyCode, text_value: Option<&str>, shortcut_control: Option<bool>) {
         if self.browser_ended {
             return;
@@ -1771,8 +1768,8 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         let mut native_resolution_failed = false;
         #[cfg(not(target_arch = "wasm32"))]
-        if self.is_custom()
-            && let Some(key) = custom_level_target(&self.game).map(str::to_owned)
+        if self.game.flags.contains("custom")
+            && let Some(key) = self.game.custom_level_target().map(str::to_owned)
         {
             if let Err(error) =
                 refresh_native_custom_target(Path::new("levels"), &key, &mut self.native_levels)
@@ -2766,7 +2763,7 @@ fn mark_source_custom_level_entry(game: &mut Game) {
     game.flags.remove("editor_test");
     game.flags.remove("custom");
     game.flags.remove("custom_level");
-    game.flags.retain(|flag| !flag.starts_with("custom_level:"));
+    game.clear_selected_custom_exit();
     // Classic's oTitle F3 handler resets the selector context before it enters
     // rLoadLevel. The host keeps rTitle's Game alive behind Screen::Custom,
     // so preserve that source global explicitly.
@@ -3331,7 +3328,7 @@ fn new_custom_game(
 fn load_custom(game: &mut Game, level: &spelunky_core::level::Level, name: &str, previous: &str) {
     let name = runtime_level_name(name);
     game.load_custom(level, &name, previous);
-    set_custom_previous_level(game, &name.to_ascii_uppercase());
+    game.set_custom_previous_level(&name.to_ascii_uppercase());
 }
 fn load_custom_catalog(
     game: &mut Game,
@@ -3345,7 +3342,7 @@ fn load_custom_catalog(
     // an embedded `.lvl` in names such as `room.lvl` (`room.lvl.lvl` on disk),
     // because linked rooms compare this value verbatim when selecting the
     // return entrance.
-    set_custom_previous_level(game, &name.to_ascii_uppercase());
+    game.set_custom_previous_level(&name.to_ascii_uppercase());
 }
 #[cfg(test)]
 fn continue_custom(
@@ -3355,12 +3352,7 @@ fn continue_custom(
     previous: &str,
 ) {
     game.continue_custom(level, &runtime_level_name(name), previous);
-    set_custom_previous_level(game, name);
-}
-fn set_custom_previous_level(game: &mut Game, name: &str) {
-    const PREFIX: &str = "custom_previous_level:";
-    game.flags.retain(|flag| !flag.starts_with(PREFIX));
-    game.flags.insert(format!("{PREFIX}{name}"));
+    game.set_custom_previous_level(name);
 }
 /// Resolve a continuation from the current native directory, while retaining
 /// imported levels when no native file has shadowed that key.
@@ -3402,11 +3394,6 @@ enum CustomExit {
     Continued,
     Invalid { target: String, reason: String },
 }
-fn custom_level_target(game: &Game) -> Option<&str> {
-    ["custom_level:", "default_next_custom:"]
-        .into_iter()
-        .find_map(|prefix| game.flags.iter().find_map(|flag| flag.strip_prefix(prefix)))
-}
 fn custom_exit<'a>(
     game: &mut Game,
     levels: impl Into<CustomLevelSources<'a>>,
@@ -3417,7 +3404,7 @@ fn custom_exit<'a>(
     if editor_play {
         return CustomExit::Editor;
     }
-    let target = custom_level_target(game).unwrap_or_default();
+    let target = game.custom_level_target().unwrap_or_default();
     let source = if target.is_empty() || !crate::editor_io::valid_level_target_path(target) {
         None
     } else {
@@ -3441,9 +3428,7 @@ fn custom_exit<'a>(
     };
     let target = target.to_owned();
     let previous = game
-        .flags
-        .iter()
-        .find_map(|flag| flag.strip_prefix("custom_previous_level:"))
+        .custom_previous_level()
         .map(str::to_owned)
         .or_else(|| {
             game.ending
@@ -3454,7 +3439,7 @@ fn custom_exit<'a>(
         .unwrap_or_else(|| game.world.name.clone());
     game.continue_custom(&level, &runtime_custom_level_name(&target), &previous);
     // Linked loads retain the authored spelling for return entrances.
-    set_custom_previous_level(game, &target);
+    game.set_custom_previous_level(&target);
     CustomExit::Continued
 }
 fn capture_challenge_records(

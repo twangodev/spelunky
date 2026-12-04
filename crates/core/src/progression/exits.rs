@@ -3,7 +3,7 @@
 use super::acknowledge_game_over;
 use crate::{
     collision_queries::player_door_contact,
-    game::set_transition_carry,
+    game::{set_custom_exit_target, set_transition_carry},
     items::collectibles::pay_pending_collection,
     model::{Area, Game, GameEvent, InputFrame, RunState, Vec2},
 };
@@ -198,8 +198,7 @@ fn complete_exit(game: &mut Game, door_id: u64) {
         game.flags.insert("cityOfGold".into());
     }
     if let Some(leads_to) = door.text.get("leadsTo").filter(|target| !target.is_empty()) {
-        game.flags.retain(|f| !f.starts_with("custom_level:"));
-        game.flags.insert(format!("custom_level:{leads_to}"));
+        set_custom_exit_target(&mut game.flags, Some(leads_to));
     }
     settle_exit_carry(game, center, ending);
     game.player.pos = center;

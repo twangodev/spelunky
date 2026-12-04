@@ -9,6 +9,9 @@ use crate::{
 };
 
 const TRANSITION_CARRY_PREFIX: &str = "carry:";
+const CUSTOM_EXIT_TARGET_PREFIX: &str = "custom_level:";
+const DEFAULT_CUSTOM_TARGET_PREFIX: &str = "default_next_custom:";
+const CUSTOM_PREVIOUS_LEVEL_PREFIX: &str = "custom_previous_level:";
 
 pub(super) fn is_transition_carry_flag(flag: &str) -> bool {
     flag.starts_with(TRANSITION_CARRY_PREFIX)
@@ -19,6 +22,17 @@ pub(crate) fn set_transition_carry(flags: &mut BTreeSet<String>, object: Option<
     if let Some(object) = object {
         flags.insert(format!("{TRANSITION_CARRY_PREFIX}{object}"));
     }
+}
+
+pub(crate) fn set_custom_exit_target(flags: &mut BTreeSet<String>, target: Option<&str>) {
+    flags.retain(|flag| !flag.starts_with(CUSTOM_EXIT_TARGET_PREFIX));
+    if let Some(target) = target {
+        flags.insert(format!("{CUSTOM_EXIT_TARGET_PREFIX}{target}"));
+    }
+}
+
+fn is_custom_level_target_flag(flag: &str) -> bool {
+    flag.starts_with(CUSTOM_EXIT_TARGET_PREFIX) || flag.starts_with(DEFAULT_CUSTOM_TARGET_PREFIX)
 }
 
 pub(super) const SOURCE_CUSTOM_ROOM_LAYOUT_FLAGS: [&str; 10] = [
@@ -79,6 +93,31 @@ impl Game {
         self.apply_kiss_reward(kiss_earned);
         self.restore_transition_carry(carry);
         self.finish_custom_room_init();
+    }
+
+    /// The selected exit takes precedence over the room default, including an empty marker.
+    pub fn custom_level_target(&self) -> Option<&str> {
+        [CUSTOM_EXIT_TARGET_PREFIX, DEFAULT_CUSTOM_TARGET_PREFIX]
+            .into_iter()
+            .find_map(|prefix| self.flags.iter().find_map(|flag| flag.strip_prefix(prefix)))
+    }
+
+    pub fn clear_selected_custom_exit(&mut self) {
+        set_custom_exit_target(&mut self.flags, None);
+    }
+
+    /// The authored name used to match the next room's return entrance.
+    pub fn custom_previous_level(&self) -> Option<&str> {
+        self.flags
+            .iter()
+            .find_map(|flag| flag.strip_prefix(CUSTOM_PREVIOUS_LEVEL_PREFIX))
+    }
+
+    pub fn set_custom_previous_level(&mut self, name: &str) {
+        self.flags
+            .retain(|flag| !flag.starts_with(CUSTOM_PREVIOUS_LEVEL_PREFIX));
+        self.flags
+            .insert(format!("{CUSTOM_PREVIOUS_LEVEL_PREFIX}{name}"));
     }
 
     fn finish_custom_room_init(&mut self) {
@@ -144,8 +183,7 @@ impl Game {
         // the score room and any challenge rooms entered from there.
         self.flags.insert("scores_disabled".into());
         self.flags.remove("tutorial");
-        self.flags
-            .retain(|f| !f.starts_with("custom_level:") && !f.starts_with("default_next_custom:"));
+        self.flags.retain(|flag| !is_custom_level_target_flag(flag));
         if let Some([health, bombs, ropes]) = starting_inventory {
             self.player.health = health;
             self.player.bombs = bombs;
@@ -172,8 +210,10 @@ impl Game {
             },
         );
         if !level.next_level.is_empty() {
-            self.flags
-                .insert(format!("default_next_custom:{}", level.next_level));
+            self.flags.insert(format!(
+                "{DEFAULT_CUSTOM_TARGET_PREFIX}{}",
+                level.next_level
+            ));
         }
         self.reset_room_runtime();
     }
@@ -186,8 +226,7 @@ impl Game {
         self.flags.retain(|flag| {
             !flag.starts_with("hub_")
                 && !flag.starts_with("hub_destination:")
-                && !flag.starts_with("custom_level:")
-                && !flag.starts_with("default_next_custom:")
+                && !is_custom_level_target_flag(flag)
                 && !matches!(flag.as_str(), "custom" | "custom_level" | "tutorial")
         });
         if completed_campaign {
