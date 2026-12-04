@@ -243,6 +243,8 @@ struct Graphics {
     atlas: Atlas,
 }
 
+const MISSING_CUSTOM_LEVEL: &str = "NO SUCH LEVEL EXISTS!";
+
 #[cfg(not(target_arch = "wasm32"))]
 enum NativeLevel {
     Indexed {
@@ -274,6 +276,25 @@ impl NativeLevel {
                 NativeLevelContents::Unreadable(previous) => previous.as_deref(),
             },
             Self::Removed => None,
+        }
+    }
+
+    fn read_contents(&mut self) -> Result<&str, &'static str> {
+        let Self::Indexed { path, contents } = self else {
+            return Err(MISSING_CUSTOM_LEVEL);
+        };
+        match crate::editor_io::read_native_level_contents(path) {
+            Ok(text) => *contents = NativeLevelContents::Cached(text),
+            Err(_) => {
+                // A direct read failure keeps the last text seen by Pause.
+                if let NativeLevelContents::Cached(text) = contents {
+                    *contents = NativeLevelContents::Unreadable(Some(std::mem::take(text)));
+                }
+            }
+        }
+        match contents {
+            NativeLevelContents::Cached(text) => Ok(text),
+            NativeLevelContents::Unreadable(_) => Err(MISSING_CUSTOM_LEVEL),
         }
     }
 
@@ -321,6 +342,21 @@ impl<'a> CustomLevelSources<'a> {
         let names = names.chain(self.native.into_iter().flat_map(BTreeMap::keys));
         names
     }
+}
+
+fn read_custom_level_contents<'a>(
+    name: &str,
+    saved: &'a BTreeMap<String, String>,
+    #[cfg(not(target_arch = "wasm32"))] native: &'a mut BTreeMap<String, NativeLevel>,
+) -> Result<&'a str, &'static str> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(level) = native.get_mut(name) {
+        return level.read_contents();
+    }
+    saved
+        .get(name)
+        .map(String::as_str)
+        .ok_or(MISSING_CUSTOM_LEVEL)
 }
 
 struct App {
@@ -841,28 +877,6 @@ impl App {
         }
     }
 
-    fn custom_level_contents(&mut self, name: &str) -> Result<String, String> {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(NativeLevel::Indexed { path, contents }) = self.native_levels.get_mut(name) {
-            return match crate::editor_io::read_native_level_contents(path) {
-                Ok(text) => {
-                    *contents = NativeLevelContents::Cached(text.clone());
-                    Ok(text)
-                }
-                Err(_) => {
-                    // A direct read failure keeps the last text seen by Pause.
-                    if let NativeLevelContents::Cached(text) = contents {
-                        *contents = NativeLevelContents::Unreadable(Some(std::mem::take(text)));
-                    }
-                    Err("NO SUCH LEVEL EXISTS!".into())
-                }
-            };
-        }
-        self.custom_level_sources()
-            .get(name)
-            .map(str::to_owned)
-            .ok_or_else(|| "NO SUCH LEVEL EXISTS!".into())
-    }
     fn dispatch_source_host_control(&mut self, control: SourceHostControl) {
         if control.stops_all_music() {
             self.audio.stop_all_music();
@@ -1504,18 +1518,15 @@ impl App {
                 #[cfg(not(target_arch = "wasm32"))]
                 let native_key = crate::editor_io::canonical_level_target_key(&name);
                 #[cfg(not(target_arch = "wasm32"))]
-                if self
-                    .native_levels
-                    .get(&native_key)
-                    .and_then(NativeLevel::path)
-                    .is_some()
+                if let Some(level) = self.native_levels.get_mut(&native_key)
+                    && level.path().is_some()
                 {
-                    match self.custom_level_contents(&native_key) {
+                    match level.read_contents() {
                         Ok(contents) => {
-                            open_editor_level_contents(&mut self.editor, &name, &contents)
+                            open_editor_level_contents(&mut self.editor, &name, contents)
                         }
                         Err(error) => {
-                            self.editor.message(error.clone());
+                            self.editor.message(error.into());
                             self.toast(error);
                         }
                     }
@@ -2907,31 +2918,32 @@ fn open_editor_level_name<'a>(
 ) {
     // Classic lowercases the entered level name, then appends `.lvl`. Keeping
     // an entered `.lvl` in the key is significant: it refers to `name.lvl.lvl`.
-    let name = name.to_ascii_lowercase();
-    let key = crate::editor_io::canonical_level_target_key(&name);
-    let filename = format!("{name}.lvl");
+    let key = crate::editor_io::canonical_level_target_key(name);
     if let Some(source) = catalog.into().get(&key) {
-        open_editor_level_contents(editor, &name, source);
+        open_editor_level_contents(editor, name, source);
         return;
     }
 
     // The Classic editor keeps its initial blank 40x32 grid when no matching
     // file opens, then enters EDIT under the requested filename.
+    let name = name.to_ascii_lowercase();
+    let filename = format!("{name}.lvl");
     let blank = spelunky_core::level::Level::default().to_text();
     match editor.load(&filename, &blank) {
         Ok(()) => editor.message(format!("NEW {}", editor.level_name())),
         Err(error) => {
             editor.message(error);
-            editor.begin_open_level_name(name.to_owned());
+            editor.begin_open_level_name(name);
         }
     }
 }
 
 fn open_editor_level_contents(editor: &mut EditorUi, name: &str, source: &str) {
-    let filename = format!("{}.lvl", name.to_ascii_lowercase());
+    let name = name.to_ascii_lowercase();
+    let filename = format!("{name}.lvl");
     if let Err(error) = editor.load(&filename, source) {
         editor.message(format!("INVALID LEVEL: {error}"));
-        editor.begin_open_level_name(name.to_ascii_lowercase());
+        editor.begin_open_level_name(name);
     }
 }
 
@@ -3631,15 +3643,21 @@ fn custom_level_source<'a>(
     target: &str,
 ) -> Option<&'a str> {
     let levels = levels.into();
+    if let Some(text) = levels.get(target) {
+        return Some(text);
+    }
     let key = runtime_custom_level_name(target);
-    levels.get(target).or_else(|| levels.get(&key)).or_else(|| {
-        levels
-            .names()
-            .filter(|name| runtime_custom_level_name(name).eq_ignore_ascii_case(&key))
-            .filter_map(|name| levels.get(name).map(|text| (name, text)))
-            .min_by_key(|(name, _)| *name)
-            .map(|(_, text)| text)
-    })
+    if key != target
+        && let Some(text) = levels.get(&key)
+    {
+        return Some(text);
+    }
+    levels
+        .names()
+        .filter(|name| runtime_custom_level_name(name) == key)
+        .filter_map(|name| levels.get(name).map(|text| (name, text)))
+        .min_by_key(|(name, _)| *name)
+        .map(|(_, text)| text)
 }
 /// Fold host-provided automatic entropy into the canonical seed domain.
 /// This is a portable host policy, not the original runner's QPC randomize.

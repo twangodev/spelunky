@@ -6139,7 +6139,14 @@ fn native_continuation_refreshes_created_changed_and_deleted_targets() {
     assert_eq!(game.custom_level_author.as_deref(), Some("changed"));
 
     std::fs::remove_file(path).unwrap();
-    assert!(app.custom_level_contents("sub/next").is_err());
+    assert!(
+        read_custom_level_contents(
+            "sub/next",
+            &app.store.data.custom_levels,
+            &mut app.native_levels,
+        )
+        .is_err()
+    );
     assert!(app.native_levels["sub/next"].blocks_selector_read());
     assert_eq!(
         app.custom_level_sources().get("sub/next"),

@@ -3,9 +3,10 @@ use std::{collections::BTreeSet, ops::Range};
 use winit::keyboard::KeyCode;
 
 use super::{
-    App, GOLD, Screen, WHITE, editor_preview_context, hydrate_run_with_session,
-    load_custom_catalog, mark_source_custom_level_entry, new_custom_game,
-    prepare_source_selector_return, truncate, tunnel_session_state, wall_seed,
+    App, GOLD, MISSING_CUSTOM_LEVEL, Screen, WHITE, editor_preview_context,
+    hydrate_run_with_session, load_custom_catalog, mark_source_custom_level_entry, new_custom_game,
+    prepare_source_selector_return, read_custom_level_contents, truncate, tunnel_session_state,
+    wall_seed,
 };
 use crate::{atlas::Atlas, renderer::DrawQuad, scene::text};
 
@@ -46,7 +47,7 @@ pub(super) fn visible_custom_level_names<'a>(
 }
 
 fn source_custom_level_path_key(name: &str) -> Option<String> {
-    (!name.is_empty()).then(|| crate::editor_io::canonical_level_path_key(&format!("{name}.lvl")))
+    (!name.is_empty()).then(|| crate::editor_io::canonical_level_target_key(name))
 }
 
 fn source_custom_level_text(input: &mut String, key: KeyCode, text: Option<&str>) {
@@ -296,6 +297,19 @@ impl App {
         }
     }
 
+    fn allow_selector_read(&mut self, _name: &str) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self
+            .native_levels
+            .get(_name)
+            .is_some_and(|level| level.blocks_selector_read())
+        {
+            self.toast(MISSING_CUSTOM_LEVEL);
+            return false;
+        }
+        true
+    }
+
     fn edit_selected_custom_level(&mut self) {
         let names = self.selectable_level_names();
         let Some(name) = self
@@ -305,16 +319,15 @@ impl App {
         else {
             return;
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        if self
-            .native_levels
-            .get(name)
-            .is_some_and(|level| level.blocks_selector_read())
-        {
-            self.toast("NO SUCH LEVEL EXISTS!");
+        if !self.allow_selector_read(name) {
             return;
         }
-        let contents = match self.custom_level_contents(name) {
+        let contents = match read_custom_level_contents(
+            name,
+            &self.store.data.custom_levels,
+            #[cfg(not(target_arch = "wasm32"))]
+            &mut self.native_levels,
+        ) {
             Ok(contents) => contents,
             Err(error) => {
                 self.toast(error);
@@ -324,7 +337,7 @@ impl App {
         self.editor.set_source_rng(self.game.rng.clone());
         self.editor
             .set_source_context(editor_preview_context(&self.game));
-        let result = self.editor.load_catalog_key(name, &contents);
+        let result = self.editor.load_catalog_key(name, contents);
         self.game.rng = self.editor.source_rng().clone();
         match result {
             Ok(()) => self.screen(Screen::Editor),
@@ -334,7 +347,7 @@ impl App {
 
     fn load_custom_filename(&mut self) {
         let Some(name) = source_custom_level_path_key(&self.level_selector.filename) else {
-            self.toast("NO SUCH LEVEL EXISTS!");
+            self.toast(MISSING_CUSTOM_LEVEL);
             return;
         };
         self.play_custom(&name);
@@ -352,26 +365,25 @@ impl App {
         // Save firstCustomLevel before loading, so both failures and completed
         // runs keep the same filename for retries.
         self.level_selector.filename = name.to_owned();
-        #[cfg(not(target_arch = "wasm32"))]
-        if self
-            .native_levels
-            .get(name)
-            .is_some_and(|level| level.blocks_selector_read())
-        {
-            self.toast("NO SUCH LEVEL EXISTS!");
+        if !self.allow_selector_read(name) {
             return;
         }
         self.flush_source_music();
         self.snapshot_lifetime_stats();
         self.messages.clear_dialogue();
-        let contents = match self.custom_level_contents(name) {
+        let contents = match read_custom_level_contents(
+            name,
+            &self.store.data.custom_levels,
+            #[cfg(not(target_arch = "wasm32"))]
+            &mut self.native_levels,
+        ) {
             Ok(contents) => contents,
             Err(error) => {
                 self.toast(error);
                 return;
             }
         };
-        match spelunky_core::level::Level::parse(&contents) {
+        match spelunky_core::level::Level::parse(contents) {
             Ok(level) => {
                 let tunnel_session = Some(tunnel_session_state(&self.game));
                 let mut game = new_custom_game(
