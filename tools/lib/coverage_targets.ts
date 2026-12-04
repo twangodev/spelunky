@@ -1,0 +1,71 @@
+export type ReviewedBehavior = {
+  module: string;
+  objects: string[];
+  target?: { literal: string } | { functions: string[]; requireObjectLiteral?: boolean };
+};
+
+export const reviewedBehaviors: ReviewedBehavior[] = [
+  { module: 'crates/core/src/game.rs', objects: ['oEntrance'] },
+  { module: 'crates/core/src/enemies/temple.rs', objects: ['oOlmec'], target: { functions: ['create'] } },
+  { module: 'crates/core/src/enemies/temple.rs', objects: ['oHawkmanWorship'], target: { functions: ['olmec_alarm'] } },
+  { module: 'crates/core/src/progression.rs', objects: ['oExit', 'oXMarket', 'oGoldDoor', 'oTunnelMan', 'oMoaiInside'] },
+  { module: 'crates/core/src/progression.rs', objects: ['oXGold'], target: { functions: ['complete'] } },
+  { module: 'crates/core/src/progression.rs', objects: ['oFinalBoss'], target: { functions: ['final_boss_step'] } },
+  { module: 'crates/core/src/items.rs', objects: ['oWhip'], target: { functions: ['step_instance_with_motion', 'step_instance'] } },
+  { module: 'crates/core/src/items.rs', objects: ['oWhipPre'] },
+  { module: 'crates/app/src/scene.rs', objects: ['oMsgSign', 'oHintHand'] },
+  { module: 'crates/app/src/scene/lighting.rs', objects: ['oLamp', 'oLampRed', 'oTikiTorch'] },
+  { module: 'crates/core/src/generation/terrain.rs', objects: ['oGold'], target: { literal: 'gold_chunks' } },
+  { module: 'crates/core/src/generation/terrain.rs', objects: ['oGoldBig'], target: { literal: 'gold_nuggets' } },
+  { module: 'crates/core/src/generation/terrain.rs', objects: ['oFrozenCaveman'], target: { literal: 'frozen_caveman' } },
+  { module: 'crates/core/src/generation.rs', objects: ['oBricks'], target: { functions: ['initialize_authored_setup_walls'] } },
+  { module: 'crates/core/src/traps/curses.rs', objects: ['oBall', 'oBall2'], target: { functions: ['step_instance_with_motion', 'step_instance'] } },
+  { module: 'crates/core/src/traps/curses.rs', objects: ['oChain', 'oChain2'], target: { functions: ['chain_step'] } },
+  { module: 'crates/core/src/traps.rs', objects: ['oGiantTikiHead'], target: { functions: ['alarm'] } },
+  { module: 'crates/core/src/hub.rs', objects: ['oBatTarget', 'oBasket', 'oTarget', 'oRim', 'oRimDeflect'] },
+  { module: 'crates/core/src/items/weapons.rs', objects: ['oShotgunBlastLeft', 'oShotgunBlastRight'] },
+  { module: 'crates/core/src/player.rs', objects: ['oPlayer1'] },
+  { module: 'crates/core/src/player.rs', objects: ['oParachute', 'oParaUsed'], target: { literal: 'Parachute' } },
+  { module: 'crates/core/src/player.rs', objects: ['oCape'], target: { literal: 'Cape' } },
+  { module: 'crates/core/src/player.rs', objects: ['oTreeBranchTile'], target: { literal: 'oPlatform' } },
+  {
+    module: 'crates/core/src/items/explosives.rs',
+    objects: ['oAlienShip', 'oAlienShipFloor'],
+    target: { functions: ['solid_destroy_family'], requireObjectLiteral: true },
+  },
+];
+
+type ReviewedCallback = {
+  module: string;
+  symbol: string;
+  objects: string[];
+  kind: 'manually_reviewed_state_adapter' | 'manually_reviewed_source_adapter' | 'generic_entity_sprite_renderer';
+};
+
+const stateAdapter = 'manually_reviewed_state_adapter';
+const sourceAdapter = 'manually_reviewed_source_adapter';
+
+export const reviewedCallbacks: ReviewedCallback[] = [
+  { module: 'crates/core/src/opening.rs', symbol: 'begin_intro', objects: ['oIntro'], kind: stateAdapter },
+  { module: 'crates/core/src/opening.rs', symbol: 'begin_title', objects: ['oTitle'], kind: stateAdapter },
+  { module: 'crates/core/src/opening.rs', symbol: 'actor_step', objects: ['oPDummy3', 'oPDummy4'], kind: stateAdapter },
+  {
+    module: 'crates/core/src/hub.rs',
+    symbol: 'activate_portal',
+    objects: ['oXStart', 'oXScores', 'oXTutorial', 'oXTitle', 'oXEnd', 'oXShortcut5', 'oXShortcut9', 'oXShortcut13', 'oXSun', 'oXMoon', 'oXStars', 'oXChange', 'oXChange2'],
+    kind: stateAdapter,
+  },
+  { module: 'crates/core/src/hub.rs', symbol: 'scores_step', objects: ['oHighscores', 'oButtonHighscore'], kind: stateAdapter },
+  { module: 'crates/core/src/hub.rs', symbol: 'world', objects: ['oLevel9Sign', 'oLevel13Sign', 'oMultiTrophy', 'oNew', 'oTrophy'], kind: stateAdapter },
+  { module: 'crates/core/src/dispatcher.rs', symbol: 'level_step', objects: ['oLevel'], kind: stateAdapter },
+  { module: 'crates/core/src/hub.rs', symbol: 'challenge_alarm', objects: ['oMoonRoom', 'oSunRoom', 'oStarsRoom'], kind: stateAdapter },
+  {
+    module: 'crates/app/src/scene.rs',
+    symbol: 'entity_sprite',
+    objects: ['oBlack', 'oCaveBG2', 'oCaveBGEntrance', 'oEnd2BG', 'oEndWall', 'oLevel9Sign', 'oLevel13Sign', 'oMultiTrophy', 'oNew', 'oPalmTree', 'oPalmTreeDark', 'oShrub', 'oShrubDark', 'oTrophy'],
+    kind: 'generic_entity_sprite_renderer',
+  },
+  { module: 'crates/app/src/scene.rs', symbol: 'background_in_view', objects: ['oBlackBG', 'oBlackFadeUp'], kind: sourceAdapter },
+  { module: 'crates/core/src/ending.rs', symbol: 'actor_alarm', objects: ['oBigChest'], kind: sourceAdapter },
+  { module: 'crates/core/src/generation/terrain.rs', symbol: 'edge_sprite', objects: ['oCaveUp'], kind: sourceAdapter },
+];

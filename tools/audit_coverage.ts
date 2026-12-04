@@ -163,60 +163,42 @@ for (const [p, source] of sources) {
  if (basename(p) === 'traps.rs') registrations.push(['is_hazard','hazard_dispatch_registration']);
  for (const [fn, kind] of registrations) for (const [name, line] of registeredObjects(text, fn)) add(name, { module: relative(root, p).split(sep).join('/'), line, kind });
 }
-const equivalents: Record<string, string[]> = {
- 'crates/core/src/game.rs': ['oEntrance'],
- 'crates/core/src/enemies/temple.rs': ['oOlmec','oHawkmanWorship'],
- 'crates/core/src/progression.rs': ['oExit','oXMarket','oXGold','oGoldDoor','oTunnelMan','oMoaiInside','oFinalBoss'],
- 'crates/core/src/items.rs': ['oWhip','oWhipPre'],
- 'crates/app/src/scene.rs': ['oMsgSign','oLamp','oLampRed','oTikiTorch','oHintHand'],
- 'crates/core/src/generation/terrain.rs': ['oGold','oGoldBig','oFrozenCaveman'],
- 'crates/core/src/generation.rs': ['oBricks'],
- 'crates/core/src/traps/curses.rs': ['oBall','oBall2','oChain','oChain2'],
- 'crates/core/src/traps.rs': ['oGiantTikiHead'],
- 'crates/core/src/hub.rs': ['oBatTarget','oBasket','oTarget','oRim','oRimDeflect'],
- 'crates/core/src/items/weapons.rs': ['oShotgunBlastLeft','oShotgunBlastRight'],
- 'crates/core/src/player.rs': ['oPlayer1','oParachute','oParaUsed','oCape','oTreeBranchTile'],
- 'crates/core/src/items/explosives.rs': ['oAlienShip','oAlienShipFloor'],
-};
-const tokens: Record<string, string> = {oGold:'gold_chunks',oGoldBig:'gold_nuggets',oFrozenCaveman:'frozen_caveman',oCape:'Cape',oParachute:'Parachute',oParaUsed:'Parachute',oTreeBranchTile:'oPlatform'};
-const reviewedFunctions: Record<string,Record<string,string[]>> = {
- 'crates/core/src/items.rs': {oWhip:['step_instance_with_motion','step_instance']},
- 'crates/core/src/enemies/temple.rs': {oOlmec:['create'],oHawkmanWorship:['olmec_alarm']},
- 'crates/core/src/traps.rs': {oGiantTikiHead:['alarm']},
- 'crates/core/src/traps/curses.rs': {oBall:['step_instance_with_motion','step_instance'],oBall2:['step_instance_with_motion','step_instance'],oChain:['chain_step'],oChain2:['chain_step']},
- 'crates/core/src/progression.rs': {oXGold:['complete'],oFinalBoss:['final_boss_step']},
- 'crates/core/src/generation.rs': {oBricks:['initialize_authored_setup_walls']},
- 'crates/core/src/items/explosives.rs': {oAlienShip:['solid_destroy_family'],oAlienShipFloor:['solid_destroy_family']},
-};
-const exactSharedObjectFunctions: Record<string,string[]> = {
- oAlienShip: ['solid_destroy_family'],
- oAlienShipFloor: ['solid_destroy_family'],
-};
-for (const [module,names] of Object.entries(equivalents)) {
- const text=productionText(readFileSync(join(root,module),'utf8'))[0];
- for (const name of names) {
-  const functions=reviewedFunctions[module]?.[name];
-  if (functions) {
-   const exact=exactSharedObjectFunctions[name];
-   const present=functions.filter(fn => {
-    const body=functionBody(text,fn);
-    return body!==null && (!exact || exact.includes(fn) && body[1].includes(`"${name}"`));
+const { reviewedBehaviors, reviewedCallbacks } = await import('./lib/coverage_targets.ts');
+const reviewedSource = new Map<string, string>();
+function sourceText(module: string): string {
+ let text = reviewedSource.get(module);
+ if (text === undefined) {
+  text = productionText(readFileSync(join(root, module), 'utf8'))[0];
+  reviewedSource.set(module, text);
+ }
+ return text;
+}
+
+for (const { module, objects, target } of reviewedBehaviors) {
+ const text = sourceText(module);
+ for (const name of objects) {
+  let line: number;
+  if (target && 'functions' in target) {
+   const symbol = target.functions.find(candidate => {
+    const body = functionBody(text, candidate);
+    return body !== null && (!target.requireObjectLiteral || body[1].includes('"' + name + '"'));
    });
-   assert(present.length,`No reviewed behavior function in ${module}: ${functions}`);
-   add(name,{module,line:functionLine(text,present[0]),kind:'manually_reviewed_shared_behavior'});
-   continue;
+   assert(symbol, 'No reviewed behavior function in ' + module + ': ' + target.functions.join(', '));
+   line = functionLine(text, symbol);
+  } else {
+   const offset = text.indexOf('"' + (target?.literal ?? name) + '"');
+   if (offset === -1) continue;
+   line = lineAt(text, offset);
   }
-  const match=new RegExp('"'+(tokens[name]??name)+'"').exec(text);if (match) add(name,{module,line:lineAt(text,match.index),kind:'manually_reviewed_shared_behavior'});
+  add(name, { module, line, kind: 'manually_reviewed_shared_behavior' });
  }
 }
-// Title portal descendants are mapped through activate_portal's ordered
-// subtype table rather than object match arms, then resolve in Ending Animation End.
-const stateAdapters: [string,string,string[]][] = [['crates/core/src/opening.rs','begin_intro',['oIntro']],['crates/core/src/opening.rs','begin_title',['oTitle']],['crates/core/src/opening.rs','actor_step',['oPDummy3','oPDummy4']],['crates/core/src/hub.rs','activate_portal',['oXStart','oXScores','oXTutorial','oXTitle','oXEnd','oXShortcut5','oXShortcut9','oXShortcut13','oXSun','oXMoon','oXStars','oXChange','oXChange2']],['crates/core/src/hub.rs','scores_step',['oHighscores','oButtonHighscore']],['crates/core/src/hub.rs','world',['oLevel9Sign','oLevel13Sign','oMultiTrophy','oNew','oTrophy']],['crates/core/src/dispatcher.rs','level_step',['oLevel']],['crates/core/src/hub.rs','challenge_alarm',['oMoonRoom','oSunRoom','oStarsRoom']]];
-for (const [module, fn, names] of stateAdapters) { const line = functionLine(sources.get(join(root, module))!, fn); for (const name of names) add(name, { module, line, kind:'manually_reviewed_state_adapter' }); }
-const genericSceneAdapters: [string,string[]][] = [['crates/app/src/scene.rs',['oBlack','oCaveBG2','oCaveBGEntrance','oEnd2BG','oEndWall','oLevel9Sign','oLevel13Sign','oMultiTrophy','oNew','oPalmTree','oPalmTreeDark','oShrub','oShrubDark','oTrophy']]];
-for (const [module, names] of genericSceneAdapters) { const line = functionLine(readFileSync(join(root, module), 'utf8'), 'entity_sprite'); for (const name of names) add(name, { module, line, kind:'generic_entity_sprite_renderer' }); }
-const specializedSceneAdapters: [string,string,string[]][] = [['crates/app/src/scene.rs','background_in_view',['oBlackBG','oBlackFadeUp']],['crates/core/src/ending.rs','actor_alarm',['oBigChest']],['crates/core/src/generation/terrain.rs','edge_sprite',['oCaveUp']]];
-for (const [module, fn, names] of specializedSceneAdapters) { const line = functionLine(readFileSync(join(root, module), 'utf8'), fn); for (const name of names) add(name, { module, line, kind:'manually_reviewed_source_adapter' }); }
+
+for (const { module, symbol, objects, kind } of reviewedCallbacks) {
+ const line = functionLine(sourceText(module), symbol);
+ for (const name of objects) add(name, { module, line, kind });
+}
+
 const objects = new Map<string, any>(index.objects.map((o: any) => [o.name, o]));
 function isa(name: string, parent: string): boolean { for (let i = 0; i < 453; i++) { if (name === parent) return true; if (!objects.has(name)) return false; name = objects.get(name).parent; } return false; }
 const abstract = new Set('oBackdrop oCharacter oDetritus oDrawnSprite oEnemy oForeground oFrill oItem oLadder oMenu oMoveableSolid oMovingSolid oPlatform oRubblePiece oSolid oTreasure oWater'.split(' '));

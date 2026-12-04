@@ -6598,6 +6598,11 @@
           "kind": "instance_event_family_registration",
           "line": 382,
           "module": "crates/core/src/world_events.rs"
+        },
+        {
+          "kind": "manually_reviewed_shared_behavior",
+          "line": 231,
+          "module": "crates/app/src/scene/lighting.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6666,6 +6671,11 @@
           "kind": "instance_event_family_registration",
           "line": 383,
           "module": "crates/core/src/world_events.rs"
+        },
+        {
+          "kind": "manually_reviewed_shared_behavior",
+          "line": 231,
+          "module": "crates/app/src/scene/lighting.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12712,6 +12722,11 @@
           "kind": "instance_event_family_registration",
           "line": 384,
           "module": "crates/core/src/world_events.rs"
+        },
+        {
+          "kind": "manually_reviewed_shared_behavior",
+          "line": 233,
+          "module": "crates/app/src/scene/lighting.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
