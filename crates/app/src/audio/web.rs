@@ -6,9 +6,7 @@ use super::{
         EffectSchedule, QueuedEffect, defer_effect, effect_preload_ready, effect_schedule,
         pending_effect_offset, require_effect_preload_if_available, resumed_unlock_state,
     },
-    mix::{
-        PlaybackMix, VolumeScope, advance_fade, fade_step, pan, playback_rate, web_panner_controls,
-    },
+    mix::{PlaybackMix, VolumeScope, advance_fade, fade_step, pan, web_panner_controls},
 };
 use spelunky_core::audio_policy::{
     keep_music_track, pending_music_start, should_cancel_waiting_music_track,
@@ -65,7 +63,6 @@ struct Effect {
     name: &'static str,
     voice: Voice,
     position: f32,
-    end: f64,
 }
 struct Track {
     name: &'static str,
@@ -74,7 +71,6 @@ struct Track {
     gain: f32,
     target: f32,
     wait_for_playback: bool,
-    end: f64,
 }
 pub struct Audio {
     context: Option<AudioContext>,
@@ -87,7 +83,7 @@ pub struct Audio {
     requested_music: Option<(&'static str, bool, bool)>,
     current_music: Option<&'static str>,
     failed_stream_music: HashSet<&'static str>,
-    mix: PlaybackMix,
+    pub(super) mix: PlaybackMix,
     unlocked: Rc<Cell<bool>>,
     paused: bool,
     shutdown: bool,
@@ -347,13 +343,14 @@ impl Audio {
             .as_ref()
             .map_or(0.0, AudioContext::current_time);
         self.queued.iter().any(|queued| queued.name == name)
-            || self.effects.iter().any(|effect| {
-                effect.name == name && !effect.voice.source.is_finished(effect.end, now)
-            })
+            || self
+                .effects
+                .iter()
+                .any(|effect| effect.name == name && !effect.voice.source.is_finished(now))
             || self
                 .tracks
                 .iter()
-                .any(|track| track.name == name && !track.voice.source.is_finished(track.end, now))
+                .any(|track| track.name == name && !track.voice.source.is_finished(now))
     }
     /// Clearing queued playback prevents a pending decode from resurrecting
     /// the effect. Decode completion only populates the reusable buffer cache.
@@ -369,17 +366,16 @@ impl Audio {
     pub fn set_sound_pan(&mut self, name: &str, position: f32) {
         if let Some((name, _)) = asset(name) {
             let position = self.mix.set_position(name, position);
+            let (panner_position, pan_gain) = web_panner_controls(position);
             for effect in &mut self.effects {
                 if effect.name == name {
                     effect.position = position;
-                    let (panner_position, _) = web_panner_controls(position);
                     effect.voice.set_pan(panner_position);
                     effect
                         .voice
-                        .set_gain(self.mix.web_effect_gain(effect.name, position));
+                        .set_gain(self.mix.resource_gain(name) * pan_gain);
                 }
             }
-            let (panner_position, _) = web_panner_controls(position);
             for track in &mut self.tracks {
                 if track.name == name {
                     track.position = position;
@@ -388,43 +384,17 @@ impl Audio {
             }
         }
     }
-    /// Persist positive source frequency through deferred streamed playback.
-    pub fn set_music_frequency(&mut self, name: &str, hz: u32) {
-        let Some((name, _)) = asset(name) else {
-            return;
-        };
-        if hz == 0 {
-            return;
-        }
-        let old_hz = self.mix.set_frequency(name, hz);
-        let now = self
-            .context
-            .as_ref()
-            .map_or(0.0, AudioContext::current_time);
-        for track in &mut self.tracks {
+    pub(super) fn apply_music_rate(&self, name: &str, rate: f32, include_literal_music: bool) {
+        for track in &self.tracks {
             if track.name == name {
-                track.voice.source.set_playback_rate(playback_rate(hz));
-                track.end = now + (track.end - now).max(0.0) * f64::from(old_hz) / f64::from(hz);
+                track.voice.source.set_stream_rate(rate);
             }
         }
-    }
-    pub fn set_source_music_frequency(&mut self, name: &str, hz: u32) {
-        let Some((name, _)) = asset(name) else {
-            return;
-        };
-        if hz == 0 {
-            return;
-        }
-        let old_hz = self.mix.frequency(name);
-        self.set_music_frequency(name, hz);
-        let now = self
-            .context
-            .as_ref()
-            .map_or(0.0, AudioContext::current_time);
-        for effect in &mut self.effects {
-            if effect.name == name && is_music_resource(name) {
-                effect.voice.source.set_playback_rate(playback_rate(hz));
-                effect.end = now + (effect.end - now).max(0.0) * f64::from(old_hz) / f64::from(hz);
+        if include_literal_music {
+            for effect in &self.effects {
+                if effect.name == name {
+                    effect.voice.source.set_stream_rate(rate);
+                }
             }
         }
     }
@@ -470,9 +440,7 @@ impl Audio {
             self.requested_music = Some((name, looping, true));
         }
     }
-    /// Source `stopAllMusic`, without waiting for a presentation-driven
-    /// fade. Clearing the request prevents a pending decode from restarting
-    /// music after this boundary.
+    /// Clearing the track request also stops retries after this boundary.
     pub fn stop_music(&mut self) {
         self.requested_music = None;
         self.current_music = None;
@@ -505,13 +473,12 @@ impl Audio {
             let _ = context.close();
         }
     }
-    pub fn set_volumes(&mut self, music: f32, effects: f32) {
-        self.mix.set_volumes(music, effects);
-        self.refresh_playback_volumes(VolumeScope::AllVoices);
-    }
-    fn refresh_playback_volumes(&self, scope: VolumeScope) {
-        for track in &self.tracks {
-            track.voice.set_gain(track.gain * self.mix.music_gain());
+    pub(super) fn refresh_playback_volumes(&self, scope: VolumeScope) {
+        if scope.includes_tracks() {
+            let gain = self.mix.music_gain();
+            for track in &self.tracks {
+                track.voice.set_gain(track.gain * gain);
+            }
         }
         for effect in &self.effects {
             if scope.includes_effect(effect.name) {
@@ -521,52 +488,21 @@ impl Audio {
             }
         }
     }
-    pub fn set_music_volume(&mut self, music: f32) {
-        self.mix.set_music_volume(music);
-        self.refresh_playback_volumes(VolumeScope::MusicVoices);
-    }
-    /// Classic's live effects slider changes the named sound resource only.
-    pub fn set_effect_volume(&mut self, name: &str, effects: f32) {
-        let Some((name, _)) = asset(name) else {
-            return;
-        };
-        if is_music_resource(name) {
-            return;
-        }
-        self.mix.set_effect_volume(name, effects);
-        for effect in &self.effects {
-            if effect.name == name {
-                effect
-                    .voice
-                    .set_gain(self.mix.web_effect_gain(name, effect.position));
-            }
-        }
-    }
-    /// Mute only music resources while preserving their playback clocks and
-    /// leaving ordinary sound effects audible. Used by the in-game menu.
-    pub fn set_music_muted(&mut self, muted: bool) {
-        if !self.mix.set_music_muted(muted) {
-            return;
-        }
-        self.refresh_playback_volumes(VolumeScope::AllVoices);
-    }
     pub fn pause(&mut self, paused: bool) {
         if self.paused == paused {
             return;
         }
         self.paused = paused;
-        for effect in &self.effects {
+        for source in self
+            .effects
+            .iter()
+            .map(|effect| &effect.voice.source)
+            .chain(self.tracks.iter().map(|track| &track.voice.source))
+        {
             if paused {
-                effect.voice.source.pause();
+                source.pause();
             } else {
-                effect.voice.source.resume();
-            }
-        }
-        for track in &self.tracks {
-            if paused {
-                track.voice.source.pause();
-            } else {
-                track.voice.source.resume();
+                source.resume();
             }
         }
         if let Some(context) = &self.context {
@@ -591,22 +527,14 @@ impl Audio {
         };
         self.stop_named_track(name);
         self.stop_effect_voice(name);
-        let now = context.current_time();
-        let rate = if is_music_resource(name) {
-            self.mix.playback_rate(name)
-        } else {
-            1.0
-        };
         let source = if is_music_resource(name) {
+            let rate = self.mix.playback_rate(name);
             self.create_streamed_source(name, false, rate)
         } else {
+            let now = context.current_time();
             let buffer = self.cache.borrow().buffers.get(name).cloned();
-            buffer.and_then(|buffer| {
-                let source = context.create_buffer_source().ok()?;
-                source.set_buffer(Some(&buffer));
-                source.playback_rate().set_value(rate);
-                Some(PlaybackSource::Buffer(source))
-            })
+            buffer
+                .and_then(|buffer| PlaybackSource::buffered(&context, &buffer, now, offset_seconds))
         };
         let Some(source) = source else {
             return;
@@ -619,23 +547,14 @@ impl Audio {
         let voice = Voice::new(source, gain, panner);
         voice.set_gain(self.mix.web_effect_gain(name, position));
         voice.set_pan(panner_position);
-        if voice.connect(&context).is_err() || voice.source.start_at(offset_seconds).is_err() {
+        if voice.connect(&context).is_err() || voice.source.start().is_err() {
             voice.disconnect();
             return;
         }
-        let end = match &voice.source {
-            PlaybackSource::Buffer(buffer) => {
-                now + buffer.buffer().map_or(0.0, |buffer| {
-                    (buffer.duration() - offset_seconds).max(0.0) / f64::from(rate)
-                })
-            }
-            PlaybackSource::Streamed(_) => f64::INFINITY,
-        };
         self.effects.push(Effect {
             name,
             voice,
             position,
-            end,
         });
     }
     fn stop_effect_voice(&mut self, name: &'static str) {
@@ -727,7 +646,6 @@ impl Audio {
             gain,
             target: if wait_for_playback { 0.0 } else { 1.0 },
             wait_for_playback,
-            end: f64::INFINITY,
         });
         self.current_music = Some(name);
     }
@@ -783,7 +701,7 @@ impl Audio {
             return;
         }
         self.effects.retain(|effect| {
-            if !effect.voice.source.is_finished(effect.end, now) {
+            if !effect.voice.source.is_finished(now) {
                 true
             } else {
                 effect.voice.stop();
@@ -818,7 +736,7 @@ impl Audio {
         self.tracks.retain(|track| {
             let keep = keep_music_track(
                 track.wait_for_playback,
-                track.voice.source.is_finished(track.end, now),
+                track.voice.source.is_finished(now),
                 track.target,
                 track.gain,
             );

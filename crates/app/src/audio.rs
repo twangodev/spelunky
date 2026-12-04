@@ -20,14 +20,69 @@ mod policy_tests;
 #[cfg(test)]
 mod tests;
 
+use assets::{MUSIC_RESOURCES, asset, is_music_resource};
+use mix::{VolumeScope, playback_rate};
+
 impl Audio {
     /// Source stopAllMusic addresses named resources, including literal
     /// playSound(musTitle) voices. `stop_music` remains lane-local for host
     /// transitions that do not represent a source stopAllMusic call.
     pub fn stop_all_music(&mut self) {
         self.stop_music();
-        for name in assets::MUSIC_RESOURCES {
+        for name in MUSIC_RESOURCES {
             self.stop_sound(name);
         }
+    }
+
+    pub fn set_volumes(&mut self, music: f32, effects: f32) {
+        self.mix.set_volumes(music, effects);
+        self.refresh_playback_volumes(VolumeScope::AllVoices);
+    }
+
+    pub fn set_music_volume(&mut self, music: f32) {
+        self.mix.set_music_volume(music);
+        self.refresh_playback_volumes(VolumeScope::MusicVoices);
+    }
+
+    /// Classic's live effects slider changes the named sound resource only.
+    pub fn set_effect_volume(&mut self, name: &str, effects: f32) {
+        let Some((name, _)) = asset(name) else {
+            return;
+        };
+        if !is_music_resource(name) {
+            self.mix.set_effect_volume(name, effects);
+            self.refresh_playback_volumes(VolumeScope::NamedEffect(name));
+        }
+    }
+
+    pub fn set_music_muted(&mut self, muted: bool) {
+        if self.mix.set_music_muted(muted) {
+            self.refresh_playback_volumes(VolumeScope::AllVoices);
+        }
+    }
+
+    #[cfg(test)]
+    fn set_music_frequency(&mut self, name: &str, hz: u32) {
+        self.set_resource_frequency(name, hz, false);
+    }
+
+    /// Source frequency changes also affect literal `playSound` music voices.
+    pub fn set_source_music_frequency(&mut self, name: &str, hz: u32) {
+        self.set_resource_frequency(name, hz, true);
+    }
+
+    fn set_resource_frequency(&mut self, name: &str, hz: u32, include_literal_music: bool) {
+        let Some((name, _)) = asset(name) else {
+            return;
+        };
+        if hz == 0 {
+            return;
+        }
+        self.mix.set_frequency(name, hz);
+        self.apply_music_rate(
+            name,
+            playback_rate(hz),
+            include_literal_music && is_music_resource(name),
+        );
     }
 }

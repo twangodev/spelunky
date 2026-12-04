@@ -10,11 +10,20 @@ const DEFAULT_MUSIC_HZ: u32 = 44_100;
 pub(super) enum VolumeScope {
     AllVoices,
     MusicVoices,
+    NamedEffect(&'static str),
 }
 
 impl VolumeScope {
+    pub(super) fn includes_tracks(self) -> bool {
+        !matches!(self, Self::NamedEffect(_))
+    }
+
     pub(super) fn includes_effect(self, name: &str) -> bool {
-        matches!(self, Self::AllVoices) || is_music_resource(name)
+        match self {
+            Self::AllVoices => true,
+            Self::MusicVoices => is_music_resource(name),
+            Self::NamedEffect(effect) => effect == name,
+        }
     }
 }
 
@@ -91,10 +100,8 @@ impl PlaybackMix {
         position
     }
 
-    pub(super) fn set_frequency(&mut self, name: &'static str, hz: u32) -> u32 {
-        self.music_frequencies
-            .insert(name, hz)
-            .unwrap_or(DEFAULT_MUSIC_HZ)
+    pub(super) fn set_frequency(&mut self, name: &'static str, hz: u32) {
+        self.music_frequencies.insert(name, hz);
     }
 
     pub(super) fn frequency(&self, name: &str) -> u32 {

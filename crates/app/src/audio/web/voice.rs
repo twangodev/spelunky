@@ -5,8 +5,8 @@ use std::{cell::Cell, rc::Rc};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{
-    AudioBufferSourceNode, AudioContext, AudioNode, AudioScheduledSourceNode, GainNode,
-    HtmlAudioElement, HtmlMediaElement, MediaElementAudioSourceNode, StereoPannerNode,
+    AudioBuffer, AudioBufferSourceNode, AudioContext, AudioNode, AudioScheduledSourceNode,
+    GainNode, HtmlAudioElement, HtmlMediaElement, MediaElementAudioSourceNode, StereoPannerNode,
 };
 
 /// The source, panner and gain node are connected and released as one voice.
@@ -60,7 +60,11 @@ impl Voice {
 }
 
 pub(super) enum PlaybackSource {
-    Buffer(AudioBufferSourceNode),
+    Buffer {
+        node: AudioBufferSourceNode,
+        offset_seconds: f64,
+        ends_at: f64,
+    },
     Streamed(StreamedPlayback),
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -143,6 +147,22 @@ impl StreamedPlayback {
     }
 }
 impl PlaybackSource {
+    pub(super) fn buffered(
+        context: &AudioContext,
+        buffer: &AudioBuffer,
+        now: f64,
+        offset_seconds: f64,
+    ) -> Option<Self> {
+        let node = context.create_buffer_source().ok()?;
+        node.set_buffer(Some(buffer));
+        node.playback_rate().set_value(1.0);
+        Some(Self::Buffer {
+            node,
+            offset_seconds,
+            ends_at: now + (buffer.duration() - offset_seconds).max(0.0),
+        })
+    }
+
     pub(super) fn streamed(
         context: &AudioContext,
         url: &str,
@@ -173,16 +193,16 @@ impl PlaybackSource {
 
     fn stop(&self) {
         match self {
-            Self::Buffer(source) => {
-                let _ = AudioScheduledSourceNode::stop(source.unchecked_ref());
+            Self::Buffer { node, .. } => {
+                let _ = AudioScheduledSourceNode::stop(node.unchecked_ref());
             }
             Self::Streamed(source) => source.stop(),
         }
     }
     fn disconnect(&self) {
         match self {
-            Self::Buffer(source) => {
-                let _ = source.disconnect();
+            Self::Buffer { node, .. } => {
+                let _ = node.disconnect();
             }
             Self::Streamed(source) => source.disconnect(),
         }
@@ -201,33 +221,39 @@ impl PlaybackSource {
         matches!(self, Self::Streamed(stream) if stream.state.get() == StreamState::Rejected)
     }
 
-    pub(super) fn is_finished(&self, end: f64, now: f64) -> bool {
+    pub(super) fn is_finished(&self, now: f64) -> bool {
         match self {
-            Self::Buffer(_) => end <= now,
+            Self::Buffer { ends_at, .. } => *ends_at <= now,
             Self::Streamed(source) => source.is_finished(),
         }
     }
-    pub(super) fn set_playback_rate(&self, rate: f32) {
-        match self {
-            Self::Buffer(source) => source.playback_rate().set_value(rate),
-            Self::Streamed(source) => source.set_playback_rate(rate),
+    pub(super) fn set_stream_rate(&self, rate: f32) {
+        if let Self::Streamed(source) = self {
+            source.set_playback_rate(rate);
         }
     }
     pub(super) fn is_playing(&self) -> bool {
         match self {
-            Self::Buffer(_) => true,
+            Self::Buffer { .. } => true,
             Self::Streamed(source) => source.state.get() == StreamState::Playing,
         }
     }
     fn audio_node(&self) -> &AudioNode {
         match self {
-            Self::Buffer(source) => source.unchecked_ref(),
+            Self::Buffer { node, .. } => node.unchecked_ref(),
             Self::Streamed(source) => source.source.unchecked_ref(),
         }
     }
     pub(super) fn start(&self) -> Result<(), wasm_bindgen::JsValue> {
         match self {
-            Self::Buffer(source) => source.start(),
+            Self::Buffer {
+                node,
+                offset_seconds,
+                ..
+            } if *offset_seconds > 0.0 => {
+                node.start_with_when_and_grain_offset(0.0, *offset_seconds)
+            }
+            Self::Buffer { node, .. } => node.start(),
             Self::Streamed(source) => {
                 source.play();
                 if source.state.get() == StreamState::Rejected {
@@ -236,15 +262,6 @@ impl PlaybackSource {
                     Ok(())
                 }
             }
-        }
-    }
-    pub(super) fn start_at(&self, offset_seconds: f64) -> Result<(), wasm_bindgen::JsValue> {
-        match self {
-            Self::Buffer(source) if offset_seconds > 0.0 => {
-                source.start_with_when_and_grain_offset(0.0, offset_seconds)
-            }
-            Self::Buffer(source) => source.start(),
-            Self::Streamed(_) => self.start(),
         }
     }
 }

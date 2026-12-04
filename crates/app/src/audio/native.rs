@@ -2,7 +2,7 @@
 
 use super::{
     assets::{asset, effect_assets, is_music_resource},
-    mix::{PlaybackMix, VolumeScope, advance_fade, fade_step, pan, playback_rate},
+    mix::{PlaybackMix, VolumeScope, advance_fade, fade_step, pan},
 };
 use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink, Source};
 use std::{collections::HashMap, io::Cursor, sync::Arc, time::Instant};
@@ -47,7 +47,7 @@ pub struct Audio {
     effects: Vec<Effect>,
     tracks: Vec<Track>,
     current: Option<&'static str>,
-    mix: PlaybackMix,
+    pub(super) mix: PlaybackMix,
     paused: bool,
     last_update: Instant,
 }
@@ -131,19 +131,20 @@ impl Audio {
             self.stop_effect_voices(name);
             self.stop_named_track(name);
         }
-        let source = if is_music_resource(name) {
+        let is_music = is_music_resource(name);
+        let source = if is_music {
             None
         } else {
             native_effect_sources().get(name).cloned()
         };
-        if !is_music_resource(name) && source.is_none() {
+        if !is_music && source.is_none() {
             return;
         }
         let position = self.mix.position(name, pan(position));
         let pan = PanGains::new(position);
         let sink = Sink::connect_new(mixer);
         sink.set_volume(self.mix.resource_gain(name));
-        if is_music_resource(name) {
+        if is_music {
             sink.set_speed(self.mix.playback_rate(name));
         }
         if let Some(source) = source {
@@ -200,34 +201,17 @@ impl Audio {
             }
         }
     }
-    /// Apply a positive source frequency only to matching music tracks,
-    /// including the next start. Zero is outside this bounded contract.
-    pub fn set_music_frequency(&mut self, name: &str, hz: u32) {
-        let Some((name, _)) = asset(name) else {
-            return;
-        };
-        if hz == 0 {
-            return;
-        }
-        self.mix.set_frequency(name, hz);
+    pub(super) fn apply_music_rate(&self, name: &str, rate: f32, include_literal_music: bool) {
         for track in &self.tracks {
             if track.name == name {
-                track.sink.set_speed(playback_rate(hz));
+                track.sink.set_speed(rate);
             }
         }
-    }
-    /// Source named-resource setting also owns literal music playSound voices.
-    pub fn set_source_music_frequency(&mut self, name: &str, hz: u32) {
-        let Some((name, _)) = asset(name) else {
-            return;
-        };
-        if hz == 0 {
-            return;
-        }
-        self.set_music_frequency(name, hz);
-        for effect in &self.effects {
-            if effect.name == name && is_music_resource(name) {
-                effect.sink.set_speed(playback_rate(hz));
+        if include_literal_music {
+            for effect in &self.effects {
+                if effect.name == name {
+                    effect.sink.set_speed(rate);
+                }
             }
         }
     }
@@ -362,21 +346,18 @@ impl Audio {
         });
         self.current = Some(name);
     }
-    /// Source `stopAllMusic`: stop every track immediately, including any
-    /// outgoing crossfade. Effects, pause state, and volume are unaffected.
     pub fn stop_music(&mut self) {
         self.current = None;
         for track in self.tracks.drain(..) {
             track.sink.stop();
         }
     }
-    pub fn set_volumes(&mut self, music: f32, effects: f32) {
-        self.mix.set_volumes(music, effects);
-        self.refresh_playback_volumes(VolumeScope::AllVoices);
-    }
-    fn refresh_playback_volumes(&self, scope: VolumeScope) {
-        for track in &self.tracks {
-            track.sink.set_volume(track.gain * self.mix.music_gain());
+    pub(super) fn refresh_playback_volumes(&self, scope: VolumeScope) {
+        if scope.includes_tracks() {
+            let gain = self.mix.music_gain();
+            for track in &self.tracks {
+                track.sink.set_volume(track.gain * gain);
+            }
         }
         for effect in &self.effects {
             if scope.includes_effect(effect.name) {
@@ -384,48 +365,19 @@ impl Audio {
             }
         }
     }
-    pub fn set_music_volume(&mut self, music: f32) {
-        self.mix.set_music_volume(music);
-        self.refresh_playback_volumes(VolumeScope::MusicVoices);
-    }
-    /// Classic's live effects slider changes the named sound resource only.
-    pub fn set_effect_volume(&mut self, name: &str, effects: f32) {
-        let Some((name, _)) = asset(name) else {
-            return;
-        };
-        if is_music_resource(name) {
-            return;
-        }
-        self.mix.set_effect_volume(name, effects);
-        for effect in &self.effects {
-            if effect.name == name {
-                effect.sink.set_volume(self.mix.resource_gain(name));
-            }
-        }
-    }
-    /// Mute only music resources while preserving their playback clocks and
-    /// leaving ordinary sound effects audible. Used by the in-game menu.
-    pub fn set_music_muted(&mut self, muted: bool) {
-        if !self.mix.set_music_muted(muted) {
-            return;
-        }
-        self.refresh_playback_volumes(VolumeScope::AllVoices);
-    }
     pub fn pause(&mut self, paused: bool) {
         self.paused = paused;
         self.last_update = Instant::now();
-        for track in &self.tracks {
+        for sink in self
+            .tracks
+            .iter()
+            .map(|track| &track.sink)
+            .chain(self.effects.iter().map(|effect| &effect.sink))
+        {
             if paused {
-                track.sink.pause();
+                sink.pause();
             } else {
-                track.sink.play();
-            }
-        }
-        for effect in &self.effects {
-            if paused {
-                effect.sink.pause();
-            } else {
-                effect.sink.play();
+                sink.play();
             }
         }
     }
