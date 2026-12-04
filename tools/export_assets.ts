@@ -29,6 +29,7 @@ type Audio = Record<string, { path: string; bytes: number; sha256: string }>;
 type FileHashes = Record<string, string>;
 type Manifest = { source_archives: FileHashes; source_files: FileHashes; generated_files: FileHashes };
 type ImageFolder = 'Sprites' | 'Backgrounds';
+type ReadBytes = (path: string) => Buffer;
 
 const LICENSE_SOURCE = 'source/COPYING.txt';
 const README_SOURCE = 'source/readme.txt';
@@ -71,18 +72,28 @@ function spriteFramePaths(path: string): string[] {
     .sort((left, right) => frameNumber(left) - frameNumber(right));
 }
 
-function* imageResources(source: string, folder: ImageFolder, recursive: boolean) {
+function* imageResources(source: string, folder: ImageFolder, recursive: boolean, read: ReadBytes = readFileSync) {
   for (const path of listFiles(join(source, folder), recursive)) {
     if (extname(path) !== '.xml' || basename(path).startsWith('_')) continue;
-    const bytes = readFileSync(path);
+    const bytes = read(path);
     yield { path, name: parse(path).name, root: parseXml(bytes), bytes };
   }
 }
 
-function checkFileHashes(base: string, hashes: FileHashes, label: string): void {
+function checkFileHashes(
+  base: string,
+  hashes: FileHashes,
+  label: string,
+  retainBytes?: (path: string) => boolean,
+): ReadBytes {
+  const verifiedBytes = new Map<string, Buffer>();
   for (const [path, expected] of Object.entries(hashes)) {
-    if (sha256File(join(base, path)) !== expected) throw new Error(`${label} hash mismatch: ${path}`);
+    const file = join(base, path);
+    const bytes = readFileSync(file);
+    if (sha256Bytes(bytes) !== expected) throw new Error(`${label} hash mismatch: ${path}`);
+    if (retainBytes?.(file)) verifiedBytes.set(file, bytes);
   }
+  return path => verifiedBytes.get(path) ?? readFileSync(path);
 }
 
 function verifyFrame(imagePath: string, image: RgbaImage, record: Frame, atlas: RgbaImage, mask?: Mask): void {
@@ -100,20 +111,21 @@ function verifyFrame(imagePath: string, image: RgbaImage, record: Frame, atlas: 
   }
 }
 
-function verifyAtlas(source: string, output: string) {
-  const metadata = readJson<Atlas>(join(output, ATLAS_METADATA));
-  const atlas = readPng(join(output, ATLAS_IMAGE));
+function verifyAtlas(source: string, output: string, readSource: ReadBytes, readOutput: ReadBytes) {
+  const metadata = readJson<Atlas>(join(output, ATLAS_METADATA), readOutput);
+  const atlasPath = join(output, ATLAS_IMAGE);
+  const atlas = readPng(atlasPath, readOutput(atlasPath));
   if (atlas.width !== metadata.width || atlas.height !== metadata.height) throw new Error('Atlas dimension mismatch');
   if (!atlas.pixels.subarray(0, 4).equals(WHITE_PIXEL)) throw new Error('Missing white texel');
   if (metadata.collision_file !== COLLISION_FILE || metadata.collision_bit_order !== COLLISION_BIT_ORDER) {
     throw new Error('Unsupported or missing precise collision mask format');
   }
-  const collision = readFileSync(join(output, COLLISION_FILE));
+  const collision = readOutput(join(output, COLLISION_FILE));
   let collisionOffset = 0;
   let checked = 0;
   for (const folder of ['Sprites', 'Backgrounds'] as const) {
     const assets = folder === 'Sprites' ? metadata.sprites : metadata.backgrounds;
-    for (const { path, name, root } of imageResources(source, folder, true)) {
+    for (const { path, name, root } of imageResources(source, folder, true, readSource)) {
       if (root.tag !== 'sprite' && root.tag !== 'background') continue;
       const asset = assets[name]!;
       if (asset.id !== integer(root.attrib.id)) throw new Error(`Resource ID mismatch: ${path}`);
@@ -125,7 +137,7 @@ function verifyAtlas(source: string, output: string) {
       }
       if (paths.length !== asset.frames.length) throw new Error(`Frame count mismatch: ${path}`);
       const images = paths.map((imagePath, index) => {
-        const image = readPng(imagePath);
+        const image = readPng(imagePath, readSource(imagePath));
         verifyFrame(imagePath, image, asset.frames[index]!, atlas, root.tag === 'sprite' ? asset.mask : undefined);
         return image;
       });
@@ -144,13 +156,17 @@ function verifyAtlas(source: string, output: string) {
 
 function verifyAssets(source: string, original: string, output: string): void {
   const manifest = readJson<Manifest>(join(output, MANIFEST));
-  checkFileHashes(output, manifest.generated_files, 'Generated file');
-  checkFileHashes(source, manifest.source_files, 'Source file');
+  const decodedOutputs = new Set([ATLAS_METADATA, ATLAS_IMAGE, COLLISION_FILE, AUDIO_METADATA].map(path => join(output, path)));
+  const readOutput = checkFileHashes(output, manifest.generated_files, 'Generated file', path => decodedOutputs.has(path));
+  const readSource = checkFileHashes(source, manifest.source_files, 'Source file', () => true);
   checkFileHashes(original, manifest.source_archives, 'Official archive');
-  const atlas = verifyAtlas(source, output);
-  const { sounds } = readJson<{ sounds: Audio }>(join(output, AUDIO_METADATA));
+  const atlas = verifyAtlas(source, output, readSource, readOutput);
+  const { sounds } = readJson<{ sounds: Audio }>(join(output, AUDIO_METADATA), readOutput);
   for (const record of Object.values(sounds)) {
-    if (sha256File(join(output, record.path)) !== sha256File(join(original, AUDIO_SOURCE, basename(record.path)))) {
+    const generatedDigest = Object.hasOwn(manifest.generated_files, record.path)
+      ? manifest.generated_files[record.path]!
+      : sha256File(join(output, record.path));
+    if (generatedDigest !== sha256File(join(original, AUDIO_SOURCE, basename(record.path)))) {
       throw new Error(`Audio mismatch: ${record.path}`);
     }
   }

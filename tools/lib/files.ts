@@ -32,6 +32,6 @@ export function sha256File(path: string): string {
   return sha256Bytes(readFileSync(path));
 }
 
-export function readJson<T>(path: string): T {
-  return JSON.parse(readFileSync(path, "utf8"));
+export function readJson<T>(path: string, read: (path: string) => Buffer = readFileSync): T {
+  return JSON.parse(read(path).toString("utf8"));
 }
