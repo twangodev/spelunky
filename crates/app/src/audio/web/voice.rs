@@ -49,7 +49,9 @@ impl Voice {
     }
 
     pub(super) fn stop(&self) {
-        self.source.stop();
+        if let PlaybackSource::Buffer { node, .. } = &self.source {
+            let _ = AudioScheduledSourceNode::stop(node.unchecked_ref());
+        }
         self.disconnect();
     }
 
@@ -69,7 +71,8 @@ pub(super) enum PlaybackSource {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StreamState {
-    Pending,
+    Unstarted,
+    Pending(u64),
     Playing,
     Paused,
     Rejected,
@@ -79,23 +82,26 @@ pub(super) struct StreamedPlayback {
     element: HtmlAudioElement,
     source: MediaElementAudioSourceNode,
     state: Rc<Cell<StreamState>>,
-    generation: Rc<Cell<u64>>,
+    play_attempt: Cell<u64>,
 }
 impl StreamedPlayback {
-    fn play(&self) {
-        self.state.set(StreamState::Pending);
-        let generation = self.generation.get().wrapping_add(1);
-        self.generation.set(generation);
+    fn play(&self) -> Result<(), JsValue> {
+        let attempt = self.play_attempt.get().wrapping_add(1);
+        self.play_attempt.set(attempt);
+        let pending = StreamState::Pending(attempt);
+        self.state.set(pending);
         let media: &HtmlMediaElement = self.element.unchecked_ref();
-        let Ok(promise) = media.play() else {
-            self.state.set(StreamState::Rejected);
-            return;
+        let promise = match media.play() {
+            Ok(promise) => promise,
+            Err(error) => {
+                self.state.set(StreamState::Rejected);
+                return Err(error);
+            }
         };
         let state = Rc::clone(&self.state);
-        let current_generation = Rc::clone(&self.generation);
         spawn_local(async move {
             let started = JsFuture::from(promise).await.is_ok();
-            if current_generation.get() == generation && state.get() == StreamState::Pending {
+            if state.get() == pending {
                 state.set(if started {
                     StreamState::Playing
                 } else {
@@ -103,6 +109,7 @@ impl StreamedPlayback {
                 });
             }
         });
+        Ok(())
     }
     fn pause(&self) {
         if matches!(
@@ -111,26 +118,20 @@ impl StreamedPlayback {
         ) {
             return;
         }
-        self.generation.set(self.generation.get().wrapping_add(1));
         self.state.set(StreamState::Paused);
         let media: &HtmlMediaElement = self.element.unchecked_ref();
         let _ = media.pause();
     }
     fn resume(&self) {
         if self.state.get() == StreamState::Paused {
-            self.play();
+            let _ = self.play();
         }
     }
-    fn stop(&self) {
-        self.generation.set(self.generation.get().wrapping_add(1));
+    fn disconnect(&self) {
         self.state.set(StreamState::Finished);
         let media: &HtmlMediaElement = self.element.unchecked_ref();
         let _ = media.pause();
-    }
-    fn disconnect(&self) {
-        self.stop();
         let _ = self.source.disconnect();
-        let media: &HtmlMediaElement = self.element.unchecked_ref();
         media.set_src("");
         media.load();
     }
@@ -186,19 +187,11 @@ impl PlaybackSource {
         Some(Self::Streamed(StreamedPlayback {
             element,
             source,
-            state: Rc::new(Cell::new(StreamState::Pending)),
-            generation: Rc::new(Cell::new(0)),
+            state: Rc::new(Cell::new(StreamState::Unstarted)),
+            play_attempt: Cell::new(0),
         }))
     }
 
-    fn stop(&self) {
-        match self {
-            Self::Buffer { node, .. } => {
-                let _ = AudioScheduledSourceNode::stop(node.unchecked_ref());
-            }
-            Self::Streamed(source) => source.stop(),
-        }
-    }
     fn disconnect(&self) {
         match self {
             Self::Buffer { node, .. } => {
@@ -254,14 +247,7 @@ impl PlaybackSource {
                 node.start_with_when_and_grain_offset(0.0, *offset_seconds)
             }
             Self::Buffer { node, .. } => node.start(),
-            Self::Streamed(source) => {
-                source.play();
-                if source.state.get() == StreamState::Rejected {
-                    Err(wasm_bindgen::JsValue::NULL)
-                } else {
-                    Ok(())
-                }
-            }
+            Self::Streamed(source) => source.play(),
         }
     }
 }

@@ -51,7 +51,6 @@ struct Effect {
 struct Track {
     name: &'static str,
     voice: Voice,
-    position: f32,
     gain: f32,
     target: f32,
     wait_for_playback: bool,
@@ -349,9 +348,8 @@ impl Audio {
                         .set_gain(self.mix.resource_gain(name) * pan_gain);
                 }
             }
-            for track in &mut self.tracks {
+            for track in &self.tracks {
                 if track.name == name {
-                    track.position = position;
                     track.voice.set_pan(panner_position);
                 }
             }
@@ -615,7 +613,6 @@ impl Audio {
         self.tracks.push(Track {
             name,
             voice,
-            position,
             gain,
             target: if wait_for_playback { 0.0 } else { 1.0 },
             wait_for_playback,
