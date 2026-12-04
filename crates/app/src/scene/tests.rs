@@ -6,7 +6,7 @@ use super::{
     },
     *,
 };
-use crate::atlas::quad_matches_sprite_transition;
+use crate::atlas::quad_matches_sprite_frame;
 use spelunky_core::RulesPreset;
 
 fn opaque_sprite_quad_overlaps_rect(quad: &DrawQuad, atlas: &Atlas, obstacle: [f32; 4]) -> bool {
@@ -40,9 +40,9 @@ fn opaque_sprite_quad_overlaps_rect(quad: &DrawQuad, atlas: &Atlas, obstacle: [f
 
 fn presentation_player_frame_matches(game: &Game, quad: &DrawQuad, atlas: &Atlas) -> bool {
     let player = &game.presentation().player;
-    quad_matches_sprite_transition(
+    quad_matches_sprite_frame(
         atlas,
-        quad,
+        quad.uv,
         &player.sprite,
         presentation_player_animation(player, &game.player.sprite),
         player.facing > 0,
@@ -56,9 +56,9 @@ fn presentation_entity_frame_matches(
     atlas: &Atlas,
     mirrored: bool,
 ) -> bool {
-    quad_matches_sprite_transition(
+    quad_matches_sprite_frame(
         atlas,
-        quad,
+        quad.uv,
         &entity.sprite,
         presentation_entity_animation(
             entity,
@@ -1039,13 +1039,6 @@ fn high_refresh_keeps_source_sprite_frames_discrete_and_interpolates_motion() {
 
     // 240 Hz samples each 30 Hz interval eight times. The image index is
     // source-discrete while world motion is interpolated for each sample.
-    let tick_boundary = game_scene(&game, 0.0, false, &atlas);
-    let tick_actor = tick_boundary
-        .iter()
-        .find(|quad| quad.uv == frame_zero)
-        .expect("source player subimage missing");
-    assert_eq!(tick_actor.next_uv, frame_zero);
-    assert_eq!(tick_actor.frame_mix, 0.0);
     for sample in 0..8 {
         let alpha = f64::from(sample) / 8.0;
         let quads = game_scene(&game, alpha, false, &atlas);
@@ -1053,8 +1046,6 @@ fn high_refresh_keeps_source_sprite_frames_discrete_and_interpolates_motion() {
             .iter()
             .find(|quad| quad.uv == frame_zero)
             .expect("interpolated player sprite missing");
-        assert_eq!(actor.next_uv, frame_zero);
-        assert_eq!(actor.frame_mix, 0.0);
         assert_eq!(
             presentation_player_animation(&game.player, "sRunLeft"),
             animation
@@ -1067,26 +1058,13 @@ fn high_refresh_keeps_source_sprite_frames_discrete_and_interpolates_motion() {
     assert_eq!(game.presentation().state_hash(), draw_hash);
 }
 
-fn quad_bytes(
-    quads: &[DrawQuad],
-) -> Vec<(
-    [u32; 4],
-    [u32; 4],
-    [u32; 4],
-    u32,
-    [u32; 4],
-    u32,
-    [u32; 2],
-    QuadBlend,
-)> {
+fn quad_bytes(quads: &[DrawQuad]) -> Vec<([u32; 4], [u32; 4], [u32; 4], u32, [u32; 2], QuadBlend)> {
     quads
         .iter()
         .map(|q| {
             (
                 q.rect.map(f32::to_bits),
                 q.uv.map(f32::to_bits),
-                q.next_uv.map(f32::to_bits),
-                q.frame_mix.to_bits(),
                 q.color.map(f32::to_bits),
                 q.rotation.to_bits(),
                 q.pivot.map(f32::to_bits),
@@ -1798,12 +1776,10 @@ fn actual_animation_end_destruction_keeps_the_last_source_draw_frame() {
             }));
             if tick == 15 {
                 let last_frame = atlas.sprite("sPoof", 5.0).unwrap();
-                let poof = quads
-                    .iter()
-                    .find(|quad| quad.uv == last_frame.uv)
-                    .expect("the Animation End Draw keeps the source's last poof frame");
-                assert_eq!(poof.next_uv, last_frame.uv);
-                assert_eq!(poof.frame_mix, 0.0);
+                assert!(
+                    quads.iter().any(|quad| quad.uv == last_frame.uv),
+                    "the Animation End Draw keeps the source's last poof frame"
+                );
             }
             assert_eq!(game.state_hash(), hash);
             assert_eq!(game.presentation().state_hash(), draw_hash);
@@ -1817,7 +1793,7 @@ fn actual_animation_end_destruction_keeps_the_last_source_draw_frame() {
     assert!(
         game_scene(&game, 1.0, false, &atlas)
             .iter()
-            .all(|quad| quad.uv != last_frame.uv && quad.next_uv != last_frame.uv)
+            .all(|quad| quad.uv != last_frame.uv)
     );
 }
 
@@ -3498,12 +3474,12 @@ fn authored_title_hint_uses_source_animation_and_strict_world_proximity_prompt()
         assert!((draw.animation - f64::from(step - 1) * 0.5).abs() < 0.00001);
         let source_frame = atlas.sprite("sHintPoint", draw.animation).unwrap();
         for alpha in [0.0, 0.5, 1.0] {
-            let quad = game_scene(&game, alpha, false, &atlas)
-                .into_iter()
-                .find(|quad| quad.rect == [64.0, 144.0, 16.0, 16.0] && quad.uv == source_frame.uv)
-                .expect("title hint must display floor(image_index) at every render alpha");
-            assert_eq!(quad.next_uv, source_frame.uv);
-            assert_eq!(quad.frame_mix, 0.0);
+            assert!(
+                game_scene(&game, alpha, false, &atlas).iter().any(|quad| {
+                    quad.rect == [64.0, 144.0, 16.0, 16.0] && quad.uv == source_frame.uv
+                }),
+                "title hint must display floor(image_index) at every render alpha"
+            );
         }
         assert_eq!(hand.sprite, "sHintPoint");
     }
@@ -3758,12 +3734,10 @@ fn paid_markers_follow_source_draw_ticks_at_60_and_240_hz() {
                     Viewport::canonical(),
                     &mut buffers,
                 );
-                let expected = ((target_tick - 1) % 10) as f64;
+                let image_index = ((target_tick - 1) % 10) as f64;
+                let expected_uv = atlas.sprite("sSmallCollect", image_index).unwrap().uv;
                 assert!(
-                    buffers.quads.iter().any(|q| {
-                        q.uv == atlas.sprite("sSmallCollect", expected).unwrap().uv
-                            && q.frame_mix == 0.0
-                    }),
+                    buffers.quads.iter().any(|q| q.uv == expected_uv),
                     "{object} at {refresh_hz} Hz render {render_frame}, tick {}, alpha {alpha}",
                     game.tick
                 );

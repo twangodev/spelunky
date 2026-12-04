@@ -1,6 +1,6 @@
 //! Literal oEnemy/Shopkeeper Draw geometry; source-configured and full-Step cases.
 use super::*;
-use crate::atlas::quad_matches_sprite_transition;
+use crate::atlas::quad_matches_sprite_frame;
 use crate::scene;
 use spelunky_core::{InputFrame, RulesPreset, World};
 
@@ -42,7 +42,7 @@ fn assert_source_body(game: &Game, id: u64, right: bool, atlas: &Atlas) {
             let quads = game_scene(game, alpha, snap, atlas);
             let body = quads
                 .iter()
-                .find(|q| quad_matches_sprite_transition(atlas, q, &actor.sprite, animation, right))
+                .find(|q| quad_matches_sprite_frame(atlas, q.uv, &actor.sprite, animation, right))
                 .expect("SOURCE_INHERITED_DRAW_FACING_UV");
             let alpha = if discontinuity { 1.0 } else { alpha };
             let position = scene::interpolated_move_to(actor.previous_pos, actor.pos, alpha);

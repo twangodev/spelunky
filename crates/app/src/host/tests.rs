@@ -1,5 +1,5 @@
 use super::level_selector::visible_custom_level_names;
-use crate::atlas::quad_matches_sprite_transition;
+use crate::atlas::quad_matches_sprite_frame;
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
@@ -4590,9 +4590,7 @@ fn drawn_player_anchor_in_view(
     let quads = scene::game_scene_in_view(game, alpha, pixel_snap, atlas, viewport);
     let quad = quads
         .iter()
-        .find(|quad| {
-            quad_matches_sprite_transition(atlas, quad, &player.sprite, animation, mirrored)
-        })
+        .find(|quad| quad_matches_sprite_frame(atlas, quad.uv, &player.sprite, animation, mirrored))
         .unwrap();
     [
         f64::from(

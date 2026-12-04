@@ -111,17 +111,14 @@ pub(super) fn sprite_in_view(
     color: [f32; 4],
     view: Viewport,
 ) {
-    let Some((frame, next_frame, frame_mix)) = atlas.sprite_transition(name, frame) else {
+    let Some(frame) = atlas.sprite(name, frame) else {
         return;
     };
     let [width, height] = frame.size;
     let mut uv = frame.uv;
-    let mut next_uv = next_frame.uv;
     let left = if mirrored {
         uv[0] += uv[2];
         uv[2] = -uv[2];
-        next_uv[0] += next_uv[2];
-        next_uv[2] = -next_uv[2];
         x + frame.origin[0] - width
     } else {
         x - frame.origin[0]
@@ -139,8 +136,6 @@ pub(super) fn sprite_in_view(
     quads.push(DrawQuad {
         rect: [left, y - frame.origin[1], width, height],
         uv,
-        next_uv,
-        frame_mix,
         color,
         ..DrawQuad::default()
     });

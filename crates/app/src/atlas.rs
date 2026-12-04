@@ -3,9 +3,6 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-#[cfg(test)]
-use crate::renderer::DrawQuad;
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AtlasFrame {
     pub uv: [f32; 4],
@@ -117,7 +114,7 @@ impl Atlas {
         &self.pixels
     }
 
-    /// Animation frame is authoritative simulation state, never presentation time.
+    /// GameMaker floors fractional image indices and wraps them by frame count.
     pub fn sprite(&self, name: &str, frame: f64) -> Option<AtlasFrame> {
         let frames = self.resources.get(name)?;
         let index = if frame.is_finite() {
@@ -126,18 +123,6 @@ impl Atlas {
             0
         };
         frames.get(index).copied()
-    }
-
-    /// Resolve a source image index to its displayed frame. GameMaker 8 floors
-    /// fractional image indices; presentation interpolation applies to motion,
-    /// not to the discrete source animation frame.
-    pub fn sprite_transition(
-        &self,
-        name: &str,
-        frame: f64,
-    ) -> Option<(AtlasFrame, AtlasFrame, f32)> {
-        let current = self.sprite(name, frame)?;
-        Some((current, current, 0.0))
     }
 
     /// A source tile_add rectangle within a background image.
@@ -182,32 +167,6 @@ pub(crate) fn quad_matches_sprite_frame(
     uv == expected
 }
 
-/// Match the precise two-frame presentation sample emitted by the scene
-/// builder. Tests use this instead of identifying animated sprites by only
-/// the first atlas UV, which remains unchanged while the blended pose moves
-/// through a 30 Hz source interval.
-#[cfg(test)]
-pub(crate) fn quad_matches_sprite_transition(
-    atlas: &Atlas,
-    quad: &DrawQuad,
-    sprite: &str,
-    animation: f64,
-    mirrored: bool,
-) -> bool {
-    let Some((current, next, mix)) = atlas.sprite_transition(sprite, animation) else {
-        return false;
-    };
-    let mut current_uv = current.uv;
-    let mut next_uv = next.uv;
-    if mirrored {
-        current_uv[0] += current_uv[2];
-        current_uv[2] = -current_uv[2];
-        next_uv[0] += next_uv[2];
-        next_uv[2] = -next_uv[2];
-    }
-    quad.uv == current_uv && quad.next_uv == next_uv && (quad.frame_mix - mix).abs() <= f32::EPSILON
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,22 +205,12 @@ mod tests {
     #[test]
     fn fractional_display_index_uses_floored_source_subimage() {
         let atlas = Atlas::load().unwrap();
-        let first = atlas.sprite("sRunLeft", 2.0).unwrap();
-        let (actual, actual_next, mix) = atlas.sprite_transition("sRunLeft", 2.25).unwrap();
-        assert_eq!(actual.uv, first.uv);
-        assert_eq!(actual_next.uv, first.uv);
-        assert_eq!(mix, 0.0);
-
-        let (wrapped, wrapped_next, mix) = atlas.sprite_transition("sRunLeft", 5.5).unwrap();
-        assert_eq!(wrapped.uv, atlas.sprite("sRunLeft", 5.0).unwrap().uv);
-        assert_eq!(wrapped_next.uv, wrapped.uv);
-        assert_eq!(mix, 0.0);
-        let (negative, _, mix) = atlas.sprite_transition("sRunLeft", -0.25).unwrap();
-        assert_eq!(negative.uv, atlas.sprite("sRunLeft", -1.0).unwrap().uv);
-        assert_eq!(mix, 0.0);
-        assert_eq!(
-            atlas.sprite_transition("sRunLeft", f64::NAN).unwrap().2,
-            0.0
-        );
+        let count = atlas.resources["sRunLeft"].len() as f64;
+        for (index, expected) in [(2.25, 2.0), (count + 0.5, 0.0), (-0.25, -1.0)] {
+            assert_eq!(
+                atlas.sprite("sRunLeft", index).unwrap(),
+                atlas.sprite("sRunLeft", expected).unwrap()
+            );
+        }
     }
 }

@@ -32,10 +32,6 @@ pub struct DrawQuad {
     /// Atlas u, v, width, height in normalized coordinates.
     /// `[0.0; 4]` samples the atlas's white first texel for solid colors.
     pub uv: [f32; 4],
-    /// Optional next animation frame used for presentation-time blending.
-    pub next_uv: [f32; 4],
-    /// Blend from `uv` to `next_uv`; zero keeps the source frame discrete.
-    pub frame_mix: f32,
     pub color: [f32; 4],
     /// Clockwise radians in the screen's downward-positive coordinate system.
     pub rotation: f32,
@@ -49,18 +45,14 @@ pub struct DrawQuad {
 struct Vertex {
     position: [f32; 2],
     uv: [f32; 2],
-    next_uv: [f32; 2],
-    frame_mix: f32,
     color: [f32; 4],
 }
 
 impl Vertex {
-    const ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
+    const ATTRIBUTES: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
         0 => Float32x2,
         1 => Float32x2,
-        2 => Float32x2,
-        3 => Float32,
-        4 => Float32x4
+        2 => Float32x4
     ];
 
     fn layout() -> wgpu::VertexBufferLayout<'static> {
@@ -512,7 +504,6 @@ fn append_quad(vertices: &mut Vec<Vertex>, quad: &DrawQuad) {
 fn append_quad_in_view(vertices: &mut Vec<Vertex>, quad: &DrawQuad, view: Viewport) {
     let [x, y, width, height] = quad.rect;
     let [u, v, uv_width, uv_height] = quad.uv;
-    let [next_u, next_v, next_uv_width, next_uv_height] = quad.next_uv;
     let [pivot_x, pivot_y] = quad.pivot;
     let (sin, cos) = quad.rotation.sin_cos();
     let vertex = |dx: f32, dy: f32| {
@@ -526,8 +517,6 @@ fn append_quad_in_view(vertices: &mut Vec<Vertex>, quad: &DrawQuad, view: Viewpo
                 1.0 - world_y * 2.0 / view.height,
             ],
             uv: [u + uv_width * dx, v + uv_height * dy],
-            next_uv: [next_u + next_uv_width * dx, next_v + next_uv_height * dy],
-            frame_mix: quad.frame_mix,
             color: quad.color,
         }
     };
@@ -886,13 +875,11 @@ pub(crate) mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn shader_blends_adjacent_animation_frames_at_the_requested_fraction() {
+    fn shader_samples_and_tints_selected_atlas_frame() {
         let quad = DrawQuad {
             rect: [0.0, 0.0, 320.0, 240.0],
-            uv: [0.0, 0.0, 0.5, 1.0],
-            next_uv: [0.5, 0.0, 0.5, 1.0],
-            frame_mix: 0.5,
-            color: [1.0; 4],
+            uv: [0.5, 0.0, 0.5, 1.0],
+            color: [1.0, 1.0, 0.5, 1.0],
             ..DrawQuad::default()
         };
         let pixels = gpu_pixels_with_atlas(
@@ -902,6 +889,6 @@ pub(crate) mod tests {
             &[255, 0, 0, 255, 0, 0, 255, 255],
             [2, 1],
         );
-        assert_eq!(pixels[0..4], [128, 0, 128, 255]);
+        assert_eq!(pixels[0..4], [0, 0, 128, 255]);
     }
 }

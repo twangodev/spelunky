@@ -3,9 +3,7 @@
 //! requiring a new API; its Game.step implementation remains unchanged.
 //! All24 registrations are independent; a failed Classic case cannot hide Assisted.
 use crate::{
-    atlas::{Atlas, quad_matches_sprite_transition},
-    scene::game_scene_in_view,
-    scene::presentation_entity_animation,
+    atlas::Atlas, scene::game_scene_in_view, scene::presentation_entity_animation,
     viewport::Viewport,
 };
 use spelunky_core::{Entity, Game, InputFrame, RngAlgorithm, RulesPreset, RunState, Vec2};
@@ -98,23 +96,16 @@ fn rendered(game: &Game, id: u64, view: Viewport, alpha: f64, atlas: &Atlas) -> 
     let rng = game.rng.clone().next_u64();
     let quads = game_scene_in_view(game, alpha, false, atlas, view);
     let found = quads.iter().any(|q| {
-        quad_matches_sprite_transition(
-            atlas,
-            q,
-            &entity.sprite,
-            animation,
-            q.uv[2].is_sign_negative(),
-        ) && {
-            let uv = [
-                q.uv[0].min(q.uv[0] + q.uv[2]),
-                q.uv[1],
-                q.uv[2].abs(),
-                q.uv[3],
-            ];
-            uv.iter()
-                .zip(rendered_frame.uv)
-                .all(|(a, b)| (*a - b).abs() < 1e-6)
-        } && (q.rect[0] - expected[0]).abs() < 1e-4
+        let uv = [
+            q.uv[0].min(q.uv[0] + q.uv[2]),
+            q.uv[1],
+            q.uv[2].abs(),
+            q.uv[3],
+        ];
+        uv.iter()
+            .zip(rendered_frame.uv)
+            .all(|(actual, expected)| (*actual - expected).abs() < 1e-6)
+            && (q.rect[0] - expected[0]).abs() < 1e-4
             && (q.rect[1] - expected[1]).abs() < 1e-4
             && q.rect[2..] == rendered_frame.size
     });
