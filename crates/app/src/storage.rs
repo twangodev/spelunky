@@ -206,6 +206,13 @@ struct DecodedSave {
 }
 
 impl SaveData {
+    fn fresh_profile() -> Self {
+        Self {
+            tunnel_remaining: reset_tunnel_profile(),
+            ..Self::default()
+        }
+    }
+
     /// Apply one Classic `stats.txt` import, replacing rather than adding the
     /// source lifetime counters. The report contains no Classic highscore
     /// sentinels, so importing it cannot establish whether first-run tutorial
@@ -322,10 +329,14 @@ impl SaveData {
     }
 }
 
+enum SaveIssue {
+    ReadFailed(String),
+    WriteFailed(String),
+}
+
 pub struct Store {
     pub data: SaveData,
-    pub warning: Option<String>,
-    overwrite_blocked: bool,
+    issue: Option<SaveIssue>,
     #[cfg(test)]
     memory_only: bool,
 }
@@ -378,13 +389,7 @@ impl Store {
                 decoded.data.first_time = false;
                 (decoded.data, decoded.can_import_classic_stats)
             }
-            Ok(None) => (
-                SaveData {
-                    tunnel_remaining: reset_tunnel_profile(),
-                    ..SaveData::default()
-                },
-                true,
-            ),
+            Ok(None) => (SaveData::fresh_profile(), true),
             Err(error) => {
                 return (
                     Self {
@@ -392,10 +397,9 @@ impl Store {
                             first_time: false,
                             ..SaveData::default()
                         },
-                        warning: Some(format!(
+                        issue: Some(SaveIssue::ReadFailed(format!(
                             "{error}. Existing save is preserved; reset explicitly to replace it."
-                        )),
-                        overwrite_blocked: true,
+                        ))),
                         #[cfg(test)]
                         memory_only: false,
                     },
@@ -405,8 +409,7 @@ impl Store {
         };
         let mut store = Self {
             data,
-            warning: None,
-            overwrite_blocked: false,
+            issue: None,
             #[cfg(test)]
             memory_only: false,
         };
@@ -430,35 +433,45 @@ impl Store {
         self.data.import_classic_stats_report(report)
     }
 
+    pub fn warning(&self) -> Option<&str> {
+        match &self.issue {
+            Some(SaveIssue::ReadFailed(error) | SaveIssue::WriteFailed(error)) => Some(error),
+            None => None,
+        }
+    }
+
     /// The native Classic report is derived from the loaded save. Do not
     /// overwrite it when that save could not be read: `data` then contains a
     /// fresh placeholder rather than the user's lifetime counters.
     pub fn may_write_classic_stats_report(&self) -> bool {
-        !self.overwrite_blocked
+        self.read_failure().is_none()
     }
 
     pub fn save(&mut self) -> Result<(), String> {
         self.ensure_overwrite_allowed()?;
         #[cfg(test)]
         if self.memory_only {
-            self.warning = None;
+            self.issue = None;
             return Ok(());
         }
         let result = self
             .persistence_json()
             .and_then(|json| backend::write(&json));
-        self.warning = result.as_ref().err().cloned();
+        self.issue = result.as_ref().err().cloned().map(SaveIssue::WriteFailed);
         result
     }
 
+    fn read_failure(&self) -> Option<&String> {
+        match &self.issue {
+            Some(SaveIssue::ReadFailed(error)) => Some(error),
+            _ => None,
+        }
+    }
+
     fn ensure_overwrite_allowed(&self) -> Result<(), String> {
-        if self.overwrite_blocked {
-            Err(self
-                .warning
-                .clone()
-                .unwrap_or_else(|| "Save overwrite blocked".into()))
-        } else {
-            Ok(())
+        match self.read_failure() {
+            Some(error) => Err(error.clone()),
+            None => Ok(()),
         }
     }
 
@@ -513,9 +526,8 @@ impl Store {
 
     /// Explicit user action permitting replacement of unreadable/future data.
     pub fn reset(&mut self) -> Result<(), String> {
-        self.data = SaveData::default();
-        self.data.tunnel_remaining = reset_tunnel_profile();
-        self.overwrite_blocked = false;
+        self.data = SaveData::fresh_profile();
+        self.issue = None;
         self.save()
     }
 }
@@ -731,8 +743,8 @@ mod tests {
         ] {
             let store = Store::from_read(result);
             assert!(!store.data.first_time);
-            assert!(store.overwrite_blocked);
-            assert!(store.warning.is_some());
+            assert!(store.read_failure().is_some());
+            assert!(store.warning().is_some());
         }
     }
 
@@ -744,7 +756,6 @@ mod tests {
             Err("Storage access denied".into()),
         ] {
             let store = Store::from_read(result);
-            assert!(store.overwrite_blocked);
             assert!(!store.may_write_classic_stats_report());
         }
 
@@ -1407,10 +1418,13 @@ mod tests {
             r#"{"settings":{"music_volume":2}}"#,
         ] {
             let mut store = Store::from_read(Ok(Some(json.into())));
-            assert!(store.warning.is_some(), "{json}");
-            assert!(store.overwrite_blocked);
+            let warning = store
+                .warning()
+                .unwrap_or_else(|| panic!("{json}"))
+                .to_owned();
+            assert!(store.read_failure().is_some());
             // The guard returns before any filesystem or browser write.
-            assert!(store.save().is_err());
+            assert_eq!(store.save(), Err(warning));
         }
     }
 
@@ -1434,8 +1448,25 @@ mod tests {
         store.data.unlocks.insert("earned-this-session".into());
         assert!(store.save().is_err());
         assert!(store.data.unlocks.contains("earned-this-session"));
-        assert!(store.warning.unwrap().contains("Storage access denied"));
+        assert!(store.warning().unwrap().contains("Storage access denied"));
     }
+
+    #[test]
+    fn write_failure_keeps_saving_available() {
+        let mut store = Store::from_read(Ok(None));
+        store.data.settings.music_volume = -1.0;
+
+        // Serialization fails before reaching the storage backend.
+        let error = store.save().unwrap_err();
+        assert_eq!(store.warning(), Some(error.as_str()));
+        assert!(store.may_write_classic_stats_report());
+
+        store.data.settings.music_volume = Settings::default().music_volume;
+        store.memory_only = true;
+        store.save().unwrap();
+        assert!(store.warning().is_none());
+    }
+
     #[test]
     fn lifetime_statistics_migrate_and_preserve_all_89_source_counters() {
         for json in ["{}", r#"{"version":0}"#, r#"{"version":1}"#] {
@@ -1550,7 +1581,6 @@ mod tests {
                 Ok(Some(legacy_stats.to_classic_report()))
             });
         assert!(!imported);
-        assert!(future.overwrite_blocked);
         assert!(!future.may_write_classic_stats_report());
         assert_eq!(
             future.data.lifetime_stats,

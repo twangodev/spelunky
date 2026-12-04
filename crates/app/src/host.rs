@@ -2558,7 +2558,7 @@ impl App {
                 text(quads, atlas, "ESC / ENTER BACK", 98., 220., 0.8, WHITE);
             }
         }
-        if self.store.warning.is_some() {
+        if self.store.warning().is_some() {
             rect(quads, [0., 0., 320., 10.], [0.4, 0.08, 0.03, 0.95]);
             text(
                 quads,
