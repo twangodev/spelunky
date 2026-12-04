@@ -229,10 +229,7 @@ fn source_create_variables(entity: &mut Entity) {
         }
         "oShopkeeper" | "oShopkeeper2" => {
             if let Some((width, height)) = catalog::sprite_dimensions(&entity.sprite) {
-                set_source_collision_bounds(
-                    entity,
-                    [2.0, 0.0, f64::from(width) - 2.0, f64::from(height)],
-                );
+                entity.set_movement_bounds([2.0, 0.0, f64::from(width) - 2.0, f64::from(height)]);
             }
             "Shopkeeper"
         }
@@ -289,27 +286,27 @@ fn initialize_source_item_create(entity: &mut Entity) {
         "oBall" | "oBall2" => initialize_source_ball_create(entity),
         "oGoldBar" | "oGoldNugget" | "oDiamond" | "oEmeraldBig" | "oSapphireBig" | "oRubyBig" => {
             initialize_source_treasure_motion(entity);
-            set_source_collision_bounds(entity, [-4.0, -4.0, 4.0, 4.0]);
+            entity.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
             entity.data.insert("yOff".into(), 4.0);
         }
         "oGoldBars" => {
             initialize_source_treasure_motion(entity);
-            set_source_collision_bounds(entity, [-7.0, -8.0, 7.0, 8.0]);
+            entity.set_movement_bounds([-7.0, -8.0, 7.0, 8.0]);
             entity.data.insert("yOff".into(), 8.0);
         }
         "oGoldChunk" | "oEmerald" | "oSapphire" | "oRuby" => {
             initialize_source_treasure_motion(entity);
-            set_source_collision_bounds(entity, [-2.0, -2.0, 2.0, 2.0]);
+            entity.set_movement_bounds([-2.0, -2.0, 2.0, 2.0]);
             entity.data.insert("yOff".into(), 2.0);
         }
         "oShotgun" => {
             initialize_source_motion_fields(entity);
-            set_source_collision_bounds(entity, [-4.0, -4.0, 4.0, 4.0]);
+            entity.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
         }
         "oKey" => {
             entity.data.insert("active".into(), 1.0);
             initialize_source_motion_fields(entity);
-            set_source_collision_bounds(entity, [-4.0, -4.0, 4.0, 4.0]);
+            entity.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
             entity.data.insert("cost".into(), 0.0);
         }
         "oChest" | "oCrate" => {
@@ -322,7 +319,7 @@ fn initialize_source_item_create(entity: &mut Entity) {
             entity.data.insert("yAcc".into(), 0.2);
         }
         "oDarkFall" => {
-            set_source_collision_bounds(entity, [0.0, 0.0, 16.0, 8.0]);
+            entity.set_movement_bounds([0.0, 0.0, 16.0, 8.0]);
             for (key, value) in [
                 ("invincible", 0.0),
                 ("grav", 1.0),
@@ -334,11 +331,8 @@ fn initialize_source_item_create(entity: &mut Entity) {
         }
         "oSkull" => {
             entity.data.insert("active".into(), 1.0);
+            entity.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
             for (key, value) in [
-                ("collision_left", -4.0),
-                ("collision_top", -4.0),
-                ("collision_right", 4.0),
-                ("collision_bottom", 4.0),
                 ("x_acc", 0.0),
                 ("y_acc", 0.0),
                 ("breakPieces", 1.0),
@@ -388,7 +382,7 @@ fn initialize_source_treasure_motion(entity: &mut Entity) {
 }
 
 fn initialize_source_olmec_create(entity: &mut Entity) {
-    set_source_collision_bounds(entity, [2.0, 0.0, 62.0, 64.0]);
+    entity.set_movement_bounds([2.0, 0.0, 62.0, 64.0]);
     entity.set_image_speed(0.4);
     entity.state = -1;
     for (key, value) in [
@@ -543,20 +537,6 @@ pub(super) fn source_uses_make_active(object: &str) -> bool {
     SOURCE_CREATE_MAKE_ACTIVE.contains(&object)
 }
 
-fn set_source_collision_bounds(entity: &mut Entity, bounds: [f64; 4]) {
-    for (name, value) in [
-        "collision_left",
-        "collision_top",
-        "collision_right",
-        "collision_bottom",
-    ]
-    .into_iter()
-    .zip(bounds)
-    {
-        entity.data.insert(name.into(), value);
-    }
-}
-
 /// `oBigTreasure.Create` initializes a source item before the ending adapter
 /// starts driving its motion. Keep these explicit fields synchronized with
 /// the cinematic entity state used by the Rust step adapter.
@@ -564,7 +544,7 @@ pub(crate) fn initialize_source_big_treasure_create(entity: &mut Entity) {
     entity.text.insert("type".into(), "Big Treasure".into());
     entity.vel = Vec2::new(0.0, 0.0);
     initialize_source_motion_fields(entity);
-    set_source_collision_bounds(entity, [0.0, 0.0, 32.0, 32.0]);
+    entity.set_movement_bounds([0.0, 0.0, 32.0, 32.0]);
     entity.data.insert("myGrav".into(), 0.6);
     entity.data.insert("trigger".into(), 1.0);
 }
@@ -573,7 +553,7 @@ pub(crate) fn initialize_source_ball_create(entity: &mut Entity) {
     entity.text.insert("type".into(), "Ball".into());
     entity.data.entry("blinkToggle".into()).or_insert(0.0);
     initialize_source_motion_fields(entity);
-    set_source_collision_bounds(entity, [-5.0, -5.0, 5.0, 5.0]);
+    entity.set_movement_bounds([-5.0, -5.0, 5.0, 5.0]);
     entity.data.insert("heavy".into(), 1.0);
     entity.data.insert("myGrav".into(), 1.0);
 }
@@ -606,17 +586,10 @@ fn initialize_source_crate_create(entity: &mut Entity, collision_top: f64) {
     entity.data.insert("yVel".into(), entity.vel.y);
     entity.data.insert("xAcc".into(), 0.0);
     entity.data.insert("yAcc".into(), 0.2);
-    for (key, value) in [
-        ("collision_left", -6.0),
-        ("collision_top", collision_top),
-        ("collision_right", 6.0),
-        ("collision_bottom", 8.0),
-        ("x_acc", 0.0),
-        ("y_acc", 0.2),
-        ("heavy", 1.0),
-    ] {
-        entity.data.insert(key.into(), value);
-    }
+    entity.set_movement_bounds([-6.0, collision_top, 6.0, 8.0]);
+    entity.data.insert("x_acc".into(), 0.0);
+    entity.data.insert("y_acc".into(), 0.2);
+    entity.data.insert("heavy".into(), 1.0);
 }
 
 /// Inherited `oDrawnSprite.Create` assignments run for these explicit source

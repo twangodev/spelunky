@@ -76,14 +76,7 @@ pub fn init(e: &mut Entity) {
     }
     if e.object == "oAlienEject" {
         e.data.insert("drift_unset".into(), 1.0);
-        for (key, value) in [
-            ("collision_left", -4.0),
-            ("collision_top", -4.0),
-            ("collision_right", 4.0),
-            ("collision_bottom", 4.0),
-        ] {
-            e.data.insert(key.into(), value);
-        }
+        e.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
     }
     let sprite = match e.object.as_str() {
         "oYeti" => "sYetiLeft",

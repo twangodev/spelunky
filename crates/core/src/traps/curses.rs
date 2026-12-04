@@ -105,18 +105,14 @@ fn init(ball: &mut Entity) {
     ball.data.insert("gravity".into(), 1.0);
     ball.data.insert("bounceFactor".into(), 0.5);
     ball.data.insert("frictionFactor".into(), 0.3);
-    for (key, value) in [
-        ("bboxLeft", -5.0),
-        ("bboxTop", -5.0),
-        ("bboxRight", 5.0),
-        ("bboxBottom", 5.0),
-        ("collision_left", -5.0),
-        ("collision_top", -5.0),
-        ("collision_right", 5.0),
-        ("collision_bottom", 5.0),
-    ] {
+    let bounds = [-5.0, -5.0, 5.0, 5.0];
+    for (key, value) in ["bboxLeft", "bboxTop", "bboxRight", "bboxBottom"]
+        .into_iter()
+        .zip(bounds)
+    {
         ball.data.insert(key.into(), value);
     }
+    ball.set_movement_bounds(bounds);
 }
 
 fn spawn_chain(game: &mut Game, pos: Vec2, presentation: bool) {

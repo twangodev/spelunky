@@ -47,14 +47,7 @@ pub fn init_entity(entity: &mut Entity) {
             // source variable name even though the generic sprite mask remains
             // independent from these movement dimensions.
             entity.text.insert("type".into(), "Rope".into());
-            for (key, value) in [
-                ("collision_left", -4.0),
-                ("collision_top", -4.0),
-                ("collision_right", 4.0),
-                ("collision_bottom", 4.0),
-            ] {
-                entity.data.insert(key.into(), value);
-            }
+            entity.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
             if entity.object == "oRope" {
                 entity.data.insert("burn_timer".into(), 0.0);
             }

@@ -51,15 +51,8 @@ pub(super) fn create(game: &mut Game, id: u64) -> bool {
         "oIceBlock" => {
             // Solid -> MoveableSolid -> IceBlock, including the script bounds.
             entity.vel = Vec2::default();
-            for (key, value) in [
-                ("push_gravity", 0.6),
-                ("collision_left", 0.0),
-                ("collision_top", 0.0),
-                ("collision_right", 16.0),
-                ("collision_bottom", 16.0),
-            ] {
-                entity.data.insert(key.into(), value);
-            }
+            entity.data.insert("push_gravity".into(), 0.6);
+            entity.set_movement_bounds([0.0, 0.0, 16.0, 16.0]);
             if city {
                 entity.set_sprite("sGoldBlock");
             }

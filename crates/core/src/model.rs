@@ -481,6 +481,14 @@ impl Entity {
             engine_active: true,
         }
     }
+    /// Set movement bounds as left, top, right, and bottom offsets from the origin.
+    pub(crate) fn set_movement_bounds(&mut self, [left, top, right, bottom]: [f64; 4]) {
+        self.data.insert("collision_left".into(), left);
+        self.data.insert("collision_top".into(), top);
+        self.data.insert("collision_right".into(), right);
+        self.data.insert("collision_bottom".into(), bottom);
+    }
+
     pub fn bounds(&self) -> Rect {
         if let (Some(l), Some(t), Some(r), Some(b)) = (
             self.data.get("collision_left"),

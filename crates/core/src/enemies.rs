@@ -194,17 +194,7 @@ pub fn init_entity(e: &mut Entity) {
         _ => None,
     };
     if let Some(values) = collision {
-        for (key, value) in [
-            "collision_left",
-            "collision_top",
-            "collision_right",
-            "collision_bottom",
-        ]
-        .into_iter()
-        .zip(values)
-        {
-            e.data.insert(key.into(), value);
-        }
+        e.set_movement_bounds(values);
     }
 }
 

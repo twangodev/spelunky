@@ -572,14 +572,7 @@ pub(super) fn initialize_debris(rng: &mut crate::Rng, e: &mut Entity) {
         e.data.insert("gravity".into(), 0.6);
         e.data.insert("invincible".into(), 1.0);
         e.data.insert("bounce".into(), 1.0);
-        for (key, value) in [
-            ("collision_left", -4.0),
-            ("collision_top", -4.0),
-            ("collision_right", 4.0),
-            ("collision_bottom", 4.0),
-        ] {
-            e.data.insert(key.into(), value);
-        }
+        e.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
         e.set_sprite(match rng.range(3) {
             0 => "sOlmecDebris2",
             1 => "sOlmecDebris3",

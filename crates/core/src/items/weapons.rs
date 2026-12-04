@@ -31,14 +31,12 @@ fn selected_sprite_bounds(e: &mut Entity) {
         .unwrap_or(&e.sprite);
     if let Some(sprite) = crate::catalog::sprite_def(name) {
         let [left, top, right, bottom] = sprite.bounds;
-        for (key, value) in [
-            ("collision_left", left - sprite.origin[0]),
-            ("collision_top", top - sprite.origin[1]),
-            ("collision_right", right + 1 - sprite.origin[0]),
-            ("collision_bottom", bottom + 1 - sprite.origin[1]),
-        ] {
-            e.data.insert(key.into(), f64::from(value));
-        }
+        e.set_movement_bounds([
+            f64::from(left - sprite.origin[0]),
+            f64::from(top - sprite.origin[1]),
+            f64::from(right + 1 - sprite.origin[0]),
+            f64::from(bottom + 1 - sprite.origin[1]),
+        ]);
     }
 }
 

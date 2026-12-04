@@ -215,11 +215,8 @@ pub(crate) fn initialize_detritus(game: &mut Game, e: &mut Entity) {
     // image_speed/random/alarms action.
     e.text.insert("type".into(), String::new());
     e.data.insert("blinkToggle".into(), 0.0);
+    e.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
     for (key, value) in [
-        ("collision_left", -4.0),
-        ("collision_top", -4.0),
-        ("collision_right", 4.0),
-        ("collision_bottom", 4.0),
         ("life", 60.0),
         ("gravity", 0.6),
         ("bounce", 1.0),
@@ -255,14 +252,7 @@ pub(crate) fn initialize_detritus(game: &mut Game, e: &mut Entity) {
             set_flame_alarms(e);
             if e.object == "oMagma" {
                 e.health = 200;
-                for (key, value) in [
-                    ("collision_left", -8.0),
-                    ("collision_top", -8.0),
-                    ("collision_right", 8.0),
-                    ("collision_bottom", 8.0),
-                ] {
-                    e.data.insert(key.into(), value);
-                }
+                e.set_movement_bounds([-8.0, -8.0, 8.0, 8.0]);
             }
         }
         _ => {}

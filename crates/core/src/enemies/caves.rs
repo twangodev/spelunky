@@ -62,12 +62,12 @@ pub fn init(e: &mut Entity) {
         "oSpider" => set_sprite(e, "sSpiderFlip"),
         "oSpiderHang" => {
             set_sprite(e, "sSpiderHang");
-            set_collision(e, [4.0, 0.0, 12.0, 12.0]);
+            e.set_movement_bounds([4.0, 0.0, 12.0, 12.0]);
         }
         "oGiantSpiderHang" => {
             set_sprite(e, "sGiantSpiderHang");
             e.health = 10;
-            set_collision(e, [0.0, 0.0, 32.0, 16.0]);
+            e.set_movement_bounds([0.0, 0.0, 32.0, 16.0]);
         }
         "oGiantSpider" => {
             e.data.insert("contact_damage".into(), 2.0);
@@ -380,20 +380,6 @@ fn cave_contact_damage(
         }
     }
     game.sound("sndHurt", game.player.pos);
-}
-
-fn set_collision(e: &mut Entity, values: [f64; 4]) {
-    for (key, value) in [
-        "collision_left",
-        "collision_top",
-        "collision_right",
-        "collision_bottom",
-    ]
-    .into_iter()
-    .zip(values)
-    {
-        e.data.insert(key.into(), value);
-    }
 }
 
 fn blood(game: &mut Game, e: &Entity, pos: Vec2, count: usize) {

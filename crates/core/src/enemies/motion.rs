@@ -188,14 +188,7 @@ pub(crate) fn settle_body(e: &mut Entity, contacts: BodyContacts, impact_y: f64)
     // moveTo changes position only; keep the caller's post-gravity yVel
     // even when its displacement was blocked against a ceiling.
     e.vel.y = impact_y;
-    for (key, value) in [
-        ("collision_left", 2.0),
-        ("collision_top", 6.0),
-        ("collision_right", 14.0),
-        ("collision_bottom", 16.0),
-    ] {
-        e.data.insert(key.into(), value);
-    }
+    e.set_movement_bounds([2.0, 6.0, 14.0, 16.0]);
     if left && !right {
         e.pos.x += 1.0;
     } else if right {

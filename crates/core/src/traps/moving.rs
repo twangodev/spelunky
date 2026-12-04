@@ -172,13 +172,10 @@ pub(super) fn init_entity(entity: &mut Entity) {
                 ("shopWall", 0.0),
                 ("cleanDeath", 0.0),
                 ("push_gravity", 0.6),
-                ("collision_left", 0.0),
-                ("collision_top", 0.0),
-                ("collision_right", 16.0),
-                ("collision_bottom", 16.0),
             ] {
                 entity.data.insert(key.into(), value);
             }
+            entity.set_movement_bounds([0.0, 0.0, 16.0, 16.0]);
             entity.text.insert("type".into(), "None".into());
             entity.text.insert("treasure".into(), String::new());
         }

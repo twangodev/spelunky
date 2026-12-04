@@ -667,10 +667,7 @@ fn vampire(game: &mut Game, e: &mut Entity) {
     if e.state >= 98 {
         // scrCheckCollisions.gml: shorter corpse body, wall reflection, floor bounce
         // and strong floor friction occur before the stationary DEAD transition.
-        e.data.insert("collision_left".into(), 2.0);
-        e.data.insert("collision_top".into(), 6.0);
-        e.data.insert("collision_right".into(), 14.0);
-        e.data.insert("collision_bottom".into(), 16.0);
+        e.set_movement_bounds([2.0, 6.0, 14.0, 16.0]);
         if left && !right {
             e.pos.x += 1.0;
         } else if right {

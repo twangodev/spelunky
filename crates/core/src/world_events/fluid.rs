@@ -313,14 +313,7 @@ pub(super) fn lava(game: &mut Game, e: &mut Entity, terrain: bool) {
     if object == "oMagma" {
         crate::enemies::init_entity(&mut particle);
         particle.data.insert("started".into(), 1.0);
-        for (key, value) in [
-            ("collision_left", -8.0),
-            ("collision_top", -8.0),
-            ("collision_right", 8.0),
-            ("collision_bottom", 8.0),
-        ] {
-            particle.data.insert(key.into(), value);
-        }
+        particle.set_movement_bounds([-8.0, -8.0, 8.0, 8.0]);
     }
     particle.vel.y = -f64::from(1 + game.rng.range(4));
     let index = game

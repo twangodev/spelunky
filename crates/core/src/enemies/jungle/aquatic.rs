@@ -359,14 +359,7 @@ fn jaws_bounds(e: &mut Entity) {
     } else {
         [-48.0, 16.0]
     };
-    for (key, value) in [
-        ("collision_left", left),
-        ("collision_right", right),
-        ("collision_top", 0.0),
-        ("collision_bottom", 32.0),
-    ] {
-        e.data.insert(key.into(), value);
-    }
+    e.set_movement_bounds([left, 0.0, right, 32.0]);
 }
 
 pub(super) fn bubbles(game: &mut Game, e: &mut Entity) {

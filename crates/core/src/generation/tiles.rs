@@ -1158,14 +1158,7 @@ fn spawn(w: &mut World, r: &mut Rng, object: &str, p: Vec2) -> u64 {
     // In particular, oTreeBranch is a one-way oPlatform and oTempleFake is
     // decoration while its door remains; neither belongs to the oSolid family.
     if object == "oDarkFall" {
-        for (key, value) in [
-            ("collision_left", 0.0),
-            ("collision_top", 0.0),
-            ("collision_right", 16.0),
-            ("collision_bottom", 8.0),
-        ] {
-            e.data.insert(key.into(), value);
-        }
+        e.set_movement_bounds([0.0, 0.0, 16.0, 8.0]);
     }
     id
 }
