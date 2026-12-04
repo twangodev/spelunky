@@ -179,6 +179,7 @@ function collectAtlasSources(source: string) {
   const backgrounds: Record<string, Asset> = {};
   const sourceHashes: FileHashes = {};
   const collision: Buffer[] = [];
+  let collisionOffset = 0;
   const readFrame = (path: string) => {
     const bytes = readFileSync(path);
     const image = readPng(path, bytes);
@@ -206,7 +207,7 @@ function collectAtlasSources(source: string) {
       return image;
     });
     asset.bounds = unionBounds(asset.frames.map(frame => frame.bounds!));
-    appendPreciseMasks(asset, images, collision);
+    collisionOffset = appendPreciseMasks(asset, images, collision, collisionOffset);
   }
 
   for (const { path, name, root, bytes } of imageResources(source, 'Backgrounds', false)) {
@@ -221,7 +222,7 @@ function collectAtlasSources(source: string) {
     frames.push({ name: `background:${name}`, record, pixels: image.pixels });
     sourceHashes[relativeResourcePath(source, path)] = sha256Bytes(bytes);
   }
-  return { frames, sprites, backgrounds, sourceHashes, collision: Buffer.concat(collision) };
+  return { frames, sprites, backgrounds, sourceHashes, collision: Buffer.concat(collision, collisionOffset) };
 }
 
 function copyAudio(original: string, output: string): Audio {

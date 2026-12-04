@@ -123,22 +123,38 @@ function encodePreciseMask(images: RgbaImage[], bounds: Bounds, tolerance: numbe
     mask_height: height,
     mask_bounds: bounds,
   };
-  return { metadata, bytes };
+  return { metadata, segment: { bytes, end: offset + bytes.length } };
 }
-export function appendPreciseMasks(asset: Asset, images: RgbaImage[], collision: Buffer[]): void {
+
+function* preciseFrameMasks(asset: Asset, images: RgbaImage[], offset: number) {
   const mask = asset.mask!;
-  if (mask.shape !== 'PRECISE') return;
-  const groups = mask.separate ? images.map(image => [image]) : [images];
-  let offset = collision.reduce((total, bytes) => total + bytes.length, 0);
-  const masks = groups.map((group, index) => {
-    const bounds = mask.separate ? asset.frames[index]!.bounds! : asset.bounds!;
-    const { metadata, bytes } = encodePreciseMask(group, bounds, mask.alpha_tolerance, offset);
-    collision.push(bytes);
-    offset += bytes.length;
-    return metadata;
-  });
-  asset.frames.forEach((frame, index) => Object.assign(frame, masks[mask.separate ? index : 0]));
+  let sharedMetadata: PreciseMask | undefined;
+  for (const [index, frame] of asset.frames.entries()) {
+    if (sharedMetadata) {
+      yield { index, frame, metadata: sharedMetadata, segment: undefined };
+      continue;
+    }
+    const group = mask.separate ? [images[index]!] : images;
+    const bounds = mask.separate ? frame.bounds! : asset.bounds!;
+    const { metadata, segment } = encodePreciseMask(group, bounds, mask.alpha_tolerance, offset);
+    if (!mask.separate) sharedMetadata = metadata;
+    yield { index, frame, metadata, segment };
+    offset = segment.end;
+  }
 }
+
+export function appendPreciseMasks(asset: Asset, images: RgbaImage[], collision: Buffer[], offset: number): number {
+  if (asset.mask!.shape !== 'PRECISE') return offset;
+  for (const { frame, metadata, segment } of preciseFrameMasks(asset, images, offset)) {
+    Object.assign(frame, metadata);
+    if (segment) {
+      collision.push(segment.bytes);
+      offset = segment.end;
+    }
+  }
+  return offset;
+}
+
 export function verifyPreciseMasks(asset: Asset, images: RgbaImage[], collision: Buffer, expectedOffset: number): number {
   const fields = ['mask_offset', 'mask_stride', 'mask_width', 'mask_height', 'mask_bounds'] as const;
   const mask = asset.mask!;
@@ -146,17 +162,12 @@ export function verifyPreciseMasks(asset: Asset, images: RgbaImage[], collision:
     if (asset.frames.some(frame => fields.some(key => Object.hasOwn(frame, key)))) throw new Error('Non-precise frame unexpectedly has a bitmask');
     return expectedOffset;
   }
-  const sharedMask = mask.separate || asset.frames.length === 0
-    ? undefined
-    : encodePreciseMask(images, asset.bounds!, mask.alpha_tolerance, expectedOffset);
-  for (const [index, frame] of asset.frames.entries()) {
-    const { metadata: expected, bytes } = sharedMask
-      ?? encodePreciseMask([images[index]!], frame.bounds!, mask.alpha_tolerance, expectedOffset);
+  for (const { index, frame, metadata: expected, segment } of preciseFrameMasks(asset, images, expectedOffset)) {
     if (fields.some(key => !Object.hasOwn(frame, key) || !sameMetadata(frame[key], expected[key])))
       throw new Error(`Precise mask metadata mismatch: resource ${asset.id}, frame ${index}`);
-    if (sharedMask && index > 0) continue;
+    if (!segment) continue;
     const { mask_offset: offset, mask_stride: stride } = expected;
-    const end = offset + bytes.length;
+    const { bytes, end } = segment;
     if (offset < 0 || end > collision.length)
       throw new Error(`Precise mask outside collision.bin: resource ${asset.id}, frame ${index}`);
     const actual = collision.subarray(offset, end);
