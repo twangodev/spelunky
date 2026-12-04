@@ -30,7 +30,6 @@ impl AtlasMetadata {
 #[derive(Deserialize)]
 pub struct AtlasResource {
     pub origin: [i32; 2],
-    pub bounds: Option<[i32; 4]>,
     pub frames: Vec<AtlasFrameMetadata>,
     mask: Option<AtlasMask>,
 }
@@ -54,7 +53,7 @@ pub struct AtlasFrameMetadata {
     pub y: u32,
     pub w: u32,
     pub h: u32,
-    pub bounds: Option<[i32; 4]>,
+    pub(crate) bounds: Option<[i32; 4]>,
     pub(crate) mask_offset: Option<usize>,
     pub(crate) mask_stride: Option<usize>,
     pub(crate) mask_width: Option<usize>,

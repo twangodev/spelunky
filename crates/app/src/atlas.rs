@@ -8,8 +8,6 @@ pub struct AtlasFrame {
     pub uv: [f32; 4],
     pub size: [f32; 2],
     pub origin: [f32; 2],
-    /// Inclusive original collision bounds, before subtracting the origin.
-    pub bounds: [i32; 4],
 }
 
 pub struct Atlas {
@@ -61,12 +59,6 @@ impl Atlas {
                     ],
                     size: [frame.w as f32, frame.h as f32],
                     origin: resource.origin.map(|coordinate| coordinate as f32),
-                    bounds: frame.bounds.or(resource.bounds).unwrap_or([
-                        0,
-                        0,
-                        frame.w as i32 - 1,
-                        frame.h as i32 - 1,
-                    ]),
                 });
             }
             resources.insert(name, frames);
@@ -112,7 +104,6 @@ impl Atlas {
         frame.uv[3] = height as f32 / self.height as f32;
         frame.size = [width as f32, height as f32];
         frame.origin = [0.0; 2];
-        frame.bounds = [0, 0, width as i32 - 1, height as i32 - 1];
         Some(frame)
     }
 }
