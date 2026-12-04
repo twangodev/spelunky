@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::{
     dispatcher::advance_alarm,
@@ -144,30 +144,44 @@ fn capture_and_animate(game: &mut Game, state: &mut EndingState) {
 }
 
 fn prepare_draw_order(game: &Game, state: &mut EndingState) {
-    state
-        .animation_order
-        .retain(|id| game.world.entity(*id).is_some());
+    struct DrawOrderEntry {
+        depth: f64,
+        in_previous_order: bool,
+    }
+
+    let mut live_actors = HashMap::with_capacity(game.world.entities.len());
+    for entity in game.world.entities.iter().filter(|entity| entity.alive) {
+        // Like World::entity, use the first live actor for duplicate IDs.
+        live_actors
+            .entry(entity.id)
+            .or_insert_with(|| DrawOrderEntry {
+                depth: entity.data.get("depth").copied().unwrap_or_else(|| {
+                    crate::catalog::object(&entity.object).map_or(0., |object| object.depth as f64)
+                }),
+                in_previous_order: false,
+            });
+    }
+    state.animation_order.retain(|id| {
+        let Some(actor) = live_actors.get_mut(id) else {
+            return false;
+        };
+        actor.in_previous_order = true;
+        true
+    });
     let mut births: Vec<_> = game
         .world
         .entities
         .iter()
-        .filter(|entity| entity.alive && !state.animation_order.contains(&entity.id))
+        .filter(|entity| entity.alive && !live_actors[&entity.id].in_previous_order)
         .map(|entity| (entity.creation_serial, entity.id))
         .collect();
     births.sort_unstable();
     state
         .animation_order
         .extend(births.into_iter().map(|(_, id)| id));
-    let depth = |id| {
-        game.world.entity(id).map_or(0., |entity| {
-            entity.data.get("depth").copied().unwrap_or_else(|| {
-                crate::catalog::object(&entity.object).map_or(0., |object| object.depth as f64)
-            })
-        })
-    };
     state
         .animation_order
-        .sort_by(|a, b| depth(*b).total_cmp(&depth(*a)));
+        .sort_by(|a, b| live_actors[b].depth.total_cmp(&live_actors[a].depth));
 }
 
 #[derive(Clone, Copy)]
