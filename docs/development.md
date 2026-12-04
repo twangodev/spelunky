@@ -51,5 +51,5 @@ Install Playwright and its browsers for smoke tests. From the same revision, run
 
 - Keep input edges on the 30 Hz simulation tick and preserve Classic's callback order. Callbacks change which instances later phases can see. Draw snapshots precede Animation, and interpolation stays in presentation. [Dispatcher](../crates/core/src/dispatcher.rs) · [Input](../crates/app/src/input.rs)
 - Use the room-entry method for the intended transition. Linked levels retain carry state and reset dispatch and render history. [Room entry](../crates/core/src/game/rooms.rs)
-- Keep legacy flat level keys and deliberately unbound actions when migrating profiles. An unreadable profile stays protected until reset. [Profile storage](../crates/app/src/storage.rs)
+- Keep legacy flat level keys and deliberately unbound actions when migrating profiles. Unreadable profiles stay write-protected. [Profile storage](../crates/app/src/storage.rs)
 - Unversioned replays use SplitMix and numeric seeds. Versioned replays preserve full seeds as decimal strings, and version 2 records view changes that affect instance activation. [Replay format](../crates/core/src/replay.rs)

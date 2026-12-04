@@ -515,6 +515,7 @@ impl EditorUi {
         state
     }
 
+    #[cfg(test)]
     pub fn pointer(&mut self, x: f32, y: f32, left: bool, right: bool) -> EditorCommand {
         self.step_with_pointer(Some(PointerSample { x, y, left, right }))
     }

@@ -412,7 +412,7 @@ impl Store {
                             ..SaveData::default()
                         },
                         issue: Some(SaveIssue::ReadFailed(format!(
-                            "{error}. Existing save is preserved; reset explicitly to replace it."
+                            "{error}. Existing save is preserved."
                         ))),
                         #[cfg(test)]
                         memory_only: false,
@@ -457,6 +457,7 @@ impl Store {
     /// The native Classic report is derived from the loaded save. Do not
     /// overwrite it when that save could not be read: `data` then contains a
     /// fresh placeholder rather than the user's lifetime counters.
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn may_write_classic_stats_report(&self) -> bool {
         self.read_failure().is_none()
     }
@@ -520,13 +521,6 @@ impl Store {
     /// A failed write leaves the record in memory for a later retry.
     pub fn add_record(&mut self, record: Record) -> Result<(), String> {
         self.data.records.push(record);
-        self.save()
-    }
-
-    /// Explicit user action permitting replacement of unreadable/future data.
-    pub fn reset(&mut self) -> Result<(), String> {
-        self.data = SaveData::fresh_profile();
-        self.issue = None;
         self.save()
     }
 }

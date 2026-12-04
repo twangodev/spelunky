@@ -856,6 +856,7 @@ impl InputState {
 
     /// Source prompts select controller mode (`global.gamepadOn`), not the
     /// most recently used device.
+    #[cfg(test)]
     pub fn action_label(&self, action: &str) -> String {
         if self.controller_enabled {
             let controller_action = if action == "pause" { "start" } else { action };

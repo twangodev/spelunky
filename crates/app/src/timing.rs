@@ -23,6 +23,7 @@ impl FixedClock {
 
     /// `elapsed` is seconds since the previous presentation frame. Excess time
     /// during a stall is discarded instead of causing an unbounded tick burst.
+    #[cfg(test)]
     pub fn advance(&mut self, elapsed: f64) -> FrameStep {
         self.advance_with_presentation_cap(elapsed, None)
     }
