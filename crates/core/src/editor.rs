@@ -129,12 +129,12 @@ impl EditorState {
 
     /// Set a filename as part of editor history.
     pub fn rename_document(&mut self, name: String) {
-        self.commit_snapshot(
-            self.level.clone(),
-            self.previews.clone(),
-            self.raw_starting_inventory.clone(),
-            name,
-        );
+        self.commit_snapshot(Snapshot {
+            level: self.level.clone(),
+            previews: self.previews.clone(),
+            document_name: name,
+            raw_starting_inventory: self.raw_starting_inventory.clone(),
+        });
     }
 
     /// Initialize the filename while loading or recreating a document.
@@ -276,44 +276,38 @@ impl EditorState {
         };
         self.commit(next, previews, raw_starting_inventory);
     }
-    fn snapshot(&self) -> Snapshot {
+    fn replace_snapshot(&mut self, next: Snapshot) -> Snapshot {
         Snapshot {
-            level: self.level.clone(),
-            previews: self.previews.clone(),
-            document_name: self.document_name.clone(),
-            raw_starting_inventory: self.raw_starting_inventory.clone(),
+            level: std::mem::replace(&mut self.level, next.level),
+            previews: std::mem::replace(&mut self.previews, next.previews),
+            document_name: std::mem::replace(&mut self.document_name, next.document_name),
+            raw_starting_inventory: std::mem::replace(
+                &mut self.raw_starting_inventory,
+                next.raw_starting_inventory,
+            ),
         }
     }
     fn commit(&mut self, next: Level, previews: PreviewRoom, raw_starting_inventory: [String; 3]) {
-        self.commit_snapshot(
-            next,
+        self.commit_snapshot(Snapshot {
+            level: next,
             previews,
+            document_name: self.document_name.clone(),
             raw_starting_inventory,
-            self.document_name.clone(),
-        );
+        });
     }
-    fn commit_snapshot(
-        &mut self,
-        next: Level,
-        previews: PreviewRoom,
-        raw_starting_inventory: [String; 3],
-        document_name: String,
-    ) {
-        if next == self.level
-            && previews == self.previews
-            && raw_starting_inventory == self.raw_starting_inventory
-            && document_name == self.document_name
+    fn commit_snapshot(&mut self, next: Snapshot) {
+        if next.level == self.level
+            && next.previews == self.previews
+            && next.raw_starting_inventory == self.raw_starting_inventory
+            && next.document_name == self.document_name
         {
             return;
         }
-        self.undo.push(self.snapshot());
+        let previous = self.replace_snapshot(next);
+        self.undo.push(previous);
         if self.undo.len() > 256 {
             self.undo.remove(0);
         }
-        self.level = next;
-        self.previews = previews;
-        self.raw_starting_inventory = raw_starting_inventory;
-        self.document_name = document_name;
         self.redo.clear();
     }
     pub fn set_preview_text(&mut self, id: u64, text: String) -> Result<(), String> {
@@ -376,22 +370,16 @@ impl EditorState {
         let Some(previous) = self.undo.pop() else {
             return false;
         };
-        self.redo.push(self.snapshot());
-        self.level = previous.level;
-        self.previews = previous.previews;
-        self.raw_starting_inventory = previous.raw_starting_inventory;
-        self.document_name = previous.document_name;
+        let next = self.replace_snapshot(previous);
+        self.redo.push(next);
         true
     }
     pub fn redo(&mut self) -> bool {
         let Some(next) = self.redo.pop() else {
             return false;
         };
-        self.undo.push(self.snapshot());
-        self.level = next.level;
-        self.previews = next.previews;
-        self.raw_starting_inventory = next.raw_starting_inventory;
-        self.document_name = next.document_name;
+        let previous = self.replace_snapshot(next);
+        self.undo.push(previous);
         true
     }
     pub fn can_undo(&self) -> bool {
