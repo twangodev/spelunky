@@ -75,6 +75,13 @@ pub enum SettingsAudioAction {
     StopAllMusic,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct SettingsRuntime {
+    pub fullscreen: bool,
+    pub controller_enabled: bool,
+    pub controller_connected: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SettingsRow {
     Rules,
@@ -133,7 +140,7 @@ impl SettingsRow {
         }
     }
 
-    fn display(self, settings: &Settings, fullscreen_active: bool) -> (&'static str, String) {
+    fn display(self, settings: &Settings, runtime: SettingsRuntime) -> (&'static str, String) {
         let on = |value| if value { "ON" } else { "OFF" }.to_owned();
         match self {
             Self::Rules => ("RULES", format!("{:?}", settings.rules)),
@@ -152,9 +159,9 @@ impl SettingsRow {
                     .frame_cap
                     .map_or("UNLIMITED".into(), |cap| cap.to_string()),
             ),
-            Self::Fullscreen => ("FULLSCREEN", on(fullscreen_active)),
+            Self::Fullscreen => ("FULLSCREEN", on(runtime.fullscreen)),
             Self::DownToRun => ("DOWN TO RUN", on(settings.down_to_run)),
-            Self::ControllerInput => ("GAMEPAD INPUT", on(settings.controller_enabled)),
+            Self::ControllerInput => ("GAMEPAD INPUT", on(runtime.controller_enabled)),
             Self::GraphicsDetail => (
                 "GRAPHICS DETAIL",
                 if settings.graphics_high {
@@ -681,17 +688,12 @@ impl SettingsUi {
         SettingsCommand::Changed
     }
 
-    pub fn draw(&self, atlas: &Atlas, quads: &mut Vec<DrawQuad>, settings: &Settings) {
-        self.draw_with_gamepad(atlas, quads, settings, None, settings.fullscreen);
-    }
-
-    pub fn draw_with_gamepad(
+    pub(crate) fn draw(
         &self,
         atlas: &Atlas,
         quads: &mut Vec<DrawQuad>,
         settings: &Settings,
-        primary_gamepad_connected: Option<bool>,
-        fullscreen_active: bool,
+        runtime: SettingsRuntime,
     ) {
         scene::rect(quads, [0.0, 0.0, 320.0, 240.0], [0.01, 0.02, 0.04, 0.95]);
         scene::rect(quads, [8.0, 8.0, 304.0, 224.0], [0.05, 0.07, 0.11, 1.0]);
@@ -712,7 +714,7 @@ impl SettingsUi {
             if selected {
                 scene::rect(quads, [14.0, y - 3.0, 292.0, 12.0], [0.2, 0.22, 0.29, 1.0]);
             }
-            let (label, value) = row.display(settings, fullscreen_active);
+            let (label, value) = row.display(settings, runtime);
             let value = if selected && matches!(self.capture, BindingCapture::Keyboard { .. }) {
                 "PRESS A KEY...".into()
             } else {
@@ -820,7 +822,7 @@ impl SettingsUi {
         );
         scene::text(quads, atlas, prompt.input_hint, 32.0, 138.0, 0.75, WHITE);
         scene::text(quads, atlas, prompt.release_hint, 32.0, 158.0, 0.75, MUTED);
-        if primary_gamepad_connected == Some(false) {
+        if !runtime.controller_connected {
             // Classic oJoyConfig checks joystick_exists(1) for this warning.
             scene::text(
                 quads,
@@ -923,7 +925,15 @@ mod tests {
     }
 
     fn row(row: SettingsRow, settings: &Settings) -> (&'static str, String) {
-        row.display(settings, settings.fullscreen)
+        row.display(settings, runtime(settings))
+    }
+
+    fn runtime(settings: &Settings) -> SettingsRuntime {
+        SettingsRuntime {
+            fullscreen: settings.fullscreen,
+            controller_enabled: settings.controller_enabled,
+            controller_connected: true,
+        }
     }
 
     fn enter_controller_wizard(menu: &mut SettingsUi, settings: &mut Settings) {
@@ -1014,7 +1024,15 @@ mod tests {
             .unwrap();
 
         let mut without_gamepad = Vec::new();
-        menu.draw_with_gamepad(&atlas, &mut without_gamepad, &settings, Some(false), false);
+        menu.draw(
+            &atlas,
+            &mut without_gamepad,
+            &settings,
+            SettingsRuntime {
+                controller_connected: false,
+                ..runtime(&settings)
+            },
+        );
         let warning_glyphs: Vec<_> = without_gamepad
             .iter()
             .filter(|quad| quad.rect[1] == 171.0 && quad.color == [1.0, 0.0, 0.0, 1.0])
@@ -1023,7 +1041,7 @@ mod tests {
         assert!(warning_glyphs.iter().any(|quad| quad.uv == warning.uv));
 
         let mut with_gamepad = Vec::new();
-        menu.draw_with_gamepad(&atlas, &mut with_gamepad, &settings, Some(true), false);
+        menu.draw(&atlas, &mut with_gamepad, &settings, runtime(&settings));
         assert!(
             !with_gamepad
                 .iter()
@@ -1476,17 +1494,20 @@ mod tests {
     #[test]
     fn fullscreen_row_reports_the_actual_display_state() {
         let mut settings = Settings::default();
+        let mut actual = runtime(&settings);
+        actual.fullscreen = false;
         assert_eq!(
-            SettingsRow::Fullscreen.display(&settings, false),
+            SettingsRow::Fullscreen.display(&settings, actual),
             ("FULLSCREEN", "OFF".to_owned())
         );
+        actual.fullscreen = true;
         assert_eq!(
-            SettingsRow::Fullscreen.display(&settings, true),
+            SettingsRow::Fullscreen.display(&settings, actual),
             ("FULLSCREEN", "ON".to_owned())
         );
         settings.fullscreen = false;
         assert_eq!(
-            SettingsRow::Fullscreen.display(&settings, true),
+            SettingsRow::Fullscreen.display(&settings, actual),
             ("FULLSCREEN", "ON".to_owned()),
             "the browser's user-gesture gate can defer the saved preference"
         );

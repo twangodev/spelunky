@@ -11,7 +11,7 @@ use crate::{
     performance::Profiler,
     renderer::{DrawQuad, Renderer},
     scene::{self, rect, text},
-    settings_ui::{SettingsAudioAction, SettingsCommand, SettingsUi},
+    settings_ui::{SettingsAudioAction, SettingsCommand, SettingsRuntime, SettingsUi},
     storage::{Record, SourceHighscores, Store},
     viewport::Viewport,
 };
@@ -2236,8 +2236,6 @@ impl App {
             }
             Screen::Editor => self.editor.draw(atlas, quads),
             Screen::Settings(_) => {
-                let mut settings = self.store.data.settings.clone();
-                settings.controller_enabled = self.input.controller_enabled();
                 #[cfg(target_arch = "wasm32")]
                 let fullscreen_active = browser_fullscreen_active();
                 #[cfg(not(target_arch = "wasm32"))]
@@ -2245,12 +2243,15 @@ impl App {
                     .window
                     .as_ref()
                     .is_some_and(|window| window.fullscreen().is_some());
-                self.settings_ui.draw_with_gamepad(
+                self.settings_ui.draw(
                     atlas,
                     quads,
-                    &settings,
-                    Some(self.input.primary_gamepad_connected()),
-                    fullscreen_active,
+                    &self.store.data.settings,
+                    SettingsRuntime {
+                        fullscreen: fullscreen_active,
+                        controller_enabled: self.input.controller_enabled(),
+                        controller_connected: self.input.primary_gamepad_connected(),
+                    },
                 );
             }
             Screen::Title => {
