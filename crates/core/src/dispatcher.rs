@@ -14,10 +14,10 @@ use membership::{alive, level_region_change, partition, restore_hidden, stored_e
 pub(crate) use membership::{
     destroy_player_instance, retire_solid_terrain, stored_entity_mut, take_stored_entity,
 };
-pub(crate) use registry::register_instances;
 #[cfg(test)]
 use registry::resource;
 pub use registry::{changed_instance, descendant_instances};
+pub(crate) use registry::{live_entity_source_name, register_instances};
 use registry::{remove_registration, source_object, sync_newborns};
 pub(crate) fn collision_owner(this: &str, other: &str) -> Option<&'static str> {
     collision_events::owner(this, other)

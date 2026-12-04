@@ -4,14 +4,25 @@ use crate::{Entity, Game, catalog};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub(super) fn source_object(game: &Game, instance: Instance) -> String {
-    match instance {
-        Instance::Entity(id) => crate::world_events::source_object(game, id)
-            .unwrap_or_else(|| instance.object(game).to_owned()),
-        _ => instance.object(game).to_owned(),
+    source_name(game, instance).to_owned()
+}
+
+fn source_name(game: &Game, instance: Instance) -> &str {
+    if let Instance::Entity(id) = instance
+        && let Some(name) = live_entity_source_name(game, id)
+    {
+        name
+    } else {
+        instance.object(game)
     }
 }
+
+pub(crate) fn live_entity_source_name(game: &Game, id: u64) -> Option<&str> {
+    entity_source_name(game, game.world.entity(id)?)
+}
+
 pub(super) fn resource(game: &Game, instance: Instance) -> i32 {
-    catalog::object(&source_object(game, instance)).map_or(i32::MAX, |o| o.id)
+    catalog::object(source_name(game, instance)).map_or(i32::MAX, |o| o.id)
 }
 pub(super) fn metadata_index(game: &Game, e: &Entity) -> Option<usize> {
     if e.object != "oTerrainMetadata" {
@@ -20,8 +31,17 @@ pub(super) fn metadata_index(game: &Game, e: &Entity) -> Option<usize> {
     let x = (e.pos.x / 16.0).floor() as i32;
     let y = (e.pos.y / 16.0).floor() as i32;
     (x >= 0 && y >= 0 && (x as usize) < game.world.width && (y as usize) < game.world.height)
-        .then_some(y as usize * game.world.width + x as usize)
+        .then(|| y as usize * game.world.width + x as usize)
 }
+
+fn entity_source_name<'a>(game: &'a Game, entity: &'a Entity) -> Option<&'a str> {
+    if entity.object != "oTerrainMetadata" {
+        return Some(&entity.object);
+    }
+    let tile = game.world.tiles.get(metadata_index(game, entity)?)?;
+    matches!(tile.object.as_str(), "oTree" | "oLava").then_some(tile.object.as_str())
+}
+
 pub(super) fn rebuild_resources(game: &mut Game) {
     // Activation has already restored storage and applied this call's flags.
     // Index that exact state locally; never retain an index across callbacks,
@@ -32,11 +52,7 @@ pub(super) fn rebuild_resources(game: &mut Game) {
         .iter()
         .map(|e| {
             let object = if e.alive {
-                metadata_index(game, e)
-                    .and_then(|i| game.world.tiles.get(i))
-                    .map(|t| t.object.as_str())
-                    .filter(|object| matches!(*object, "oTree" | "oLava"))
-                    .unwrap_or(&e.object)
+                entity_source_name(game, e).unwrap_or(&e.object)
             } else {
                 &e.object
             };
@@ -172,21 +188,23 @@ fn move_changed_instances(game: &mut Game) {
         .resource_order
         .iter()
         .flat_map(|(&key, list)| list.iter().map(move |&instance| (key, instance)))
-        .filter(|(key, i)| {
-            !matches!(i,Instance::Entity(id) if !game.world.entities.iter().any(|e|e.id==*id))
-                && resource(game, *i) != *key
+        .filter_map(|(old, instance)| {
+            if matches!(instance, Instance::Entity(id) if !game.world.entities.iter().any(|e| e.id == id)) {
+                return None;
+            }
+            let new = resource(game, instance);
+            (new != old).then_some((old, new, instance))
         })
         .collect();
-    for (old, i) in migrations {
+    for (old, new, instance) in migrations {
         if let Some(list) = game.dispatcher.resource_order.get_mut(&old) {
-            list.retain(|entry| *entry != i);
+            list.retain(|entry| *entry != instance);
         }
-        let key = resource(game, i);
         game.dispatcher
             .resource_order
-            .entry(key)
+            .entry(new)
             .or_default()
-            .push(i);
+            .push(instance);
     }
 }
 /// Notify the dispatcher of an explicit instance_change without a birth.
@@ -237,18 +255,7 @@ pub fn descendant_instances(game: &Game, parent: &str) -> Vec<Instance> {
                     }
                     matches
                         .first_live
-                        .and_then(|entity| {
-                            if entity.object != "oTerrainMetadata" {
-                                return Some(entity.object.as_str());
-                            }
-                            game.world
-                                .tile(
-                                    (entity.pos.x / 16.0).floor() as i32,
-                                    (entity.pos.y / 16.0).floor() as i32,
-                                )
-                                .map(|tile| tile.object.as_str())
-                                .filter(|object| matches!(*object, "oTree" | "oLava"))
-                        })
+                        .and_then(|entity| entity_source_name(game, entity))
                         .unwrap_or(matches.first_stored.object.as_str())
                 }
                 _ => instance.object(game),

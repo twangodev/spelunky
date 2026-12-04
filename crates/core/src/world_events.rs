@@ -84,17 +84,6 @@ pub(crate) fn prepare_tick(game: &mut Game) {
     }
 }
 
-pub(crate) fn source_object(game: &Game, id: u64) -> Option<String> {
-    let e = game.world.entity(id)?;
-    if e.object != "oTerrainMetadata" {
-        return Some(e.object.clone());
-    }
-    let x = (e.pos.x / 16.0).floor() as i32;
-    let y = (e.pos.y / 16.0).floor() as i32;
-    let object = &game.world.tile(x, y)?.object;
-    matches!(object.as_str(), "oTree" | "oLava").then(|| object.clone())
-}
-
 pub(crate) fn handles(object: &str) -> bool {
     matches!(
         object,
@@ -156,7 +145,8 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         return;
     };
     let mut e = game.world.entities[index].clone();
-    let Some(object) = source_object(game, id) else {
+    let Some(object) = crate::dispatcher::live_entity_source_name(game, id).map(str::to_owned)
+    else {
         return;
     };
     match object.as_str() {
@@ -560,7 +550,7 @@ pub fn tick(game: &mut Game, _input: &InputFrame) {
         .take(count)
         .filter(|e| {
             !matches!(
-                source_object(game, e.id).as_deref(),
+                crate::dispatcher::live_entity_source_name(game, e.id),
                 Some("oTree" | "oLeaves" | "oTreeBranch")
             )
         })
