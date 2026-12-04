@@ -2123,19 +2123,10 @@ impl App {
         }
         self.snapshot_lifetime_stats();
         let game = &self.game;
-        let previous = self.store.data.unlocks.clone();
-        let previous_challenges = self.store.data.challenge_records.clone();
-        capture_challenge_records(game, &mut self.store.data.challenge_records);
-        if game.flags.contains("hub") {
-            self.store
-                .data
-                .unlocks
-                .retain(|flag| !flag.starts_with("character_"));
-        }
-        capture_live_persistent_unlocks(game, &mut self.store.data);
-        if self.store.data.unlocks != previous
-            || self.store.data.challenge_records != previous_challenges
-        {
+        let records_changed =
+            capture_challenge_records(game, &mut self.store.data.challenge_records);
+        let unlocks_changed = capture_live_persistent_unlocks(game, &mut self.store.data);
+        if records_changed || unlocks_changed {
             if let Err(error) = self.store.save() {
                 self.toast(error)
             }
@@ -3852,17 +3843,26 @@ fn persistent_flag(value: &str) -> bool {
         || value.starts_with("trophy_")
 }
 fn capture_live_persistent_unlocks(game: &Game, data: &mut crate::storage::SaveData) -> bool {
-    if game.flags.contains("cheats_used") {
-        return false;
-    }
+    let cheated = game.flags.contains("cheats_used");
     let previous_count = data.unlocks.len();
-    data.unlocks.extend(
-        game.flags
-            .iter()
-            .filter(|flag| persistent_flag(flag) && !flag.starts_with("shortcut_"))
-            .cloned(),
-    );
-    data.unlocks.len() != previous_count
+    if game.flags.contains("hub") {
+        data.unlocks.retain(|flag| {
+            !flag.starts_with("character_") || (!cheated && game.flags.contains(flag))
+        });
+    }
+    let mut changed = data.unlocks.len() != previous_count;
+    if !cheated {
+        for flag in &game.flags {
+            if persistent_flag(flag)
+                && !flag.starts_with("shortcut_")
+                && !data.unlocks.contains(flag)
+            {
+                data.unlocks.insert(flag.clone());
+                changed = true;
+            }
+        }
+    }
+    changed
 }
 fn truncate(value: &str, max: usize) -> String {
     value.chars().take(max).collect()

@@ -3695,6 +3695,24 @@ fn live_shortcut_unlocks_wait_for_source_highscore_update_to_persist() {
 }
 
 #[test]
+fn live_hub_unlocks_only_report_durable_character_changes() {
+    let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+    game.flags
+        .extend(["hub", "character_tunnelman"].map(str::to_owned));
+    let mut save = crate::storage::SaveData::default();
+    save.unlocks.insert("character_damsel".into());
+
+    assert!(capture_live_persistent_unlocks(&game, &mut save));
+    assert_eq!(save.unlocks.len(), 1);
+    assert!(save.unlocks.contains("character_tunnelman"));
+    assert!(!capture_live_persistent_unlocks(&game, &mut save));
+
+    game.flags.insert("cheats_used".into());
+    assert!(capture_live_persistent_unlocks(&game, &mut save));
+    assert!(save.unlocks.is_empty());
+}
+
+#[test]
 fn tunnel_session_state_survives_saved_profile_hydration_on_game_replacement() {
     let mut previous = Game::shell(7, spelunky_core::RulesPreset::Classic);
     previous.data.insert("tunnel1_remaining".into(), 0.);
@@ -5891,8 +5909,7 @@ fn editor_retest_uses_classic_previous_level_until_a_new_editor_session() {
     // is reopened, so the next F5 starts from a blank-link entrance again.
     test_level(&mut app);
     app.game.state = RunState::Transition;
-    app.game.game_over.destination =
-        Some(spelunky_core::progression::GameOverDestination::Editor);
+    app.game.game_over.destination = Some(spelunky_core::progression::GameOverDestination::Editor);
     assert!(app.finish_game_over());
     assert!(app.editor_test_previous_level.is_empty());
     test_level(&mut app);
