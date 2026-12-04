@@ -791,13 +791,13 @@ fn smash(game: &mut Game, entity: &mut Entity) {
     }
 }
 
-/// Source global platform movement goes X then Y. It does not collide the
-/// moving solid with terrain; its own object Step handles those contacts.
-/// Only a side-pushed character blocked by another solid stops this pass.
+#[cfg(test)]
 fn move_solid(game: &mut Game, entity: &mut Entity, delta: Vec2) -> bool {
     move_solid_with_carry(game, entity, delta, true).0
 }
 
+/// Source platform movement goes X then Y. The solid's own Step handles
+/// terrain contacts. Only a side-pushed character can stop this pass.
 fn move_solid_with_carry(
     game: &mut Game,
     entity: &mut Entity,

@@ -647,6 +647,7 @@ fn damage_living_player(
 }
 
 /// Explicit imprecise rectangle queries in the inherited item Step.
+#[cfg(test)]
 pub(crate) fn item_step_impacts(game: &mut Game, item_id: u64) {
     if game
         .world

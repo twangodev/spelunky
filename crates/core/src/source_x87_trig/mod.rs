@@ -17,6 +17,7 @@
 
 use crate::finite_pc64::{self as f, ArithmeticError, Ext80, F128};
 
+#[cfg(test)]
 pub(crate) const PROFILE_ID: &str = "BochsPost31StandaloneFSIN_FCOS_2026_09_30_v1";
 
 // x87's legacy 66-bit Pi/2 approximation, represented as a 128-bit fixed-point

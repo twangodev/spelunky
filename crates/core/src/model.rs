@@ -717,15 +717,6 @@ impl World {
             .find(|tile| tile.handle == handle)
     }
 
-    /// Adapter issuer-range validation, also after deletion. This does not
-    /// expose or reconstruct an Original numeric tile ID/counter.
-    pub(crate) fn generated_graphic_handle_was_issued(
-        &self,
-        handle: GeneratedGraphicTileHandle,
-    ) -> bool {
-        handle.0 > 0 && handle.0 <= self.generated_graphic_serial
-    }
-
     /// Physical graphics removal only; it never dispatches actor Destroy.
     pub fn remove_generated_graphic_tile(&mut self, handle: GeneratedGraphicTileHandle) -> bool {
         let before = self.generated_graphic_tiles.len();

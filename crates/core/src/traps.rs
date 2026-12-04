@@ -333,6 +333,7 @@ struct Hazard {
     pos: Vec2,
     data_key: String,
 }
+#[cfg(test)]
 fn hazards(game: &Game) -> Vec<Hazard> {
     let mut result = Vec::new();
     for (i, tile) in game.world.tiles.iter().enumerate() {
@@ -364,8 +365,7 @@ fn hazards(game: &Game) -> Vec<Hazard> {
     result
 }
 /// Source oPlayer1 collision_rectangle calls traverse active instance
-/// membership, in registration order. The broad hazard inventory also serves
-/// non-dispatch queries and therefore deliberately includes inactive storage.
+/// membership in registration order.
 fn active_hazards(game: &Game, object: &str) -> Vec<Hazard> {
     crate::dispatcher::descendant_instances(game, object)
         .into_iter()
@@ -386,6 +386,7 @@ fn active_hazards(game: &Game, object: &str) -> Vec<Hazard> {
         })
         .collect()
 }
+#[cfg(test)]
 fn is_hazard(object: &str) -> bool {
     matches!(
         object,

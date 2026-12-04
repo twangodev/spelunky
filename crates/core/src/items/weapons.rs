@@ -625,6 +625,7 @@ pub(super) fn item_rotation(velocity: Vec2, stuck: bool, previous: f64) -> f64 {
 
 /// oArrow/oFishBone Step's literal image_angle quadrants. GML angles
 /// rotate counterclockwise; renderer/collision rotations use screen radians.
+#[cfg(test)]
 pub(super) fn item_rotation_with_revision(
     velocity: Vec2,
     stuck: bool,
