@@ -94,11 +94,6 @@
           "kind": "explicit_object_match_arm",
           "line": 334,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 252,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -209,11 +204,6 @@
           "kind": "explicit_object_match_arm",
           "line": 1697,
           "module": "crates/core/src/enemies.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 253,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -234,7 +224,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 253,
+          "line": 249,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -308,7 +298,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 246,
+          "line": 247,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -541,7 +531,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 288,
+          "line": 269,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -589,7 +579,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 288,
+          "line": 269,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -637,7 +627,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 287,
+          "line": 268,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -680,7 +670,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 287,
+          "line": 268,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -722,7 +712,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 287,
+          "line": 268,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -765,7 +755,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 288,
+          "line": 269,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -866,7 +856,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 309,
+          "line": 289,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -916,7 +906,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 309,
+          "line": 289,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -1277,7 +1267,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 217,
+          "line": 218,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -1746,7 +1736,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 340,
+          "line": 320,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -2488,11 +2478,6 @@
           "kind": "explicit_object_match_arm",
           "line": 332,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 294,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -2607,7 +2592,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 289,
+          "line": 270,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -2652,7 +2637,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 289,
+          "line": 270,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -2783,12 +2768,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 271,
-          "module": "crates/core/src/world_events/source_create.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 335,
+          "line": 315,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -2918,12 +2898,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 272,
-          "module": "crates/core/src/world_events/source_create.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 335,
+          "line": 315,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -3321,7 +3296,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 344,
+          "line": 324,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -3604,17 +3579,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 270,
+          "line": 255,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 310,
+          "line": 290,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 400,
+          "line": 380,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -3756,7 +3731,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 244,
+          "line": 245,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -3817,17 +3792,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 279,
+          "line": 260,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 320,
+          "line": 300,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 394,
+          "line": 374,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -3877,17 +3852,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 284,
+          "line": 265,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 310,
+          "line": 290,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 395,
+          "line": 375,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -4247,7 +4222,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 340,
+          "line": 320,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -4340,11 +4315,6 @@
           "kind": "explicit_object_match_arm",
           "line": 333,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 254,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -4608,12 +4578,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 250,
-          "module": "crates/core/src/world_events/source_create.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 374,
+          "line": 354,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -4806,11 +4771,6 @@
           "kind": "explicit_object_match_arm",
           "line": 333,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 255,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -5053,11 +5013,6 @@
           "kind": "explicit_object_match_arm",
           "line": 333,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 256,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -5126,7 +5081,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 256,
+          "line": 250,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -5308,17 +5263,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 269,
+          "line": 254,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 310,
+          "line": 290,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 392,
+          "line": 372,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -5374,17 +5329,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 278,
+          "line": 259,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 315,
+          "line": 295,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 393,
+          "line": 373,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -5454,17 +5409,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 283,
+          "line": 264,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 320,
+          "line": 300,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 390,
+          "line": 370,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -5569,17 +5524,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 282,
+          "line": 263,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 310,
+          "line": 290,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 391,
+          "line": 371,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -5736,11 +5691,6 @@
           "kind": "explicit_object_match_arm",
           "line": 330,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 267,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6225,11 +6175,6 @@
           "kind": "explicit_object_match_arm",
           "line": 1151,
           "module": "crates/core/src/generation/tiles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 257,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6478,12 +6423,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 273,
-          "module": "crates/core/src/world_events/source_create.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 329,
+          "line": 309,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -6897,7 +6837,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 242,
+          "line": 243,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -6933,7 +6873,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 243,
+          "line": 244,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -7040,7 +6980,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 245,
+          "line": 246,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -7090,7 +7030,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 291,
+          "line": 272,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -7291,12 +7231,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 249,
-          "module": "crates/core/src/world_events/source_create.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 373,
+          "line": 353,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -7447,7 +7382,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 276,
+          "line": 257,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -7577,11 +7512,6 @@
           "kind": "explicit_object_match_arm",
           "line": 1463,
           "module": "crates/core/src/enemies.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 251,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -7728,11 +7658,6 @@
           "kind": "explicit_object_match_arm",
           "line": 332,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 258,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -7886,7 +7811,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 277,
+          "line": 258,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -7927,7 +7852,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 277,
+          "line": 258,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -7965,7 +7890,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 257,
+          "line": 251,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -8344,11 +8269,6 @@
           "kind": "explicit_object_match_arm",
           "line": 334,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 259,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8465,7 +8385,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 293,
+          "line": 274,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -8648,7 +8568,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 221,
+          "line": 222,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -9257,11 +9177,6 @@
           "kind": "explicit_object_match_arm",
           "line": 111,
           "module": "crates/core/src/generation/population.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 260,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -10190,7 +10105,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 243,
+          "line": 244,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -10282,7 +10197,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 243,
+          "line": 244,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -10319,17 +10234,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 281,
+          "line": 262,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 320,
+          "line": 300,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 398,
+          "line": 378,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -10379,17 +10294,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 286,
+          "line": 267,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 310,
+          "line": 290,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 399,
+          "line": 379,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -10437,7 +10352,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 238,
+          "line": 239,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -10463,7 +10378,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 238,
+          "line": 239,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -10495,17 +10410,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 280,
+          "line": 261,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 320,
+          "line": 300,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 396,
+          "line": 376,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -10555,17 +10470,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 285,
+          "line": 266,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 310,
+          "line": 290,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 397,
+          "line": 377,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -10808,7 +10723,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 229,
+          "line": 230,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -10915,7 +10830,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 229,
+          "line": 230,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -11007,12 +10922,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 274,
-          "module": "crates/core/src/world_events/source_create.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 325,
+          "line": 305,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -11229,11 +11139,6 @@
           "kind": "explicit_object_match_arm",
           "line": 333,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 261,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -11284,12 +11189,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 247,
-          "module": "crates/core/src/world_events/source_create.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 355,
+          "line": 335,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -11336,7 +11236,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 276,
+          "line": 257,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -11635,11 +11535,6 @@
           "kind": "explicit_object_match_arm",
           "line": 333,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 262,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -11987,11 +11882,6 @@
           "kind": "explicit_object_match_arm",
           "line": 333,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 263,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12538,7 +12428,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 287,
+          "line": 268,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -12902,11 +12792,6 @@
           "kind": "explicit_object_match_arm",
           "line": 334,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 264,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12929,7 +12814,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 264,
+          "line": 252,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -13046,7 +12931,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 290,
+          "line": 271,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -13113,7 +12998,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 292,
+          "line": 273,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -13138,7 +13023,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 290,
+          "line": 271,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -13269,11 +13154,6 @@
           "kind": "explicit_object_match_arm",
           "line": 1696,
           "module": "crates/core/src/enemies.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 265,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13461,11 +13341,6 @@
           "kind": "explicit_object_match_arm",
           "line": 334,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 266,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13599,7 +13474,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 225,
+          "line": 226,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -13628,7 +13503,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 225,
+          "line": 226,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -13864,7 +13739,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 275,
+          "line": 256,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -13904,7 +13779,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 275,
+          "line": 256,
           "module": "crates/core/src/world_events/source_create.rs"
         },
         {
@@ -14419,11 +14294,6 @@
           "kind": "explicit_object_match_arm",
           "line": 331,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 267,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -14514,11 +14384,6 @@
           "kind": "explicit_object_match_arm",
           "line": 334,
           "module": "crates/core/src/traps/altar.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 268,
-          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -14541,7 +14406,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 268,
+          "line": 253,
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],

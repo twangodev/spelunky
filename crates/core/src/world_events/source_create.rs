@@ -212,7 +212,8 @@ fn source_create_variables(entity: &mut Entity) {
         entity.data.insert("xAcc".into(), 0.2);
         entity.data.insert("yAcc".into(), 0.2);
     }
-    // Own Create labels override the inherited type above.
+    // The item and enemy types were resolved above. Placement objects have
+    // their own labels even when they represent an item or enemy.
     let label = match entity.object.as_str() {
         "oBigTreasure" => {
             initialize_source_big_treasure_create(entity);
@@ -244,34 +245,14 @@ fn source_create_variables(entity: &mut Entity) {
         "oDrip" => "Drip",
         "oLeaf" => "Leaf",
         "oAlienEject" => "Alien Eject",
-        "oSkull" => "Skull",
         "oRope" | "oRopeTop" => "Rope",
-        "oLockedChest" => "Locked Chest",
-        "oFlareCrate" => "Flare Crate",
-        "oMagmaMan" => "Magma Man",
-        "oAlien" => "Alien",
-        "oAlienBoss" | "oAlienBossTile" => "Alien Boss",
-        "oFireFrog" => "Fire Frog",
-        "oFrog" => "Frog",
-        "oGiantSpider" | "oGiantSpiderTile" => "Giant Spider",
-        "oJaws" | "oMegaMouthTile" => "Mega Mouth",
-        "oManTrap" => "ManTrap",
-        "oMonkey" => "Monkey",
-        "oPiranha" => "Piranha",
-        "oSkeleton" => "Skeleton",
-        "oSnake" => "Snake",
-        "oSpider" => "Spider",
-        "oTombLord" | "oTombLordTile" => "Tomb Lord",
-        "oUFO" => "UFO",
-        "oVampire" => "Vampire",
-        "oYeti" | "oHawkman" => "Yeti",
-        "oYetiKing" | "oYetiKingTile" => "Yeti King",
+        "oAlienBossTile" => "Alien Boss",
+        "oGiantSpiderTile" => "Giant Spider",
+        "oMegaMouthTile" => "Mega Mouth",
+        "oTombLordTile" => "Tomb Lord",
+        "oYetiKingTile" => "Yeti King",
         "oGoldBar" => "Gold Bar",
         "oDiamond" => "Diamond",
-        "oChest" => "Chest",
-        "oCrate" => "Crate",
-        "oKey" => "Key",
-        "oShotgun" => "Shotgun",
         "oWhip" | "oWhipPre" => "Whip",
         "oSlash" | "oMachetePre" => "Machete",
         "oMattockHit" | "oMattockPre" => "Mattock",
@@ -291,7 +272,6 @@ fn source_create_variables(entity: &mut Entity) {
         "oLeavesTile" => "Tree Leaves",
         "oTreeBranchTile" => "Tree Branch",
         "oMsgSign" => "Message Sign",
-        "oCaveman" => "Caveman",
         _ if catalog::is_a(&entity.object, "oWater") => {
             entity.data.insert("checked".into(), 0.0);
             "Water"
