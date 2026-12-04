@@ -127,22 +127,12 @@ impl InputState {
     }
 
     fn accept_browser_direction_capture(&mut self, active: &[controller::BrowserGamepadControl]) {
-        if active.is_empty() {
-            self.browser_direction_capture_held = false;
-            self.browser_direction_capture_blocked = false;
-        } else if !self.browser_direction_capture_held {
-            // A single physical stroke identifies one binding. Simultaneous
-            // controls are ambiguous, so require an all-neutral retry.
-            if active.len() == 1 && !self.browser_direction_capture_blocked {
-                // The host accepts at most one stroke per frame.
-                self.browser_direction_pending.get_or_insert(active[0]);
-            }
-            self.browser_direction_capture_held = true;
+        // An ambiguous stroke still requires neutral input before retrying.
+        if self.browser_direction_stroke.observe(!active.is_empty())
+            && let [control] = active
+        {
+            self.browser_direction_pending.get_or_insert(*control);
         }
-    }
-
-    pub(super) fn block_browser_direction_capture(&mut self) {
-        self.browser_direction_capture_blocked = true;
     }
 }
 

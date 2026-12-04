@@ -181,6 +181,29 @@ impl ActionTransition {
     }
 }
 
+#[derive(Default)]
+enum StrokeLatch {
+    #[default]
+    Armed,
+    AwaitingNeutral,
+}
+
+impl StrokeLatch {
+    fn after_sample(active: bool) -> Self {
+        if active {
+            Self::AwaitingNeutral
+        } else {
+            Self::Armed
+        }
+    }
+
+    fn observe(&mut self, active: bool) -> bool {
+        let was_armed = matches!(self, Self::Armed);
+        *self = Self::after_sample(active);
+        active && was_armed
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct ControllerButtons {
     physical: u32,
@@ -401,18 +424,14 @@ pub struct InputState {
     gamepad_available: bool,
     primary_gamepad_connected: bool,
     #[cfg(any(test, target_arch = "wasm32"))]
-    controller_activity_held: bool,
-    #[cfg(any(test, target_arch = "wasm32"))]
-    controller_activity_blocked: bool,
+    controller_activity_stroke: StrokeLatch,
     #[cfg(any(test, target_arch = "wasm32"))]
     controller_activity_pending: bool,
     controller_capture_sample: ControllerButtons,
-    source_controller_capture_held: bool,
+    source_controller_capture_stroke: StrokeLatch,
     browser_direction_bindings: controller::BrowserDirectionBindings,
     #[cfg(any(test, target_arch = "wasm32"))]
-    browser_direction_capture_held: bool,
-    #[cfg(any(test, target_arch = "wasm32"))]
-    browser_direction_capture_blocked: bool,
+    browser_direction_stroke: StrokeLatch,
     browser_direction_pending: Option<controller::BrowserGamepadControl>,
     blocked_gamepad_actions: Actions,
     keyboard_held: Actions,
@@ -444,18 +463,14 @@ impl Default for InputState {
             gamepad_available: false,
             primary_gamepad_connected: false,
             #[cfg(any(test, target_arch = "wasm32"))]
-            controller_activity_held: false,
-            #[cfg(any(test, target_arch = "wasm32"))]
-            controller_activity_blocked: false,
+            controller_activity_stroke: StrokeLatch::default(),
             #[cfg(any(test, target_arch = "wasm32"))]
             controller_activity_pending: false,
             controller_capture_sample: ControllerButtons::default(),
-            source_controller_capture_held: false,
+            source_controller_capture_stroke: StrokeLatch::default(),
             browser_direction_bindings: controller::BrowserDirectionBindings::default(),
             #[cfg(any(test, target_arch = "wasm32"))]
-            browser_direction_capture_held: false,
-            #[cfg(any(test, target_arch = "wasm32"))]
-            browser_direction_capture_blocked: false,
+            browser_direction_stroke: StrokeLatch::default(),
             browser_direction_pending: None,
             blocked_gamepad_actions: Actions::default(),
             keyboard_held: Actions::default(),
@@ -605,20 +620,22 @@ impl InputState {
         capturing: bool,
     ) -> Option<controller::Binding> {
         if !capturing {
-            self.source_controller_capture_held = false;
+            self.source_controller_capture_stroke = StrokeLatch::Armed;
             return None;
         }
 
         let current = self.current_controller_capture_binding();
-        let pressed = current.filter(|_| !self.source_controller_capture_held);
-        self.source_controller_capture_held = current.is_some();
-        pressed
+        let fresh_stroke = self
+            .source_controller_capture_stroke
+            .observe(current.is_some());
+        current.filter(|_| fresh_stroke)
     }
 
     /// Do not capture a controller stroke already held when the host opens
     /// its binding wizard from a controller confirmation.
     pub(crate) fn arm_source_controller_capture(&mut self) {
-        self.source_controller_capture_held = self.current_controller_capture_binding().is_some();
+        self.source_controller_capture_stroke =
+            StrokeLatch::after_sample(self.current_controller_capture_binding().is_some());
     }
 
     pub fn take_browser_direction_press(&mut self) -> Option<controller::BrowserGamepadControl> {
@@ -744,9 +761,6 @@ impl InputState {
         })
     }
 
-    #[cfg(not(any(test, target_arch = "wasm32")))]
-    fn block_browser_direction_capture(&mut self) {}
-
     #[cfg(test)]
     fn accept_controller_capture(&mut self, held: u32) {
         self.accept_controller_capture_with_trigger_axes(held, [false; 2]);
@@ -767,14 +781,11 @@ impl InputState {
     fn accept_controller_buttons(&mut self, buttons: ControllerButtons) {
         self.controller_capture_sample = buttons;
         #[cfg(any(test, target_arch = "wasm32"))]
+        if self
+            .controller_activity_stroke
+            .observe(!buttons.is_neutral())
         {
-            if buttons.is_neutral() {
-                self.controller_activity_blocked = false;
-                self.controller_activity_held = false;
-            } else if !self.controller_activity_held && !self.controller_activity_blocked {
-                self.controller_activity_pending |= buttons.first_binding().is_some();
-                self.controller_activity_held = true;
-            }
+            self.controller_activity_pending |= buttons.first_binding().is_some();
         }
     }
 
@@ -985,9 +996,9 @@ impl InputState {
         self.blocked_gamepad_actions = Actions(u16::MAX);
         #[cfg(any(test, target_arch = "wasm32"))]
         {
-            self.controller_activity_blocked = true;
+            self.controller_activity_stroke = StrokeLatch::AwaitingNeutral;
+            self.browser_direction_stroke = StrokeLatch::AwaitingNeutral;
         }
-        self.block_browser_direction_capture();
     }
 
     /// Freeze clears keyboard state and queued edges while retaining the last
@@ -2074,6 +2085,7 @@ mod tests {
             input.source_controller_capture_step(true),
             Some(controller::Binding::Button(ControllerButton::East))
         );
+        input.set_controller_bindings(&BTreeMap::new());
         assert_eq!(input.source_controller_capture_step(true), None);
 
         input.sample_controller_buttons_for_test(0);
@@ -2365,6 +2377,24 @@ mod tests {
         input.accept_controller_capture(0);
         assert!(input.take_controller_activity());
         assert!(!input.take_controller_activity());
+    }
+
+    #[test]
+    fn unknown_controller_button_consumes_raw_stroke_without_blocking_source_capture() {
+        let mut input = InputState::default();
+        let unknown = 1_u32 << 31;
+        let south = ControllerButton::South.mask();
+
+        input.accept_controller_capture(unknown);
+        assert!(!input.take_controller_activity());
+        assert_eq!(input.source_controller_capture_step(true), None);
+
+        input.accept_controller_capture(unknown | south);
+        assert!(!input.take_controller_activity());
+        assert_eq!(
+            input.source_controller_capture_step(true),
+            Some(controller::Binding::Button(ControllerButton::South))
+        );
     }
 
     fn mixed_source_floor() -> spelunky_core::Game {
