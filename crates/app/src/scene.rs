@@ -565,9 +565,10 @@ pub fn game_scene_in_view_into(
                     entity.data.get("depth").map(|depth| *depth as i32),
                 )
             });
+        let definition = catalog::object(&tile.object);
         let Some(name) = override_sprite
             .map(|(name, _, _)| name)
-            .or_else(|| catalog::sprite(&tile.object))
+            .or_else(|| definition.and_then(catalog::ObjectDef::sprite_name))
             .or_else(|| {
                 (tile.object == "oSolid").then_some(match game.world.area {
                     Area::Mines => "sBrick",
@@ -581,7 +582,6 @@ pub fn game_scene_in_view_into(
         };
         let position = Vec2::new(tile_x as f64 * 16.0, tile_y as f64 * 16.0);
         let [x, y] = screen_position(position, camera, pixel_snap);
-        let definition = catalog::object(&tile.object);
         if definition.is_some_and(|def| !def.visible) {
             continue;
         }
