@@ -3,10 +3,6 @@ use super::Instance;
 use crate::{Entity, Game, catalog};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-pub(super) fn source_object(game: &Game, instance: Instance) -> String {
-    source_name(game, instance).to_owned()
-}
-
 pub(super) fn source_name(game: &Game, instance: Instance) -> &str {
     if let Instance::Entity(id) = instance
         && let Some(name) = live_entity_source_name(game, id)
@@ -278,7 +274,7 @@ mod descendant_query_tests {
             .filter(|i| {
                 !matches!(i, Instance::Entity(id) if i.object(game) == "oTerrainMetadata"
                 && game.world.entities.iter().any(|e| e.id == *id))
-                    && catalog::is_a(&source_object(game, *i), parent)
+                    && catalog::is_a(source_name(game, *i), parent)
             })
             .collect()
     }

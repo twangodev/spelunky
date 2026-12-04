@@ -1,7 +1,7 @@
 //! Source collision pair traversal and directional event dispatch.
 use super::{
-    Instance, alive, collision_events, is_active,
-    registry::{source_object, sync_newborns},
+    EntityHandler, Instance, ItemTrapPrecedence, alive, collision_events, is_active,
+    registry::{source_name, sync_newborns},
 };
 use crate::{Entity, Game, catalog};
 use std::collections::HashMap;
@@ -222,86 +222,89 @@ fn intersects_cached(
         _ => false,
     }
 }
-fn collision_resolved(
-    game: &mut Game,
-    this: Instance,
-    other: Instance,
-    this_object: &str,
-    other_object: &str,
-) {
-    // Resolve inherited handler existence before invoking the family adapter.
-    if !collision_events::has_event(this_object, other_object) {
-        return;
+enum CollisionCallback {
+    Player,
+    Terrain(usize),
+    GoldDoor(u64),
+    Entity(u64, EntityHandler),
+}
+
+impl CollisionCallback {
+    fn resolve(game: &Game, this: Instance, other: Instance) -> Option<Self> {
+        let object = source_name(game, this);
+        collision_events::has_event(object, source_name(game, other))
+            .then(|| Self::for_receiver(game, this, other, object))
     }
-    match this {
-        Instance::Player => crate::player::collision(game, other),
-        Instance::Terrain(_) => crate::traps::collision(game, this, other),
-        Instance::Entity(id) => {
-            if this_object == "oGoldDoor" && catalog::is_a(other.object(game), "oSceptre") {
-                crate::progression::gold_door_collision(game, id, other);
-                return;
+
+    fn for_receiver(game: &Game, this: Instance, other: Instance, object: &str) -> Self {
+        match this {
+            Instance::Player => Self::Player,
+            Instance::Terrain(index) => Self::Terrain(index),
+            Instance::Entity(id)
+                if object == "oGoldDoor" && catalog::is_a(other.object(game), "oSceptre") =>
+            {
+                Self::GoldDoor(id)
             }
-            if crate::enemies::handles(this_object) {
-                crate::enemies::collision(game, id, other);
-            } else if crate::items::handles(this_object) {
-                crate::items::collision(game, id, other);
-            } else if crate::traps::handles(this_object) {
-                crate::traps::collision(game, this, other);
-            } else {
-                crate::world_events::collision(game, id, other);
-            }
+            Instance::Entity(id) => Self::Entity(
+                id,
+                EntityHandler::for_event(object, ItemTrapPrecedence::ItemFirst),
+            ),
+        }
+    }
+
+    fn run(self, game: &mut Game, other: Instance) {
+        match self {
+            Self::Player => crate::player::collision(game, other),
+            Self::Terrain(index) => crate::traps::collision(game, Instance::Terrain(index), other),
+            Self::GoldDoor(id) => crate::progression::gold_door_collision(game, id, other),
+            Self::Entity(id, handler) => match handler {
+                EntityHandler::Enemy => crate::enemies::collision(game, id, other),
+                EntityHandler::Item => crate::items::collision(game, id, other),
+                EntityHandler::Trap => crate::traps::collision(game, Instance::Entity(id), other),
+                EntityHandler::World => crate::world_events::collision(game, id, other),
+            },
         }
     }
 }
+
 fn automatic_collision_pair(
     game: &mut Game,
     a: Instance,
     b: Instance,
     entity_indices: &mut CollisionEntityIndex,
 ) {
-    let a_object = source_object(game, a);
-    let b_object = source_object(game, b);
-    if !collision_events::has_event(&a_object, &b_object)
-        && !collision_events::has_event(&b_object, &a_object)
-    {
+    let a_object = source_name(game, a);
+    let b_object = source_name(game, b);
+    let a_has_event = collision_events::has_event(a_object, b_object);
+    if !a_has_event && !collision_events::has_event(b_object, a_object) {
         return;
     }
-    let solid_before_events = source_solid_with_object(game, a, &a_object, entity_indices)
-        || source_solid_with_object(game, b, &b_object, entity_indices);
-    if solid_before_events {
-        // The source collision manager rewinds both participants before it
-        // dispatches either directional event when either member is solid.
+    let solid_before_events = source_solid_with_object(game, a, a_object, entity_indices)
+        || source_solid_with_object(game, b, b_object, entity_indices);
+    let first = if solid_before_events {
+        // Rewinding can change a projected source class, such as terrain
+        // metadata over a tree or lava tile.
         restore_previous(game, a);
         restore_previous(game, b);
-    }
-
-    // Some source classes are derived from the instance's current position
-    // (notably oTerrainMetadata over a tree or lava tile). Reuse the original
-    // names only when there was no rewind; after a rewind, Classic resolves
-    // the directional event against the restored positions.
-    let (a_before_first, b_before_first) = if solid_before_events {
-        (source_object(game, a), source_object(game, b))
+        CollisionCallback::resolve(game, a, b)
     } else {
-        (a_object, b_object)
+        a_has_event.then(|| CollisionCallback::for_receiver(game, a, b, a_object))
     };
 
-    // Both callbacks run in pair order against the same rewound positions.
-    // The second callback observes any changes made by the first, including
-    // synchronous destroy-event effects.
-    collision_resolved(game, a, b, &a_before_first, &b_before_first);
-    let b_after_first = source_object(game, b);
-    let a_after_first = source_object(game, a);
-    collision_resolved(game, b, a, &b_after_first, &a_after_first);
+    if let Some(callback) = first {
+        callback.run(game, b);
+    }
+    // The reverse event sees mutations made by the first callback, including Destroy.
+    if let Some(callback) = CollisionCallback::resolve(game, b, a) {
+        callback.run(game, a);
+    }
 
     // Classic re-reads solidity after both callbacks. Its built-in response
     // advances each surviving participant by its current hspeed/vspeed, then
     // restores both previous positions if the solid pair still overlaps.
-    let a_after_events = source_object(game, a);
-    let solid_after_events = source_solid_with_object(game, a, &a_after_events, entity_indices)
-        || {
-            let b_after_events = source_object(game, b);
-            source_solid_with_object(game, b, &b_after_events, entity_indices)
-        };
+    let solid_after_events =
+        source_solid_with_object(game, a, source_name(game, a), entity_indices)
+            || source_solid_with_object(game, b, source_name(game, b), entity_indices);
     if solid_after_events {
         replay_motion(game, a);
         replay_motion(game, b);
@@ -316,7 +319,7 @@ fn automatic_collision_pair(
 }
 #[cfg(test)]
 fn source_solid(game: &Game, i: Instance) -> bool {
-    let object = source_object(game, i);
+    let object = source_name(game, i);
     let gm_solid = match i {
         Instance::Player => game.player.data.get("gm_solid").copied(),
         Instance::Entity(id) => game
@@ -327,7 +330,7 @@ fn source_solid(game: &Game, i: Instance) -> bool {
             .and_then(|e| e.data.get("gm_solid").copied()),
         Instance::Terrain(_) => None,
     };
-    source_solid_value(&object, gm_solid)
+    source_solid_value(object, gm_solid)
 }
 fn source_solid_with_object(
     game: &Game,
