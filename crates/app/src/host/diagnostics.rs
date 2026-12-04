@@ -187,8 +187,13 @@ pub(super) fn test_snapshot(
             })
         })
         .collect();
+    let screen_name = match screen {
+        Screen::Settings(_) => "Settings".to_owned(),
+        Screen::Cheats(_) => "Cheats".to_owned(),
+        _ => format!("{screen:?}"),
+    };
     let mut snapshot = serde_json::json!({
-        "screen": format!("{screen:?}"), "state": format!("{:?}", game.state),
+        "screen": screen_name, "state": format!("{:?}", game.state),
         "tick": game.tick, "levelTick": game.level_tick, "alpha": alpha,
         "seed": game.seed.to_string(),
         "rngAlgorithm": game.rng.algorithm(),

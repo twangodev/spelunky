@@ -4498,6 +4498,15 @@ fn browser_snapshot_is_read_only_and_tracks_effective_presentation() {
     assert_eq!(snapshot["world"]["height"], game.world.height);
     assert_eq!(snapshot["world"]["level"], game.world.level);
     assert_eq!(snapshot["world"]["entityCount"], game.world.entities.len());
+    for (screen, name) in [
+        (Screen::Settings(SettingsOrigin::Title), "Settings"),
+        (Screen::Settings(SettingsOrigin::Pause), "Settings"),
+        (Screen::Cheats(CheatsOrigin::Playing), "Cheats"),
+        (Screen::Cheats(CheatsOrigin::Pause), "Cheats"),
+    ] {
+        let modal = test_snapshot(screen, &game, timing.alpha(), false);
+        assert_eq!(modal["screen"], name);
+    }
     assert_eq!(game.state_hash(), hash);
     timing.reset(10.);
     let paused = test_snapshot(Screen::Pause, &game, timing.alpha(), false);
