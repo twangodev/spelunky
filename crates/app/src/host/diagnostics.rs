@@ -48,7 +48,7 @@ impl App {
         }
         let mut snapshot = test_snapshot(
             self.screen,
-            Some(&self.game),
+            &self.game,
             alpha,
             self.store.data.settings.pixel_snap,
         );
@@ -58,7 +58,7 @@ impl App {
         snapshot["renderSequence"] = self.browser_diagnostics.render_sequence.into();
         apply_viewport_snapshot(
             &mut snapshot,
-            Some(&self.game),
+            &self.game,
             self.viewport(),
             self.store.data.settings.pixel_snap,
         );
@@ -146,13 +146,10 @@ fn publish_test_source_step(callback: &js_sys::Function, game: &Game) {
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(super) fn test_snapshot(
     screen: Screen,
-    game: Option<&Game>,
+    game: &Game,
     alpha: f64,
     pixel_snap: bool,
 ) -> serde_json::Value {
-    let Some(game) = game else {
-        return serde_json::json!({ "screen": format!("{screen:?}"), "player": null });
-    };
     let presentation = game.presentation();
     let alpha = if presentation.flags.contains("render_discontinuity") {
         1.
@@ -270,7 +267,7 @@ pub(super) fn test_snapshot(
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(super) fn apply_viewport_snapshot(
     snapshot: &mut serde_json::Value,
-    game: Option<&Game>,
+    game: &Game,
     viewport: Viewport,
     pixel_snap: bool,
 ) {
@@ -284,7 +281,6 @@ pub(super) fn apply_viewport_snapshot(
         "uiOriginX": ui_x,
         "uiOriginY": ui_y,
     });
-    let Some(game) = game else { return };
     let Some(x) = snapshot["camera"]["renderedX"].as_f64() else {
         return;
     };

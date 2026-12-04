@@ -299,12 +299,12 @@ fn only_pause_resume_reactivates_source_instances() {
     let spider = game.spawn("oSpider", Vec2::new(600.0, 120.0));
     game.world.entity_mut(spider).unwrap().engine_active = false;
 
-    reactivate_instances_after_pause(Screen::Pause, Screen::Playing, Some(&mut game));
+    reactivate_instances_after_pause(Screen::Pause, Screen::Playing, &mut game);
 
     assert!(game.world.entity(spider).unwrap().engine_active);
     game.world.entity_mut(spider).unwrap().engine_active = false;
 
-    reactivate_instances_after_pause(Screen::Title, Screen::Playing, Some(&mut game));
+    reactivate_instances_after_pause(Screen::Title, Screen::Playing, &mut game);
 
     assert!(!game.world.entity(spider).unwrap().engine_active);
 }
@@ -333,7 +333,7 @@ fn returning_from_pause_to_title_clears_campaign_gear_before_challenge_routes() 
     game.data.insert("time".into(), 12_345.0);
 
     assert_eq!(
-        pause_menu_action(2, false, Some(&mut game)),
+        pause_menu_action(2, false, &mut game),
         PauseMenuAction::Title
     );
     game.load_hub(HubKind::Title);
@@ -355,12 +355,12 @@ fn returning_from_pause_to_title_clears_campaign_gear_before_challenge_routes() 
 
     let mut editor_game = Game::new(43, RulesPreset::Classic);
     assert_eq!(
-        pause_menu_action(2, true, Some(&mut editor_game)),
+        pause_menu_action(2, true, &mut editor_game),
         PauseMenuAction::Editor
     );
     assert!(!editor_game.flags.contains("reset_run_on_hub"));
     assert_eq!(
-        pause_menu_action(3, true, Some(&mut editor_game)),
+        pause_menu_action(3, true, &mut editor_game),
         PauseMenuAction::Title
     );
     assert!(!editor_game.flags.contains("reset_run_on_hub"));
@@ -880,7 +880,7 @@ fn host_input_audit_saved_pause_binding_resumes_and_preserves_source_priority() 
         let start = configured_pause_key(&loaded.settings.bindings, key);
         assert!(start, "the key that pauses must remain a resume key");
         assert_eq!(
-            source_paused_control(Some(&game), &Default::default(), start),
+            source_paused_control(&game, &Default::default(), start),
             Some(SourcePausedControl::Resume)
         );
     }
@@ -899,7 +899,7 @@ fn host_input_audit_saved_pause_binding_resumes_and_preserves_source_priority() 
         input.key(KeyCode::KeyQ, true, false);
         assert_eq!(
             source_paused_control(
-                Some(&game),
+                &game,
                 &input.take_tick(),
                 configured_pause_key(&bindings, KeyCode::KeyQ)
             ),
@@ -944,7 +944,7 @@ fn paused_host_shortcuts_wait_for_source_control_and_keep_keydown_order() {
     // Classic handles Bomb in Begin Step before its queued F10 key event.
     let game = Game::shell(7, spelunky_core::RulesPreset::Classic);
     assert_eq!(
-        source_paused_control(Some(&game), &source_input, false),
+        source_paused_control(&game, &source_input, false),
         Some(SourcePausedControl::Suicide)
     );
     let ready = take_ready_pause_actions(Screen::Playing, &input, &controller, false, &mut pending);
@@ -954,6 +954,8 @@ fn paused_host_shortcuts_wait_for_source_control_and_keep_keydown_order() {
 
 #[test]
 fn paused_host_shortcut_runs_after_a_blocked_source_action() {
+    let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+    game.player.health = 0.0;
     let mut pending = Vec::new();
     assert!(queue_paused_host_key(
         Screen::Pause,
@@ -970,20 +972,21 @@ fn paused_host_shortcut_runs_after_a_blocked_source_action() {
     let mut controller = SourceControllerStep::default();
     let source_input = source_screen_control_input(keyboard, controller.advance(controller_edges));
     assert_eq!(
-        source_paused_control(None, &source_input, false),
+        source_paused_control(&game, &source_input, false),
         Some(SourcePausedControl::Blocked)
     );
 
     let ready = take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut pending);
     assert_eq!(ready, [KeyCode::F10]);
     assert_eq!(
-        source_host_control(Screen::Pause, None, ready[0]),
+        source_host_control(Screen::Pause, &game, ready[0]),
         Some(SourceHostControl::Quit)
     );
 }
 
 #[test]
 fn paused_host_shortcut_waits_for_latched_controller_start() {
+    let game = Game::shell(7, spelunky_core::RulesPreset::Classic);
     let mut pending = Vec::new();
     queue_paused_host_key(Screen::Pause, KeyCode::F10, &mut pending);
     let mut input = InputState::default();
@@ -1010,7 +1013,7 @@ fn paused_host_shortcut_waits_for_latched_controller_start() {
     let source_input = source_screen_control_input(SourceScreenActionEdges::default(), visible);
     assert_eq!(
         source_paused_control(
-            None,
+            &game,
             &source_input,
             source_screen_start_pressed(false, visible)
         ),
@@ -1024,6 +1027,7 @@ fn paused_host_shortcut_waits_for_latched_controller_start() {
 
 #[test]
 fn paused_f1_f10_precede_deferred_port_transitions_in_either_key_order() {
+    let game = Game::shell(7, spelunky_core::RulesPreset::Classic);
     for order in [
         [KeyCode::F10, KeyCode::Enter],
         [KeyCode::Enter, KeyCode::F10],
@@ -1042,7 +1046,7 @@ fn paused_f1_f10_precede_deferred_port_transitions_in_either_key_order() {
             take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut host_keys);
         assert_eq!(ready_host, [KeyCode::F10]);
         assert_eq!(
-            source_host_control(Screen::Pause, None, ready_host[0]),
+            source_host_control(Screen::Pause, &game, ready_host[0]),
             Some(SourceHostControl::Quit)
         );
         // Quit terminates the pause update before its host-only Resume
@@ -1066,7 +1070,7 @@ fn paused_f1_f10_precede_deferred_port_transitions_in_either_key_order() {
             take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut host_keys);
         assert_eq!(ready_host, [KeyCode::F1]);
         assert_eq!(
-            source_host_control(Screen::Pause, Some(&game), ready_host[0]),
+            source_host_control(Screen::Pause, &game, ready_host[0]),
             Some(SourceHostControl::Suicide)
         );
         assert!(
@@ -1106,7 +1110,7 @@ fn paused_f1_f10_precede_deferred_port_transitions_in_either_key_order() {
             let ready_host =
                 take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut host_keys);
             assert_eq!(
-                source_host_control(Screen::Pause, Some(&game), ready_host[0]),
+                source_host_control(Screen::Pause, &game, ready_host[0]),
                 Some(expected)
             );
             assert_eq!(port_actions, [PausePortAction::Cheats]);
@@ -1264,7 +1268,7 @@ fn paused_source_actions_precede_hardcoded_f1_and_f10_routes() {
             }
             let start = action == "pause";
             assert_eq!(
-                source_paused_control(Some(&game), &input.take_tick(), start),
+                source_paused_control(&game, &input.take_tick(), start),
                 Some(expected),
                 "{action} mapped to {key:?}"
             );
@@ -1287,6 +1291,8 @@ fn paused_source_actions_precede_hardcoded_f1_and_f10_routes() {
 
 #[test]
 fn pending_controller_pause_actions_precede_hardcoded_f1_and_f10_routes() {
+    let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+    game.player.health = 0.0;
     let bindings = crate::storage::Settings::default().bindings;
     let input = InputState::default();
     for key in [KeyCode::F1, KeyCode::F10] {
@@ -1328,7 +1334,7 @@ fn pending_controller_pause_actions_precede_hardcoded_f1_and_f10_routes() {
                 source_screen_control_input(SourceScreenActionEdges::default(), visible);
             assert_eq!(
                 source_paused_control(
-                    None,
+                    &game,
                     &source_input,
                     source_screen_start_pressed(false, visible),
                 ),
@@ -1349,7 +1355,7 @@ fn pending_controller_pause_actions_precede_hardcoded_f1_and_f10_routes() {
         let first = controller_step.advance(sampled);
         assert_eq!(
             source_paused_control(
-                None,
+                &game,
                 &source_screen_control_input(SourceScreenActionEdges::default(), first),
                 source_screen_start_pressed(false, first),
             ),
@@ -1368,7 +1374,7 @@ fn pending_controller_pause_actions_precede_hardcoded_f1_and_f10_routes() {
         let visible = controller_step.advance(sampled);
         assert_eq!(
             source_paused_control(
-                None,
+                &game,
                 &source_screen_control_input(SourceScreenActionEdges::default(), visible),
                 source_screen_start_pressed(false, visible),
             ),
@@ -1446,7 +1452,7 @@ fn polled_controller_pause_edges_precede_f1_and_f10_until_the_source_tick() {
         let source_input = source_screen_control_input(SourceScreenActionEdges::default(), visible);
         assert_eq!(
             source_paused_control(
-                Some(&game),
+                &game,
                 &source_input,
                 source_screen_start_pressed(false, visible),
             ),
@@ -1497,6 +1503,7 @@ fn pause_controller_bomb_or_rope_action_suppresses_its_cancel_menu_edge() {
 
 #[test]
 fn pause_resume_reuses_the_exact_source_tick_input_snapshot() {
+    let game = Game::shell(7, spelunky_core::RulesPreset::Classic);
     let bindings = crate::storage::Settings::default().bindings;
     let mut input = InputState::default();
     input.set_bindings(&bindings);
@@ -1520,10 +1527,10 @@ fn pause_resume_reuses_the_exact_source_tick_input_snapshot() {
     assert!(paused_frame.jump && paused_frame.jump_pressed);
     let visible_controller = controller_step.advance(controller_edges);
     assert_eq!(visible_controller, SourceControllerBeginStep::default());
-    let start = source_keyboard_pause_requested(None, KeyCode::Escape, &bindings);
+    let start = source_keyboard_pause_requested(&game, KeyCode::Escape, &bindings);
     assert_eq!(
         source_paused_control(
-            None,
+            &game,
             &source_screen_control_input(keyboard_edges, visible_controller),
             start,
         ),
@@ -1645,12 +1652,11 @@ fn source_music_session_drains_before_replacement_without_replaying_commands() {
 #[test]
 fn music_input_activation_and_f1_stop_reason_are_independent() {
     let mut game = Game::legacy(42, spelunky_core::RulesPreset::Classic);
-    assert!(source_music_input_active(Screen::Playing, Some(&game)));
-    assert!(!source_music_input_active(Screen::Pause, Some(&game)));
-    assert!(!source_music_input_active(Screen::Editor, Some(&game)));
-    assert!(!source_music_input_active(Screen::Playing, None));
+    assert!(source_music_input_active(Screen::Playing, &game));
+    assert!(!source_music_input_active(Screen::Pause, &game));
+    assert!(!source_music_input_active(Screen::Editor, &game));
     game.flags.insert("source_game_inactive".into());
-    assert!(!source_music_input_active(Screen::Playing, Some(&game)));
+    assert!(!source_music_input_active(Screen::Playing, &game));
     game.flags.remove("source_game_inactive");
     game.source_music.enabled = false;
     apply_source_suicide(&mut game);
@@ -2226,12 +2232,12 @@ fn source_paused_bomb_consumes_rope_and_start_even_when_life_or_room_blocks_suic
         ..Default::default()
     };
     assert_eq!(
-        source_paused_control(Some(&game), &all, true),
+        source_paused_control(&game, &all, true),
         Some(SourcePausedControl::Suicide)
     );
     game.player.health = 0.0;
     assert_eq!(
-        source_paused_control(Some(&game), &all, true),
+        source_paused_control(&game, &all, true),
         Some(SourcePausedControl::Blocked)
     );
     game.player.health = 4.0;
@@ -2247,7 +2253,7 @@ fn source_paused_bomb_consumes_rope_and_start_even_when_life_or_room_blocks_suic
     ] {
         game.world.name = room.into();
         assert_eq!(
-            source_paused_control(Some(&game), &all, true),
+            source_paused_control(&game, &all, true),
             Some(SourcePausedControl::Blocked),
             "{room}"
         );
@@ -2262,29 +2268,25 @@ fn source_paused_bomb_consumes_rope_and_start_even_when_life_or_room_blocks_suic
     ] {
         game.world.name = room.into();
         assert_eq!(
-            source_paused_control(Some(&game), &all, true),
+            source_paused_control(&game, &all, true),
             Some(SourcePausedControl::Suicide),
             "{room}"
         );
     }
-    assert_eq!(
-        source_paused_control(None, &all, true),
-        Some(SourcePausedControl::Blocked)
-    );
     let rope = spelunky_core::InputFrame {
         rope_pressed: true,
         ..Default::default()
     };
     assert_eq!(
-        source_paused_control(None, &rope, true),
+        source_paused_control(&game, &rope, true),
         Some(SourcePausedControl::Quit)
     );
     assert_eq!(
-        source_paused_control(None, &Default::default(), true),
+        source_paused_control(&game, &Default::default(), true),
         Some(SourcePausedControl::Resume)
     );
     assert_eq!(
-        source_paused_control(None, &Default::default(), false),
+        source_paused_control(&game, &Default::default(), false),
         None
     );
 }
@@ -2340,23 +2342,23 @@ fn source_paused_bound_actions_keep_validated_aliases_and_require_a_fresh_edge()
     input.key(KeyCode::Enter, true, false);
     let game = Game::shell(7, spelunky_core::RulesPreset::Classic);
     assert_eq!(
-        source_paused_control(Some(&game), &input.take_tick(), true),
+        source_paused_control(&game, &input.take_tick(), true),
         Some(SourcePausedControl::Suicide)
     );
     assert_eq!(
-        source_paused_control(Some(&game), &input.take_tick(), false),
+        source_paused_control(&game, &input.take_tick(), false),
         None
     );
     input.key(KeyCode::Enter, true, true);
     assert_eq!(
-        source_paused_control(Some(&game), &input.take_tick(), false),
+        source_paused_control(&game, &input.take_tick(), false),
         None
     );
     input.key(KeyCode::Enter, false, false);
     input.take_tick();
     input.key(KeyCode::Enter, true, false);
     assert_eq!(
-        source_paused_control(Some(&game), &input.take_tick(), false),
+        source_paused_control(&game, &input.take_tick(), false),
         Some(SourcePausedControl::Suicide)
     );
     bindings.insert("bomb".into(), "invalid".into());
@@ -2370,51 +2372,46 @@ fn source_paused_bound_actions_keep_validated_aliases_and_require_a_fresh_edge()
 fn source_f1_requires_pause_life_and_an_active_level_while_f10_only_requires_pause() {
     let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
     assert_eq!(
-        source_host_control(Screen::Playing, Some(&game), KeyCode::F1),
+        source_host_control(Screen::Playing, &game, KeyCode::F1),
         None
     );
     assert_eq!(
-        source_host_control(Screen::Pause, Some(&game), KeyCode::F1),
+        source_host_control(Screen::Pause, &game, KeyCode::F1),
         Some(SourceHostControl::Suicide)
     );
     game.player.health = 0.0;
+    assert_eq!(source_host_control(Screen::Pause, &game, KeyCode::F1), None);
     assert_eq!(
-        source_host_control(Screen::Pause, Some(&game), KeyCode::F1),
-        None
-    );
-    assert_eq!(
-        source_host_control(Screen::Pause, Some(&game), KeyCode::F10),
+        source_host_control(Screen::Pause, &game, KeyCode::F10),
         Some(SourceHostControl::Quit)
     );
     assert_eq!(
-        source_host_control(Screen::Playing, Some(&game), KeyCode::F10),
+        source_host_control(Screen::Playing, &game, KeyCode::F10),
         None
     );
     game.load_hub(spelunky_core::hub::HubKind::Title);
+    assert_eq!(source_host_control(Screen::Pause, &game, KeyCode::F1), None);
     assert_eq!(
-        source_host_control(Screen::Pause, Some(&game), KeyCode::F1),
-        None
-    );
-    assert_eq!(
-        source_host_control(Screen::Pause, Some(&game), KeyCode::F10),
+        source_host_control(Screen::Pause, &game, KeyCode::F10),
         Some(SourceHostControl::Quit)
     );
 }
 #[test]
 fn source_title_function_keys_exist_during_title_opening_but_not_intro_or_pause() {
+    let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
     assert_eq!(
-        source_host_control(Screen::Title, None, KeyCode::F2),
+        source_host_control(Screen::Title, &game, KeyCode::F2),
         Some(SourceHostControl::Editor)
     );
     assert!(SourceHostControl::Editor.stops_all_music());
     assert_eq!(
-        source_host_control(Screen::Title, None, KeyCode::F3),
+        source_host_control(Screen::Title, &game, KeyCode::F3),
         Some(SourceHostControl::CustomLevels)
     );
     assert!(SourceHostControl::CustomLevels.stops_all_music());
     assert!(!SourceHostControl::Suicide.stops_all_music());
     for (selection, key) in [(3, KeyCode::F3), (4, KeyCode::F2)] {
-        let control = source_host_control(Screen::Title, None, key).unwrap();
+        let control = source_host_control(Screen::Title, &game, key).unwrap();
         assert_eq!(
             title_menu_confirm(selection),
             Some(TitleMenuConfirm::SourceControl(control))
@@ -2426,27 +2423,26 @@ fn source_title_function_keys_exist_during_title_opening_but_not_intro_or_pause(
         Some(TitleMenuConfirm::SourceControl(_))
     ));
     for key in [KeyCode::F2, KeyCode::F3] {
-        assert_eq!(source_host_control(Screen::Settings, None, key), None);
-        assert_eq!(source_host_control(Screen::Custom, None, key), None);
+        assert_eq!(source_host_control(Screen::Settings, &game, key), None);
+        assert_eq!(source_host_control(Screen::Custom, &game, key), None);
     }
-    let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
     spelunky_core::opening::begin_intro(&mut game);
     for key in [KeyCode::F2, KeyCode::F3] {
-        assert_eq!(source_host_control(Screen::Playing, Some(&game), key), None);
+        assert_eq!(source_host_control(Screen::Playing, &game, key), None);
     }
     game.flags.insert("title_start:0".into());
     game.load_hub(spelunky_core::hub::HubKind::Title);
     assert!(game.opening.is_some());
     assert_eq!(
-        source_host_control(Screen::Playing, Some(&game), KeyCode::F2),
+        source_host_control(Screen::Playing, &game, KeyCode::F2),
         Some(SourceHostControl::Editor)
     );
     assert_eq!(
-        source_host_control(Screen::Playing, Some(&game), KeyCode::F3),
+        source_host_control(Screen::Playing, &game, KeyCode::F3),
         Some(SourceHostControl::CustomLevels)
     );
     for key in [KeyCode::F2, KeyCode::F3] {
-        assert_eq!(source_host_control(Screen::Pause, Some(&game), key), None);
+        assert_eq!(source_host_control(Screen::Pause, &game, key), None);
     }
 }
 
@@ -2973,7 +2969,7 @@ fn render_alpha_work_and_next_frame_share_one_phase_without_double_counting() {
         "read-only sample advanced accumulator"
     );
     let hash = game.state_hash();
-    let snapshot = test_snapshot(Screen::Playing, Some(&game), alpha, false);
+    let snapshot = test_snapshot(Screen::Playing, &game, alpha, false);
     let drawn = game.presentation();
     let expected_x =
         scene::interpolated_move_to(drawn.player.previous_pos, drawn.player.pos, 0.24).x;
@@ -2993,14 +2989,14 @@ fn render_alpha_work_and_next_frame_share_one_phase_without_double_counting() {
     let frame = timing.begin_frame(boundary + 1. / 30.);
     assert_eq!(timing.advance(frame).ticks, 1);
     assert!(timing.render_alpha(boundary + 1. / 30., true) < 1e-10);
-    let previous_end = test_snapshot(Screen::Playing, Some(&game), 1., false);
+    let previous_end = test_snapshot(Screen::Playing, &game, 1., false);
     game.step(&spelunky_core::InputFrame {
         right: true,
         ..Default::default()
     });
     let next_start = test_snapshot(
         Screen::Playing,
-        Some(&game),
+        &game,
         timing.render_alpha(boundary + 1. / 30., true),
         false,
     );
@@ -3083,54 +3079,25 @@ fn render_alpha_gates_match_playing_and_finished_dead_only() {
         Screen::Donation,
         Screen::Finished,
     ] {
-        let running = render_clock_running(screen, true, false, Some(&game));
+        let running = render_clock_running(screen, true, false, &game);
         assert!(!running, "{screen:?}");
         assert_eq!(timing.render_alpha(now + 0.008, running), timing.alpha());
     }
-    assert!(render_clock_running(
-        Screen::Playing,
-        true,
-        false,
-        Some(&game)
-    ));
-    assert!(!render_clock_running(
-        Screen::Playing,
-        false,
-        false,
-        Some(&game)
-    ));
-    assert!(!render_clock_running(
-        Screen::Playing,
-        true,
-        true,
-        Some(&game)
-    ));
-    assert!(!render_clock_running(Screen::Finished, true, false, None));
+    assert!(render_clock_running(Screen::Playing, true, false, &game));
+    assert!(!render_clock_running(Screen::Playing, false, false, &game));
+    assert!(!render_clock_running(Screen::Playing, true, true, &game));
+    game.state = RunState::Ending;
+    assert!(!render_clock_running(Screen::Finished, true, false, &game));
     game.state = RunState::Dead;
-    assert!(render_clock_running(
-        Screen::Finished,
-        true,
-        false,
-        Some(&game)
-    ));
-    assert!(!render_clock_running(
-        Screen::Finished,
-        false,
-        false,
-        Some(&game)
-    ));
-    assert!(!render_clock_running(
-        Screen::Finished,
-        true,
-        true,
-        Some(&game)
-    ));
+    assert!(render_clock_running(Screen::Finished, true, false, &game));
+    assert!(!render_clock_running(Screen::Finished, false, false, &game));
+    assert!(!render_clock_running(Screen::Finished, true, true, &game));
     // A source teleport/discontinuity retains the existing scene snap.
     game.flags.insert("render_discontinuity".into());
     game.player.previous_pos.x = game.player.pos.x - 4.;
     let atlas = Atlas::load().unwrap();
     let alpha = timing.render_alpha(now + 0.008, true);
-    let snapshot = test_snapshot(Screen::Playing, Some(&game), alpha, false);
+    let snapshot = test_snapshot(Screen::Playing, &game, alpha, false);
     assert_eq!(snapshot["alpha"], 1.);
     let actual: Vec<_> = scene::game_scene(&game, alpha, false, &atlas)
         .iter()
@@ -3178,7 +3145,7 @@ fn sfx_warmup_freezes_the_initial_intro_without_replaying_time_or_input() {
         Screen::Playing,
         true,
         false,
-        Some(&game),
+        &game,
         false,
     ));
     assert_eq!(input.take_tick(), spelunky_core::InputFrame::default());
@@ -3209,7 +3176,7 @@ fn sfx_warmup_freezes_the_initial_intro_without_replaying_time_or_input() {
         Screen::Playing,
         true,
         false,
-        Some(&game),
+        &game,
         true,
     ));
     let one_tick_after_ready = timing.begin_frame(
@@ -3254,14 +3221,14 @@ fn sfx_warmup_gates_dead_run_simulation_until_terminal() {
         Screen::Finished,
         true,
         false,
-        Some(&game),
+        &game,
         false,
     ));
     assert!(simulation_clock_running(
         Screen::Finished,
         true,
         false,
-        Some(&game),
+        &game,
         true,
     ));
 }
@@ -3672,6 +3639,7 @@ fn shortcut_menu_start_matches_direct_destination_room_create() {
 
 #[test]
 fn editor_palette_progress_comes_from_persisted_shortcut_unlocks() {
+    let game = Game::shell(7, spelunky_core::RulesPreset::Classic);
     let cases: &[(&[&str], (bool, bool, bool))] = &[
         (&[], (false, false, false)),
         (&["shortcut_5"][..], (true, false, false)),
@@ -3686,7 +3654,7 @@ fn editor_palette_progress_comes_from_persisted_shortcut_unlocks() {
     ];
     for &(flags, expected) in cases {
         let unlocks = flags.iter().map(|flag| (*flag).to_owned()).collect();
-        let progress = editor_palette_progress_for_game(&unlocks, None);
+        let progress = editor_palette_progress_for_game(&unlocks, &game);
         assert_eq!(
             (
                 progress.shortcut_5,
@@ -3704,12 +3672,12 @@ fn live_shortcuts_are_available_to_the_editor_before_the_score_save_boundary() {
     let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
     game.flags.insert("shortcut_9".into());
 
-    let progress = editor_palette_progress_for_game(&unlocks, Some(&game));
+    let progress = editor_palette_progress_for_game(&unlocks, &game);
 
     assert!(progress.shortcut_5);
     assert!(progress.shortcut_9);
     assert!(!progress.shortcut_13);
-    assert!(shortcut_unlocked(&unlocks, Some(&game), "shortcut_9"));
+    assert!(shortcut_unlocked(&unlocks, &game, "shortcut_9"));
 }
 
 #[test]
@@ -4271,8 +4239,8 @@ fn exit_snapshot_persists_final_lifetime_stats_without_another_run_event() {
     let mut game = Game::shell(7, save.settings.rules);
     game.lifetime_stats.increment(LifetimeCounter::TotalChests);
 
-    assert!(snapshot_exit_stats(Some(&game), &mut save));
-    assert!(!snapshot_exit_stats(None, &mut save));
+    assert!(capture_lifetime_stats(&game, &mut save));
+    assert!(!capture_lifetime_stats(&game, &mut save));
 
     let reopened = crate::storage::SaveData::from_json(&save.to_json().unwrap()).unwrap();
     assert_eq!(reopened.lifetime_stats, game.lifetime_stats);
@@ -4290,7 +4258,7 @@ fn host_classic_stats_import_replaces_once_and_persists_the_legacy_marker() {
     save.lifetime_stats.total_crates = 99;
     let mut current_game = Game::shell(3, save.settings.rules);
     current_game.lifetime_stats = save.lifetime_stats.clone();
-    apply_classic_stats_import(&mut save, Some(&mut current_game), &report).unwrap();
+    apply_classic_stats_import(&mut save, &mut current_game, &report).unwrap();
     assert!(save.first_time);
     assert_eq!(
         CampaignEntry::for_title_adventure(save.first_time),
@@ -4303,7 +4271,7 @@ fn host_classic_stats_import_replaces_once_and_persists_the_legacy_marker() {
     let reopened = crate::storage::SaveData::from_json(&save.to_json().unwrap()).unwrap();
     assert_eq!(reopened.lifetime_stats, legacy);
     assert!(reopened.classic_stats_imported);
-    assert!(apply_classic_stats_import(&mut save, Some(&mut current_game), &report).is_err());
+    assert!(apply_classic_stats_import(&mut save, &mut current_game, &report).is_err());
     assert_eq!(save.lifetime_stats, legacy);
     assert_eq!(current_game.lifetime_stats, legacy);
 }
@@ -4319,12 +4287,7 @@ fn browser_snapshot_reports_cinematic_gates_without_advancing_them() {
     game.ending = Some(ending);
     game.state = RunState::Ending;
     let hash = game.state_hash();
-    let snapshot = test_snapshot(
-        Screen::Playing,
-        Some(&game),
-        HostTiming::default().alpha(),
-        false,
-    );
+    let snapshot = test_snapshot(Screen::Playing, &game, HostTiming::default().alpha(), false);
     assert_eq!(snapshot["ending"]["kind"], "Transition");
     assert_eq!(snapshot["ending"]["stage"], "Transition");
     assert_eq!(snapshot["ending"]["drawLoot"], 2);
@@ -4444,7 +4407,7 @@ fn adaptive_snapshot_projects_live_and_frozen_hidden_actors_without_mutation() {
             "natural far Snake must be parked in canonical frozen Draw"
         );
         for alpha in [0., 0.5, 1.] {
-            let value = test_snapshot(Screen::Playing, Some(&game), alpha, false);
+            let value = test_snapshot(Screen::Playing, &game, alpha, false);
             assert_eq!(
                 value["simulationView"],
                 serde_json::to_value(game.simulation_view).unwrap()
@@ -4506,7 +4469,7 @@ fn browser_snapshot_is_read_only_and_tracks_effective_presentation() {
     game.player.money = 1234;
     let hash = game.state_hash();
     let mut timing = HostTiming::with_interpolation_for_test(0.25);
-    let snapshot = test_snapshot(Screen::Playing, Some(&game), timing.alpha(), false);
+    let snapshot = test_snapshot(Screen::Playing, &game, timing.alpha(), false);
     assert_eq!(snapshot["screen"], "Playing");
     assert_eq!(snapshot["seed"], "42");
     assert_eq!(snapshot["rngAlgorithm"], "gm8_lcg32_v1");
@@ -4529,12 +4492,12 @@ fn browser_snapshot_is_read_only_and_tracks_effective_presentation() {
     assert_eq!(snapshot["world"]["entityCount"], game.world.entities.len());
     assert_eq!(game.state_hash(), hash);
     timing.reset(10.);
-    let paused = test_snapshot(Screen::Pause, Some(&game), timing.alpha(), false);
+    let paused = test_snapshot(Screen::Pause, &game, timing.alpha(), false);
     assert_eq!(paused["alpha"], 1.);
     assert_eq!(paused["rendered"]["x"], paused["player"]["x"]);
     timing.mark_history_ready();
     game.flags.insert("render_discontinuity".into());
-    let teleported = test_snapshot(Screen::Playing, Some(&game), timing.alpha(), false);
+    let teleported = test_snapshot(Screen::Playing, &game, timing.alpha(), false);
     assert_eq!(teleported["alpha"], 1.);
     assert_eq!(teleported["rendered"]["x"], teleported["player"]["x"]);
 }
@@ -4558,7 +4521,7 @@ fn gameplay_input_reset_retires_direction_history_without_moving_the_world() {
     assert_eq!(game.player.data.get("previous_right"), Some(&1.0));
     let before = game.clone();
     let rng = game.rng.clone().next_u64();
-    reset_gameplay_input(&mut input, Some(&mut game), false);
+    reset_gameplay_input(&mut input, &mut game, false);
     assert_eq!(
         serde_json::to_value(&game.player).unwrap(),
         serde_json::to_value(&before.player).unwrap(),
@@ -4678,7 +4641,7 @@ fn camera_follow_actual_scene_stays_continuous_across_high_refresh_ticks() {
             assert!((anchor[0] - 192.).abs() < 0.0001, "{alpha}: {anchor:?}");
             assert!((anchor[1] - 144.).abs() < 0.0001, "{alpha}: {anchor:?}");
             let timing = HostTiming::with_interpolation_for_test(alpha);
-            let snapshot = test_snapshot(Screen::Playing, Some(&game), timing.alpha(), false);
+            let snapshot = test_snapshot(Screen::Playing, &game, timing.alpha(), false);
             assert!((snapshot["rendered"]["screenX"].as_f64().unwrap() - anchor[0]).abs() < 0.0001);
             assert!((snapshot["rendered"]["screenY"].as_f64().unwrap() - anchor[1]).abs() < 0.0001);
             assert_eq!(
@@ -4751,12 +4714,7 @@ fn browser_snapshot_preserves_source_darkness_and_cached_light_distances() {
         .data
         .insert("dist_to_player".into(), 18.);
     let hash = game.state_hash();
-    let snapshot = test_snapshot(
-        Screen::Playing,
-        Some(&game),
-        HostTiming::default().alpha(),
-        false,
-    );
+    let snapshot = test_snapshot(Screen::Playing, &game, HostTiming::default().alpha(), false);
     assert_eq!(snapshot["world"]["dark"], true);
     assert_eq!(snapshot["darkness"], -0.3);
     assert_eq!(snapshot["darkness_lerp"], 0.7);
@@ -4775,12 +4733,7 @@ fn browser_snapshot_preserves_source_darkness_and_cached_light_distances() {
     );
     assert_eq!(game.state_hash(), hash);
     game.data.remove("darkness");
-    let uninitialized = test_snapshot(
-        Screen::Playing,
-        Some(&game),
-        HostTiming::default().alpha(),
-        false,
-    );
+    let uninitialized = test_snapshot(Screen::Playing, &game, HostTiming::default().alpha(), false);
     assert!(uninitialized["darkness"].is_null());
 }
 #[test]
@@ -5044,14 +4997,11 @@ fn host_pause_routes_wait_for_the_title_player_instance() {
     assert!(!opening.player_present);
     let bindings = std::collections::BTreeMap::from([("pause".into(), "Escape".into())]);
     assert!(!source_keyboard_pause_requested(
-        Some(&game),
+        &game,
         KeyCode::Escape,
         &bindings
     ));
-    assert!(!source_controller_pause_requested(
-        Some(&game),
-        UiButton::Pause
-    ));
+    assert!(!source_controller_pause_requested(&game, UiButton::Pause));
 
     for _ in 0..150 {
         if game.opening.is_none() {
@@ -5062,14 +5012,11 @@ fn host_pause_routes_wait_for_the_title_player_instance() {
     assert!(game.opening.is_none());
     assert_eq!(game.player.data.get("active"), Some(&1.));
     assert!(source_keyboard_pause_requested(
-        Some(&game),
+        &game,
         KeyCode::Escape,
         &bindings
     ));
-    assert!(source_controller_pause_requested(
-        Some(&game),
-        UiButton::Pause
-    ));
+    assert!(source_controller_pause_requested(&game, UiButton::Pause));
 }
 
 #[test]
@@ -5096,7 +5043,7 @@ fn gameplay_bomb_and_rope_edges_take_priority_over_escape_before_a_host_tick() {
             // App.key queues Escape for priority resolution on that tick.
             for key in keys {
                 input.key(key, true, false);
-                pending_start |= source_keyboard_pause_requested(Some(&game), key, &bindings);
+                pending_start |= source_keyboard_pause_requested(&game, key, &bindings);
             }
 
             let frame = input.take_tick();
@@ -5135,6 +5082,8 @@ fn gameplay_bomb_and_rope_edges_take_priority_over_escape_before_a_host_tick() {
 
 #[test]
 fn controller_start_uses_previous_source_tick_edges_for_priority() {
+    let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+    game.player.health = 0.0;
     for (button, expected) in [
         (
             crate::controller::Button::LeftTrigger,
@@ -5189,7 +5138,7 @@ fn controller_start_uses_previous_source_tick_edges_for_priority() {
             &mut pending_start
         ));
         assert_eq!(
-            source_paused_control(None, &screen_input, visible.start_pressed),
+            source_paused_control(&game, &screen_input, visible.start_pressed),
             Some(expected)
         );
     }
@@ -5263,6 +5212,8 @@ fn source_controller_pause_priority_is_stable_at_60_and_240_hz() {
 
 #[test]
 fn paused_controller_start_bomb_and_rope_follow_source_tick_order() {
+    let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+    game.player.health = 0.0;
     for (button, expected) in [
         (None, SourcePausedControl::Resume),
         (
@@ -5289,7 +5240,7 @@ fn paused_controller_start_bomb_and_rope_follow_source_tick_order() {
             source_screen_control_input(SourceScreenActionEdges::default(), before_controller_step);
         assert_eq!(
             source_paused_control(
-                None,
+                &game,
                 &first_input,
                 source_screen_start_pressed(false, before_controller_step),
             ),
@@ -5301,7 +5252,7 @@ fn paused_controller_start_bomb_and_rope_follow_source_tick_order() {
         assert!(visible.start_pressed);
         let input = source_screen_control_input(SourceScreenActionEdges::default(), visible);
         assert_eq!(
-            source_paused_control(None, &input, source_screen_start_pressed(false, visible),),
+            source_paused_control(&game, &input, source_screen_start_pressed(false, visible),),
             Some(expected)
         );
     }
@@ -6799,9 +6750,9 @@ fn viewport_diagnostics_match_actual_player_projection_without_mutating_core() {
         let viewport = Viewport::from_surface(width, height);
         for alpha in [0., 0.25, 0.5, 1.] {
             for pixel_snap in [false, true] {
-                let mut snapshot = test_snapshot(Screen::Playing, Some(&game), alpha, pixel_snap);
+                let mut snapshot = test_snapshot(Screen::Playing, &game, alpha, pixel_snap);
                 let source_camera = snapshot["camera"]["authoritativeX"].clone();
-                apply_viewport_snapshot(&mut snapshot, Some(&game), viewport, pixel_snap);
+                apply_viewport_snapshot(&mut snapshot, &game, viewport, pixel_snap);
                 let anchor =
                     drawn_player_anchor_in_view(&game, alpha, &atlas, viewport, pixel_snap);
                 for (index, key) in ["screenX", "screenY"].into_iter().enumerate() {
@@ -6838,7 +6789,7 @@ fn viewport_tick_boundary(
 ) -> Vec<spelunky_core::InputFrame> {
     let frame = timing.begin_frame(now);
     let mut admitted = Vec::new();
-    if render_clock_running(screen, focused, occluded, Some(game)) {
+    if render_clock_running(screen, focused, occluded, game) {
         for _ in 0..timing.advance(frame).ticks {
             configure_simulation_view(game, screen, view);
             let input = input.take_tick();
@@ -7205,12 +7156,12 @@ fn canonical_viewport_keeps_small_room_authored_camera_in_diagnostics_and_scene(
         let viewport = Viewport::from_surface(width, height);
         assert_eq!([viewport.width, viewport.height], [320., 240.]);
         for alpha in [0., 0.5, 1.] {
-            let mut snapshot = test_snapshot(Screen::Playing, Some(&game), alpha, false);
+            let mut snapshot = test_snapshot(Screen::Playing, &game, alpha, false);
             let authored_camera = [
                 snapshot["camera"]["renderedX"].clone(),
                 snapshot["camera"]["renderedY"].clone(),
             ];
-            apply_viewport_snapshot(&mut snapshot, Some(&game), viewport, false);
+            apply_viewport_snapshot(&mut snapshot, &game, viewport, false);
             assert_eq!(snapshot["camera"]["renderedX"], authored_camera[0]);
             assert_eq!(snapshot["camera"]["renderedY"], authored_camera[1]);
             let anchor = drawn_player_anchor_in_view(&game, alpha, &atlas, viewport, false);

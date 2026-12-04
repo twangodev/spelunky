@@ -83,19 +83,13 @@ impl PauseInput {
     }
 }
 
-pub(super) fn reset_gameplay_input(
-    input: &mut InputState,
-    game: Option<&mut Game>,
-    preserve_levels: bool,
-) {
+pub(super) fn reset_gameplay_input(input: &mut InputState, game: &mut Game, preserve_levels: bool) {
     if preserve_levels {
         input.clear_gameplay_preserving_levels();
     } else {
         input.clear_gameplay();
     }
-    if let Some(game) = game {
-        game.clear_direction_input_history();
-    }
+    game.clear_direction_input_history();
 }
 
 pub(super) fn screen_transition_preserves_gameplay_levels(previous: Screen, next: Screen) -> bool {
@@ -186,15 +180,9 @@ pub(super) fn take_playing_source_tick(
     (input, keyboard_edges, controller, false)
 }
 
-pub(super) fn reactivate_instances_after_pause(
-    previous: Screen,
-    next: Screen,
-    game: Option<&mut Game>,
-) {
+pub(super) fn reactivate_instances_after_pause(previous: Screen, next: Screen, game: &mut Game) {
     if previous == Screen::Pause && next == Screen::Playing {
-        if let Some(game) = game {
-            spelunky_core::dispatcher::activate_all(game);
-        }
+        spelunky_core::dispatcher::activate_all(game);
     }
 }
 
@@ -252,16 +240,13 @@ pub(super) fn cheats_return_screen(from: Screen) -> Screen {
 pub(super) fn pause_menu_action(
     selection: usize,
     editor_play: bool,
-    game: Option<&mut Game>,
+    game: &mut Game,
 ) -> PauseMenuAction {
     let action = pause_menu_actions(editor_play)
         .get(selection)
         .copied()
         .unwrap_or(PauseMenuAction::Cheats);
-    if action == PauseMenuAction::Title
-        && !editor_play
-        && let Some(game) = game
-    {
+    if action == PauseMenuAction::Title && !editor_play {
         game.flags.insert("reset_run_on_hub".into());
     }
     action
@@ -386,13 +371,12 @@ pub(super) fn suppress_pause_menu_screen_transition_edges(
 }
 
 pub(super) fn source_keyboard_pause_requested(
-    game: Option<&Game>,
+    game: &Game,
     key: KeyCode,
     bindings: &std::collections::BTreeMap<String, String>,
 ) -> bool {
     configured_pause_key(bindings, key)
-        && game
-            .is_none_or(|game| spelunky_core::opening::source_pause_allowed(game.opening.as_ref()))
+        && spelunky_core::opening::source_pause_allowed(game.opening.as_ref())
 }
 
 pub(super) fn take_playing_pause_request(
@@ -403,19 +387,17 @@ pub(super) fn take_playing_pause_request(
     start && !input.bomb_pressed && !input.rope_pressed
 }
 
-pub(super) fn source_controller_pause_requested(game: Option<&Game>, button: UiButton) -> bool {
-    button == UiButton::Pause
-        && game
-            .is_none_or(|game| spelunky_core::opening::source_pause_allowed(game.opening.as_ref()))
+pub(super) fn source_controller_pause_requested(game: &Game, button: UiButton) -> bool {
+    button == UiButton::Pause && spelunky_core::opening::source_pause_allowed(game.opening.as_ref())
 }
 
 pub(super) fn source_paused_control(
-    game: Option<&Game>,
+    game: &Game,
     input: &spelunky_core::InputFrame,
     start: bool,
 ) -> Option<SourcePausedControl> {
     if input.bomb_pressed {
-        Some(if game.is_some_and(can_source_suicide) {
+        Some(if can_source_suicide(game) {
             SourcePausedControl::Suicide
         } else {
             SourcePausedControl::Blocked
@@ -549,7 +531,7 @@ impl App {
                 std::mem::take(&mut self.pause_input.start_requested),
                 controller,
             );
-            if let Some(control) = source_paused_control(Some(&self.game), &source_input, start) {
+            if let Some(control) = source_paused_control(&self.game, &source_input, start) {
                 // Any source pause-control branch consumes the parallel
                 // port-menu edge, including Bomb when its suicide guard
                 // blocks the actual action.
@@ -600,7 +582,7 @@ impl App {
                     break;
                 }
                 self.flush_source_music();
-                if let Some(control) = source_host_control(self.screen, Some(&self.game), key) {
+                if let Some(control) = source_host_control(self.screen, &self.game, key) {
                     let resumes_source_tick = control == SourceHostControl::Suicide;
                     if resumes_source_tick {
                         self.pause_input.resumed_input = Some(tick_input);

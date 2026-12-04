@@ -141,21 +141,20 @@ pub(super) fn render_clock_running(
     screen: Screen,
     focused: bool,
     occluded: bool,
-    game: Option<&Game>,
+    game: &Game,
 ) -> bool {
     focused && !occluded && screen_ticks_world(screen, game)
 }
 
-fn screen_ticks_world(screen: Screen, game: Option<&Game>) -> bool {
-    screen == Screen::Playing
-        || (screen == Screen::Finished && game.is_some_and(|game| game.state == RunState::Dead))
+fn screen_ticks_world(screen: Screen, game: &Game) -> bool {
+    screen == Screen::Playing || (screen == Screen::Finished && game.state == RunState::Dead)
 }
 
 pub(super) fn simulation_clock_running(
     screen: Screen,
     focused: bool,
     occluded: bool,
-    game: Option<&Game>,
+    game: &Game,
     sfx_preload_ready: bool,
 ) -> bool {
     sfx_preload_ready && render_clock_running(screen, focused, occluded, game)
@@ -165,7 +164,7 @@ pub(super) fn simulation_clock_running(
 /// Classic still advances at its fixed source tick rate; this only controls
 /// which actors are in the viewport's active region on each admitted tick.
 pub(super) fn configure_simulation_view(game: &mut Game, screen: Screen, viewport: Viewport) {
-    let (width, height) = if screen_ticks_world(screen, Some(game)) {
+    let (width, height) = if screen_ticks_world(screen, game) {
         (f64::from(viewport.width), f64::from(viewport.height))
     } else {
         (spelunky_core::VIEW_WIDTH, spelunky_core::VIEW_HEIGHT)

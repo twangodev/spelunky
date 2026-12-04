@@ -73,7 +73,7 @@ fn natural_door_exit_allows_pause_and_resume_before_animation_end() {
         let settings = crate::storage::Settings::default();
         assert!(configured_pause_key(&settings.bindings, KeyCode::Escape));
         assert_eq!(
-            source_paused_control(Some(&game), &InputFrame::default(), true),
+            source_paused_control(&game, &InputFrame::default(), true),
             Some(SourcePausedControl::Resume)
         );
         let before = game.state_hash();
@@ -83,22 +83,12 @@ fn natural_door_exit_allows_pause_and_resume_before_animation_end() {
         // Actual shared host gate blocks Game.step on Pause. Sampling the
         // frozen presentation does not advance the exit frame or game RNG.
         for frame in 1..=120 {
-            assert!(!render_clock_running(
-                Screen::Pause,
-                true,
-                false,
-                Some(&game)
-            ));
+            assert!(!render_clock_running(Screen::Pause, true, false, &game));
             let _ = timing.render_alpha(f64::from(frame) / 240., false);
         }
         assert_eq!(game.state_hash(), before);
         assert_eq!(game.player.animation, image);
-        assert!(render_clock_running(
-            Screen::Playing,
-            true,
-            false,
-            Some(&game)
-        ));
+        assert!(render_clock_running(Screen::Playing, true, false, &game));
         for _ in 0..60 {
             game.step(&InputFrame::default());
             if game.ending.as_ref().unwrap().stage != EndingStage::Exit {
@@ -134,7 +124,7 @@ fn natural_paused_exit_preserves_bomb_rope_start_priority() {
                 input.key(key, true, false);
             }
             assert_eq!(
-                source_paused_control(Some(&game), &input.take_tick(), true),
+                source_paused_control(&game, &input.take_tick(), true),
                 Some(expected)
             );
         }

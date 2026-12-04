@@ -699,7 +699,7 @@ impl App {
         self.credits_keyboard_skip = false;
         self.pause_input.clear_start();
         self.timing.reset(self.now());
-        reset_gameplay_input(&mut self.input, Some(&mut self.game), preserve_levels);
+        reset_gameplay_input(&mut self.input, &mut self.game, preserve_levels);
         self.cancel_pointer_gestures();
     }
     fn reset_room_timing(&mut self) {
@@ -742,7 +742,7 @@ impl App {
             self.editor_test_previous_level.clear();
         }
         self.pause_input.screen_changing(previous_screen, screen);
-        reactivate_instances_after_pause(previous_screen, screen, Some(&mut self.game));
+        reactivate_instances_after_pause(previous_screen, screen, &mut self.game);
         let entering_settings = screen == Screen::Settings && self.screen != Screen::Settings;
         if screen == Screen::Custom && previous_screen != Screen::Custom {
             #[cfg(not(target_arch = "wasm32"))]
@@ -769,7 +769,7 @@ impl App {
             self.editor
                 .set_palette_progress(editor_palette_progress_for_game(
                     &self.store.data.unlocks,
-                    Some(&self.game),
+                    &self.game,
                 ));
         }
         self.screen = screen;
@@ -912,7 +912,7 @@ impl App {
         event_loop.exit();
     }
     fn persist_exit_state(&mut self) {
-        snapshot_exit_stats(Some(&self.game), &mut self.store.data);
+        self.snapshot_lifetime_stats();
         let _ = self.store.save();
         #[cfg(not(target_arch = "wasm32"))]
         if self.store.may_write_classic_stats_report() {
@@ -1137,7 +1137,7 @@ impl App {
             self.fullscreen();
             return;
         }
-        let control = source_host_control(self.screen, Some(&self.game), key);
+        let control = source_host_control(self.screen, &self.game, key);
         if let Some(control) = control {
             self.dispatch_source_host_control(control);
             return;
@@ -1166,11 +1166,7 @@ impl App {
                     };
                     return;
                 }
-                if source_keyboard_pause_requested(
-                    Some(game),
-                    key,
-                    &self.store.data.settings.bindings,
-                ) {
+                if source_keyboard_pause_requested(game, key, &self.store.data.settings.bindings) {
                     // Classic resolves Bomb, Rope, and Start together in
                     // oScreen Begin Step. Defer keyboard Start until the
                     // gameplay tick so its higher-priority action edges are
@@ -1329,7 +1325,7 @@ impl App {
             },
             Screen::Records => self.screen(Screen::Stats),
             Screen::Pause => {
-                match pause_menu_action(self.selection, self.editor_play, Some(&mut self.game)) {
+                match pause_menu_action(self.selection, self.editor_play, &mut self.game) {
                     PauseMenuAction::Resume => self.screen(Screen::Playing),
                     PauseMenuAction::Settings => {
                         self.settings_return = Screen::Pause;
@@ -1425,7 +1421,7 @@ impl App {
         self.toast("DROP stats.txt ON THIS WINDOW TO IMPORT");
     }
     fn import_classic_stats(&mut self, report: &str) {
-        match apply_classic_stats_import(&mut self.store.data, Some(&mut self.game), report) {
+        match apply_classic_stats_import(&mut self.store.data, &mut self.game, report) {
             Ok(()) => match self.store.save() {
                 Ok(()) => self.toast("IMPORTED CLASSIC LIFETIME STATS"),
                 Err(error) => self.toast(error),
@@ -1849,7 +1845,7 @@ impl App {
                 (level == 5
                     || shortcut_unlocked(
                         &self.store.data.unlocks,
-                        Some(&self.game),
+                        &self.game,
                         tunnel.shortcut_flag,
                     ))
                 .then_some(level)
@@ -1863,7 +1859,7 @@ impl App {
         self.flush_source_music();
         if !matches!(self.screen, Screen::Playing | Screen::Finished) {
             let pressed = self.input.take_music_pressed();
-            if pressed && source_music_input_active(self.screen, Some(&self.game)) {
+            if pressed && source_music_input_active(self.screen, &self.game) {
                 spelunky_core::music::key_pressed(&mut self.game);
             }
         }
@@ -1932,7 +1928,7 @@ impl App {
                 continue;
             }
             if self.screen == Screen::Playing
-                && source_controller_pause_requested(Some(&self.game), button)
+                && source_controller_pause_requested(&self.game, button)
             {
                 // The fixed source-tick snapshot handles Start after the
                 // render-rate menu edge has been removed from this path.
@@ -2042,7 +2038,7 @@ impl App {
                 self.screen,
                 self.focused,
                 self.occluded,
-                Some(&self.game),
+                &self.game,
                 sfx_preload_ready,
             )
         {
@@ -2114,7 +2110,7 @@ impl App {
                 self.screen,
                 self.focused,
                 self.occluded,
-                Some(&self.game),
+                &self.game,
                 sfx_preload_ready,
             )
         {
@@ -2743,24 +2739,18 @@ impl SourceHostControl {
         matches!(self, Self::Editor | Self::CustomLevels)
     }
 }
-fn source_host_control(
-    screen: Screen,
-    game: Option<&Game>,
-    key: KeyCode,
-) -> Option<SourceHostControl> {
+fn source_host_control(screen: Screen, game: &Game, key: KeyCode) -> Option<SourceHostControl> {
     // The application title screen has no Classic room equivalent. Retain F3
     // there as a convenient custom-level shortcut. In the live rTitle hub,
     // Classic's F3 event opens rLoadLevel as well.
     if screen == Screen::Pause {
         return match key {
-            KeyCode::F1 if game.is_some_and(can_source_suicide) => Some(SourceHostControl::Suicide),
+            KeyCode::F1 if can_source_suicide(game) => Some(SourceHostControl::Suicide),
             KeyCode::F10 => Some(SourceHostControl::Quit),
             _ => None,
         };
     }
-    if screen == Screen::Title
-        || (screen == Screen::Playing && game.is_some_and(|game| game.world.name == "rTitle"))
-    {
+    if screen == Screen::Title || (screen == Screen::Playing && game.world.name == "rTitle") {
         return match key {
             KeyCode::F2 => Some(SourceHostControl::Editor),
             KeyCode::F3 => Some(SourceHostControl::CustomLevels),
@@ -2850,7 +2840,7 @@ fn menu_confirm_requested(screen: Screen, key: KeyCode) -> bool {
 fn menu_escape_routes_back(screen: Screen) -> bool {
     screen != Screen::Title
 }
-fn source_music_input_active(screen: Screen, game: Option<&Game>) -> bool {
+fn source_music_input_active(screen: Screen, game: &Game) -> bool {
     matches!(
         screen,
         Screen::Playing
@@ -2859,7 +2849,7 @@ fn source_music_input_active(screen: Screen, game: Option<&Game>) -> bool {
             | Screen::Records
             | Screen::Stats
             | Screen::Donation
-    ) && game.is_some_and(spelunky_core::music::has_active_game)
+    ) && spelunky_core::music::has_active_game(game)
 }
 fn mark_source_custom_level_entry(game: &mut Game) {
     game.flags.remove("editor_test");
@@ -3073,15 +3063,15 @@ fn fresh_editor_for_game(game: &Game) -> EditorUi {
 
 fn shortcut_unlocked(
     unlocks: &std::collections::BTreeSet<String>,
-    game: Option<&Game>,
+    game: &Game,
     flag: &str,
 ) -> bool {
-    unlocks.contains(flag) || game.is_some_and(|game| game.flags.contains(flag))
+    unlocks.contains(flag) || game.flags.contains(flag)
 }
 
 fn editor_palette_progress_for_game(
     unlocks: &std::collections::BTreeSet<String>,
-    game: Option<&Game>,
+    game: &Game,
 ) -> spelunky_core::editor::EditorPaletteProgress {
     let [five, nine, thirteen] =
         CAMPAIGN_TUNNELS.map(|tunnel| shortcut_unlocked(unlocks, game, tunnel.shortcut_flag));
@@ -3201,18 +3191,13 @@ fn finish_title_credits(
     game.flags.remove("app_exit_requested");
     *exit_requested = true;
 }
-fn snapshot_exit_stats(game: Option<&Game>, data: &mut crate::storage::SaveData) -> bool {
-    game.is_some_and(|game| capture_lifetime_stats(game, data))
-}
 fn apply_classic_stats_import(
     data: &mut crate::storage::SaveData,
-    game: Option<&mut Game>,
+    game: &mut Game,
     report: &str,
 ) -> Result<(), String> {
     data.import_classic_stats_report(report)?;
-    if let Some(game) = game {
-        game.lifetime_stats = data.lifetime_stats.clone();
-    }
+    game.lifetime_stats = data.lifetime_stats.clone();
     Ok(())
 }
 fn consume_highscores_reset(game: &mut Game, data: &mut crate::storage::SaveData) -> bool {

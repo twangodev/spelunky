@@ -276,7 +276,7 @@ impl ApplicationHandler<UserEvent> for App {
                         pressed,
                         event.repeat,
                         is_synthetic,
-                        source_music_input_active(self.screen, Some(&self.game)),
+                        source_music_input_active(self.screen, &self.game),
                     );
                     if matches!(
                         self.screen,
@@ -443,7 +443,7 @@ impl App {
                 self.screen,
                 self.focused,
                 self.occluded,
-                Some(&self.game),
+                &self.game,
                 self.audio.sfx_preload_ready(),
             ),
         );
