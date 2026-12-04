@@ -4,7 +4,7 @@ use super::{
     registry::{source_object, sync_newborns},
 };
 use crate::{Entity, Game, catalog};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CachedEntityIndex {
@@ -22,8 +22,7 @@ enum CachedEntityIndex {
 /// falls back to the same ordered linear search used by the uncached path.
 #[derive(Default)]
 struct CollisionEntityIndex {
-    by_id: HashMap<u64, usize>,
-    duplicate_ids: HashSet<u64>,
+    by_id: HashMap<u64, CachedEntityIndex>,
     entity_len: usize,
     next_id: u64,
 }
@@ -37,7 +36,6 @@ impl CollisionEntityIndex {
 
     fn rebuild(&mut self, world: &crate::World) {
         self.by_id.clear();
-        self.duplicate_ids.clear();
         for (index, entity) in world.entities.iter().enumerate() {
             self.register(index, entity.id);
         }
@@ -46,22 +44,17 @@ impl CollisionEntityIndex {
     }
 
     fn register(&mut self, index: usize, id: u64) {
-        if self.duplicate_ids.contains(&id) {
-            return;
-        }
-        if self.by_id.remove(&id).is_some() {
-            self.duplicate_ids.insert(id);
-        } else {
-            self.by_id.insert(id, index);
-        }
+        self.by_id
+            .entry(id)
+            .and_modify(|lookup| *lookup = CachedEntityIndex::Duplicate)
+            .or_insert(CachedEntityIndex::Unique(index));
     }
 
     fn synchronize(&mut self, world: &crate::World) {
-        let Some(appended) = world.entities.len().checked_sub(self.entity_len) else {
-            self.rebuild(world);
-            return;
-        };
-        let Some(spawned) = world.next_id.checked_sub(self.next_id) else {
+        let (Some(appended), Some(spawned)) = (
+            world.entities.len().checked_sub(self.entity_len),
+            world.next_id.checked_sub(self.next_id),
+        ) else {
             self.rebuild(world);
             return;
         };
@@ -84,42 +77,45 @@ impl CollisionEntityIndex {
 
     fn locate(&mut self, world: &crate::World, id: u64) -> CachedEntityIndex {
         self.synchronize(world);
-        if self.duplicate_ids.contains(&id) {
-            return CachedEntityIndex::Duplicate;
-        }
-        if let Some(index) = self.by_id.get(&id).copied()
-            && world
-                .entities
-                .get(index)
-                .is_some_and(|entity| entity.id == id)
-        {
-            return CachedEntityIndex::Unique(index);
+        match self.by_id.get(&id).copied() {
+            Some(CachedEntityIndex::Duplicate) => return CachedEntityIndex::Duplicate,
+            Some(CachedEntityIndex::Unique(index))
+                if world
+                    .entities
+                    .get(index)
+                    .is_some_and(|entity| entity.id == id) =>
+            {
+                return CachedEntityIndex::Unique(index);
+            }
+            _ => {}
         }
 
         // A remove, sort, or other in-place edit can leave a stale index even
         // when vector length and next_id are unchanged. Recover using the
         // original first-match order and detect duplicates on this slow path.
-        let mut found = None;
-        for (index, entity) in world.entities.iter().enumerate() {
-            if entity.id != id {
-                continue;
-            }
-            if found.is_some() {
-                self.by_id.remove(&id);
-                self.duplicate_ids.insert(id);
-                return CachedEntityIndex::Duplicate;
-            }
-            found = Some(index);
-        }
-        match found {
-            Some(index) => {
-                self.by_id.insert(id, index);
-                CachedEntityIndex::Unique(index)
-            }
-            None => {
-                self.by_id.remove(&id);
-                CachedEntityIndex::Missing
-            }
+        let mut matches = world
+            .entities
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.id == id);
+        let Some((index, _)) = matches.next() else {
+            self.by_id.remove(&id);
+            return CachedEntityIndex::Missing;
+        };
+        let lookup = if matches.next().is_some() {
+            CachedEntityIndex::Duplicate
+        } else {
+            CachedEntityIndex::Unique(index)
+        };
+        self.by_id.insert(id, lookup);
+        lookup
+    }
+
+    fn entity<'a>(&mut self, world: &'a crate::World, id: u64) -> Option<&'a Entity> {
+        match self.locate(world, id) {
+            CachedEntityIndex::Unique(index) => world.entities.get(index),
+            CachedEntityIndex::Duplicate => world.entities.iter().find(|entity| entity.id == id),
+            CachedEntityIndex::Missing => None,
         }
     }
 }
@@ -187,19 +183,6 @@ fn intersects(game: &Game, a: Instance, b: Instance) -> bool {
         _ => false,
     }
 }
-fn cached_entity<'a>(
-    world: &'a crate::World,
-    lookup: CachedEntityIndex,
-    id: u64,
-) -> Option<&'a Entity> {
-    match lookup {
-        CachedEntityIndex::Unique(index) => {
-            world.entities.get(index).filter(|entity| entity.id == id)
-        }
-        CachedEntityIndex::Duplicate => world.entities.iter().find(|entity| entity.id == id),
-        CachedEntityIndex::Missing => None,
-    }
-}
 fn intersects_cached(
     game: &Game,
     a: Instance,
@@ -207,16 +190,12 @@ fn intersects_cached(
     cache: &mut CollisionEntityIndex,
 ) -> bool {
     match (a, b) {
-        (Instance::Entity(x), Instance::Entity(y)) => {
-            let x_lookup = cache.locate(&game.world, x);
-            let y_lookup = cache.locate(&game.world, y);
-            cached_entity(&game.world, x_lookup, x)
-                .zip(cached_entity(&game.world, y_lookup, y))
-                .is_some_and(|(left, right)| left.event_intersects(right))
-        }
+        (Instance::Entity(x), Instance::Entity(y)) => cache
+            .entity(&game.world, x)
+            .zip(cache.entity(&game.world, y))
+            .is_some_and(|(left, right)| left.event_intersects(right)),
         (Instance::Player, Instance::Entity(id)) | (Instance::Entity(id), Instance::Player) => {
-            let lookup = cache.locate(&game.world, id);
-            cached_entity(&game.world, lookup, id).is_some_and(|entity| {
+            cache.entity(&game.world, id).is_some_and(|entity| {
                 game.player
                     .collision_mask()
                     .intersects_mask(&entity.collision_mask())
@@ -229,11 +208,9 @@ fn intersects_cached(
             );
             match other {
                 Instance::Player => mask.intersects_mask(&game.player.collision_mask()),
-                Instance::Entity(id) => {
-                    let lookup = cache.locate(&game.world, id);
-                    cached_entity(&game.world, lookup, id)
-                        .is_some_and(|entity| mask.intersects_mask(&entity.collision_mask()))
-                }
+                Instance::Entity(id) => cache
+                    .entity(&game.world, id)
+                    .is_some_and(|entity| mask.intersects_mask(&entity.collision_mask())),
                 Instance::Terrain(other_index) => {
                     mask.intersects_mask(&game.world.tile_collision_mask(
                         (other_index % game.world.width) as i32,
@@ -360,10 +337,9 @@ fn source_solid_with_object(
 ) -> bool {
     let gm_solid = match i {
         Instance::Player => game.player.data.get("gm_solid").copied(),
-        Instance::Entity(id) => {
-            let lookup = entity_indices.locate(&game.world, id);
-            cached_entity(&game.world, lookup, id).and_then(|e| e.data.get("gm_solid").copied())
-        }
+        Instance::Entity(id) => entity_indices
+            .entity(&game.world, id)
+            .and_then(|e| e.data.get("gm_solid").copied()),
         Instance::Terrain(_) => None,
     };
     source_solid_value(object, gm_solid)
