@@ -294,11 +294,11 @@ fn enter_after_selector_reset_uses_empty_filename_and_keeps_the_selector_open() 
 #[test]
 fn custom_selector_hides_internal_files_but_lists_unreadable_entries() {
     let levels = std::collections::BTreeMap::from([
-        ("!internal.lvl".into(), "hidden".into()),
-        ("alpha.lvl".into(), "visible".into()),
-        ("!backup.lvl".into(), "hidden".into()),
-        ("beta.lvl".into(), "visible".into()),
-        ("sub/room".into(), "linked only".into()),
+        ("!internal.lvl".into(), "hidden"),
+        ("alpha.lvl".into(), "visible"),
+        ("!backup.lvl".into(), "hidden"),
+        ("beta.lvl".into(), "visible"),
+        ("sub/room".into(), "linked only"),
     ]);
     let unreadable = std::collections::BTreeSet::from(["unreadable.lvl".into()]);
     assert_eq!(
