@@ -1,5 +1,6 @@
 //! RNG-free inherited Create bodies for terrain's Gold Nugget, three Big gems and nineteen
 //! Underground-set items. The caller still owns post-Create sale overrides.
+use super::collectibles::treasure_definition;
 use crate::Entity;
 
 pub(super) fn initialize(entity: &mut Entity, has_spectacles: bool) {
@@ -12,11 +13,9 @@ pub(super) fn initialize(entity: &mut Entity, has_spectacles: bool) {
 }
 
 pub(super) fn initialize_source_jungle(entity: &mut Entity, has_spectacles: bool) {
-    let gem = match entity.object.as_str() {
-        "oGoldNugget" => Some(("Gold Nugget", 500.0, true)),
-        "oSapphireBig" => Some(("Big Sapphire", 1200.0, false)),
-        "oEmeraldBig" => Some(("Big Emerald", 800.0, false)),
-        "oRubyBig" => Some(("Big Ruby", 1600.0, false)),
+    let treasure_can_collect = match entity.object.as_str() {
+        "oGoldNugget" => Some(true),
+        "oSapphireBig" | "oEmeraldBig" | "oRubyBig" => Some(false),
         _ => None,
     };
     let item = match entity.object.as_str() {
@@ -52,7 +51,7 @@ pub(super) fn initialize_source_jungle(entity: &mut Entity, has_spectacles: bool
         "oRopePile" => ("Rope Pile", 2500.0, "", "EXTRA ROPE FOR $"),
         "oRopeBag" => ("Bomb Bag", 0.0, "", ""),
         _ => {
-            if gem.is_none() {
+            if treasure_can_collect.is_none() {
                 return;
             }
             ("", 0.0, "", "")
@@ -81,11 +80,12 @@ pub(super) fn initialize_source_jungle(entity: &mut Entity, has_spectacles: bool
     for name in ["xVel", "yVel", "xAcc", "yAcc"] {
         entity.data.insert(name.into(), 0.0);
     }
-    if let Some((kind, value, can_collect)) = gem {
-        entity.text.insert("type".into(), kind.into());
+    if let Some(can_collect) = treasure_can_collect {
+        let treasure = treasure_definition(&entity.object).expect("known buried treasure");
+        entity.text.insert("type".into(), treasure.label.into());
         entity.state = 1;
         for (name, value) in [
-            ("value", value),
+            ("value", f64::from(treasure.value)),
             ("canCollect", f64::from(can_collect)),
             ("yOff", 4.0),
             ("STATIC", 0.0),

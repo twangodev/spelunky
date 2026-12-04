@@ -3,36 +3,67 @@
 use crate::collision_queries::source_point_bbox;
 use crate::model::{Area, Entity, Game, GameEvent, InputFrame, Vec2};
 
+pub(crate) struct TreasureDefinition {
+    object: &'static str,
+    pub(crate) label: &'static str,
+    pub(crate) value: u32,
+    category: &'static str,
+}
+
+impl TreasureDefinition {
+    const fn new(
+        object: &'static str,
+        label: &'static str,
+        value: u32,
+        category: &'static str,
+    ) -> Self {
+        Self {
+            object,
+            label,
+            value,
+            category,
+        }
+    }
+}
+
+static GOLD: [TreasureDefinition; 4] = [
+    TreasureDefinition::new("oGoldChunk", "Gold Chunk", 100, "gold"),
+    TreasureDefinition::new("oGoldNugget", "Gold Nugget", 500, "nuggets"),
+    TreasureDefinition::new("oGoldBar", "Gold Bar", 500, "goldbar"),
+    TreasureDefinition::new("oGoldBars", "Gold Bars", 1000, "goldbars"),
+];
+
+static GEMS: [TreasureDefinition; 7] = [
+    TreasureDefinition::new("oEmerald", "Emerald", 200, "emeralds"),
+    TreasureDefinition::new("oEmeraldBig", "Big Emerald", 800, "bigemeralds"),
+    TreasureDefinition::new("oSapphire", "Sapphire", 400, "sapphires"),
+    TreasureDefinition::new("oSapphireBig", "Big Sapphire", 1200, "bigsapphires"),
+    TreasureDefinition::new("oRuby", "Ruby", 400, "rubies"),
+    TreasureDefinition::new("oRubyBig", "Big Ruby", 1600, "bigrubies"),
+    TreasureDefinition::new("oDiamond", "Diamond", 5000, "diamonds"),
+];
+
+pub(crate) fn treasure_definition(object: &str) -> Option<&'static TreasureDefinition> {
+    GOLD.iter()
+        .chain(GEMS.iter())
+        .find(|treasure| treasure.object == object)
+}
+
+/// Terrain metadata stores gem labels alongside concrete object names.
+pub fn embedded_treasure_object(name: &str) -> &str {
+    GEMS.iter()
+        .find(|gem| gem.label == name)
+        .map_or(name, |gem| gem.object)
+}
+
 pub(super) fn treasure_value(object: &str) -> Option<u32> {
-    Some(match object {
-        "oGoldChunk" => 100,
-        "oGoldNugget" | "oGoldBar" => 500,
-        "oGoldBars" => 1000,
-        "oEmerald" => 200,
-        "oSapphire" | "oRuby" => 400,
-        "oEmeraldBig" => 800,
-        "oSapphireBig" => 1200,
-        "oRubyBig" => 1600,
-        "oDiamond" => 5000,
-        _ => return None,
-    })
+    treasure_definition(object).map(|treasure| treasure.value)
 }
 
 fn treasure_category(object: &str) -> &'static str {
-    match object {
-        "oGoldChunk" => "gold",
-        "oGoldNugget" => "nuggets",
-        "oGoldBar" => "goldbar",
-        "oGoldBars" => "goldbars",
-        "oEmerald" => "emeralds",
-        "oEmeraldBig" => "bigemeralds",
-        "oSapphire" => "sapphires",
-        "oSapphireBig" => "bigsapphires",
-        "oRuby" => "rubies",
-        "oRubyBig" => "bigrubies",
-        "oDiamond" => "diamonds",
-        _ => unreachable!("validated treasure family"),
-    }
+    treasure_definition(object)
+        .unwrap_or_else(|| unreachable!("validated treasure family"))
+        .category
 }
 
 fn equipment(object: &str) -> Option<&'static str> {

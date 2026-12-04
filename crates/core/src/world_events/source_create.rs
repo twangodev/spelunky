@@ -1,4 +1,5 @@
 //! Fixed and synchronous Create projections for source world objects.
+use crate::items::collectibles::treasure_definition;
 use crate::{Entity, Game, Vec2, catalog};
 
 use super::{
@@ -248,20 +249,9 @@ fn source_create_variables(entity: &mut Entity) {
         "oMegaMouthTile" => "Mega Mouth",
         "oTombLordTile" => "Tomb Lord",
         "oYetiKingTile" => "Yeti King",
-        "oGoldBar" => "Gold Bar",
-        "oDiamond" => "Diamond",
         "oWhip" | "oWhipPre" => "Whip",
         "oSlash" | "oMachetePre" => "Machete",
         "oMattockHit" | "oMattockPre" => "Mattock",
-        "oGoldBars" => "Gold Bars",
-        "oEmerald" => "Emerald",
-        "oSapphire" => "Sapphire",
-        "oRuby" => "Ruby",
-        "oGoldNugget" => "Gold Nugget",
-        "oGoldChunk" => "Gold Chunk",
-        "oEmeraldBig" => "Big Emerald",
-        "oSapphireBig" => "Big Sapphire",
-        "oRubyBig" => "Big Ruby",
         "oTemp" | "oArrowTrapLeft" | "oArrowTrapRight" | "oArrowTrapLeftLit"
         | "oArrowTrapRightLit" | "oArrowRepeaterL" | "oArrowRepeaterR" => "Arrow Trap",
         "oChain" | "oChain2" => "Chain",
@@ -274,7 +264,12 @@ fn source_create_variables(entity: &mut Entity) {
             "Water"
         }
         _ if catalog::is_a(&entity.object, "oRubblePiece") => "None",
-        _ => return,
+        _ => {
+            let Some(treasure) = treasure_definition(&entity.object) else {
+                return;
+            };
+            treasure.label
+        }
     };
     entity.text.insert("type".into(), label.into());
 }
@@ -358,24 +353,6 @@ fn initialize_source_treasure_motion(entity: &mut Entity) {
     entity.data.remove("damage");
     entity.data.remove("breakPieces");
     entity.data.entry("myGrav".into()).or_insert(0.6);
-    entity.text.insert(
-        "type".into(),
-        match entity.object.as_str() {
-            "oGoldChunk" => "Gold Chunk",
-            "oGoldNugget" => "Gold Nugget",
-            "oGoldBar" => "Gold Bar",
-            "oGoldBars" => "Gold Bars",
-            "oEmerald" => "Emerald",
-            "oEmeraldBig" => "Big Emerald",
-            "oSapphire" => "Sapphire",
-            "oSapphireBig" => "Big Sapphire",
-            "oRuby" => "Ruby",
-            "oRubyBig" => "Big Ruby",
-            "oDiamond" => "Diamond",
-            _ => unreachable!("source treasure motion requires a treasure"),
-        }
-        .into(),
-    );
     for (name, value) in [("STATIC", 0.0), ("ACTIVE", 1.0)] {
         entity.data.insert(name.into(), value);
     }

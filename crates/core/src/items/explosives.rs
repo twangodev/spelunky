@@ -1919,16 +1919,7 @@ fn destroy_terrain_impl(game: &mut Game, x: usize, y: usize, respect_invincibili
                 .get("treasure")
                 .filter(|name| outputs_enabled || name.starts_with('o'))
             {
-                let object = match treasure.as_str() {
-                    "Big Ruby" => "oRubyBig",
-                    "Big Sapphire" => "oSapphireBig",
-                    "Big Emerald" => "oEmeraldBig",
-                    "Ruby" => "oRuby",
-                    "Sapphire" => "oSapphire",
-                    "Emerald" => "oEmerald",
-                    "Diamond" => "oDiamond",
-                    name => name,
-                };
+                let object = super::collectibles::embedded_treasure_object(treasure);
                 let dx = metadata.data.get("treasure_dx").copied().unwrap_or(0.0);
                 let dy = metadata.data.get("treasure_dy").copied().unwrap_or(0.0);
                 let id = game.spawn(object, Vec2::new(center.x + dx, center.y + dy));

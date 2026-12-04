@@ -1,6 +1,7 @@
 //! Projects the simulation's Draw snapshot into render quads.
 #[cfg(test)]
 use spelunky_core::PlayerState;
+use spelunky_core::items::collectibles::embedded_treasure_object;
 use spelunky_core::{Area, Entity, Game, Player, Vec2, catalog};
 use std::collections::{HashMap, HashSet};
 
@@ -618,16 +619,7 @@ pub fn game_scene_in_view_into(
             let Some(object) = metadata.text.get("treasure") else {
                 continue;
             };
-            let object = match object.as_str() {
-                "Big Ruby" => "oRubyBig",
-                "Big Sapphire" => "oSapphireBig",
-                "Big Emerald" => "oEmeraldBig",
-                "Ruby" => "oRuby",
-                "Sapphire" => "oSapphire",
-                "Emerald" => "oEmerald",
-                "Diamond" => "oDiamond",
-                name => name,
-            };
+            let object = embedded_treasure_object(object);
             let treasure = catalog::is_a(object, "oTreasure");
             let spectacles = game.player.has("Spectacles");
             if !spectacles && !(treasure && game.player.has("UdjatEye")) {
