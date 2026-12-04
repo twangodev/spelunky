@@ -1,5 +1,6 @@
 //! Classic item interactions. Reference: oItem, oPlayer1 Step and scrUseItem.
 use crate::model::*;
+use crate::movement::displacement;
 #[path = "items/buried_create.rs"]
 mod buried_create;
 #[path = "items/collectibles.rs"]
@@ -1444,19 +1445,6 @@ fn body_bounds(entity: &Entity, pos: Vec2) -> Rect {
         bounds.w,
         bounds.h,
     )
-}
-
-/// Classic moveTo reciprocal/modulo quantization, shared by item bodies.
-pub(super) fn displacement(velocity: f64, tick: u64) -> i32 {
-    let magnitude = velocity.abs();
-    let fraction = magnitude.fract();
-    let period = if fraction > 0.0 {
-        (1.0 / fraction).round_ties_even() as u64
-    } else {
-        0
-    };
-    (magnitude.floor() as i32 + i32::from(period > 0 && tick.is_multiple_of(period)))
-        * if velocity < 0.0 { -1 } else { 1 }
 }
 
 fn lava_at(game: &Game, rect: Rect) -> bool {

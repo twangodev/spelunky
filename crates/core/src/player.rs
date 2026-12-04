@@ -5,6 +5,8 @@
 //! ordinary gravity is 1 (the separate stunned/dead controller starts at 0.6),
 //! and fractional movement is scheduled against the global tick, not accumulated.
 use crate::model::*;
+#[cfg(test)]
+use crate::movement::displacement;
 mod alarms;
 mod animation;
 mod injury;
@@ -35,7 +37,7 @@ use injury::{environmental_prelude, swimming_without_lava};
 #[cfg(test)]
 use ledges::arrow_ledge;
 #[cfg(test)]
-use motion::{displacement, move_by};
+use motion::move_by;
 #[cfg(test)]
 use probes::{
     bounds_at, collision_rect, collision_rect_precision, platform, precise_line, precise_rect,

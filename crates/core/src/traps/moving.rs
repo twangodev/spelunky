@@ -3,6 +3,7 @@ use crate::dispatcher::Instance;
 #[cfg(test)]
 use crate::model::PlayerState;
 use crate::model::{CollisionPrecision, Entity, Game, GameEvent, Rect, Vec2};
+use crate::movement::scheduled_delta;
 
 /// The global oGame platform pass precedes character input and object AI.
 pub(super) fn pre_tick(game: &mut Game) {
@@ -925,22 +926,6 @@ fn move_solid_with_carry(
         }
     }
     (obstructed, carried_horizontally)
-}
-
-fn scheduled_delta(speed: f64, tick: u64) -> f64 {
-    let magnitude = speed.abs();
-    let fraction = magnitude.fract();
-    let period = if fraction > 0.0 {
-        (1.0 / fraction).round_ties_even() as u64
-    } else {
-        0
-    };
-    let extra = if period > 0 && tick % period == 0 {
-        1.0
-    } else {
-        0.0
-    };
-    (magnitude.floor() + extra) * speed.signum()
 }
 
 /// Smash traps use their own xv/yv, rather than the platform engine's xVel/yVel.

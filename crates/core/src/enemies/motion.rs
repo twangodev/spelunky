@@ -1,5 +1,6 @@
 //! Classic enemy body movement, contact probes, and stunned-body settlement.
 use super::inherited;
+use crate::movement::displacement;
 use crate::{Entity, Rect, Vec2, World};
 
 pub(crate) fn center(e: &Entity) -> Vec2 {
@@ -54,15 +55,6 @@ pub(crate) fn solid_mask(world: &World, r: Rect, excluded: u64) -> bool {
     )
 }
 
-/// Source moveTo samples fractional displacement against the global tick.
-pub(super) fn pixel_displacement(velocity: f64, tick: u64) -> i32 {
-    let speed = velocity.abs();
-    let fraction = speed.fract();
-    let extra =
-        fraction > 0.0 && tick.is_multiple_of((1.0 / fraction).round_ties_even().max(1.0) as u64);
-    (speed.floor() as i32 + i32::from(extra)) * if velocity < 0.0 { -1 } else { 1 }
-}
-
 pub(crate) struct BodyMotion {
     pub hit_wall: bool,
     pub grounded: bool,
@@ -95,8 +87,8 @@ fn resolve_body_motion(
     vertical_contact: VerticalContact,
 ) -> BodyMotion {
     let time = e.value("simulation_tick") as u64;
-    let dx = pixel_displacement(e.vel.x, time);
-    let dy = pixel_displacement(e.vel.y, time);
+    let dx = displacement(e.vel.x, time);
+    let dy = displacement(e.vel.y, time);
     let stop_on_contact = matches!(vertical_contact, VerticalContact::Stop);
     let mut hit_wall = false;
     for _ in 0..dx.unsigned_abs() {

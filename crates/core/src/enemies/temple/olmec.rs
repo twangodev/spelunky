@@ -1,11 +1,10 @@
 //! Olmec and the actors his attacks create.
 use super::spawn;
 use crate::dispatcher::Instance;
+use crate::movement::displacement;
 use crate::{Entity, Game, GameEvent, Rect, Vec2, World};
 
-use super::super::{
-    body_overlaps_solid, destroyed, inherited, motion::pixel_displacement, record_death, solid_mask,
-};
+use super::super::{body_overlaps_solid, destroyed, inherited, record_death, solid_mask};
 
 // The source status codes are stored on the entity and used by replays.
 const START2: i32 = -2;
@@ -176,7 +175,7 @@ pub(super) fn move_body(world: &World, e: &mut Entity) -> bool {
     let mut ceiling = false;
     for horizontal in [true, false] {
         let v = if horizontal { e.vel.x } else { e.vel.y };
-        let n = pixel_displacement(v, e.value("simulation_tick") as u64);
+        let n = displacement(v, e.value("simulation_tick") as u64);
         for _ in 0..n.unsigned_abs() {
             let b = bounds(e);
             let edge = if horizontal {

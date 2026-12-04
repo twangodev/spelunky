@@ -2,23 +2,10 @@
 
 use crate::dispatcher::Instance;
 use crate::model::{GameEvent, InputFrame, Player, Vec2, World};
+use crate::movement::displacement;
 
 use super::probes::{Side, edge, edge_rect, first_solid_line, platform};
 use super::{gm_round, grounded_state};
-
-/// The original reciprocal/modulo rounding deliberately differs from a subpixel
-/// accumulator: e.g. 0.3 moves every third tick, while 0.6 moves every second tick.
-pub(super) fn displacement(velocity: f64, tick: u64) -> i32 {
-    let magnitude = velocity.abs();
-    let fraction = magnitude.fract();
-    let period = if fraction > 0.0 {
-        gm_round(1.0 / fraction) as u64
-    } else {
-        0
-    };
-    let extra = period > 0 && tick.is_multiple_of(period);
-    (magnitude.floor() as i32 + i32::from(extra)) * if velocity < 0.0 { -1 } else { 1 }
-}
 
 pub(super) fn move_player(
     w: &mut World,

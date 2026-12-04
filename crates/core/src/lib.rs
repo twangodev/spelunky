@@ -14,6 +14,7 @@ pub mod generation;
 pub mod items;
 pub mod level;
 pub mod model;
+mod movement;
 pub mod music;
 pub mod player;
 pub mod progression;
