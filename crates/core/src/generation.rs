@@ -1630,33 +1630,18 @@ pub(crate) fn initialize_hub_canopy(world: &mut World, revision: crate::Generati
 
 fn background_extras(world: &mut World, rng: &mut Rng, source_classic: bool) {
     // scrInitLevel:228–240, after SetupWalls and before entity generation.
+    const AREA_EXTRAS: [(Area, &str); 3] = [
+        (Area::Jungle, "bgExtrasLush"),
+        (Area::Ice, "bgExtrasIce"),
+        (Area::Temple, "bgExtrasTemple"),
+    ];
     for _ in 0..20 {
-        let background = if source_classic {
-            // Boolean operands are eager; else-if statement reach is not.
-            let lush = rng.range(3) < 2;
-            if world.area == Area::Jungle && lush {
-                "bgExtrasLush"
-            } else {
-                let ice = rng.range(3) < 2;
-                if world.area == Area::Ice && ice {
-                    "bgExtrasIce"
-                } else {
-                    let temple = rng.range(3) < 2;
-                    if world.area == Area::Temple && temple {
-                        "bgExtrasTemple"
-                    } else {
-                        "bgExtras"
-                    }
-                }
-            }
-        } else {
-            match world.area {
-                Area::Jungle if rng.range(3) < 2 => "bgExtrasLush",
-                Area::Ice if rng.range(3) < 2 => "bgExtrasIce",
-                Area::Temple if rng.range(3) < 2 => "bgExtrasTemple",
-                _ => "bgExtras",
-            }
-        };
+        // Source evaluates each reached roll before checking the area.
+        let background = AREA_EXTRAS
+            .into_iter()
+            .filter(|&(area, _)| source_classic || area == world.area)
+            .find(|&(area, _)| rng.range(3) < 2 && area == world.area)
+            .map_or("bgExtras", |(_, background)| background);
         let source_x = f64::from(rng.range(2) * 32);
         let origin = Vec2::new(
             f64::from((1 + rng.range(42)) * 16),
