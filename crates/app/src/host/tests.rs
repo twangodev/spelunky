@@ -1667,10 +1667,16 @@ fn music_input_activation_and_f1_stop_reason_are_independent() {
 #[test]
 fn signed_source_frequency_adapter_retains_unsupported_raw_requests() {
     for hz in [0, -100, i64::from(u32::MAX) + 1, i64::MIN] {
-        assert_eq!(supported_source_frequency(hz), Err(hz));
+        assert_eq!(spelunky_core::music::supported_frequency(hz), None);
     }
-    assert_eq!(supported_source_frequency(34_100), Ok(34_100));
-    assert_eq!(supported_source_frequency(44_100), Ok(44_100));
+    assert_eq!(
+        spelunky_core::music::supported_frequency(34_100),
+        Some(34_100)
+    );
+    assert_eq!(
+        spelunky_core::music::supported_frequency(44_100),
+        Some(44_100)
+    );
     let mut game = Game::legacy_shell(42, spelunky_core::RulesPreset::Classic);
     game.set_source_music_frequency("musCave", -100);
     let commands = game.source_music.take_commands();

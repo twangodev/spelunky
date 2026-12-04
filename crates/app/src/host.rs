@@ -2858,9 +2858,6 @@ fn mark_source_custom_level_entry(game: &mut Game) {
     game.flags.insert("source_music_stopped".into());
     game.flags.insert("source_load_level_menu".into());
 }
-fn supported_source_frequency(hz: i64) -> Result<u32, i64> {
-    u32::try_from(hz).ok().filter(|hz| *hz > 0).ok_or(hz)
-}
 fn consume_source_music(audio: &mut Audio, game: &mut Game) {
     for command in game.source_music.take_commands() {
         match command {
@@ -2872,7 +2869,7 @@ fn consume_source_music(audio: &mut Audio, game: &mut Game) {
             SourceMusicCommand::StopAll => audio.stop_all_music(),
             SourceMusicCommand::Frequency { name, hz } => {
                 // Preserve the signed request in Game and the last supported rate in Audio.
-                if let Ok(hz) = supported_source_frequency(hz) {
+                if let Some(hz) = spelunky_core::music::supported_frequency(hz) {
                     audio.set_source_music_frequency(&name, hz);
                 }
             }

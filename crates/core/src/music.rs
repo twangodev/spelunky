@@ -51,17 +51,43 @@ fn level_room(game: &Game) -> bool {
     }
 }
 
+/// The mixer and diagnostic events share the same positive frequency range.
+pub fn supported_frequency(hz: i64) -> Option<u32> {
+    u32::try_from(hz).ok().filter(|&hz| hz > 0)
+}
+
+pub(crate) fn emit(game: &mut Game, command: SourceMusicCommand) {
+    let event = match &command {
+        SourceMusicCommand::Play {
+            name,
+            looping,
+            if_idle,
+        } => Some(GameEvent::MusicPlay {
+            name: name.clone(),
+            looping: *looping,
+            if_idle: *if_idle,
+        }),
+        SourceMusicCommand::StopAll => Some(GameEvent::MusicStopAll),
+        SourceMusicCommand::Frequency { name, hz } => {
+            supported_frequency(*hz).map(|hz| GameEvent::MusicFrequency {
+                name: name.clone(),
+                hz,
+            })
+        }
+    };
+    game.source_music.pending.push(command);
+    game.events.extend(event);
+}
+
 fn emit_play(game: &mut Game, name: &str, looping: bool, if_idle: bool) {
-    game.source_music.pending.push(SourceMusicCommand::Play {
-        name: name.into(),
-        looping,
-        if_idle,
-    });
-    game.events.push(GameEvent::MusicPlay {
-        name: name.into(),
-        looping,
-        if_idle,
-    });
+    emit(
+        game,
+        SourceMusicCommand::Play {
+            name: name.into(),
+            looping,
+            if_idle,
+        },
+    );
 }
 
 /// playMusic checks enabled; actual resource-idle ownership belongs to the host.
@@ -77,8 +103,7 @@ pub(crate) fn title_alarm_play(game: &mut Game) {
 }
 
 pub fn stop_all(game: &mut Game) {
-    game.source_music.pending.push(SourceMusicCommand::StopAll);
-    game.events.push(GameEvent::MusicStopAll);
+    emit(game, SourceMusicCommand::StopAll);
 }
 
 fn boss_active(game: &Game) -> bool {

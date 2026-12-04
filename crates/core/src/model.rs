@@ -1866,18 +1866,7 @@ impl Game {
     pub fn set_source_music_frequency(&mut self, name: impl Into<String>, hz: i64) {
         let name = name.into();
         self.source_music.frequencies.insert(name.clone(), hz);
-        self.source_music
-            .pending
-            .push(SourceMusicCommand::Frequency {
-                name: name.clone(),
-                hz,
-            });
-        if let Ok(positive) = u32::try_from(hz) {
-            if positive > 0 {
-                self.events
-                    .push(GameEvent::MusicFrequency { name, hz: positive });
-            }
-        }
+        crate::music::emit(self, SourceMusicCommand::Frequency { name, hz });
     }
     pub fn damage_player(&mut self, amount: i32) {
         if !self.player.cheat_invulnerable
