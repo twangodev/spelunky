@@ -1026,8 +1026,8 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 2103,
-          "module": "crates/core/src/hub.rs"
+          "line": 368,
+          "module": "crates/core/src/hub/challenges/moon.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -1180,8 +1180,8 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 1687,
-          "module": "crates/core/src/hub.rs"
+          "line": 7,
+          "module": "crates/core/src/hub/challenges/moon.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -1951,8 +1951,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 660,
-          "module": "crates/core/src/hub.rs"
+          "line": 477,
+          "module": "crates/core/src/hub/authored.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -2176,8 +2176,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1178,
-          "module": "crates/core/src/hub.rs"
+          "line": 256,
+          "module": "crates/core/src/hub/scores.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3291,8 +3291,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 692,
-          "module": "crates/core/src/hub.rs"
+          "line": 509,
+          "module": "crates/core/src/hub/authored.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -5874,8 +5874,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1178,
-          "module": "crates/core/src/hub.rs"
+          "line": 256,
+          "module": "crates/core/src/hub/scores.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6907,8 +6907,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 718,
-          "module": "crates/core/src/hub.rs"
+          "line": 535,
+          "module": "crates/core/src/hub/authored.rs"
         },
         {
           "kind": "hazard_dispatch_registration",
@@ -7157,8 +7157,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 139,
-          "module": "crates/core/src/hub.rs"
+          "line": 92,
+          "module": "crates/core/src/hub/authored.rs"
         },
         {
           "kind": "generic_entity_sprite_renderer",
@@ -7196,8 +7196,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 139,
-          "module": "crates/core/src/hub.rs"
+          "line": 92,
+          "module": "crates/core/src/hub/authored.rs"
         },
         {
           "kind": "generic_entity_sprite_renderer",
@@ -8436,8 +8436,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1478,
-          "module": "crates/core/src/hub.rs"
+          "line": 125,
+          "module": "crates/core/src/hub/challenges.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8526,8 +8526,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 139,
-          "module": "crates/core/src/hub.rs"
+          "line": 92,
+          "module": "crates/core/src/hub/authored.rs"
         },
         {
           "kind": "generic_entity_sprite_renderer",
@@ -8568,8 +8568,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 139,
-          "module": "crates/core/src/hub.rs"
+          "line": 146,
+          "module": "crates/core/src/hub/scores.rs"
         },
         {
           "kind": "generic_entity_sprite_renderer",
@@ -9849,8 +9849,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 2021,
-          "module": "crates/core/src/hub.rs"
+          "line": 286,
+          "module": "crates/core/src/hub/challenges/moon.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -9866,8 +9866,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 2028,
-          "module": "crates/core/src/hub.rs"
+          "line": 293,
+          "module": "crates/core/src/hub/challenges/moon.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12351,8 +12351,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1478,
-          "module": "crates/core/src/hub.rs"
+          "line": 125,
+          "module": "crates/core/src/hub/challenges.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12394,8 +12394,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1478,
-          "module": "crates/core/src/hub.rs"
+          "line": 125,
+          "module": "crates/core/src/hub/challenges.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12436,8 +12436,8 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 2239,
-          "module": "crates/core/src/hub.rs"
+          "line": 504,
+          "module": "crates/core/src/hub/challenges/moon.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13183,8 +13183,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 139,
-          "module": "crates/core/src/hub.rs"
+          "line": 146,
+          "module": "crates/core/src/hub/scores.rs"
         },
         {
           "kind": "generic_entity_sprite_renderer",
@@ -13955,8 +13955,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1272,
-          "module": "crates/core/src/hub.rs"
+          "line": 57,
+          "module": "crates/core/src/hub/portals.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13972,8 +13972,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1272,
-          "module": "crates/core/src/hub.rs"
+          "line": 57,
+          "module": "crates/core/src/hub/portals.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13989,8 +13989,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1272,
-          "module": "crates/core/src/hub.rs"
+          "line": 57,
+          "module": "crates/core/src/hub/portals.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -14047,8 +14047,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1272,
-          "module": "crates/core/src/hub.rs"
+          "line": 57,
+          "module": "crates/core/src/hub/portals.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -14064,8 +14064,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1272,
-          "module": "crates/core/src/hub.rs"
+          "line": 57,
+          "module": "crates/core/src/hub/portals.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -14081,8 +14081,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1272,
-          "module": "crates/core/src/hub.rs"
+          "line": 57,
+          "module": "crates/core/src/hub/portals.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -14098,8 +14098,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1272,
-          "module": "crates/core/src/hub.rs"
+          "line": 57,
+          "module": "crates/core/src/hub/portals.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -14115,8 +14115,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1272,
-          "module": "crates/core/src/hub.rs"
+          "line": 57,
+          "module": "crates/core/src/hub/portals.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -14132,8 +14132,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1272,
-          "module": "crates/core/src/hub.rs"
+          "line": 57,
+          "module": "crates/core/src/hub/portals.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -14149,8 +14149,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1272,
-          "module": "crates/core/src/hub.rs"
+          "line": 57,
+          "module": "crates/core/src/hub/portals.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -14166,8 +14166,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1272,
-          "module": "crates/core/src/hub.rs"
+          "line": 57,
+          "module": "crates/core/src/hub/portals.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -14183,8 +14183,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1272,
-          "module": "crates/core/src/hub.rs"
+          "line": 57,
+          "module": "crates/core/src/hub/portals.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -14200,8 +14200,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 1272,
-          "module": "crates/core/src/hub.rs"
+          "line": 57,
+          "module": "crates/core/src/hub/portals.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
