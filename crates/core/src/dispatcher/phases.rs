@@ -1,7 +1,7 @@
 //! Resource-ordered phase runners. Births are reconciled between resource lists.
 use super::{
-    EntityHandler, Instance, ItemTrapPrecedence, Phase, advance_alarm, alive, is_active,
-    level_step, normal_instance, source_name, sync_newborns,
+    EntityHandler, Instance, ItemTrapPrecedence, Phase, advance_alarm, level_step,
+    membership::can_receive_events, normal_instance, source_name, sync_newborns,
 };
 use crate::{Game, InputFrame, PlayerState, RunState, catalog};
 use std::{
@@ -42,7 +42,7 @@ pub(super) fn visit_resources(game: &mut Game, mut callback: impl FnMut(&mut Gam
     let mut last = i32::MIN;
     while let Some(resource) = next_resource(game, last, []) {
         for instance in receivers(game, resource) {
-            if alive(game, instance) && is_active(game, instance) {
+            if can_receive_events(game, instance) {
                 callback(game, instance);
             }
         }
@@ -88,7 +88,7 @@ fn alarm_slots<'a>(
             .get_mut(entry.first_index)
             .map(|entity| &mut entity.alarms);
     }
-    if alive(game, instance) && is_active(game, instance) {
+    if can_receive_events(game, instance) {
         return instance.alarms_mut(game);
     }
     None
@@ -198,7 +198,7 @@ pub(super) fn normal_step(game: &mut Game, input: &InputFrame) -> ControlFlow<()
             level_step(game);
         }
         for instance in receivers(game, resource) {
-            if alive(game, instance) && is_active(game, instance) {
+            if can_receive_events(game, instance) {
                 normal_instance(game, instance, input);
                 if matches!(game.state, RunState::Transition | RunState::Won) {
                     return ControlFlow::Break(());

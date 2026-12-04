@@ -1,6 +1,7 @@
 //! Source collision pair traversal and directional event dispatch.
 use super::{
-    EntityHandler, Instance, ItemTrapPrecedence, alive, collision_events, is_active,
+    EntityHandler, Instance, ItemTrapPrecedence, alive, collision_events,
+    membership::can_receive_events,
     registry::{source_name, sync_newborns},
 };
 use crate::{Entity, Game, catalog};
@@ -131,14 +132,21 @@ fn alive_cached(game: &Game, cache: &mut CollisionEntityIndex, instance: Instanc
     }
 }
 
-fn active_cached(game: &Game, cache: &mut CollisionEntityIndex, instance: Instance) -> bool {
-    match instance {
-        Instance::Entity(id) => match cache.locate(&game.world, id) {
-            CachedEntityIndex::Unique(index) => game.world.entities[index].engine_active,
-            CachedEntityIndex::Duplicate => is_active(game, Instance::Entity(id)),
-            CachedEntityIndex::Missing => false,
-        },
-        _ => is_active(game, instance),
+fn can_receive_events_cached(
+    game: &Game,
+    cache: &mut CollisionEntityIndex,
+    instance: Instance,
+) -> bool {
+    let Instance::Entity(id) = instance else {
+        return can_receive_events(game, instance);
+    };
+    match cache.locate(&game.world, id) {
+        CachedEntityIndex::Unique(index) => {
+            let entity = &game.world.entities[index];
+            entity.alive && entity.engine_active
+        }
+        CachedEntityIndex::Duplicate => can_receive_events(game, instance),
+        CachedEntityIndex::Missing => false,
     }
 }
 
@@ -428,10 +436,8 @@ pub(super) fn run(game: &mut Game) {
             for (bi, b) in second.iter().copied().enumerate() {
                 if (aid == bid && bi < ai)
                     || a == b
-                    || !alive_cached(game, &mut entity_indices, a)
-                    || !alive_cached(game, &mut entity_indices, b)
-                    || !active_cached(game, &mut entity_indices, a)
-                    || !active_cached(game, &mut entity_indices, b)
+                    || !can_receive_events_cached(game, &mut entity_indices, a)
+                    || !can_receive_events_cached(game, &mut entity_indices, b)
                     || !intersects_cached(game, a, b, &mut entity_indices)
                 {
                     continue;
@@ -451,7 +457,7 @@ pub(super) fn run(game: &mut Game) {
 #[cfg(test)]
 mod automatic_collision_tests {
     use super::*;
-    use crate::dispatcher::{State, register_instances};
+    use crate::dispatcher::{State, is_active, register_instances};
     use crate::{Area, InputFrame, PlayerState, RulesPreset, Vec2, World};
 
     #[test]
@@ -634,6 +640,7 @@ mod automatic_collision_tests {
 #[cfg(test)]
 mod automatic_collision_index_tests {
     use super::*;
+    use crate::dispatcher::is_active;
     use crate::{Area, GameEvent, InputFrame, RulesPreset, Vec2, World};
 
     #[test]
@@ -665,15 +672,13 @@ mod automatic_collision_index_tests {
             CachedEntityIndex::Unique(0)
         );
 
-        // Appended duplicate IDs are detected before cached fast hits. Keep a
-        // dead/inactive first match and a live/active later match to ensure
-        // the fallback delegates to the original alive/active semantics.
+        // Duplicate records can satisfy the two callback checks separately.
         let mut later_duplicate = game.world.entities[0].clone();
         later_duplicate.pos = Vec2::new(400.0, 400.0);
         later_duplicate.alive = true;
-        later_duplicate.engine_active = true;
+        later_duplicate.engine_active = false;
         game.world.entities[0].alive = false;
-        game.world.entities[0].engine_active = false;
+        game.world.entities[0].engine_active = true;
         game.world.entities.push(later_duplicate);
 
         assert_eq!(
@@ -685,11 +690,9 @@ mod automatic_collision_index_tests {
             alive(&game, Instance::Entity(second))
         );
         assert!(alive_cached(&game, &mut cache, Instance::Entity(second)));
-        assert_eq!(
-            active_cached(&game, &mut cache, Instance::Entity(second)),
-            is_active(&game, Instance::Entity(second))
-        );
-        assert!(active_cached(&game, &mut cache, Instance::Entity(second)));
+        let receiver = Instance::Entity(second);
+        assert!(is_active(&game, receiver));
+        assert!(can_receive_events_cached(&game, &mut cache, receiver));
         assert_eq!(
             intersects_cached(
                 &game,

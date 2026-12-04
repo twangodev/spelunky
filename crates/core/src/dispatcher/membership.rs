@@ -91,6 +91,23 @@ pub fn is_active(game: &Game, instance: Instance) -> bool {
     }
 }
 
+pub(super) fn can_receive_events(game: &Game, instance: Instance) -> bool {
+    let Instance::Entity(id) = instance else {
+        return is_active(game, instance);
+    };
+    // Duplicate entries can satisfy liveness and activity separately.
+    let mut any_alive = false;
+    let mut any_active = false;
+    for entity in game.world.entities.iter().filter(|entity| entity.id == id) {
+        any_alive |= entity.alive;
+        any_active |= entity.engine_active;
+        if any_alive && any_active {
+            return true;
+        }
+    }
+    false
+}
+
 pub(super) fn restore_hidden(game: &mut Game) {
     for (i, t) in std::mem::take(&mut game.dispatcher.hidden_tiles) {
         if i < game.world.tiles.len() {
