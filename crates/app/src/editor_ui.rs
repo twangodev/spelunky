@@ -111,7 +111,6 @@ struct PointerSample {
     right: bool,
 }
 
-#[derive(Clone)]
 pub struct EditorUi {
     state: EditorState,
     palette_progress: EditorPaletteProgress,
@@ -161,9 +160,30 @@ impl EditorUi {
     }
 
     pub fn load(&mut self, name: &str, source: &str) -> Result<(), String> {
+        let state = self.prepare_level(
+            name,
+            source,
+            self.state.previews.context,
+            self.source_rng().clone(),
+        )?;
+        self.install_loaded_level(state);
+        Ok(())
+    }
+
+    fn prepare_level(
+        &self,
+        name: &str,
+        source: &str,
+        context: PreviewContext,
+        rng: spelunky_core::Rng,
+    ) -> Result<EditorState, String> {
         let (level, inventory) = Level::parse_for_editor_with_inventory(source)?;
         let name = file_name(name)?;
-        self.recreate_document(level, inventory, name, self.state.previews.context);
+        Ok(self.document_state(level, inventory, name, context, rng))
+    }
+
+    pub(crate) fn install_loaded_level(&mut self, state: EditorState) {
+        self.state = state;
         self.entry = None;
         self.metadata_wizard_step = None;
         self.confirmation = None;
@@ -173,18 +193,24 @@ impl EditorUi {
         self.pan = [0.0, 0.0];
         self.play_snapshot = None;
         self.status = format!("LOADED {}", self.level_name());
-        Ok(())
     }
 
     pub(crate) fn validate_source(source: &str) -> Result<(), String> {
         Level::parse_for_editor(source).map(|_| ())
     }
 
-    /// Load a selector/catalog key. Keys have already had the file's final
-    /// `.lvl` removed, so appending the extension preserves names such as
-    /// `room.lvl` that refer to a native `room.lvl.lvl` file.
     pub fn load_catalog_key(&mut self, key: &str, source: &str) -> Result<(), String> {
-        self.load(&format!("{key}.lvl"), source)
+        self.load(&catalog_filename(key), source)
+    }
+
+    pub(crate) fn prepare_catalog_level(
+        &self,
+        key: &str,
+        source: &str,
+        context: PreviewContext,
+        rng: spelunky_core::Rng,
+    ) -> Result<EditorState, String> {
+        self.prepare_level(&catalog_filename(key), source, context, rng)
     }
 
     pub fn message(&mut self, value: String) {
@@ -463,11 +489,12 @@ impl EditorUi {
     /// Focus changes only cancel input and must not recreate preview objects.
     pub fn return_from_playtest(&mut self) {
         if let Some((document, starting_inventory)) = self.play_snapshot.take() {
-            self.recreate_document(
+            self.state = self.document_state(
                 document,
                 starting_inventory,
                 self.level_name().to_owned(),
                 PreviewContext::default(),
+                self.source_rng().clone(),
             );
             self.entry = None;
             self.confirmation = None;
@@ -478,19 +505,19 @@ impl EditorUi {
             self.cancel_pointer();
         }
     }
-    fn recreate_document(
-        &mut self,
+    fn document_state(
+        &self,
         level: Level,
         inventory: [String; 3],
         name: String,
         context: PreviewContext,
-    ) {
-        let mut state =
-            EditorState::with_source_rng(level, context, self.state.previews.rng.clone());
+        rng: spelunky_core::Rng,
+    ) -> EditorState {
+        let mut state = EditorState::with_source_rng(level, context, rng);
         state.set_palette_progress(self.palette_progress);
         state.set_raw_starting_inventory(inventory);
         state.set_document_name_for_load(name);
-        self.state = state;
+        state
     }
 
     pub fn pointer(&mut self, x: f32, y: f32, left: bool, right: bool) -> EditorCommand {
@@ -844,6 +871,11 @@ impl EditorUi {
 fn file_name(name: &str) -> Result<String, String> {
     crate::editor_io::relative_level_filename(name)
         .map_err(|_| "ENTER A VALID RELATIVE FILE NAME".into())
+}
+
+// Restore the final extension removed by catalog indexing, including for keys like `room.lvl`.
+fn catalog_filename(key: &str) -> String {
+    format!("{key}.lvl")
 }
 
 fn draw_ui_sprite(quads: &mut Vec<DrawQuad>, atlas: &Atlas, sprite: &str, x: f32, y: f32) {

@@ -188,9 +188,21 @@ fn successful_level_import_restores_cursor_after_replacing_editor_modal() {
     app.apply_source_cursor_visibility();
     assert!(!app.system_cursor_visible);
 
-    let level = spelunky_core::level::Level::default().to_text();
-    app.import_level("dropped.lvl".into(), level);
+    let mut level = spelunky_core::level::Level::default();
+    level.set_tile(0, 0, '1').unwrap();
+    let source = level.to_text();
+    let mut expected_rng = app.game.rng.clone();
+    let _ = expected_rng.range(10);
+    let _ = expected_rng.range(100);
+    app.import_level(r"C:\levels\Dropped.LvL.lvl".into(), source.clone());
 
+    assert_eq!(app.store.data.custom_levels["dropped.lvl"], source);
+    assert_eq!(app.editor.level_name(), "dropped.lvl.lvl");
+    assert_eq!(app.game.rng.state_bits(), expected_rng.state_bits());
+    assert_eq!(
+        app.editor.source_rng().state_bits(),
+        expected_rng.state_bits()
+    );
     assert!(app.editor.is_source_edit_mode());
     assert!(app.system_cursor_visible);
     assert!(source_cursor_visible(app.screen, &app.editor));

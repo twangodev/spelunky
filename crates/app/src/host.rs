@@ -1443,18 +1443,23 @@ impl App {
     }
     fn import_level(&mut self, name: String, contents: String) {
         let name = level_name(&name);
-        let mut imported_editor = self.editor.clone();
-        imported_editor.set_source_rng(self.game.rng.clone());
-        imported_editor.set_source_context(editor_preview_context(&self.game));
-        if let Err(error) = imported_editor.load_catalog_key(&name, &contents) {
-            self.toast(format!("INVALID LEVEL: {error}"));
-            return;
-        }
+        let state = match self.editor.prepare_catalog_level(
+            &name,
+            &contents,
+            editor_preview_context(&self.game),
+            self.game.rng.clone(),
+        ) {
+            Ok(state) => state,
+            Err(error) => {
+                self.toast(format!("INVALID LEVEL: {error}"));
+                return;
+            }
+        };
         if let Err(error) = self.store.persist_custom_level(name.clone(), contents) {
             self.toast(error);
             return;
         }
-        self.editor = imported_editor;
+        self.editor.install_loaded_level(state);
         self.game.rng = self.editor.source_rng().clone();
         #[cfg(not(target_arch = "wasm32"))]
         self.native_levels.remove(&name);
