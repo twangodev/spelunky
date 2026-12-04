@@ -2,7 +2,9 @@
 
 use crate::controller::{self, Button as ControllerButton};
 use spelunky_core::InputFrame;
-use std::collections::{BTreeMap, HashMap, HashSet};
+#[cfg(not(target_arch = "wasm32"))]
+use std::collections::HashMap;
+use std::collections::{BTreeMap, HashSet};
 use winit::keyboard::{Key, KeyCode};
 
 const DEAD_ZONE: f32 = 0.25;
@@ -194,6 +196,24 @@ const ACTIONS: [(Action, &str, KeyCode); 12] = [
     (Action::Pay, "pay", KeyCode::KeyP),
 ];
 
+/// The order in both the Classic key wizard and its saved `keys.cfg` file.
+pub(crate) const CLASSIC_KEY_ORDER: [&str; 12] = [
+    "up", "down", "left", "right", "jump", "attack", "cycle", "run", "bomb", "rope", "flare", "pay",
+];
+
+impl Action {
+    fn direction_press_allowed(self, allowed: u8) -> bool {
+        let direction = match self {
+            Self::Up => 0,
+            Self::Down => 1,
+            Self::Left => 2,
+            Self::Right => 3,
+            _ => return true,
+        };
+        allowed & (1 << direction) != 0
+    }
+}
+
 #[derive(Default, Clone, Copy)]
 struct Actions(u16);
 
@@ -213,8 +233,10 @@ impl Actions {
 /// stable winit `KeyCode` identity.
 pub fn default_bindings() -> BTreeMap<String, String> {
     ACTIONS
-        .iter()
-        .map(|(_, name, key)| (name.to_string(), classic_key_binding_value(*key)))
+        .into_iter()
+        .map(|(_, name, key)| (name.into(), classic_key_binding_value(key)))
+        // Pause is saved with the other keys and handled by the host.
+        .chain([("pause".into(), classic_key_binding_value(KeyCode::Escape))])
         .collect()
 }
 
@@ -293,11 +315,63 @@ fn key_alternatives(key: KeyCode) -> Vec<KeyCode> {
     }
 }
 
+fn keyboard_bindings(overrides: &BTreeMap<String, String>) -> BTreeMap<String, Vec<KeyCode>> {
+    ACTIONS
+        .into_iter()
+        .map(|(_, name, default)| {
+            let keys = overrides
+                .get(name)
+                .and_then(|value| {
+                    let mut keys = Vec::new();
+                    for key in value.split(',').filter_map(|key| parse_key(key.trim())) {
+                        for alternative in key_alternatives(key) {
+                            if !keys.contains(&alternative) {
+                                keys.push(alternative);
+                            }
+                        }
+                    }
+                    (value.trim().is_empty() || !keys.is_empty()).then_some(keys)
+                })
+                .unwrap_or_else(|| key_alternatives(default));
+            (name.into(), keys)
+        })
+        .collect()
+}
+
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SourceScreenActionEdges {
     pub bomb_pressed: bool,
     pub rope_pressed: bool,
     pub start_pressed: bool,
+}
+
+fn accumulate_action_frame(
+    frame: &mut InputFrame,
+    held: Actions,
+    pressed: impl Fn(Action) -> bool,
+    released: impl Fn(Action) -> bool,
+) {
+    frame.left = held.has(Action::Left);
+    frame.right = held.has(Action::Right);
+    frame.up = held.has(Action::Up);
+    frame.down = held.has(Action::Down);
+    frame.run = held.has(Action::Run);
+    frame.jump = held.has(Action::Jump);
+    frame.attack = held.has(Action::Attack);
+
+    frame.left_released |= released(Action::Left);
+    frame.right_released |= released(Action::Right);
+    frame.up_pressed |= pressed(Action::Up);
+    frame.down_pressed |= pressed(Action::Down);
+    frame.jump_pressed |= pressed(Action::Jump);
+    frame.jump_released |= released(Action::Jump);
+    frame.attack_pressed |= pressed(Action::Attack);
+    frame.attack_released |= released(Action::Attack);
+    frame.bomb_pressed |= pressed(Action::Bomb);
+    frame.rope_pressed |= pressed(Action::Rope);
+    frame.flare_pressed |= pressed(Action::Flare);
+    frame.cycle_pressed |= pressed(Action::Cycle);
+    frame.pay_pressed |= pressed(Action::Pay);
 }
 
 fn merge_input_frames(mut keyboard: InputFrame, controller: InputFrame) -> InputFrame {
@@ -334,7 +408,7 @@ pub struct InputState {
     controller_enabled: bool,
     controller_initialized: bool,
     pending_startup_controller_sample: Option<(Actions, u8, u8)>,
-    controller_bindings: BTreeMap<String, String>,
+    controller_bindings: BTreeMap<&'static str, controller::Binding>,
     gamepad_available: bool,
     primary_gamepad_connected: bool,
     controller_capture_held: bool,
@@ -376,15 +450,12 @@ impl Default for InputState {
     fn default() -> Self {
         Self {
             keys: HashSet::new(),
-            bindings: ACTIONS
-                .iter()
-                .map(|(_, name, key)| (name.to_string(), key_alternatives(*key)))
-                .collect(),
+            bindings: keyboard_bindings(&BTreeMap::new()),
             gamepad_actions: Actions::default(),
             controller_enabled: false,
             controller_initialized: false,
             pending_startup_controller_sample: None,
-            controller_bindings: controller::default_bindings(),
+            controller_bindings: controller::resolved_bindings(&BTreeMap::new()).collect(),
             gamepad_available: false,
             primary_gamepad_connected: false,
             controller_capture_held: false,
@@ -479,25 +550,7 @@ impl InputState {
     /// when a nonempty value contains no valid keys. Omitted actions default.
     /// Rebinding clears held input so changing bindings cannot fire an action.
     pub fn set_bindings(&mut self, bindings: &BTreeMap<String, String>) {
-        self.bindings = ACTIONS
-            .iter()
-            .map(|(_, name, key)| (name.to_string(), key_alternatives(*key)))
-            .collect();
-        for (name, value) in bindings {
-            if self.bindings.contains_key(name) {
-                let mut keys = Vec::new();
-                for key in value.split(',').filter_map(|key| parse_key(key.trim())) {
-                    for alternative in key_alternatives(key) {
-                        if !keys.contains(&alternative) {
-                            keys.push(alternative);
-                        }
-                    }
-                }
-                if value.trim().is_empty() || !keys.is_empty() {
-                    self.bindings.insert(name.clone(), keys);
-                }
-            }
-        }
+        self.bindings = keyboard_bindings(bindings);
         self.clear();
     }
 
@@ -509,7 +562,7 @@ impl InputState {
     }
 
     pub fn set_controller_bindings(&mut self, bindings: &BTreeMap<String, String>) {
-        self.controller_bindings = controller::validated_bindings(bindings);
+        self.controller_bindings = controller::resolved_bindings(bindings).collect();
         self.clear();
     }
 
@@ -592,8 +645,7 @@ impl InputState {
     }
 
     fn controller_binding(&self, action: &str) -> controller::Binding {
-        controller::parse_binding(&self.controller_bindings[action])
-            .expect("validated controller binding")
+        self.controller_bindings[action]
     }
 
     fn binding_pressed(binding: controller::Binding, held: u32, trigger_axes: [bool; 2]) -> bool {
@@ -615,10 +667,8 @@ impl InputState {
     fn mapped_controller_actions(&self, held: u32, trigger_axes: [bool; 2]) -> Actions {
         let mut actions = Actions::default();
         for (action, name, _) in ACTIONS {
-            if let Some(value) = self.controller_bindings.get(name) {
-                if let Some(binding) = controller::parse_binding(value) {
-                    actions.set(action, Self::binding_pressed(binding, held, trigger_axes));
-                }
+            if let Some(&binding) = self.controller_bindings.get(name) {
+                actions.set(action, Self::binding_pressed(binding, held, trigger_axes));
             }
         }
         actions
@@ -847,10 +897,8 @@ impl InputState {
     pub fn action_label(&self, action: &str) -> String {
         if self.controller_enabled {
             let controller_action = if action == "pause" { "start" } else { action };
-            if let Some(value) = self.controller_bindings.get(controller_action) {
-                if let Some(binding) = controller::parse_binding(value) {
-                    return binding.label().into();
-                }
+            if let Some(binding) = self.controller_bindings.get(controller_action) {
+                return binding.label().into();
             }
             match action {
                 "left" => return "LEFT".into(),
@@ -886,11 +934,7 @@ impl InputState {
 
     pub(crate) fn source_action_label(&self, action: &str) -> String {
         if self.controller_enabled {
-            if let Some(binding) = self
-                .controller_bindings
-                .get(action)
-                .and_then(|value| controller::parse_binding(value))
-            {
+            if let Some(binding) = self.controller_bindings.get(action) {
                 return binding.source_label();
             }
         }
@@ -964,7 +1008,7 @@ impl InputState {
     fn current_source_controller_edges(&self) -> SourceScreenActionEdges {
         let current = self.gamepad_actions;
         let previous = self.source_gamepad_held;
-        let current_start_held = self.gamepad_ui & (1 << 6) != 0;
+        let current_start_held = self.controller_ui_held(UiButton::Pause);
         SourceScreenActionEdges {
             bomb_pressed: current.has(Action::Bomb) && !previous.has(Action::Bomb),
             rope_pressed: current.has(Action::Rope) && !previous.has(Action::Rope),
@@ -1008,45 +1052,20 @@ impl InputState {
         let current = self.gamepad_actions;
         let previous = self.source_gamepad_held;
         let allowed = self.gamepad_direction_press_allowed;
-        let direction_press_allowed = |action| match action {
-            Action::Up => allowed & (1 << 0) != 0,
-            Action::Down => allowed & (1 << 1) != 0,
-            Action::Left => allowed & (1 << 2) != 0,
-            Action::Right => allowed & (1 << 3) != 0,
-            _ => true,
+        let pressed = |action: Action| {
+            current.has(action) && !previous.has(action) && action.direction_press_allowed(allowed)
         };
-        let pressed = |action| {
-            current.has(action) && !previous.has(action) && direction_press_allowed(action)
-        };
-        let released = |action| {
-            previous.has(action) && (!current.has(action) || !direction_press_allowed(action))
+        let released = |action: Action| {
+            previous.has(action)
+                && (!current.has(action) || !action.direction_press_allowed(allowed))
         };
 
+        let current_start_held = self.controller_ui_held(UiButton::Pause);
         let mut frame = InputFrame {
-            left: current.has(Action::Left),
-            right: current.has(Action::Right),
-            up: current.has(Action::Up),
-            down: current.has(Action::Down),
-            run: current.has(Action::Run),
-            jump: current.has(Action::Jump),
-            attack: current.has(Action::Attack),
+            start_pressed: current_start_held && !self.source_gamepad_start_held,
             ..InputFrame::default()
         };
-        let current_start_held = self.gamepad_ui & (1 << 6) != 0;
-        frame.start_pressed = current_start_held && !self.source_gamepad_start_held;
-        frame.left_released = released(Action::Left);
-        frame.right_released = released(Action::Right);
-        frame.up_pressed = pressed(Action::Up);
-        frame.down_pressed = pressed(Action::Down);
-        frame.jump_pressed = pressed(Action::Jump);
-        frame.jump_released = released(Action::Jump);
-        frame.attack_pressed = pressed(Action::Attack);
-        frame.attack_released = released(Action::Attack);
-        frame.bomb_pressed = pressed(Action::Bomb);
-        frame.rope_pressed = pressed(Action::Rope);
-        frame.flare_pressed = pressed(Action::Flare);
-        frame.cycle_pressed = pressed(Action::Cycle);
-        frame.pay_pressed = pressed(Action::Pay);
+        accumulate_action_frame(&mut frame, current, pressed, released);
         self.source_gamepad_held = current;
         self.source_gamepad_start_held = current_start_held;
         self.source_gamepad_frame = frame;
@@ -1134,7 +1153,7 @@ impl InputState {
         self.frame = InputFrame::default();
         self.keyboard_frame = InputFrame::default();
         self.source_gamepad_held = Actions::default();
-        self.source_gamepad_start_held = self.gamepad_ui & (1 << 6) != 0;
+        self.source_gamepad_start_held = self.controller_ui_held(UiButton::Pause);
         self.source_gamepad_frame = InputFrame::default();
         self.keyboard_source_edges = SourceScreenActionEdges::default();
         self.controller_source_edges = SourceScreenActionEdges::default();
@@ -1188,82 +1207,33 @@ impl InputState {
         // Classic's check*Pressed/Released scripts OR the keyboard and gamepad
         // edges independently. A fresh press on one device must survive even
         // when the other device already holds the same action.
-        let direction_press_allowed = |action| match action {
-            Action::Up => self.gamepad_direction_press_allowed & (1 << 0) != 0,
-            Action::Down => self.gamepad_direction_press_allowed & (1 << 1) != 0,
-            Action::Left => self.gamepad_direction_press_allowed & (1 << 2) != 0,
-            Action::Right => self.gamepad_direction_press_allowed & (1 << 3) != 0,
-            _ => true,
+        let previous_keyboard = self.keyboard_held;
+        let previous_gamepad = self.gamepad_held;
+        let gamepad = self.gamepad_actions;
+        let allowed = self.gamepad_direction_press_allowed;
+        let keyboard_pressed = |action| keyboard.has(action) && !previous_keyboard.has(action);
+        let keyboard_released = |action| previous_keyboard.has(action) && !keyboard.has(action);
+        let gamepad_pressed = |action| gamepad.has(action) && !previous_gamepad.has(action);
+        let pressed = |action: Action| {
+            keyboard_pressed(action)
+                || (gamepad_pressed(action) && action.direction_press_allowed(allowed))
         };
-        let pressed = |action| {
-            (keyboard.has(action) && !self.keyboard_held.has(action))
-                || (self.gamepad_actions.has(action)
-                    && !self.gamepad_held.has(action)
-                    && direction_press_allowed(action))
+        let released = |action: Action| {
+            keyboard_released(action)
+                || (previous_gamepad.has(action)
+                    && (!gamepad.has(action) || !action.direction_press_allowed(allowed)))
         };
-        self.keyboard_source_edges.bomb_pressed |=
-            keyboard.has(Action::Bomb) && !self.keyboard_held.has(Action::Bomb);
-        self.keyboard_source_edges.rope_pressed |=
-            keyboard.has(Action::Rope) && !self.keyboard_held.has(Action::Rope);
-        self.controller_source_edges.bomb_pressed |=
-            self.gamepad_actions.has(Action::Bomb) && !self.gamepad_held.has(Action::Bomb);
-        self.controller_source_edges.rope_pressed |=
-            self.gamepad_actions.has(Action::Rope) && !self.gamepad_held.has(Action::Rope);
-        let source_diagonal_release = |action| {
-            matches!(
-                action,
-                Action::Up | Action::Down | Action::Left | Action::Right
-            ) && !direction_press_allowed(action)
-        };
-        let released = |action| {
-            (!keyboard.has(action) && self.keyboard_held.has(action))
-                || (self.gamepad_held.has(action)
-                    && (!self.gamepad_actions.has(action) || source_diagonal_release(action)))
-        };
-        let keyboard_pressed = |action| keyboard.has(action) && !self.keyboard_held.has(action);
-        let keyboard_released = |action| !keyboard.has(action) && self.keyboard_held.has(action);
-        self.keyboard_frame.left_released |= keyboard_released(Action::Left);
-        self.keyboard_frame.right_released |= keyboard_released(Action::Right);
-        self.keyboard_frame.up_pressed |= keyboard_pressed(Action::Up);
-        self.keyboard_frame.down_pressed |= keyboard_pressed(Action::Down);
-        self.keyboard_frame.attack_released |= keyboard_released(Action::Attack);
-        self.keyboard_frame.jump_pressed |= keyboard_pressed(Action::Jump);
-        self.keyboard_frame.jump_released |= keyboard_released(Action::Jump);
-        self.keyboard_frame.attack_pressed |= keyboard_pressed(Action::Attack);
-        self.keyboard_frame.bomb_pressed |= keyboard_pressed(Action::Bomb);
-        self.keyboard_frame.rope_pressed |= keyboard_pressed(Action::Rope);
-        self.keyboard_frame.flare_pressed |= keyboard_pressed(Action::Flare);
-        self.keyboard_frame.cycle_pressed |= keyboard_pressed(Action::Cycle);
-        self.keyboard_frame.pay_pressed |= keyboard_pressed(Action::Pay);
-        self.keyboard_frame.left = keyboard.has(Action::Left);
-        self.keyboard_frame.right = keyboard.has(Action::Right);
-        self.keyboard_frame.up = keyboard.has(Action::Up);
-        self.keyboard_frame.down = keyboard.has(Action::Down);
-        self.keyboard_frame.run = keyboard.has(Action::Run);
-        self.keyboard_frame.jump = keyboard.has(Action::Jump);
-        self.keyboard_frame.attack = keyboard.has(Action::Attack);
-        self.frame.left_released |= released(Action::Left);
-        self.frame.right_released |= released(Action::Right);
-        self.frame.up_pressed |= pressed(Action::Up);
-        self.frame.down_pressed |= pressed(Action::Down);
-        self.frame.attack_released |= released(Action::Attack);
-        self.frame.jump_pressed |= pressed(Action::Jump);
-        self.frame.jump_released |= (!keyboard.has(Action::Jump)
-            && self.keyboard_held.has(Action::Jump))
-            || (!self.gamepad_actions.has(Action::Jump) && self.gamepad_held.has(Action::Jump));
-        self.frame.attack_pressed |= pressed(Action::Attack);
-        self.frame.bomb_pressed |= pressed(Action::Bomb);
-        self.frame.rope_pressed |= pressed(Action::Rope);
-        self.frame.flare_pressed |= pressed(Action::Flare);
-        self.frame.cycle_pressed |= pressed(Action::Cycle);
-        self.frame.pay_pressed |= pressed(Action::Pay);
-        self.frame.left = next.has(Action::Left);
-        self.frame.right = next.has(Action::Right);
-        self.frame.up = next.has(Action::Up);
-        self.frame.down = next.has(Action::Down);
-        self.frame.run = next.has(Action::Run);
-        self.frame.jump = next.has(Action::Jump);
-        self.frame.attack = next.has(Action::Attack);
+        self.keyboard_source_edges.bomb_pressed |= keyboard_pressed(Action::Bomb);
+        self.keyboard_source_edges.rope_pressed |= keyboard_pressed(Action::Rope);
+        self.controller_source_edges.bomb_pressed |= gamepad_pressed(Action::Bomb);
+        self.controller_source_edges.rope_pressed |= gamepad_pressed(Action::Rope);
+        accumulate_action_frame(
+            &mut self.keyboard_frame,
+            keyboard,
+            keyboard_pressed,
+            keyboard_released,
+        );
+        accumulate_action_frame(&mut self.frame, next, pressed, released);
         self.keyboard_held = keyboard;
         self.gamepad_held = self.gamepad_actions;
     }

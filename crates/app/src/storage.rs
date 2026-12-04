@@ -35,24 +35,6 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let bindings = [
-            ("left", "ArrowLeft"),
-            ("right", "ArrowRight"),
-            ("up", "ArrowUp"),
-            ("down", "ArrowDown"),
-            ("jump", "KeyZ"),
-            ("attack", "KeyX"),
-            ("cycle", "KeyC"),
-            ("bomb", "KeyA"),
-            ("rope", "KeyS"),
-            ("flare", "KeyF"),
-            ("pay", "KeyP"),
-            ("run", "ShiftLeft,ShiftRight"),
-            ("pause", "Escape"),
-        ]
-        .into_iter()
-        .map(|(action, key)| (action.into(), key.into()))
-        .collect();
         Self {
             rules: RulesPreset::Classic,
             pixel_snap: false,
@@ -66,7 +48,7 @@ impl Default for Settings {
             // uncapped presentation default available on supported surfaces.
             vsync: false,
             frame_cap: None,
-            bindings,
+            bindings: crate::input::default_bindings(),
             controller_bindings: crate::controller::default_bindings(),
             browser_direction_bindings: crate::controller::BrowserDirectionBindings::default(),
             controller_enabled: false,
@@ -257,8 +239,7 @@ impl SaveData {
         // deliberately empty (unbound) actions remain intact. Older Rust
         // saves stored a separate Exit binding, but Classic uses Up for doors.
         data.settings.bindings.remove("exit");
-        let default_bindings = Settings::default().bindings;
-        for (action, keys) in default_bindings {
+        for (action, keys) in crate::input::default_bindings() {
             data.settings.bindings.entry(action).or_insert(keys);
         }
         data.settings.controller_bindings =
@@ -445,12 +426,7 @@ impl Store {
     /// Imports a Classic report without adding it to the current counters.
     /// The one-time marker prevents a later import from erasing Rust progress.
     pub fn import_classic_stats(&mut self, report: &str) -> Result<(), String> {
-        if self.overwrite_blocked {
-            return Err(self
-                .warning
-                .clone()
-                .unwrap_or_else(|| "Save overwrite blocked".into()));
-        }
+        self.ensure_overwrite_allowed()?;
         self.data.import_classic_stats_report(report)
     }
 
@@ -462,23 +438,26 @@ impl Store {
     }
 
     pub fn save(&mut self) -> Result<(), String> {
-        if self.overwrite_blocked {
-            return Err(self
-                .warning
-                .clone()
-                .unwrap_or_else(|| "Save overwrite blocked".into()));
-        }
+        self.ensure_overwrite_allowed()?;
         #[cfg(test)]
         if self.memory_only {
             self.warning = None;
             return Ok(());
         }
         let result = self.persistence_json().and_then(|json| write(&json));
-        match &result {
-            Ok(()) => self.warning = None,
-            Err(error) => self.warning = Some(error.clone()),
-        }
+        self.warning = result.as_ref().err().cloned();
         result
+    }
+
+    fn ensure_overwrite_allowed(&self) -> Result<(), String> {
+        if self.overwrite_blocked {
+            Err(self
+                .warning
+                .clone()
+                .unwrap_or_else(|| "Save overwrite blocked".into()))
+        } else {
+            Ok(())
+        }
     }
 
     /// Persist one imported custom level without leaving memory ahead of disk
@@ -557,11 +536,8 @@ fn should_import_classic_settings(stored: &Result<Option<String>, String>) -> bo
 
 #[cfg(not(target_arch = "wasm32"))]
 fn read_classic_stats_file() -> Result<Option<String>, String> {
-    match std::fs::read_to_string("stats.txt") {
-        Ok(report) => Ok(Some(report)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("Cannot read classic stats.txt: {error}")),
-    }
+    read_optional_file(std::path::Path::new("stats.txt"))
+        .map_err(|error| format!("Cannot read classic stats.txt: {error}"))
 }
 
 /// Classic resolves its three configuration files relative to the process
@@ -592,10 +568,10 @@ fn read_classic_settings_from_dirs(
         name: &str,
     ) -> Result<Option<String>, String> {
         for directory in directories {
-            match std::fs::read_to_string(directory.join(name)) {
-                Ok(contents) => return Ok(Some(contents)),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(format!("Cannot read Classic {name}: {error}")),
+            if let Some(contents) = read_optional_file(&directory.join(name))
+                .map_err(|error| format!("Cannot read Classic {name}: {error}"))?
+            {
+                return Ok(Some(contents));
             }
         }
         Ok(None)
@@ -647,44 +623,33 @@ fn classic_config_number(value: &str) -> Option<i32> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn classic_bool(value: Option<&str>) -> Option<bool> {
-    classic_config_number(value?).map(|number| number != 0)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 fn import_classic_settings_cfg(settings: &mut Settings, contents: &str) -> bool {
     let mut imported = false;
-    if let Some(value) = classic_bool(config_line(contents, 0)) {
-        settings.fullscreen = value;
-        imported = true;
-    }
-    if let Some(value) = classic_bool(config_line(contents, 1)) {
-        settings.graphics_high = value;
-        imported = true;
-    }
-    if let Some(value) = classic_bool(config_line(contents, 2)) {
-        settings.down_to_run = value;
-        imported = true;
-    }
-    if let Some(value) = classic_bool(config_line(contents, 3)) {
-        settings.controller_enabled = value;
-        imported = true;
+    let toggles = [
+        &mut settings.fullscreen,
+        &mut settings.graphics_high,
+        &mut settings.down_to_run,
+        &mut settings.controller_enabled,
+    ];
+    for (target, line) in toggles.into_iter().zip(contents.lines()) {
+        if let Some(value) = classic_config_number(line.trim()) {
+            *target = value != 0;
+            imported = true;
+        }
     }
 
     // Classic's scale is superseded by the port's adaptive viewport. Preserve
     // its audible volume curve: (2000 + 8000 * (level / 18)) / 10000.
-    for (index, target) in [(5, "music"), (6, "effects")] {
+    for (index, target) in [
+        (5, &mut settings.music_volume),
+        (6, &mut settings.effects_volume),
+    ] {
         let level = config_line(contents, index)
             .and_then(|value| value.parse::<f32>().ok())
             .filter(|level| level.is_finite());
         if let Some(level) = level {
             let level = level.clamp(0.0, 17.0);
-            let volume = 0.2 + 0.8 * (level / 18.0);
-            match target {
-                "music" => settings.music_volume = volume,
-                "effects" => settings.effects_volume = volume,
-                _ => unreachable!(),
-            }
+            *target = 0.2 + 0.8 * (level / 18.0);
             imported = true;
         }
     }
@@ -749,56 +714,36 @@ fn classic_key_binding(code: i32) -> Option<String> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn import_classic_keys_cfg(settings: &mut Settings, contents: &str) -> bool {
-    const ACTIONS: [(usize, &str); 12] = [
-        (0, "up"),
-        (1, "down"),
-        (2, "left"),
-        (3, "right"),
-        (4, "jump"),
-        (5, "attack"),
-        (6, "cycle"),
-        (7, "run"),
-        (8, "bomb"),
-        (9, "rope"),
-        (10, "flare"),
-        (11, "pay"),
-    ];
-    let mut imported = false;
-    for (index, action) in ACTIONS {
-        let binding = config_line(contents, index)
-            .and_then(classic_config_number)
-            .and_then(classic_key_binding);
-        if let Some(binding) = binding {
-            settings.bindings.insert(action.into(), binding);
-            imported = true;
-        }
-    }
-    imported
+    import_classic_bindings(
+        &mut settings.bindings,
+        contents,
+        crate::input::CLASSIC_KEY_ORDER,
+        classic_key_binding,
+    )
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn import_classic_gamepad_cfg(settings: &mut Settings, contents: &str) -> bool {
-    const ACTIONS: [(usize, &str); 9] = [
-        (0, "jump"),
-        (1, "attack"),
-        (2, "cycle"),
-        (3, "run"),
-        (4, "bomb"),
-        (5, "rope"),
-        (6, "flare"),
-        (7, "pay"),
-        (8, "start"),
-    ];
+    import_classic_bindings(
+        &mut settings.controller_bindings,
+        contents,
+        crate::controller::ACTIONS.map(|(action, _, _)| action),
+        |code| classic_gamepad_binding(code).map(|binding| binding.name().into()),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn import_classic_bindings(
+    bindings: &mut BTreeMap<String, String>,
+    contents: &str,
+    actions: impl IntoIterator<Item = &'static str>,
+    parse_binding: impl Fn(i32) -> Option<String>,
+) -> bool {
     let mut imported = false;
-    for (index, action) in ACTIONS {
-        let binding = config_line(contents, index)
-            .and_then(classic_config_number)
-            .and_then(classic_gamepad_binding)
-            .map(|binding| binding.name());
+    for (action, line) in actions.into_iter().zip(contents.lines()) {
+        let binding = classic_config_number(line.trim()).and_then(&parse_binding);
         if let Some(binding) = binding {
-            settings
-                .controller_bindings
-                .insert(action.into(), binding.into());
+            bindings.insert(action.into(), binding);
             imported = true;
         }
     }
@@ -936,25 +881,24 @@ fn legacy_path() -> Result<std::path::PathBuf, String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn read_optional_file(path: &std::path::Path) -> std::io::Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(contents) => Ok(Some(contents)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn read_native_save(
     primary: &std::path::Path,
     legacy: Option<&std::path::Path>,
 ) -> Result<Option<String>, String> {
-    fn read_one(path: &std::path::Path) -> Result<Option<String>, std::io::Error> {
-        match std::fs::read_to_string(path) {
-            Ok(json) => Ok(Some(json)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
-        }
-    }
-
-    match read_one(primary) {
-        Ok(Some(json)) => Ok(Some(json)),
-        Ok(None) => match legacy.filter(|path| *path != primary) {
-            Some(path) => read_one(path).map_err(|error| format!("Cannot read save data: {error}")),
-            None => Ok(None),
-        },
-        Err(error) => Err(format!("Cannot read save data: {error}")),
+    let read_save =
+        |path| read_optional_file(path).map_err(|error| format!("Cannot read save data: {error}"));
+    match (read_save(primary)?, legacy.filter(|path| *path != primary)) {
+        (None, Some(path)) => read_save(path),
+        (data, _) => Ok(data),
     }
 }
 

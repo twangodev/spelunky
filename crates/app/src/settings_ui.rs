@@ -3,7 +3,7 @@
 use spelunky_core::RulesPreset;
 use winit::keyboard::KeyCode;
 
-use crate::{atlas::Atlas, renderer::DrawQuad, scene, storage::Settings};
+use crate::{atlas::Atlas, input::CLASSIC_KEY_ORDER, renderer::DrawQuad, scene, storage::Settings};
 
 const ACTIONS: [(&str, &str); 13] = [
     ("left", "MOVE LEFT"),
@@ -20,9 +20,8 @@ const ACTIONS: [(&str, &str); 13] = [
     ("run", "RUN"),
     ("pause", "PAUSE"),
 ];
-const CLASSIC_KEY_ORDER: [&str; 12] = [
-    "up", "down", "left", "right", "jump", "attack", "cycle", "run", "bomb", "rope", "flare", "pay",
-];
+const MUSIC_VOLUME: usize = 2;
+const EFFECTS_VOLUME: usize = 3;
 const CONTROLLER_INPUT: usize = 8;
 const GRAPHICS_DETAIL: usize = CONTROLLER_INPUT + 1;
 const FIRST_BINDING: usize = GRAPHICS_DETAIL + 1;
@@ -64,6 +63,45 @@ pub enum SettingsAudioAction {
     StopAllMusic,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum VolumeSlider {
+    Music,
+    Effects,
+}
+
+impl VolumeSlider {
+    fn from_row(row: usize) -> Option<Self> {
+        match row {
+            MUSIC_VOLUME => Some(Self::Music),
+            EFFECTS_VOLUME => Some(Self::Effects),
+            _ => None,
+        }
+    }
+
+    fn volume(self, settings: &Settings) -> f32 {
+        match self {
+            Self::Music => settings.music_volume,
+            Self::Effects => settings.effects_volume,
+        }
+    }
+
+    fn set_from_pointer(self, x: f32, settings: &mut Settings) -> SettingsCommand {
+        let progress = ((x - VOLUME_TRACK_X) / VOLUME_TRACK_WIDTH).clamp(0.0, 1.0);
+        // The source handle spans x=8..144, using floor(x / 8) for levels 1..18.
+        let level = 1 + (progress * (CLASSIC_VOLUME_LEVELS - 1) as f32).floor() as i32;
+        let target = volume_from_classic_level(level);
+        let value = match self {
+            Self::Music => &mut settings.music_volume,
+            Self::Effects => &mut settings.effects_volume,
+        };
+        if (*value - target).abs() < f32::EPSILON {
+            return SettingsCommand::None;
+        }
+        *value = target;
+        SettingsCommand::Changed
+    }
+}
+
 #[derive(Default)]
 pub struct SettingsUi {
     selected: usize,
@@ -72,7 +110,7 @@ pub struct SettingsUi {
     controller_direction_binding: Option<usize>,
     suppress_controller_menu_edges: bool,
     unsupported_key: bool,
-    volume_drag: Option<usize>,
+    volume_drag: Option<VolumeSlider>,
     audio_action: Option<SettingsAudioAction>,
     music_preview_focus: bool,
     pointer_left_down: bool,
@@ -158,25 +196,27 @@ impl SettingsUi {
             return SettingsCommand::None;
         }
         self.selected = index;
-        if matches!(index, 2 | 3) {
+        if let Some(slider) = VolumeSlider::from_row(index) {
             let track_y = ROW_TOP + slot as f32 * ROW_STEP + 9.0;
             if !(VOLUME_TRACK_X..=VOLUME_TRACK_X + VOLUME_TRACK_WIDTH).contains(&x)
                 || !(track_y..track_y + 2.0).contains(&y)
             {
                 return SettingsCommand::None;
             }
-            self.volume_drag = Some(index);
-            if index == 2 {
-                self.music_preview_focus = true;
-                self.music_preview_stop_pending = false;
-                self.audio_action = Some(SettingsAudioAction::PreviewCave);
-            } else if index == 3 {
-                // Classic oSlider2 starts its sndJump preview one simulation
-                // step after the effects slider is clicked.
-                self.effects_preview_focus = true;
-                self.effects_preview_alarm = Some(1);
+            self.volume_drag = Some(slider);
+            match slider {
+                VolumeSlider::Music => {
+                    self.music_preview_focus = true;
+                    self.music_preview_stop_pending = false;
+                    self.audio_action = Some(SettingsAudioAction::PreviewCave);
+                }
+                VolumeSlider::Effects => {
+                    // oSlider2 plays sndJump one simulation step after a click.
+                    self.effects_preview_focus = true;
+                    self.effects_preview_alarm = Some(1);
+                }
             }
-            return self.set_volume_from_pointer(index, x, settings);
+            return slider.set_from_pointer(x, settings);
         }
         self.adjust(settings, 1, true)
     }
@@ -218,14 +258,14 @@ impl SettingsUi {
         } else if self.music_preview_focus {
             self.music_preview_stop_pending = true;
         }
-        let Some(index) = self.volume_drag else {
+        let Some(slider) = self.volume_drag else {
             return SettingsCommand::None;
         };
         if !left_down {
             self.volume_drag = None;
             return SettingsCommand::None;
         }
-        self.set_volume_from_pointer(index, x, settings)
+        slider.set_from_pointer(x, settings)
     }
 
     /// Finish source-style setup and OK button clicks on an inside release.
@@ -248,7 +288,7 @@ impl SettingsUi {
     }
 
     pub fn cancel_pointer(&mut self) {
-        if self.music_preview_focus || self.volume_drag == Some(2) {
+        if self.music_preview_focus || self.volume_drag == Some(VolumeSlider::Music) {
             self.audio_action = Some(SettingsAudioAction::StopAllMusic);
         }
         self.music_preview_focus = false;
@@ -294,32 +334,8 @@ impl SettingsUi {
             }
             None => false,
         };
-        self.effects_preview_focus = self.volume_drag == Some(3);
+        self.effects_preview_focus = self.volume_drag == Some(VolumeSlider::Effects);
         play
-    }
-
-    fn set_volume_from_pointer(
-        &self,
-        index: usize,
-        x: f32,
-        settings: &mut Settings,
-    ) -> SettingsCommand {
-        let progress = ((x - VOLUME_TRACK_X) / VOLUME_TRACK_WIDTH).clamp(0.0, 1.0);
-        // The source handle spans x=8..144 and Step uses floor(x / 8), giving
-        // levels 1..18 during a drag. Keep the redesigned track's endpoints
-        // mapped to those same source steps.
-        let level = 1 + (progress * (CLASSIC_VOLUME_LEVELS - 1) as f32).floor() as i32;
-        let target = volume_from_classic_level(level);
-        let value = if index == 2 {
-            &mut settings.music_volume
-        } else {
-            &mut settings.effects_volume
-        };
-        if (*value - target).abs() < f32::EPSILON {
-            return SettingsCommand::None;
-        }
-        *value = target;
-        SettingsCommand::Changed
     }
 
     pub fn controller(
@@ -452,8 +468,10 @@ impl SettingsUi {
                 };
             }
             1 => settings.pixel_snap = !settings.pixel_snap,
-            2 => settings.music_volume = volume_step(settings.music_volume, direction),
-            3 => settings.effects_volume = volume_step(settings.effects_volume, direction),
+            MUSIC_VOLUME => settings.music_volume = volume_step(settings.music_volume, direction),
+            EFFECTS_VOLUME => {
+                settings.effects_volume = volume_step(settings.effects_volume, direction);
+            }
             #[cfg(target_arch = "wasm32")]
             4 => return SettingsCommand::None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -530,12 +548,7 @@ impl SettingsUi {
             let color = if selected { GOLD } else { WHITE };
             scene::text(quads, atlas, &label, 20.0, y, 0.75, color);
             scene::text(quads, atlas, &short(&value, 25), 150.0, y, 0.75, color);
-            if matches!(index, 2 | 3) {
-                let volume = if index == 2 {
-                    settings.music_volume
-                } else {
-                    settings.effects_volume
-                };
+            if let Some(slider) = VolumeSlider::from_row(index) {
                 scene::rect(
                     quads,
                     [VOLUME_TRACK_X, y + 6.0, VOLUME_TRACK_WIDTH, 2.0],
@@ -546,7 +559,7 @@ impl SettingsUi {
                     [
                         VOLUME_TRACK_X,
                         y + 6.0,
-                        VOLUME_TRACK_WIDTH * classic_volume_progress(volume),
+                        VOLUME_TRACK_WIDTH * classic_volume_progress(slider.volume(settings)),
                         2.0,
                     ],
                     if selected { GOLD } else { MUTED },
@@ -556,7 +569,7 @@ impl SettingsUi {
         let description = match self.selected {
             0 => "RULES APPLY WHEN STARTING A NEW RUN.",
             1 => "OFF: SMOOTH MOTION. ON: PIXEL SNAPPING.",
-            2 | 3 => "CLICK / DRAG TRACK OR USE LEFT / RIGHT.",
+            MUSIC_VOLUME | EFFECTS_VOLUME => "CLICK / DRAG TRACK OR USE LEFT / RIGHT.",
             4 => {
                 #[cfg(target_arch = "wasm32")]
                 {
@@ -816,11 +829,11 @@ fn row_with_fullscreen(
     let pair = match index {
         0 => ("RULES", format!("{:?}", settings.rules)),
         1 => ("PIXEL SNAP", on(settings.pixel_snap)),
-        2 => (
+        MUSIC_VOLUME => (
             "MUSIC",
             format!("{}%", classic_volume_percent(settings.music_volume)),
         ),
-        3 => (
+        EFFECTS_VOLUME => (
             "EFFECTS",
             format!("{}%", classic_volume_percent(settings.effects_volume)),
         ),

@@ -262,10 +262,7 @@ pub const ACTIONS: [(&str, &str, Button); 9] = [
 ];
 
 pub fn default_bindings() -> BTreeMap<String, String> {
-    ACTIONS
-        .into_iter()
-        .map(|(action, _, button)| (action.into(), Binding::Button(button).name().into()))
-        .collect()
+    validated_bindings(&BTreeMap::new())
 }
 
 /// Classic's `oGlobals` chooses joystick 1, using joystick 2 only when
@@ -302,16 +299,21 @@ pub(crate) fn classic_primary_gamepad_connected(
 /// Missing or unsupported values keep the defaults. The source wizard has no
 /// controller-unbind operation, but its legacy config loader accepts zero.
 pub fn validated_bindings(bindings: &BTreeMap<String, String>) -> BTreeMap<String, String> {
-    ACTIONS
-        .into_iter()
-        .map(|(action, _, default)| {
-            let button = bindings
-                .get(action)
-                .and_then(|name| parse_binding(name))
-                .unwrap_or(Binding::Button(default));
-            (action.into(), button.name().into())
-        })
+    resolved_bindings(bindings)
+        .map(|(action, binding)| (action.into(), binding.name().into()))
         .collect()
+}
+
+pub(crate) fn resolved_bindings(
+    overrides: &BTreeMap<String, String>,
+) -> impl Iterator<Item = (&'static str, Binding)> + '_ {
+    ACTIONS.into_iter().map(|(action, _, default)| {
+        let binding = overrides
+            .get(action)
+            .and_then(|name| parse_binding(name))
+            .unwrap_or(Binding::Button(default));
+        (action, binding)
+    })
 }
 
 #[cfg(test)]
