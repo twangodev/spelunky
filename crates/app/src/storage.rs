@@ -137,8 +137,8 @@ fn ineligible_legacy_record() -> bool {
     false
 }
 
-fn existing_save_first_time() -> bool {
-    false
+fn serialize_first_time<S: serde::Serializer>(_: &bool, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_bool(false)
 }
 
 fn legacy_record_algorithm() -> RngAlgorithm {
@@ -168,7 +168,7 @@ pub struct SaveData {
     /// Current-process projection of Classic's `global.firstTime` value.
     /// Classic recomputes it from highscore sentinels at startup; after the
     /// first process resets those sentinels, every later process starts false.
-    #[serde(default = "existing_save_first_time")]
+    #[serde(default, serialize_with = "serialize_first_time")]
     pub first_time: bool,
     pub settings: Settings,
     pub records: Vec<Record>,
@@ -385,7 +385,7 @@ impl Store {
 
     #[cfg(test)]
     pub(crate) fn reload_for_test(&self) -> Result<Self, String> {
-        let json = self.persistence_json()?;
+        let json = self.data.to_json()?;
         let mut store = Self::from_read(Ok(Some(json)));
         store.memory_only = self.memory_only;
         Ok(store)
@@ -468,9 +468,7 @@ impl Store {
             self.issue = None;
             return Ok(());
         }
-        let result = self
-            .persistence_json()
-            .and_then(|json| backend::write(&json));
+        let result = self.data.to_json().and_then(|json| backend::write(&json));
         self.issue = result.as_ref().err().cloned().map(SaveIssue::WriteFailed);
         result
     }
@@ -516,19 +514,6 @@ impl Store {
             return Err(error);
         }
         Ok(())
-    }
-
-    fn persistence_json(&self) -> Result<String, String> {
-        if !self.data.first_time {
-            return self.data.to_json();
-        }
-        // Classic's first-run state lasts only for the process that initializes
-        // the reset highscore sentinels.
-        SaveData {
-            first_time: false,
-            ..self.data.clone()
-        }
-        .to_json()
     }
 
     /// Adds a completed run without mixing Classic and Assisted rule identities.
@@ -722,7 +707,7 @@ mod tests {
             reset_tunnel_profile(),
             "a fresh Classic profile suppresses each shortcut's first encounter"
         );
-        let json = fresh.persistence_json().unwrap();
+        let json = fresh.data.to_json().unwrap();
         assert!(json.contains("\"first_time\": false"));
         assert!(!json.contains("source_first_time_pending"));
         assert!(fresh.data.first_time, "saving must not change this process");
@@ -1534,7 +1519,7 @@ mod tests {
         assert!(first.data.first_time);
         assert!(first.data.classic_stats_imported);
         assert_eq!(first.data.lifetime_stats, legacy_stats);
-        let saved_json = first.persistence_json().unwrap();
+        let saved_json = first.data.to_json().unwrap();
         assert!(saved_json.contains("classic_stats_imported"));
         assert!(saved_json.contains("\"first_time\": false"));
         assert!(!saved_json.contains("source_first_time_pending"));
