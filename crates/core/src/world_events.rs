@@ -1,6 +1,6 @@
 //! Source world objects and visual effects that have no item/enemy/trap owner.
 //! All animation rates below are frames per original 30 Hz simulation tick.
-use crate::{Entity, Game, GameEvent, InputFrame, Rect, Vec2, catalog};
+use crate::{Entity, Game, GameEvent, InputFrame, Rect, Vec2, World, catalog};
 #[cfg(test)]
 use crate::{VIEW_HEIGHT, VIEW_WIDTH};
 
@@ -316,6 +316,14 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
 
 pub(crate) fn builtin_motion(_game: &mut Game, _id: u64) {}
 
+fn store_event_receiver(world: &mut World, id: u64, receiver: Entity) {
+    // Nested events see the original stored receiver. Commit to the first
+    // matching slot afterward, including a dead slot with the same ID.
+    if let Some(slot) = world.entities.iter_mut().find(|entity| entity.id == id) {
+        *slot = receiver;
+    }
+}
+
 pub(crate) fn alarm(game: &mut Game, id: u64, index: u8) {
     let Some(mut e) = game.world.entity(id).cloned() else {
         return;
@@ -354,9 +362,7 @@ pub(crate) fn alarm(game: &mut Game, id: u64, index: u8) {
         }
         _ => {}
     }
-    if let Some(index) = game.world.entities.iter().position(|other| other.id == id) {
-        game.world.entities[index] = e;
-    }
+    store_event_receiver(&mut game.world, id, e);
 }
 
 pub(crate) fn animation_end(game: &mut Game, id: u64) {
@@ -375,9 +381,7 @@ pub(crate) fn animation_end(game: &mut Game, id: u64) {
         }
         _ => {}
     }
-    if let Some(index) = game.world.entities.iter().position(|other| other.id == id) {
-        game.world.entities[index] = e;
-    }
+    store_event_receiver(&mut game.world, id, e);
 }
 
 fn entrance_check_arrow_type(game: &Game, other: crate::dispatcher::Instance) -> bool {
@@ -478,9 +482,7 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Inst
         }
         _ => {}
     }
-    if let Some(index) = game.world.entities.iter().position(|other| other.id == id) {
-        game.world.entities[index] = e;
-    }
+    store_event_receiver(&mut game.world, id, e);
 }
 
 fn collide_web(
