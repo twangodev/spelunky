@@ -198,6 +198,8 @@ function withoutDispatch(source: RustSource, name: string): RustSource {
 }
 
 if (import.meta.main) {
+const { jsonDocument } = await import('./lib/python_json.ts');
+
 // Keep scanner cases not covered by the dedicated parser controls.
 const fixture = '#[cfg(test)]\nfn helper() { let s = r#"}"#; /* { */ }\n#[cfg(test)]\n#[path = "traversal.rs"]\nmod traversal;\nfn live() { match x { "oLive" => {} } }\n#[cfg(test)]\nmod tests { fn t() { match x { "oTest" => {} } } }\n';
 const [filtered, fixtureRanges] = productionText(fixture);
@@ -321,8 +323,7 @@ for (const o of [...index.objects].sort((a: any,b: any) => a.name < b.name ? -1 
 }
 const count = (key: string) => { const counts: Record<string,number> = {}; for (const record of records) counts[record[key]] = (counts[record[key]] ?? 0) + 1; return counts; };
 const result = {schema_version:1,reference:'Official Classic 1.1, 453 original objects',review:'Static coverage inventory; handler presence is not feature completion or executable parity. Snapshot of checked-in implementation; regenerate after dispatch changes.',method:'Direct Rust object match arms, explicit enemy/item/hazard/event-family registration, inherited rubble dispatch and manually reviewed room/state adapters; excludes comments, test code, spawn-only strings and arbitrary object mentions. Source Collision declarations establish event selection only and are not implementation evidence. Host replacements and source abstractions are separately classified. Generic callbacks and indirect behavior can require manual follow-up.',counts:{total:records.length,by_status:count('status'),by_category:count('category')},objects:records};
-function sortedJson(value: any): any { if (Array.isArray(value)) return value.map(sortedJson); if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, sortedJson(value[key])])); return value; }
-const encoded = JSON.stringify(sortedJson(result), null, 2).replace(/[\u007f-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4,'0')) + '\n';
+const encoded = jsonDocument(result, { sortKeys: true });
 assert.equal(records.length, 453); assert.equal(new Set(records.map(r => r.object)).size, records.length); assert.equal(new Set(records.map(r => r.source_id)).size, records.length);
 const lineCounts = new Map<string, number>();
 for (const record of records) for (const handler of record.handlers) {
