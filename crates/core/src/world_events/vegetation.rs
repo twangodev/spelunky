@@ -66,12 +66,7 @@ pub(super) fn canopy_tick(game: &mut Game, count: usize) {
 /// instances. Reusing metadata preserves its stable id and cell-local fields.
 pub(crate) fn initialize_tree(world: &mut crate::World, x: usize, y: usize) -> u64 {
     let pos = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
-    if let Some(index) = world.entities.iter().position(|e| {
-        e.alive
-            && e.object == "oTerrainMetadata"
-            && (e.pos.x / 16.0).floor() as usize == x
-            && (e.pos.y / 16.0).floor() as usize == y
-    }) {
+    if let Some(index) = world.terrain_metadata_index_in_cell(x, y) {
         if world.entities[index].value("tree_initialized") != 0.0 {
             return world.entities[index].id;
         }

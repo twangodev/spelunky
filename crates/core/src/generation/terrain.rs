@@ -79,17 +79,8 @@ pub(super) fn metadata_at_center(world: &World, center: Vec2) -> Option<&Entity>
 
 pub(super) fn metadata(world: &mut World, x: usize, y: usize) -> u64 {
     let p = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
-    if let Some(id) = world
-        .entities
-        .iter()
-        .find(|e| {
-            e.alive
-                && e.object == "oTerrainMetadata"
-                && (e.pos.x / 16.0).floor() as usize == x
-                && (e.pos.y / 16.0).floor() as usize == y
-        })
-        .map(|entity| entity.id)
-    {
+    if let Some(index) = world.terrain_metadata_index_in_cell(x, y) {
+        let id = world.entities[index].id;
         let entity = world.entity_mut(id).unwrap();
         entity.pos = p;
         entity.previous_pos = p;
@@ -347,11 +338,7 @@ pub(super) fn create_source_room_terrain_for_object(
     ));
     // A stale metadata proxy must not carry initialization into this birth.
     for old in &mut world.entities {
-        if old.alive
-            && old.object == "oTerrainMetadata"
-            && (old.pos.x / 16.).floor() as usize == x
-            && (old.pos.y / 16.).floor() as usize == y
-        {
+        if old.is_live_terrain_metadata_in_cell(x, y) {
             old.alive = false;
         }
     }

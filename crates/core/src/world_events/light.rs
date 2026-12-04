@@ -81,15 +81,8 @@ fn resolve(game: &Game, source: SourceRef) -> LightSource {
             let y = index / game.world.width;
             let animation = game
                 .world
-                .entities
-                .iter()
-                .find(|entity| {
-                    entity.alive
-                        && entity.object == "oTerrainMetadata"
-                        && (entity.pos.x / 16.).floor() as usize == x
-                        && (entity.pos.y / 16.).floor() as usize == y
-                })
-                .map_or(0., |entity| entity.animation);
+                .terrain_metadata_index_in_cell(x, y)
+                .map_or(0., |index| game.world.entities[index].animation);
             LightSource {
                 mask: game
                     .world

@@ -504,6 +504,13 @@ impl Entity {
     pub fn value(&self, key: &str) -> f64 {
         self.data.get(key).copied().unwrap_or(0.0)
     }
+
+    pub(crate) fn is_live_terrain_metadata_in_cell(&self, x: usize, y: usize) -> bool {
+        self.alive
+            && self.object == "oTerrainMetadata"
+            && (self.pos.x / TILE_SIZE).floor() as usize == x
+            && (self.pos.y / TILE_SIZE).floor() as usize == y
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -754,6 +761,13 @@ impl World {
     /// (notably the otherwise sprite-less oSolid shop ice blocks).
     pub fn tile_bounds(&self, x: i32, y: i32) -> Rect {
         self.tile_collision_mask(x, y).bounds()
+    }
+
+    /// First live terrain metadata slot using floor-to-`usize` cell coordinates.
+    pub(crate) fn terrain_metadata_index_in_cell(&self, x: usize, y: usize) -> Option<usize> {
+        self.entities
+            .iter()
+            .position(|entity| entity.is_live_terrain_metadata_in_cell(x, y))
     }
 
     /// Exact metadata allocation supplying a tile's explicit sprite/frame.
