@@ -894,6 +894,15 @@ impl App {
     fn toast(&mut self, message: impl Into<String>) {
         self.messages.show_notice(message, self.now() + 6.);
     }
+    fn save_profile(&mut self) -> bool {
+        match self.store.save() {
+            Ok(()) => true,
+            Err(error) => {
+                self.toast(error);
+                false
+            }
+        }
+    }
     fn snapshot_lifetime_stats(&mut self) {
         capture_lifetime_stats(&self.game, &mut self.store.data);
     }
@@ -945,9 +954,7 @@ impl App {
             }
         }
         self.game.set_graphics_high(graphics_high);
-        if let Err(error) = self.store.save() {
-            self.toast(error);
-        }
+        self.save_profile();
     }
     fn fullscreen(&mut self) {
         #[cfg(target_arch = "wasm32")]
@@ -966,9 +973,7 @@ impl App {
             self.store.data.settings.fullscreen = fullscreen;
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if let Err(error) = self.store.save() {
-            self.toast(error);
-        }
+        self.save_profile();
     }
     fn flush_source_music(&mut self) {
         consume_source_music(&mut self.audio, &mut self.game);
@@ -1036,9 +1041,7 @@ impl App {
         let scores =
             ProfileScores::calculate(self.store.data.source_highscores, &self.store.data.records);
         if scores.capture_unlocks(&mut self.store.data.unlocks) {
-            if let Err(error) = self.store.save() {
-                self.toast(error);
-            }
+            self.save_profile();
         }
         let game = &mut self.game;
         resume_room_music(game);
@@ -1083,9 +1086,7 @@ impl App {
         let changed = self.capture_source_records();
         prepare_challenge_scores(&mut self.game);
         if changed {
-            if let Err(error) = self.store.save() {
-                self.toast(error);
-            }
+            self.save_profile();
         }
         self.open_hub(spelunky_core::hub::HubKind::Scores);
     }
@@ -1422,17 +1423,17 @@ impl App {
     }
     fn import_classic_stats(&mut self, report: &str) {
         match apply_classic_stats_import(&mut self.store.data, &mut self.game, report) {
-            Ok(()) => match self.store.save() {
-                Ok(()) => self.toast("IMPORTED CLASSIC LIFETIME STATS"),
-                Err(error) => self.toast(error),
-            },
+            Ok(()) => {
+                if self.save_profile() {
+                    self.toast("IMPORTED CLASSIC LIFETIME STATS");
+                }
+            }
             Err(error) => self.toast(error),
         }
     }
     fn export_classic_stats_report(&mut self) {
         self.snapshot_lifetime_stats();
-        if let Err(error) = self.store.save() {
-            self.toast(error);
+        if !self.save_profile() {
             return;
         }
         let report = self.store.data.lifetime_stats.to_classic_report();
@@ -1748,9 +1749,7 @@ impl App {
         };
         self.snapshot_lifetime_stats();
         self.capture_source_records();
-        if let Err(error) = self.store.save() {
-            self.toast(error);
-        }
+        self.save_profile();
         match destination {
             GameOverDestination::Editor => {
                 // oPlayer1 Step clears global.prevCustomLevel only on the
@@ -1767,9 +1766,7 @@ impl App {
         // Classic's oTransition Create event clears both source message globals.
         self.messages.clear_dialogue();
         if self.capture_source_records() {
-            if let Err(error) = self.store.save() {
-                self.toast(error);
-            }
+            self.save_profile();
         }
         #[cfg(not(target_arch = "wasm32"))]
         let mut native_resolution_failed = false;
@@ -2084,9 +2081,7 @@ impl App {
                 let source_score_changed =
                     commit_source_highscore_update(game, &mut self.store.data);
                 if source_score_changed {
-                    if let Err(error) = self.store.save() {
-                        self.toast(error);
-                    }
+                    self.save_profile();
                 }
                 if self.finish_cinematic() {
                     break;
@@ -2143,9 +2138,7 @@ impl App {
         consume_onboarding(&mut self.game, &mut self.store.data);
         let highscores_reset = consume_highscores_reset(&mut self.game, &mut self.store.data);
         if highscores_reset {
-            if let Err(error) = self.store.save() {
-                self.toast(error);
-            }
+            self.save_profile();
         }
         self.snapshot_lifetime_stats();
         let game = &self.game;
@@ -2153,9 +2146,7 @@ impl App {
             capture_challenge_records(game, &mut self.store.data.challenge_records);
         let unlocks_changed = capture_live_persistent_unlocks(game, &mut self.store.data);
         if records_changed || unlocks_changed {
-            if let Err(error) = self.store.save() {
-                self.toast(error)
-            }
+            self.save_profile();
         }
         // Only actual source producers authorize a new play/stop. Presentation
         // polling must not replace literal M selection or restart after OFF.
