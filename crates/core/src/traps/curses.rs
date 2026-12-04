@@ -73,9 +73,7 @@ pub(super) fn step_instance(game: &mut Game, instance: crate::dispatcher::Instan
         "oChain" | "oChain2" => chain_step(game, &mut entity),
         _ => return,
     }
-    if let Some(slot) = game.world.entities.iter_mut().find(|e| e.id == id) {
-        *slot = entity;
-    }
+    game.world.replace_stored_entity(id, entity);
 }
 
 #[cfg(test)]

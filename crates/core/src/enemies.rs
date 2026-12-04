@@ -483,9 +483,7 @@ pub(crate) fn finish_actor_destroy_with_other(game: &mut Game, id: u64, other_po
         return;
     };
     destroyed_with_other(game, &mut actor, other_pos);
-    if let Some(stored) = game.world.entities.iter_mut().find(|e| e.id == id) {
-        *stored = actor;
-    }
+    game.world.replace_stored_entity(id, actor);
 }
 
 /// Source cross-system instance_destroy of an emitter finishes its own Destroy
@@ -502,9 +500,7 @@ pub(crate) fn destroy_barrier_emitter(game: &mut Game, id: u64) {
     };
     emitter.alive = false;
     npcs::destroyed(game, &mut emitter);
-    if let Some(stored) = game.world.entities.iter_mut().find(|e| e.id == id) {
-        *stored = emitter;
-    }
+    game.world.replace_stored_entity(id, emitter);
 }
 
 pub(crate) fn finish_destroy_events(game: &mut Game) {
@@ -526,9 +522,7 @@ pub(crate) fn finish_destroy_events(game: &mut Game) {
     for id in dead {
         if let Some(mut receiver) = game.world.entities.iter().find(|e| e.id == id).cloned() {
             destroyed(game, &mut receiver);
-            if let Some(stored) = game.world.entities.iter_mut().find(|e| e.id == id) {
-                *stored = receiver;
-            }
+            game.world.replace_stored_entity(id, receiver);
         }
     }
     crate::items::explosives::finish_sticky_destroy_events(game);

@@ -1207,6 +1207,14 @@ impl World {
     pub fn entity_mut(&mut self, id: u64) -> Option<&mut Entity> {
         self.entities.iter_mut().find(|e| e.id == id && e.alive)
     }
+
+    /// Publish a callback's receiver into the first stored slot matching `id`,
+    /// including a retired slot.
+    pub(crate) fn replace_stored_entity(&mut self, id: u64, receiver: Entity) {
+        if let Some(slot) = self.entities.iter_mut().find(|entity| entity.id == id) {
+            *slot = receiver;
+        }
+    }
 }
 
 /// Algorithm identity is explicit for canonical state and versioned replays.

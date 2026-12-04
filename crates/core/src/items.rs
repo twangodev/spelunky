@@ -260,9 +260,7 @@ pub(crate) fn create_instance(game: &mut Game, id: u64) {
     } else if entity.object == "oWebBall" {
         weapons::initialize_web_ball(game, &mut entity);
     }
-    if let Some(slot) = game.world.entities.iter_mut().find(|e| e.id == id) {
-        *slot = entity;
-    }
+    game.world.replace_stored_entity(id, entity);
     explosives::create_instance(game, id);
 }
 
@@ -402,7 +400,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
     } else if collectibles::treasure_value(&entity.object).is_some() && !held_branch {
         advance_treasure_body(game, &mut entity);
     }
-    store_step_receiver(game, id, entity);
+    game.world.replace_stored_entity(id, entity);
     if broken {
         break_item(game, id);
     }
@@ -504,7 +502,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         .cloned()
     {
         weapons::held_weapon_step(&mut weapon, game.player.facing);
-        store_step_receiver(game, id, weapon);
+        game.world.replace_stored_entity(id, weapon);
     }
     explosives::fire_frog_bomb_own_step(game, id);
     if game
@@ -524,7 +522,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         .cloned()
     {
         weapons::bow_step(game, &mut bow);
-        store_step_receiver(game, id, bow);
+        game.world.replace_stored_entity(id, bow);
     }
     let Some(mut entity) = game.world.entity(id).cloned() else {
         return;
@@ -537,7 +535,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
     {
         entity.data.insert("depth".into(), 1.0);
     }
-    store_step_receiver(game, id, entity);
+    game.world.replace_stored_entity(id, entity);
 }
 
 fn step_dice(game: &mut Game, id: u64, mut dice: Entity) {
@@ -559,7 +557,7 @@ fn step_dice(game: &mut Game, id: u64, mut dice: Entity) {
             dice.data.insert("depth".into(), depth);
         }
     }
-    store_step_receiver(game, id, dice);
+    game.world.replace_stored_entity(id, dice);
     if body_active && !crate::enemies::dice_step_impacts(game, id) {
         // A failed qualified target read aborts the same Code action before
         // its later rolling/RNG statements.
@@ -581,7 +579,7 @@ fn step_fragile_item(game: &mut Game, id: u64, mut item: Entity) {
     };
     item.data
         .insert("depth".into(), if item.held { 1.0 } else { 100.0 });
-    store_step_receiver(game, id, item);
+    game.world.replace_stored_entity(id, item);
 
     // Lava runs Destroy immediately; impact and terrain response decide
     // whether to run it again at the end of this same Step.
@@ -601,19 +599,7 @@ fn step_fragile_item(game: &mut Game, id: u64, mut item: Entity) {
     }
     if let Some(mut item) = game.world.entity(id).cloned() {
         update_depth(game, &mut item);
-        store_step_receiver(game, id, item);
-    }
-}
-
-// Own Step tails can continue to write to a retired receiver.
-fn store_step_receiver(game: &mut Game, id: u64, receiver: Entity) {
-    if let Some(slot) = game
-        .world
-        .entities
-        .iter_mut()
-        .find(|entity| entity.id == id)
-    {
-        *slot = receiver;
+        game.world.replace_stored_entity(id, item);
     }
 }
 

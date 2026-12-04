@@ -372,14 +372,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         // oExplosion has no Normal Step event.
         _ => {}
     }
-    if let Some(stored) = game
-        .world
-        .entities
-        .iter_mut()
-        .find(|stored| stored.id == id)
-    {
-        *stored = entity;
-    }
+    game.world.replace_stored_entity(id, entity);
     destroy_bomb(game, id);
 }
 
@@ -399,9 +392,7 @@ pub(crate) fn bomb_step_after_inherited(game: &mut Game, id: u64) {
         return;
     };
     warn_shopkeeper(game, &mut bomb);
-    if let Some(stored) = game.world.entities.iter_mut().find(|e| e.id == id) {
-        *stored = bomb;
-    }
+    game.world.replace_stored_entity(id, bomb);
 }
 
 pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {
@@ -574,14 +565,7 @@ pub(crate) fn collision(game: &mut Game, self_id: u64, other: crate::dispatcher:
                 }
             }
             let fragile = !entity.alive && matches!(entity.object.as_str(), "oJar" | "oSkull");
-            if let Some(stored) = game
-                .world
-                .entities
-                .iter_mut()
-                .find(|stored| stored.id == id)
-            {
-                *stored = entity;
-            }
+            game.world.replace_stored_entity(id, entity);
             // Explosion's MagmaMan receiver calls instance_destroy before
             // later automatic pairs and Bomb End Step can observe its link.
             crate::enemies::finish_actor_destroy(game, id);
@@ -765,14 +749,7 @@ pub(crate) fn tick_entities(game: &mut Game) {
             }
             _ => unreachable!(),
         }
-        if let Some(stored) = game
-            .world
-            .entities
-            .iter_mut()
-            .find(|stored| stored.id == id)
-        {
-            *stored = entity;
-        }
+        game.world.replace_stored_entity(id, entity);
         destroy_bomb(game, id);
     }
 }
@@ -1020,14 +997,7 @@ pub(super) fn fire_frog_bomb_own_step(game: &mut Game, id: u64) {
         return;
     };
     fire_frog_bomb_tail(game, &mut bomb);
-    if let Some(stored) = game
-        .world
-        .entities
-        .iter_mut()
-        .find(|entity| entity.id == id)
-    {
-        *stored = bomb;
-    }
+    game.world.replace_stored_entity(id, bomb);
 }
 
 fn fire_frog_bomb_tail(game: &mut Game, bomb: &mut Entity) {
@@ -1316,14 +1286,7 @@ pub(super) fn rope_throw_step_after_attachment(game: &mut Game, id: u64, held_br
     rope.data
         .insert("simulation_tick".into(), game.engine_time() as f64);
     tick_rope_after_attachment(game, &mut rope, held_branch);
-    if let Some(slot) = game
-        .world
-        .entities
-        .iter_mut()
-        .find(|entity| entity.id == id)
-    {
-        *slot = rope;
-    }
+    game.world.replace_stored_entity(id, rope);
 }
 
 fn tick_rope(game: &mut Game, rope: &mut Entity) {

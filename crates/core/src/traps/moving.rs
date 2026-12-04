@@ -118,9 +118,7 @@ pub(super) fn step_instance(game: &mut Game, instance: Instance) {
 fn store(game: &mut Game, entity: Entity) {
     let id = entity.id;
     let destroyed = !entity.alive;
-    if let Some(index) = game.world.entities.iter().position(|e| e.id == id) {
-        game.world.entities[index] = entity;
-    }
+    game.world.replace_stored_entity(id, entity);
     if destroyed {
         crate::items::explosives::destroy_solid_self(game, id);
     }
