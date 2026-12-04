@@ -1,5 +1,7 @@
 //! User-selected text import/export for native and browser hosts.
 
+use std::collections::BTreeMap;
+
 // Folder selection is a port convenience that reads many files at once. Keep
 // its aggregate memory guard separate from single-level parsing, which follows
 // Classic's unbounded line and declared-record reads.
@@ -111,55 +113,41 @@ pub fn export_classic_stats_report(text: &str) -> Result<(), String> {
 /// filename stem common to web/native and portable across their filesystems.
 pub(crate) fn canonical_level_key(value: &str) -> String {
     let name = value.rsplit(['/', '\\']).next().unwrap_or(value);
-    let stem = if name.to_ascii_lowercase().ends_with(".lvl") {
-        &name[..name.len() - 4]
-    } else {
-        name
-    };
-    stem.to_ascii_lowercase()
+    level_stem(name).unwrap_or(name).to_ascii_lowercase()
+}
+
+fn level_stem(name: &str) -> Option<&str> {
+    let (stem, suffix) = name.split_at_checked(name.len().checked_sub(4)?)?;
+    suffix.eq_ignore_ascii_case(".lvl").then_some(stem)
 }
 
 /// Canonicalize an authored relative link while preserving its directory.
 /// Classic appends the target to `levels/`, so `sub/room` and `room` are
 /// different destinations even though selector/import names are basenames.
 pub(crate) fn canonical_level_path_key(value: &str) -> String {
-    canonical_relative_level_path(value, true)
+    canonical_level_target_key(level_stem(value).unwrap_or(value))
 }
 
 /// Validate an editor/import path as a portable path below the levels root.
 /// A filename without an extension receives `.lvl`, matching the editor.
 pub(crate) fn relative_level_filename(value: &str) -> Result<String, String> {
     let path = safe_relative_path(value)?;
-    let filename = path.rsplit('/').next().unwrap_or("");
-    let stem = if filename.to_ascii_lowercase().ends_with(".lvl") {
-        &filename[..filename.len() - 4]
-    } else {
-        filename
+    let path = match level_stem(path.rsplit('/').next().unwrap_or_default()) {
+        Some("") => return Err("Enter a valid level filename".into()),
+        Some(_) => path,
+        None => format!("{path}.lvl"),
     };
-    if stem.is_empty() {
-        return Err("Enter a valid level filename".into());
-    }
-    let path = if filename.to_ascii_lowercase().ends_with(".lvl") {
-        path
-    } else {
-        format!("{path}.lvl")
-    };
-    if path.rsplit('/').next().is_some_and(|name| name.len() > 255) {
-        return Err("Use a level filename that fits the filesystem limit".into());
-    }
-    Ok(path)
+    checked_level_filename(path)
 }
 
 /// Convert the editor's entered `levelName` into its save path. Classic always
 /// appends `.lvl` when saving, even when the entered name already ends in that
 /// suffix (`room.lvl` therefore saves as `room.lvl.lvl`).
 pub(crate) fn editor_entered_level_filename(value: &str) -> Result<String, String> {
-    let path = safe_relative_path(value)?;
-    let filename = path.rsplit('/').next().unwrap_or("");
-    if filename.is_empty() {
-        return Err("Enter a valid level filename".into());
-    }
-    let path = format!("{path}.lvl");
+    checked_level_filename(format!("{}.lvl", safe_relative_path(value)?))
+}
+
+fn checked_level_filename(path: String) -> Result<String, String> {
     if path.rsplit('/').next().is_some_and(|name| name.len() > 255) {
         return Err("Use a level filename that fits the filesystem limit".into());
     }
@@ -170,10 +158,8 @@ pub(crate) fn editor_entered_level_filename(value: &str) -> Result<String, Strin
 /// file paths relative to the selected levels directory, with `.lvl` included.
 pub(crate) fn imported_level_key(value: &str) -> Result<String, String> {
     let path = safe_relative_path(value)?;
-    if !path.to_ascii_lowercase().ends_with(".lvl") {
-        return Err("Only .lvl files can be imported".into());
-    }
-    let key = canonical_level_path_key(&path);
+    let stem = level_stem(&path).ok_or("Only .lvl files can be imported")?;
+    let key = canonical_level_target_key(stem);
     if key.is_empty() {
         return Err("The level path is empty".into());
     }
@@ -191,16 +177,15 @@ pub(crate) fn strip_selected_directory(value: &str) -> Result<&str, String> {
 }
 
 fn safe_relative_path(value: &str) -> Result<String, String> {
-    let normalized = value.replace('\\', "/");
-    if normalized.starts_with('/') || normalized.starts_with("//") {
+    if value.starts_with(['/', '\\']) {
         return Err("Level paths must be relative to the levels folder".into());
     }
-    if normalized.len() > 1024 || normalized.chars().any(char::is_control) {
+    if value.len() > 1024 || value.chars().any(char::is_control) {
         return Err("Use a valid relative level path".into());
     }
 
     let mut components = Vec::new();
-    for component in normalized.split('/') {
+    for component in value.split(['/', '\\']) {
         match component {
             "" | "." => {}
             ".." => {
@@ -209,14 +194,7 @@ fn safe_relative_path(value: &str) -> Result<String, String> {
                 }
             }
             name => {
-                let portable = name.chars().all(|c| {
-                    c.is_ascii_alphanumeric()
-                        || matches!(
-                            c,
-                            ' ' | '!' | '@' | '$' | '%' | '&' | '(' | ')' | '+' | '.' | '-' | '_'
-                        )
-                });
-                if name.len() > 255 || !portable || name == "." || name == ".." {
+                if name.len() > 255 || !name.chars().all(portable_level_character) {
                     return Err("Use portable level path components".into());
                 }
                 components.push(name);
@@ -229,39 +207,20 @@ fn safe_relative_path(value: &str) -> Result<String, String> {
     Ok(components.join("/"))
 }
 
+fn portable_level_character(c: char) -> bool {
+    c.is_ascii_alphanumeric()
+        || matches!(
+            c,
+            ' ' | '!' | '@' | '$' | '%' | '&' | '(' | ')' | '+' | '.' | '-' | '_'
+        )
+}
+
 /// Normalize an authored link exactly as `string_lower(levelName)` does before
 /// Classic appends `.lvl`. Unlike a filename key, this keeps any `.lvl` in the
 /// target because `room.lvl` opens `room.lvl.lvl`.
 pub(crate) fn canonical_level_target_key(value: &str) -> String {
-    canonical_relative_level_path(value, false)
-}
-
-pub(crate) fn valid_level_target_path(value: &str) -> bool {
-    let normalized = value.replace('\\', "/");
-    if normalized.starts_with('/') || normalized.as_bytes().get(1) == Some(&b':') {
-        return false;
-    }
-    let mut depth = 0usize;
-    for part in normalized.split('/') {
-        match part {
-            "" | "." => {}
-            ".." if depth == 0 => return false,
-            ".." => depth -= 1,
-            _ => depth += 1,
-        }
-    }
-    true
-}
-
-fn canonical_relative_level_path(value: &str, strip_extension: bool) -> String {
-    let normalized = value.replace('\\', "/");
-    let path = if strip_extension && normalized.to_ascii_lowercase().ends_with(".lvl") {
-        &normalized[..normalized.len() - 4]
-    } else {
-        &normalized
-    };
     let mut components = Vec::new();
-    for component in path.split('/') {
+    for component in value.split(['/', '\\']) {
         match component {
             "" | "." => {}
             ".." => {
@@ -277,66 +236,69 @@ fn canonical_relative_level_path(value: &str, strip_extension: bool) -> String {
     components.join("/")
 }
 
-/// Canonicalize save data written by v0/v1, whose path-like names historically
-/// represented aliases and were flattened to the selected filename.
-pub(crate) fn canonical_level_sources_v1(
-    levels: std::collections::BTreeMap<String, String>,
-) -> std::collections::BTreeMap<String, String> {
-    let mut canonical = std::collections::BTreeMap::new();
+pub(crate) fn valid_level_target_path(value: &str) -> bool {
+    if value.starts_with(['/', '\\']) || value.as_bytes().get(1) == Some(&b':') {
+        return false;
+    }
+    let mut depth = 0usize;
+    for part in value.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." if depth == 0 => return false,
+            ".." => depth -= 1,
+            _ => depth += 1,
+        }
+    }
+    true
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum SavedLevelKeys {
+    LegacyBasenames,
+    RelativePaths,
+}
+
+pub(crate) fn canonical_level_sources(
+    levels: BTreeMap<String, String>,
+    keys: SavedLevelKeys,
+) -> BTreeMap<String, String> {
+    let mut canonical = BTreeMap::new();
     for (name, contents) in levels {
-        // Save-data keys are logical selector names, not filenames. Preserve a
-        // trailing `.lvl` because it can name the distinct file `room.lvl.lvl`;
-        // older imported path aliases still collapse to their basename.
+        // A catalog key can name `room.lvl.lvl`. Only legacy path aliases
+        // are treated as imported filenames, then collapsed to their stem.
         let key = if name.contains(['/', '\\']) {
-            canonical_level_key(&name)
+            match keys {
+                SavedLevelKeys::LegacyBasenames => canonical_level_key(&name),
+                SavedLevelKeys::RelativePaths => {
+                    let Ok(path) = safe_relative_path(&name) else {
+                        continue;
+                    };
+                    path.to_ascii_lowercase()
+                }
+            }
         } else {
             name.to_ascii_lowercase()
         };
-        if key.is_empty() || key == ".lvl" {
+        if key.is_empty() || (matches!(keys, SavedLevelKeys::LegacyBasenames) && key == ".lvl") {
             continue;
         }
-        match canonical.entry(key.clone()) {
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(contents);
-            }
-            std::collections::btree_map::Entry::Occupied(mut entry) if name == key => {
-                // Prefer a prior exact lowercase key over a case/path alias.
-                entry.insert(contents);
-            }
-            std::collections::btree_map::Entry::Occupied(_) => {}
-        }
+        let exact_name = name == key;
+        insert_catalog_entry(&mut canonical, key, exact_name, contents);
     }
     canonical
 }
 
-/// Canonicalize v2 catalog keys while retaining safe nested relative paths.
-pub(crate) fn canonical_level_sources_v2(
-    levels: std::collections::BTreeMap<String, String>,
-) -> std::collections::BTreeMap<String, String> {
-    let mut canonical = std::collections::BTreeMap::new();
-    for (name, contents) in levels {
-        let key = if name.contains(['/', '\\']) {
-            let Ok(path) = safe_relative_path(&name) else {
-                continue;
-            };
-            canonical_relative_level_path(&path, false)
-        } else {
-            name.to_ascii_lowercase()
-        };
-        if key.is_empty() {
-            continue;
-        }
-        match canonical.entry(key.clone()) {
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(contents);
-            }
-            std::collections::btree_map::Entry::Occupied(mut entry) if name == key => {
-                entry.insert(contents);
-            }
-            std::collections::btree_map::Entry::Occupied(_) => {}
-        }
+fn insert_catalog_entry<T>(
+    catalog: &mut BTreeMap<String, T>,
+    key: String,
+    exact_name: bool,
+    source: T,
+) {
+    if exact_name {
+        catalog.insert(key, source);
+    } else {
+        catalog.entry(key).or_insert(source);
     }
-    canonical
 }
 
 /// Read the Classic native `levels/**/*.lvl` catalog. Keep `!`-prefixed files:
@@ -353,38 +315,18 @@ pub(crate) struct NativeLevelPathCatalog {
 pub(crate) fn index_native_level_directory(
     directory: &std::path::Path,
 ) -> Result<NativeLevelPathCatalog, String> {
-    match std::fs::read_dir(directory) {
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(NativeLevelPathCatalog::default());
-        }
-        Err(error) => {
-            return Err(format!(
-                "Cannot list custom levels in {}: {error}",
-                directory.display()
-            ));
-        }
-    }
-
-    let mut files = std::collections::BTreeMap::new();
-    index_native_level_files(directory, directory, &mut files)?;
+    let mut files = BTreeMap::new();
+    visit_native_level_files(directory, directory, &mut |name, path| {
+        files.insert(name, path);
+    })?;
     let mut catalog = NativeLevelPathCatalog::default();
     for (name, path) in files {
         let key = canonical_level_path_key(&name);
         if key.is_empty() {
             continue;
         }
-        match catalog.paths.entry(key.clone()) {
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(path);
-            }
-            std::collections::btree_map::Entry::Occupied(mut entry)
-                if name == format!("{key}.lvl") =>
-            {
-                let _ = entry.insert(path);
-            }
-            std::collections::btree_map::Entry::Occupied(_) => {}
-        }
+        let exact_name = name.strip_suffix(".lvl") == Some(key.as_str());
+        insert_catalog_entry(&mut catalog.paths, key, exact_name, path);
     }
     Ok(catalog)
 }
@@ -395,31 +337,23 @@ pub(crate) fn resolve_native_level_target(
     root: &std::path::Path,
     target: &str,
 ) -> Result<Option<std::path::PathBuf>, String> {
-    let normalized = target.replace('\\', "/");
     if !valid_level_target_path(target) {
         return Err("Level paths must be relative to the levels folder".into());
     }
-    let mut parts = Vec::new();
-    for part in normalized.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => {
-                if parts.pop().is_none() {
-                    return Err("Level paths cannot escape the levels folder".into());
-                }
-            }
-            _ => parts.push(part.to_ascii_lowercase()),
-        }
-    }
-    if parts.is_empty() {
+    let key = canonical_level_target_key(target);
+    if key.is_empty() {
         return Ok(None);
     }
-    let key = parts.join("/");
-    let filename = format!("{}.lvl", parts.pop().unwrap());
+    let (parents, basename) = key.rsplit_once('/').unwrap_or(("", &key));
+    let filename = format!("{basename}.lvl");
+    let components = parents
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .map(|part| (part, false))
+        .chain(std::iter::once((filename.as_str(), true)));
     let mut directories = vec![root.to_path_buf()];
     let mut deferred_error = None;
-    for (index, part) in parts.iter().chain(std::iter::once(&filename)).enumerate() {
-        let is_file = index == parts.len();
+    for (part, is_file) in components {
         let mut matches = Vec::new();
         for directory in &directories {
             let entries = match std::fs::read_dir(directory) {
@@ -464,17 +398,23 @@ pub(crate) fn resolve_native_level_target(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn index_native_level_files(
+fn visit_native_level_files(
     root: &std::path::Path,
     directory: &std::path::Path,
-    files: &mut std::collections::BTreeMap<String, std::path::PathBuf>,
+    visit: &mut impl FnMut(String, std::path::PathBuf),
 ) -> Result<(), String> {
-    let entries = std::fs::read_dir(directory).map_err(|error| {
-        format!(
-            "Cannot list custom levels in {}: {error}",
-            directory.display()
-        )
-    })?;
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if directory == root && error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(());
+        }
+        Err(error) => {
+            return Err(format!(
+                "Cannot list custom levels in {}: {error}",
+                directory.display()
+            ));
+        }
+    };
     let mut entries = entries
         .map(|entry| {
             entry.map_err(|error| {
@@ -492,7 +432,7 @@ fn index_native_level_files(
             .file_type()
             .map_err(|error| format!("Cannot inspect {}: {error}", path.display()))?;
         if file_type.is_dir() {
-            index_native_level_files(root, &path, files)?;
+            visit_native_level_files(root, &path, visit)?;
             continue;
         }
         if !file_type.is_file()
@@ -510,7 +450,7 @@ fn index_native_level_files(
         else {
             continue;
         };
-        files.insert(name.to_owned(), path);
+        visit(name.to_owned(), path);
     }
     Ok(())
 }
@@ -544,45 +484,30 @@ fn load_native_level_directory_with(
     directory: &std::path::Path,
     read_file: &impl Fn(&std::path::Path) -> std::io::Result<Vec<u8>>,
 ) -> Result<NativeLevelCatalog, String> {
-    match std::fs::read_dir(directory) {
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(NativeLevelCatalog::default());
-        }
-        Err(error) => {
-            return Err(format!(
-                "Cannot list custom levels in {}: {error}",
-                directory.display()
-            ));
-        }
-    }
-
-    let mut files = std::collections::BTreeMap::new();
+    let mut files = BTreeMap::new();
     let mut catalog = NativeLevelCatalog::default();
-    read_native_level_files(
-        directory,
-        directory,
-        &mut files,
-        &mut catalog.warnings,
-        read_file,
-    )?;
+    visit_native_level_files(directory, directory, &mut |name, path| {
+        let contents = match read_file(&path) {
+            Ok(bytes) => {
+                Ok(spelunky_core::level::decode_classic_level_file_bytes(&bytes).into_owned())
+            }
+            Err(error) => {
+                catalog
+                    .warnings
+                    .push(format!("Cannot read {}: {error}", path.display()));
+                Err(())
+            }
+        };
+        files.insert(name, contents);
+    })?;
     let mut normalized = std::collections::BTreeMap::new();
     for (name, contents) in files {
         let key = canonical_level_path_key(&name);
         if key.is_empty() {
             continue;
         }
-        match normalized.entry(key.clone()) {
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(contents);
-            }
-            std::collections::btree_map::Entry::Occupied(mut entry)
-                if name == format!("{key}.lvl") =>
-            {
-                let _ = entry.insert(contents);
-            }
-            std::collections::btree_map::Entry::Occupied(_) => {}
-        }
+        let exact_name = name.strip_suffix(".lvl") == Some(key.as_str());
+        insert_catalog_entry(&mut normalized, key, exact_name, contents);
     }
     for (key, contents) in normalized {
         match contents {
@@ -597,97 +522,14 @@ fn load_native_level_directory_with(
     Ok(catalog)
 }
 
-#[cfg(all(not(target_arch = "wasm32"), test))]
-fn read_native_level_files<F>(
-    root: &std::path::Path,
-    directory: &std::path::Path,
-    files: &mut std::collections::BTreeMap<String, Result<String, ()>>,
-    warnings: &mut Vec<String>,
-    read_file: &F,
-) -> Result<(), String>
-where
-    F: Fn(&std::path::Path) -> std::io::Result<Vec<u8>>,
-{
-    let entries = std::fs::read_dir(directory).map_err(|error| {
-        format!(
-            "Cannot list custom levels in {}: {error}",
-            directory.display()
-        )
-    })?;
-    let mut entries = entries
-        .map(|entry| {
-            entry.map_err(|error| {
-                format!(
-                    "Cannot list custom levels in {}: {error}",
-                    directory.display()
-                )
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    entries.sort_by_key(std::fs::DirEntry::file_name);
-    for entry in entries {
-        let path = entry.path();
-        let file_type = entry
-            .file_type()
-            .map_err(|error| format!("Cannot inspect {}: {error}", path.display()))?;
-        if file_type.is_dir() {
-            read_native_level_files(root, &path, files, warnings, read_file)?;
-            continue;
-        }
-        if !file_type.is_file() {
-            continue;
-        }
-        if !path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("lvl"))
-        {
-            continue;
-        }
-        let Some(name) = path
-            .strip_prefix(root)
-            .ok()
-            .and_then(std::path::Path::to_str)
-        else {
-            continue;
-        };
-        let contents = match read_file(&path) {
-            Ok(contents) => {
-                Ok(spelunky_core::level::decode_classic_level_file_bytes(&contents).into_owned())
-            }
-            Err(error) => {
-                // Classic enumerates level names without opening each file.
-                // A single unreadable level must not hide the rest of the
-                // catalog. Keep its path separately so it can be selected and
-                // report the failed open at the same point Classic does.
-                warnings.push(format!("Cannot read {}: {error}", path.display()));
-                Err(())
-            }
-        };
-        // Retain the final extension until canonicalization. `file_stem()` on
-        // `foo.lvl.lvl` would already be `foo.lvl`, and stripping another
-        // extension there would incorrectly merge it with `foo.lvl`. Relative
-        // directories are also part of a linked target's identity.
-        files.insert(name.to_owned(), contents);
-    }
-    Ok(())
-}
-
 fn export_name(name: &str) -> Result<String, String> {
     let basename = name.rsplit(['/', '\\']).next().unwrap_or("");
-    let stem = if basename.to_ascii_lowercase().ends_with(".lvl") {
-        &basename[..basename.len() - 4]
-    } else {
-        basename
-    };
-    let portable = stem.chars().all(|c| {
-        c.is_ascii_alphanumeric()
-            || matches!(
-                c,
-                ' ' | '!' | '@' | '$' | '%' | '&' | '(' | ')' | '+' | '.' | '-' | '_'
-            )
-    });
-    if stem.is_empty() || stem == "." || stem == ".." || stem.len() > 100 || !portable {
+    let stem = level_stem(basename).unwrap_or(basename);
+    if stem.is_empty()
+        || matches!(stem, "." | "..")
+        || stem.len() > 100
+        || !stem.chars().all(portable_level_character)
+    {
         return Err(
             "Use a portable level name with letters, numbers, spaces, ! @ $ % & ( ) + . - or _"
                 .into(),
@@ -1087,7 +929,7 @@ mod tests {
             ("double.lvl".into(), "double extension".into()),
             (".lvl".into(), "empty name".into()),
         ]);
-        let canonical = canonical_level_sources_v1(levels);
+        let canonical = canonical_level_sources(levels, SavedLevelKeys::LegacyBasenames);
         assert_eq!(canonical.len(), 3);
         assert_eq!(canonical["example"], "canonical file");
         assert_eq!(canonical["!hidden"], "hidden");
@@ -1130,7 +972,7 @@ mod tests {
             ("../escape".into(), "unsafe".into()),
         ]);
         assert_eq!(
-            canonical_level_sources_v2(levels),
+            canonical_level_sources(levels, SavedLevelKeys::RelativePaths),
             std::collections::BTreeMap::from([
                 (".lvl".into(), "double extension root".into()),
                 ("room".into(), "root".into()),
@@ -1238,7 +1080,7 @@ pub fn choose_level_directory(
                         return;
                     }
                 };
-                if !relative_path.to_ascii_lowercase().ends_with(".lvl") {
+                if level_stem(&relative_path).is_none() {
                     continue;
                 }
                 let text = match read_browser_text_file(file.clone()).await {

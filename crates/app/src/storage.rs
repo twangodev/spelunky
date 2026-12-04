@@ -206,6 +206,11 @@ impl Default for SaveData {
     }
 }
 
+struct DecodedSave {
+    data: SaveData,
+    can_import_classic_stats: bool,
+}
+
 impl SaveData {
     /// Apply one Classic `stats.txt` import, replacing rather than adding the
     /// source lifetime counters. The report contains no Classic highscore
@@ -221,7 +226,12 @@ impl SaveData {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn from_json(json: &str) -> Result<Self, String> {
+        Self::decode_json(json).map(|decoded| decoded.data)
+    }
+
+    fn decode_json(json: &str) -> Result<DecodedSave, String> {
         // Inspect the version before deserializing, so a future schema gets a
         // useful message even when its fields are incompatible with this one.
         let value: serde_json::Value =
@@ -236,14 +246,21 @@ impl SaveData {
                 "Save version {version} is newer than supported version {SAVE_VERSION}"
             ));
         }
+        // An explicit lifetime_stats field, even all zeroes, belongs to this save.
+        let can_import_classic_stats = !object.contains_key("lifetime_stats")
+            && object
+                .get("classic_stats_imported")
+                .and_then(serde_json::Value::as_bool)
+                != Some(true);
         let mut data: Self =
             serde_json::from_value(value).map_err(|error| format!("Invalid save data: {error}"))?;
-        data.custom_levels = if version >= 2 {
-            crate::editor_io::canonical_level_sources_v2(data.custom_levels)
+        let level_keys = if version >= 2 {
+            crate::editor_io::SavedLevelKeys::RelativePaths
         } else {
-            crate::editor_io::canonical_level_sources_v1(data.custom_levels)
+            crate::editor_io::SavedLevelKeys::LegacyBasenames
         };
-        // Versions zero and one used the same flat level-key format.
+        data.custom_levels =
+            crate::editor_io::canonical_level_sources(data.custom_levels, level_keys);
         data.version = SAVE_VERSION;
         // Newly introduced actions receive defaults; existing remaps and
         // deliberately empty (unbound) actions remain intact. Older Rust
@@ -255,7 +272,10 @@ impl SaveData {
         data.settings.controller_bindings =
             crate::controller::validated_bindings(&data.settings.controller_bindings);
         data.validate()?;
-        Ok(data)
+        Ok(DecodedSave {
+            data,
+            can_import_classic_stats,
+        })
     }
 
     pub fn to_json(&self) -> Result<String, String> {
@@ -322,82 +342,22 @@ pub struct Store {
 impl Store {
     pub fn load() -> Self {
         let stored = backend::read();
-        let new_profile = matches!(&stored, Ok(None));
+        let new_profile = is_new_profile(&stored);
         #[cfg(not(target_arch = "wasm32"))]
-        let should_import_settings = classic_config::should_import_classic_settings(&stored);
-        #[cfg(not(target_arch = "wasm32"))]
-        let should_check_classic_stats = should_import_classic_stats(&stored);
-        #[cfg(not(target_arch = "wasm32"))]
-        let legacy = if should_check_classic_stats {
-            classic_config::read_classic_stats_file()
-        } else {
-            Ok(None)
-        };
+        let read_classic_stats = classic_config::read_classic_stats_file;
         #[cfg(target_arch = "wasm32")]
-        let legacy: Result<Option<String>, String> = Ok(None);
+        let read_classic_stats = || Ok(None);
 
-        let (mut store, imported) = Self::from_read_and_classic_stats(stored, legacy);
+        let (mut store, imported_stats) =
+            Self::from_read_and_classic_stats(stored, read_classic_stats);
         #[cfg(not(target_arch = "wasm32"))]
-        let imported_settings = if should_import_settings {
-            match classic_config::read_classic_settings() {
-                Ok(Some(settings)) => {
-                    store.data.settings = settings;
-                    true
-                }
-                Ok(None) | Err(_) => false,
-            }
-        } else {
-            false
-        };
-        #[cfg(target_arch = "wasm32")]
-        let imported_settings = false;
-        // Classic initializes its highscore sentinels on the first process
-        // launch. Persist the established next-process state while keeping
-        // `store.data.first_time` true for this live session.
-        if imported || imported_settings || new_profile {
+        if new_profile && let Ok(Some(settings)) = classic_config::read_classic_settings() {
+            store.data.settings = settings;
+        }
+        if new_profile || imported_stats {
             let _ = store.save();
         }
         store
-    }
-
-    fn from_read(result: Result<Option<String>, String>) -> Self {
-        match result.and_then(|json| json.map(|json| SaveData::from_json(&json)).transpose()) {
-            Ok(data) => {
-                let has_persisted_save = data.is_some();
-                let mut data = data.unwrap_or_default();
-                if has_persisted_save {
-                    // Classic only derives firstTime during global creation.
-                    // The initial process writes highscore reset sentinels,
-                    // so every later process starts with firstTime=false,
-                    // even if the player quit from the title without scoring.
-                    data.first_time = false;
-                } else {
-                    // Only a genuinely new profile gets reset-highscore
-                    // markers. Legacy profiles keep their prior donation
-                    // state (or absence of it).
-                    data.tunnel_remaining = source_reset_tunnel_balances();
-                }
-                Self {
-                    data,
-                    warning: None,
-                    overwrite_blocked: false,
-                    #[cfg(test)]
-                    memory_only: false,
-                }
-            }
-            Err(error) => Self {
-                data: SaveData {
-                    first_time: false,
-                    ..SaveData::default()
-                },
-                warning: Some(format!(
-                    "{error}. Existing save is preserved; reset explicitly to replace it."
-                )),
-                overwrite_blocked: true,
-                #[cfg(test)]
-                memory_only: false,
-            },
-        }
     }
 
     #[cfg(test)]
@@ -417,20 +377,59 @@ impl Store {
 
     fn from_read_and_classic_stats(
         stored: Result<Option<String>, String>,
-        legacy: Result<Option<String>, String>,
+        read_classic_stats: impl FnOnce() -> Result<Option<String>, String>,
     ) -> (Self, bool) {
-        let should_import = should_import_classic_stats(&stored);
-        let mut store = Self::from_read(stored);
-        if !should_import || store.overwrite_blocked {
-            return (store, false);
-        }
-        let Ok(Some(report)) = legacy else {
-            return (store, false);
+        let decoded =
+            stored.and_then(|json| json.as_deref().map(SaveData::decode_json).transpose());
+        let (data, can_import_classic_stats) = match decoded {
+            Ok(Some(mut decoded)) => {
+                // firstTime is only live in the process that resets the sentinels.
+                decoded.data.first_time = false;
+                (decoded.data, decoded.can_import_classic_stats)
+            }
+            Ok(None) => (
+                SaveData {
+                    tunnel_remaining: source_reset_tunnel_balances(),
+                    ..SaveData::default()
+                },
+                true,
+            ),
+            Err(error) => {
+                return (
+                    Self {
+                        data: SaveData {
+                            first_time: false,
+                            ..SaveData::default()
+                        },
+                        warning: Some(format!(
+                            "{error}. Existing save is preserved; reset explicitly to replace it."
+                        )),
+                        overwrite_blocked: true,
+                        #[cfg(test)]
+                        memory_only: false,
+                    },
+                    false,
+                );
+            }
         };
-        match store.import_classic_stats(&report) {
-            Ok(()) => (store, true),
-            Err(_) => (store, false),
-        }
+        let mut store = Self {
+            data,
+            warning: None,
+            overwrite_blocked: false,
+            #[cfg(test)]
+            memory_only: false,
+        };
+        let imported = can_import_classic_stats
+            && read_classic_stats()
+                .ok()
+                .flatten()
+                .is_some_and(|report| store.import_classic_stats(&report).is_ok());
+        (store, imported)
+    }
+
+    #[cfg(test)]
+    fn from_read(result: Result<Option<String>, String>) -> Self {
+        Self::from_read_and_classic_stats(result, || Ok(None)).0
     }
 
     /// Imports a Classic report without adding it to the current counters.
@@ -511,41 +510,14 @@ impl Store {
     }
 }
 
-/// A Classic stats report is the migration source for new profiles and Rust
-/// saves written before lifetime counters were added. A current save that has
-/// the field (even when all values are zero) remains authoritative.
-fn should_import_classic_stats(stored: &Result<Option<String>, String>) -> bool {
-    match stored {
-        Ok(None) => true,
-        Ok(Some(json)) => {
-            let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
-                return false;
-            };
-            let Some(object) = value.as_object() else {
-                return false;
-            };
-            let version = object
-                .get("version")
-                .map(serde_json::Value::as_u64)
-                .unwrap_or(Some(0));
-            version.is_some_and(|version| version <= u64::from(SAVE_VERSION))
-                && !object.contains_key("lifetime_stats")
-                && object
-                    .get("classic_stats_imported")
-                    .and_then(serde_json::Value::as_bool)
-                    != Some(true)
-        }
-        Err(_) => false,
-    }
+fn is_new_profile(stored: &Result<Option<String>, String>) -> bool {
+    matches!(stored, Ok(None))
 }
 
 #[cfg(test)]
 mod tests {
     #[cfg(not(target_arch = "wasm32"))]
-    use super::classic_config::{
-        apply_classic_settings_files, read_classic_settings_from_dirs,
-        should_import_classic_settings,
-    };
+    use super::classic_config::{apply_classic_settings_files, read_classic_settings_from_dirs};
     #[cfg(not(target_arch = "wasm32"))]
     use super::native::{
         NativeDataEnvironment, NativePlatform, native_data_directory, read_native_save,
@@ -1024,9 +996,9 @@ mod tests {
             Ok(Some(r#"{"version":99}"#.to_owned())),
             Err("save read failed".to_owned()),
         ] {
-            assert!(!should_import_classic_settings(&stored));
+            assert!(!is_new_profile(&stored));
         }
-        assert!(should_import_classic_settings(&Ok(None)));
+        assert!(is_new_profile(&Ok(None)));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1504,7 +1476,7 @@ mod tests {
         let legacy_report = legacy_stats.to_classic_report();
 
         let (first, imported) =
-            Store::from_read_and_classic_stats(Ok(None), Ok(Some(legacy_report.clone())));
+            Store::from_read_and_classic_stats(Ok(None), || Ok(Some(legacy_report.clone())));
         assert!(imported);
         assert!(first.data.first_time);
         assert!(first.data.classic_stats_imported);
@@ -1514,7 +1486,7 @@ mod tests {
         assert!(saved_json.contains("\"first_time\": false"));
         assert!(!saved_json.contains("source_first_time_pending"));
 
-        let (mut manual, imported) = Store::from_read_and_classic_stats(Ok(None), Ok(None));
+        let (mut manual, imported) = Store::from_read_and_classic_stats(Ok(None), || Ok(None));
         assert!(!imported);
         assert!(manual.data.first_time);
         manual.import_classic_stats(&legacy_report).unwrap();
@@ -1522,7 +1494,7 @@ mod tests {
 
         let newer_legacy = spelunky_core::statistics::LifetimeStats::default().to_classic_report();
         let (reopened, imported_again) =
-            Store::from_read_and_classic_stats(Ok(Some(saved_json)), Ok(Some(newer_legacy)));
+            Store::from_read_and_classic_stats(Ok(Some(saved_json)), || Ok(Some(newer_legacy)));
         assert!(!imported_again);
         assert!(!reopened.data.first_time);
         assert_eq!(reopened.data.lifetime_stats, legacy_stats);
@@ -1542,10 +1514,10 @@ mod tests {
         let legacy_report = legacy_stats.to_classic_report();
         let old_save = r#"{"version":1,"first_time":false,"unlocks":["old-unlock"]}"#;
 
-        let (migrated, imported) = Store::from_read_and_classic_stats(
-            Ok(Some(old_save.into())),
-            Ok(Some(legacy_report.clone())),
-        );
+        let (migrated, imported) =
+            Store::from_read_and_classic_stats(Ok(Some(old_save.into())), || {
+                Ok(Some(legacy_report.clone()))
+            });
 
         assert!(imported);
         assert!(migrated.data.classic_stats_imported);
@@ -1564,15 +1536,15 @@ mod tests {
         .to_json()
         .unwrap();
         let (current, imported) =
-            Store::from_read_and_classic_stats(Ok(Some(current_save)), Ok(Some(legacy_report)));
+            Store::from_read_and_classic_stats(Ok(Some(current_save)), || Ok(Some(legacy_report)));
         assert!(!imported);
         assert_eq!(current.data.lifetime_stats, current_stats);
         assert!(!current.data.classic_stats_imported);
 
-        let (future, imported) = Store::from_read_and_classic_stats(
-            Ok(Some(r#"{"version":999}"#.into())),
-            Ok(Some(legacy_stats.to_classic_report())),
-        );
+        let (future, imported) =
+            Store::from_read_and_classic_stats(Ok(Some(r#"{"version":999}"#.into())), || {
+                Ok(Some(legacy_stats.to_classic_report()))
+            });
         assert!(!imported);
         assert!(future.overwrite_blocked);
         assert!(!future.may_write_classic_stats_report());
@@ -1585,7 +1557,7 @@ mod tests {
     #[test]
     fn malformed_classic_stats_do_not_mark_or_replace_a_fresh_save() {
         let (mut store, imported) =
-            Store::from_read_and_classic_stats(Ok(None), Ok(Some("not stats.txt".into())));
+            Store::from_read_and_classic_stats(Ok(None), || Ok(Some("not stats.txt".into())));
         assert!(!imported);
         assert!(store.data.first_time);
         assert!(!store.data.classic_stats_imported);

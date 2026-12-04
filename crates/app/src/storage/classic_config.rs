@@ -8,12 +8,6 @@ use super::{
     native::{legacy_profile_path, profile_path, read_optional_file},
 };
 
-/// Classic config is only the source of settings for a new Rust profile. Any
-/// existing Rust JSON, including an unreadable/future save, takes precedence.
-pub(super) fn should_import_classic_settings(stored: &Result<Option<String>, String>) -> bool {
-    matches!(stored, Ok(None))
-}
-
 pub(super) fn read_classic_stats_file() -> Result<Option<String>, String> {
     read_optional_file(Path::new("stats.txt"))
         .map_err(|error| format!("Cannot read classic stats.txt: {error}"))
