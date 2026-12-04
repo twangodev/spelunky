@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use winit::keyboard::KeyCode;
 
 use super::{
-    Settings,
+    Settings, classic_volume,
     native::{legacy_profile_path, profile_path, read_optional_file},
 };
 use crate::input::classic_key_binding_value;
@@ -112,8 +112,7 @@ fn import_classic_settings_cfg(settings: &mut Settings, contents: &str) -> bool 
         }
     }
 
-    // Classic's scale is superseded by the port's adaptive viewport. Preserve
-    // its audible volume curve: (2000 + 8000 * (level / 18)) / 10000.
+    // The port uses an adaptive viewport and skips Classic's scale entry.
     for (index, target) in [
         (5, &mut settings.music_volume),
         (6, &mut settings.effects_volume),
@@ -123,7 +122,7 @@ fn import_classic_settings_cfg(settings: &mut Settings, contents: &str) -> bool 
             .filter(|level| level.is_finite());
         if let Some(level) = level {
             let level = level.clamp(0.0, 17.0);
-            *target = 0.2 + 0.8 * (level / 18.0);
+            *target = classic_volume::value_from_level(level);
             imported = true;
         }
     }

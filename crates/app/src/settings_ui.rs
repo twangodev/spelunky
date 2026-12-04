@@ -11,7 +11,7 @@ use crate::{
     input::{CLASSIC_KEY_ORDER, saved_keyboard_binding_label},
     renderer::DrawQuad,
     scene,
-    storage::Settings,
+    storage::{Settings, classic_volume},
 };
 
 const ROWS: &[SettingsRow] = &[
@@ -59,8 +59,6 @@ const ROW_HEIGHT: f32 = 12.0;
 const ROW_STEP: f32 = 14.0;
 const VOLUME_TRACK_X: f32 = 210.0;
 const VOLUME_TRACK_WIDTH: f32 = 86.0;
-const CLASSIC_VOLUME_LEVELS: i32 = 18;
-const CLASSIC_VOLUME_FLOOR: f32 = 0.2;
 const BROWSER_DIRECTIONS: [&str; 4] = ["LEFT", "RIGHT", "UP", "DOWN"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,8 +213,8 @@ impl VolumeSlider {
     fn set_from_pointer(self, x: f32, settings: &mut Settings) -> SettingsCommand {
         let progress = ((x - VOLUME_TRACK_X) / VOLUME_TRACK_WIDTH).clamp(0.0, 1.0);
         // The source handle spans x=8..144, using floor(x / 8) for levels 1..18.
-        let level = 1 + (progress * (CLASSIC_VOLUME_LEVELS - 1) as f32).floor() as i32;
-        let target = volume_from_classic_level(level);
+        let level = 1 + (progress * (classic_volume::MAX_LEVEL - 1) as f32).floor() as i32;
+        let target = classic_volume::value_from_level(level as f32);
         let value = self.volume_mut(settings);
         if (*value - target).abs() < f32::EPSILON {
             return SettingsCommand::None;
@@ -867,29 +865,20 @@ fn volume_step(value: f32, direction: i32) -> f32 {
     if value <= 0.0 && direction < 0 {
         return 0.0;
     }
-    let level = classic_volume_level(value);
-    volume_from_classic_level((level + direction).clamp(0, CLASSIC_VOLUME_LEVELS))
+    let level = (classic_volume_level(value) + direction).clamp(0, classic_volume::MAX_LEVEL);
+    classic_volume::value_from_level(level as f32)
 }
 
 fn classic_volume_level(value: f32) -> i32 {
     if value <= 0.0 {
         return 0;
     }
-    (((value.clamp(CLASSIC_VOLUME_FLOOR, 1.0) - CLASSIC_VOLUME_FLOOR)
-        / (1.0 - CLASSIC_VOLUME_FLOOR)
-        * CLASSIC_VOLUME_LEVELS as f32)
-        .round() as i32)
-        .clamp(0, CLASSIC_VOLUME_LEVELS)
-}
-
-fn volume_from_classic_level(level: i32) -> f32 {
-    CLASSIC_VOLUME_FLOOR
-        + (1.0 - CLASSIC_VOLUME_FLOOR)
-            * (level.clamp(0, CLASSIC_VOLUME_LEVELS) as f32 / CLASSIC_VOLUME_LEVELS as f32)
+    (classic_volume::level_from_value(value.clamp(classic_volume::FLOOR, 1.0)).round() as i32)
+        .clamp(0, classic_volume::MAX_LEVEL)
 }
 
 fn classic_volume_progress(value: f32) -> f32 {
-    classic_volume_level(value) as f32 / CLASSIC_VOLUME_LEVELS as f32
+    classic_volume_level(value) as f32 / classic_volume::MAX_LEVEL as f32
 }
 
 fn classic_volume_percent(value: f32) -> u32 {
@@ -1430,7 +1419,7 @@ mod tests {
             menu.key(KeyCode::ArrowLeft, &mut settings);
         }
         assert_eq!(classic_volume_level(settings.music_volume), 0);
-        assert_eq!(settings.music_volume, CLASSIC_VOLUME_FLOOR);
+        assert_eq!(settings.music_volume, classic_volume::FLOOR);
         menu.selected = row_index(SettingsRow::FrameCap);
         for cap in CAPS.into_iter().cycle().skip(1).take(5) {
             menu.key(KeyCode::ArrowRight, &mut settings);
@@ -1463,8 +1452,8 @@ mod tests {
             .1,
             "87%"
         );
-        for level in 0..=CLASSIC_VOLUME_LEVELS {
-            let value = volume_from_classic_level(level);
+        for level in 0..=classic_volume::MAX_LEVEL {
+            let value = classic_volume::value_from_level(level as f32);
             assert_eq!(classic_volume_level(value), level);
             assert_eq!(classic_volume_progress(value), level as f32 / 18.0);
         }

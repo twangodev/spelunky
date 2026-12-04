@@ -20,6 +20,21 @@ use native as backend;
 
 pub const SAVE_VERSION: u32 = 2;
 
+pub(crate) mod classic_volume {
+    pub(crate) const MAX_LEVEL: i32 = 18;
+    pub(crate) const FLOOR: f32 = 0.2;
+    const RANGE: f32 = 1.0 - FLOOR;
+
+    /// Classic settings value before the mixer applies DirectSound attenuation.
+    pub(crate) const fn value_from_level(level: f32) -> f32 {
+        FLOOR + RANGE * (level / MAX_LEVEL as f32)
+    }
+
+    pub(crate) fn level_from_value(value: f32) -> f32 {
+        (value - FLOOR) / RANGE * MAX_LEVEL as f32
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -48,15 +63,14 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
+        let default_volume = classic_volume::value_from_level(15.0);
         Self {
             rules: RulesPreset::Classic,
             pixel_snap: false,
             graphics_high: true,
             down_to_run: true,
-            // Classic starts both controls at 15 and applies
-            // (2000 + 8000 * (volume / 18)) / 10000 to loaded sounds.
-            music_volume: 0.2 + 0.8 * (15.0 / 18.0),
-            effects_volume: 0.2 + 0.8 * (15.0 / 18.0),
+            music_volume: default_volume,
+            effects_volume: default_volume,
             // Classic's Global Game Settings.xml sets useVsync=false. Keep the
             // uncapped presentation default available on supported surfaces.
             vsync: false,
@@ -975,7 +989,7 @@ mod tests {
         );
 
         let partial = apply_classic_settings_files(
-            Some("bad\n0\n?\n0\n3\nnot-volume\n17\n"),
+            Some("bad\n0\n?\n0\n3\nnot-volume\n30\n"),
             Some("38\nnope\n0\n38.5\n90\n"),
             Some("2\n999\n3.0\n0\n"),
         )
@@ -989,7 +1003,11 @@ mod tests {
         assert!(!partial.controller_enabled);
         assert_eq!(partial.music_volume, defaults.music_volume);
         let max_classic_volume = 0.2 + 0.8 * (17.0 / 18.0);
-        assert!((partial.effects_volume - max_classic_volume).abs() < f32::EPSILON);
+        assert_eq!(partial.effects_volume, max_classic_volume);
+        let fractional =
+            apply_classic_settings_files(Some("\n\n\n\n\n7.5\n-0.5\n"), None, None).unwrap();
+        assert_eq!(fractional.music_volume, 0.2 + 0.8 * (7.5 / 18.0));
+        assert_eq!(fractional.effects_volume, 0.2);
         assert_eq!(partial.bindings["up"], "ArrowUp");
         assert_eq!(partial.bindings["down"], defaults.bindings["down"]);
         assert_eq!(partial.bindings["left"], "");
