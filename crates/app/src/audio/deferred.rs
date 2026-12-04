@@ -2,20 +2,11 @@
 
 use super::assets::{AudioAsset, effect_assets};
 
-pub(super) fn effect_assets_ready(mut is_terminal: impl FnMut(&'static str) -> bool) -> bool {
-    effect_assets().all(|asset| is_terminal(asset.name))
-}
-
 pub(super) fn effect_preload_ready(
-    preload_required: bool,
     context_available: bool,
-    is_terminal: impl FnMut(&'static str) -> bool,
+    mut is_terminal: impl FnMut(&'static str) -> bool,
 ) -> bool {
-    !preload_required || !context_available || effect_assets_ready(is_terminal)
-}
-
-pub(super) fn require_effect_preload_if_available(required: bool, context_available: bool) -> bool {
-    required || context_available
+    !context_available || effect_assets().all(|asset| is_terminal(asset.name))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

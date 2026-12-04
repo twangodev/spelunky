@@ -4,7 +4,7 @@ use super::{
     assets::{AssetKind, AudioAsset, asset, effect_assets},
     deferred::{
         EffectSchedule, QueuedEffect, defer_effect, effect_preload_ready, effect_schedule,
-        pending_effect_offset, require_effect_preload_if_available, resumed_unlock_state,
+        pending_effect_offset, resumed_unlock_state,
     },
     mix::{PlaybackMix, VolumeScope, pan, web_panner_controls},
 };
@@ -52,7 +52,6 @@ pub struct Audio {
     context: Option<AudioContext>,
     cache: Rc<RefCell<DecodeCache>>,
     music_urls: HashMap<&'static str, String>,
-    sfx_preload_required: bool,
     queued: VecDeque<QueuedEffect>,
     effects: Vec<Effect>,
     tracks: Vec<Track>,
@@ -71,13 +70,10 @@ impl Default for Audio {
 }
 impl Audio {
     pub fn new() -> Self {
-        let context = AudioContext::new().ok();
-        let sfx_preload_required = context.is_some();
         let audio = Self {
-            context,
+            context: AudioContext::new().ok(),
             cache: Rc::default(),
             music_urls: HashMap::new(),
-            sfx_preload_required,
             queued: VecDeque::new(),
             effects: Vec::new(),
             tracks: Vec::new(),
@@ -95,15 +91,13 @@ impl Audio {
     pub fn is_unlocked(&self) -> bool {
         self.unlocked.get()
     }
-    /// Keep gameplay from advancing until every effect has decoded or failed.
-    /// A missing context fails open; `unlock` arms the gate if it later
-    /// succeeds in creating one.
+    /// With an audio context, gameplay waits until every effect has decoded or failed.
     pub fn sfx_preload_ready(&self) -> bool {
         if self.shutdown {
             return true;
         }
         let cache = self.cache.borrow();
-        effect_preload_ready(self.sfx_preload_required, self.context.is_some(), |name| {
+        effect_preload_ready(self.context.is_some(), |name| {
             matches!(
                 cache.get(name),
                 Some(DecodeState::Ready(_) | DecodeState::Failed)
@@ -135,15 +129,7 @@ impl Audio {
         }
         if self.context.is_none() {
             self.context = AudioContext::new().ok();
-            if self.context.is_some() {
-                // Context creation can fail before a user gesture. If the
-                // gesture recovers it, wait for this first decode batch.
-                self.sfx_preload_required = require_effect_preload_if_available(
-                    self.sfx_preload_required,
-                    self.context.is_some(),
-                );
-                self.preload_effects();
-            }
+            self.preload_effects();
         }
         if let Some(context) = &self.context {
             if !self.paused {

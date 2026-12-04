@@ -68,15 +68,15 @@ fn effect_preload_waits_for_every_effect_but_not_music() {
     let effect_names: Vec<_> = effect_assets().map(|asset| asset.name).collect();
     assert!(!effect_names.is_empty());
 
-    let terminal: std::collections::HashSet<_> = effect_names
+    let mut terminal: std::collections::HashSet<_> = effect_names
         .iter()
         .copied()
         .take(effect_names.len() - 1)
         .collect();
-    assert!(!effect_assets_ready(|name| terminal.contains(name)));
+    assert!(!effect_preload_ready(true, |name| terminal.contains(name)));
 
-    let terminal: std::collections::HashSet<_> = effect_names.into_iter().collect();
-    assert!(effect_assets_ready(|name| terminal.contains(name)));
+    terminal.insert(*effect_names.last().unwrap());
+    assert!(effect_preload_ready(true, |name| terminal.contains(name)));
 }
 
 #[test]
@@ -88,18 +88,15 @@ fn failed_decodes_are_terminal_and_unavailable_contexts_fail_open() {
         .copied()
         .filter(|name| *name != failed)
         .collect();
-    assert!(effect_preload_ready(true, true, |name| {
+    assert!(effect_preload_ready(true, |name| {
         decoded.contains(name) || name == failed
     }));
-    assert!(effect_preload_ready(true, false, |_| false));
+    assert!(effect_preload_ready(false, |_| false));
 
-    let recovered_requirement = require_effect_preload_if_available(false, true);
-    assert!(recovered_requirement);
     assert!(
-        !effect_preload_ready(recovered_requirement, true, |_| false),
+        !effect_preload_ready(true, |_| false),
         "successful context recovery must wait for its first decode batch"
     );
-    assert!(!require_effect_preload_if_available(false, false));
 }
 #[test]
 fn sanitizes_public_volume_and_pan_values() {

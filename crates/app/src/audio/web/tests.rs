@@ -6,7 +6,6 @@ fn pending_audio() -> Audio {
         context: None, // Queue tests do not construct a browser audio device.
         cache: Rc::default(),
         music_urls: HashMap::new(),
-        sfx_preload_required: false,
         queued: VecDeque::new(),
         effects: Vec::new(),
         tracks: Vec::new(),
@@ -28,10 +27,12 @@ fn shutdown_discards_queued_audio_and_rejects_late_decode_completion() {
     let cache = Rc::clone(&audio.cache);
     cache.borrow_mut().insert("jump", DecodeState::Pending);
     cache.borrow_mut().insert("flame", DecodeState::Failed);
+    assert!(audio.sfx_preload_ready(), "missing context must fail open");
     assert!(!audio.queued.is_empty());
     assert!(audio.requested_music.is_some());
 
     audio.shutdown();
+    assert!(audio.sfx_preload_ready());
     assert!(cache.borrow().is_empty());
     finish_decode(&mut cache.borrow_mut(), "jump", None);
     assert!(
@@ -184,12 +185,6 @@ fn latest_music_request_waits_for_retry_and_rearms_after_ending() {
 #[test]
 fn stop_removes_pending_alias_requests_without_cancelling_other_resources() {
     let mut audio = pending_audio();
-    assert!(audio.sfx_preload_ready(), "missing context must fail open");
-    audio.sfx_preload_required = true;
-    assert!(
-        audio.sfx_preload_ready(),
-        "context loss must not deadlock the startup gate"
-    );
     audio.play("sndBowPull", 0.0);
     audio.play("bowpull.wav", 1.0);
     audio.play("sndFlame", -1.0);
