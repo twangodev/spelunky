@@ -78,7 +78,19 @@ pub(super) fn collect(
     selection: Selection<'_>,
     activity: Activity,
 ) -> Vec<Receiver> {
-    let mut receivers: Vec<_> = world
+    let mut receivers = collect_in_storage_order(world, selection, activity);
+    // Family births span both storage forms. Preserve the original tiles-first
+    // order for equal serials; this snapshot does not model mutable with-lists.
+    receivers.sort_by_key(|receiver| receiver.serial);
+    receivers
+}
+
+pub(super) fn collect_in_storage_order(
+    world: &World,
+    selection: Selection<'_>,
+    activity: Activity,
+) -> Vec<Receiver> {
+    world
         .tiles
         .iter()
         .enumerate()
@@ -103,9 +115,5 @@ pub(super) fn collect(
                 origin: entity.pos,
             })
         }))
-        .collect();
-    // Family births span both storage forms. Preserve the original tiles-first
-    // order for equal serials; this snapshot does not model mutable with-lists.
-    receivers.sort_by_key(|receiver| receiver.serial);
-    receivers
+        .collect()
 }

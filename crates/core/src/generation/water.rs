@@ -1,90 +1,53 @@
 //! Water's scrSetupWalls pass and scrInitLevel's horizontal surface propagation.
 //! Custom `scrLoadLevel` creates `oGame`, whose Create event runs this setup too.
+use super::receivers::{self, Activity, Instance, Receiver, Selection};
 use crate::{Rect, Rng, Vec2, World, catalog};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Cell {
-    Tile(usize),
-    Instance(u64),
-}
-
-fn cells(world: &World, active_only: bool) -> Vec<Cell> {
-    let mut cells: Vec<_> = world
-        .tiles
-        .iter()
-        .enumerate()
-        .filter(|(_, tile)| {
-            (!active_only || tile.engine_active) && catalog::is_a(&tile.object, "oWater")
-        })
-        .map(|(index, tile)| (tile.creation_serial, Cell::Tile(index)))
-        .chain(
-            world
-                .entities
-                .iter()
-                .filter(|entity| {
-                    entity.alive
-                        && (!active_only || entity.engine_active)
-                        && catalog::is_a(&entity.object, "oWater")
-                })
-                .map(|entity| (entity.creation_serial, Cell::Instance(entity.id))),
-        )
-        .collect();
+fn water_receivers(world: &World, active_only: bool) -> Vec<Receiver> {
+    let water = Selection::Family("oWater");
     if active_only {
-        // SourceClassicV2 keeps one `oWater` instance family across both
-        // storage forms. Classic's `with oWater` traverses their shared birth
-        // order, which matters because setup consumes random rolls per
-        // receiver. Historical snapshots retain the former tile/entity order.
-        cells.sort_by_key(|(serial, _)| *serial);
-    }
-    cells.into_iter().map(|(_, cell)| cell).collect()
-}
-
-fn origin(world: &World, cell: Cell) -> Vec2 {
-    match cell {
-        Cell::Tile(index) => Vec2::new(
-            (index % world.width) as f64 * 16.0,
-            (index / world.width) as f64 * 16.0,
-        ),
-        Cell::Instance(id) => world.entity(id).unwrap().pos,
+        receivers::collect(world, water, Activity::Active)
+    } else {
+        receivers::collect_in_storage_order(world, water, Activity::All)
     }
 }
 
-fn lava(world: &World, cell: Cell) -> bool {
-    let object = match cell {
-        Cell::Tile(index) => &world.tiles[index].object,
-        Cell::Instance(id) => &world.entity(id).unwrap().object,
+fn lava(world: &World, cell: Receiver) -> bool {
+    let object = match cell.instance {
+        Instance::Tile(index) => &world.tiles[index].object,
+        Instance::Entity(id) => &world.entity(id).unwrap().object,
     };
     catalog::is_a(object, "oLava")
 }
 
-fn bounds(world: &World, cell: Cell) -> Rect {
-    match cell {
-        Cell::Tile(index) => {
+fn bounds(world: &World, cell: Receiver) -> Rect {
+    match cell.instance {
+        Instance::Tile(index) => {
             world.tile_bounds((index % world.width) as i32, (index / world.width) as i32)
         }
-        Cell::Instance(id) => world.entity(id).unwrap().sprite_bounds(),
+        Instance::Entity(id) => world.entity(id).unwrap().sprite_bounds(),
     }
 }
 
-fn sprite(world: &World, cell: Cell) -> &str {
-    match cell {
-        Cell::Tile(index) => {
-            let p = origin(world, cell);
+fn sprite(world: &World, cell: Receiver) -> &str {
+    match cell.instance {
+        Instance::Tile(index) => {
+            let p = cell.origin;
             let center = Vec2::new(p.x + 8.0, p.y + 8.0);
             super::terrain::metadata_at_center(world, center)
                 .and_then(|e| e.text.get("terrain_sprite"))
                 .map(String::as_str)
                 .unwrap_or_else(|| catalog::sprite(&world.tiles[index].object).unwrap_or(""))
         }
-        Cell::Instance(id) => &world.entity(id).unwrap().sprite,
+        Instance::Entity(id) => &world.entity(id).unwrap().sprite,
     }
 }
 
-fn set_sprite(world: &mut World, cell: Cell, sprite: &str) {
-    match cell {
-        Cell::Instance(id) => world.entity_mut(id).unwrap().sprite = sprite.into(),
-        Cell::Tile(_) => {
-            let p = origin(world, cell);
+fn set_sprite(world: &mut World, cell: Receiver, sprite: &str) {
+    match cell.instance {
+        Instance::Entity(id) => world.entity_mut(id).unwrap().sprite = sprite.into(),
+        Instance::Tile(_) => {
+            let p = cell.origin;
             let center = Vec2::new(p.x + 8.0, p.y + 8.0);
             let id = super::terrain::metadata_at_center(world, center)
                 .map(|e| e.id)
@@ -109,19 +72,25 @@ fn point(world: &World, pos: Vec2, family: &str, revision: crate::GenerationRevi
     }
 }
 
-// instance_place moves the current instance mask to the supplied origin.
-// It does not reduce the source's query to a tile lookup or center distance.
-fn place(world: &World, source: Cell, destination: Vec2, active_only: bool) -> Option<Cell> {
-    let old = origin(world, source);
+// These passes only change sprites and their metadata. Read masks from the
+// world for each placement while reusing the receiver list.
+fn place(
+    world: &World,
+    cells: &[Receiver],
+    source: Receiver,
+    destination: Vec2,
+) -> Option<Receiver> {
+    let origin = source.origin;
     let r = bounds(world, source);
     let shifted = Rect::new(
-        r.x + destination.x - old.x,
-        r.y + destination.y - old.y,
+        r.x + destination.x - origin.x,
+        r.y + destination.y - origin.y,
         r.w,
         r.h,
     );
-    cells(world, active_only)
-        .into_iter()
+    cells
+        .iter()
+        .copied()
         .find(|&candidate| shifted.intersects(bounds(world, candidate)))
 }
 
@@ -136,14 +105,17 @@ pub(super) fn setup_with_revision(
     rng: &mut Rng,
     revision: crate::GenerationRevision,
 ) {
-    let active_only = revision == crate::GenerationRevision::SourceClassicV2;
-    for cell in cells(world, active_only) {
+    let cells = water_receivers(
+        world,
+        revision == crate::GenerationRevision::SourceClassicV2,
+    );
+    for &cell in &cells {
         if lava(world, cell) {
             continue;
         }
         #[cfg(test)]
         let stock_prefix = stock_prefix_tests::observe_before(world, rng, cell);
-        let p = origin(world, cell);
+        let p = cell.origin;
         let above = Vec2::new(p.x, p.y - 16.0);
         let below = Vec2::new(p.x, p.y + 16.0);
         let up_water = point(world, above, "oWater", revision);
@@ -169,7 +141,7 @@ pub(super) fn setup_with_revision(
         };
         if tall {
             set_sprite(world, cell, "sWaterBottomTall2");
-            if let Some(above_cell) = place(world, cell, above, active_only) {
+            if let Some(above_cell) = place(world, &cells, cell, above) {
                 set_sprite(world, above_cell, "sWaterBottomTall1");
             }
         } else if (up || up_water) && down {
@@ -190,7 +162,8 @@ pub(super) fn setup_with_revision(
 /// overflowing Rust's call stack for long connected rows, preserving left-first
 /// recursive visitation and the source's current-mask instance_place queries.
 pub(super) fn propagate_surface(world: &mut World, active_only: bool) {
-    for seed in cells(world, active_only) {
+    let cells = water_receivers(world, active_only);
+    for &seed in &cells {
         if !matches!(sprite(world, seed), "sWaterTop" | "sLavaTop") {
             continue;
         }
@@ -200,9 +173,9 @@ pub(super) fn propagate_surface(world: &mut World, active_only: bool) {
                 continue;
             }
             stack.push((cell, side + 1));
-            let p = origin(world, cell);
+            let p = cell.origin;
             let destination = Vec2::new(p.x + if side == 0 { -16.0 } else { 16.0 }, p.y);
-            let Some(next) = place(world, cell, destination, active_only) else {
+            let Some(next) = place(world, &cells, cell, destination) else {
                 continue;
             };
             if matches!(sprite(world, next), "sWaterTop" | "sLavaTop") {
@@ -285,11 +258,11 @@ mod tests {
         }
         let mut game = Game::shell(0, RulesPreset::Classic);
         game.load_custom(&level, "mixed-water-order", "");
-        let births: Vec<_> = cells(&game.world, true)
+        let births: Vec<_> = water_receivers(&game.world, true)
             .iter()
-            .map(|cell| match cell {
-                Cell::Tile(index) => (game.world.tiles[*index].creation_serial, true),
-                Cell::Instance(id) => (game.world.entity(*id).unwrap().creation_serial, false),
+            .map(|cell| match cell.instance {
+                Instance::Tile(index) => (game.world.tiles[index].creation_serial, true),
+                Instance::Entity(id) => (game.world.entity(id).unwrap().creation_serial, false),
             })
             .collect();
         assert!(births.windows(2).all(|pair| pair[0].0 < pair[1].0));
@@ -308,7 +281,10 @@ mod tests {
         }
         let entity_water = world.spawn("oWaterSwim", Vec2::new(80.0, 80.0));
         world.set_tile(8, 5, "oWaterSwim");
-        let tile_water = Cell::Tile(5 * world.width + 8);
+        let tile_water = water_receivers(&world, true)
+            .into_iter()
+            .find(|cell| cell.instance == Instance::Tile(5 * world.width + 8))
+            .unwrap();
         assert!(
             world.entity(entity_water).unwrap().creation_serial
                 < world.tiles[5 * world.width + 8].creation_serial
@@ -320,10 +296,7 @@ mod tests {
             &mut rng,
             crate::GenerationRevision::SourceClassicV2,
         );
-        assert_eq!(
-            sprite(&world, Cell::Instance(entity_water)),
-            "sWaterBottom4"
-        );
+        assert_eq!(world.entity(entity_water).unwrap().sprite, "sWaterBottom4");
         assert_eq!(sprite(&world, tile_water), "sWaterBottom2");
         assert_eq!(rng.state_bits(), 0x45de_2b0d);
     }

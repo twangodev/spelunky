@@ -9,19 +9,23 @@ use std::cell::RefCell;
 pub(super) struct First {
     before: World,
     rng_before: u64,
-    cell: Cell,
+    cell: Receiver,
     rng_after: u64,
     sprite_after: String,
 }
 thread_local! {
     static CAPTURE: RefCell<Option<Option<First>>> = const { RefCell::new(None) };
 }
-pub(super) fn observe_before(world: &World, rng: &Rng, cell: Cell) -> Option<(World, u64, Cell)> {
+pub(super) fn observe_before(
+    world: &World,
+    rng: &Rng,
+    cell: Receiver,
+) -> Option<(World, u64, Receiver)> {
     CAPTURE.with(|capture| {
         matches!(*capture.borrow(), Some(None)).then(|| (world.clone(), rng.state_bits(), cell))
     })
 }
-pub(super) fn observe_after(world: &World, rng: &Rng, before: Option<(World, u64, Cell)>) {
+pub(super) fn observe_after(world: &World, rng: &Rng, before: Option<(World, u64, Receiver)>) {
     if let Some((before, rng_before, cell)) = before {
         let first = First {
             before,
@@ -84,7 +88,7 @@ fn stock_seed_zero_lake_first_water_executes_rand_even_when_up_water_is_false() 
             .windows(2)
             .all(|pair| pair[0].creation_serial < pair[1].creation_serial)
     );
-    let Cell::Instance(id) = first.cell else {
+    let Instance::Entity(id) = first.cell.instance else {
         panic!("stock Water receiver must retain actual actor identity")
     };
     assert_eq!(
@@ -92,7 +96,7 @@ fn stock_seed_zero_lake_first_water_executes_rand_even_when_up_water_is_false() 
         "first captured receiver is earliest actual Water-family birth"
     );
     assert_eq!(family[0].object, "oWaterSwim");
-    let p = origin(&first.before, first.cell);
+    let p = family[0].pos;
     let up_water = point(
         &first.before,
         Vec2::new(p.x, p.y - 16.),
