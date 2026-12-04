@@ -38,32 +38,13 @@ fn opaque_sprite_quad_overlaps_rect(quad: &DrawQuad, atlas: &Atlas, obstacle: [f
     false
 }
 
-fn presentation_animation_alpha(game: &Game, alpha: f64) -> f64 {
-    if game.presentation().flags.contains("render_discontinuity") {
-        0.0
-    } else if alpha.is_finite() {
-        alpha.clamp(0.0, 1.0)
-    } else {
-        1.0
-    }
-}
-
-fn presentation_player_frame_matches(
-    game: &Game,
-    quad: &DrawQuad,
-    atlas: &Atlas,
-    alpha: f64,
-) -> bool {
+fn presentation_player_frame_matches(game: &Game, quad: &DrawQuad, atlas: &Atlas) -> bool {
     let player = &game.presentation().player;
     quad_matches_sprite_transition(
         atlas,
         quad,
         &player.sprite,
-        presentation_player_animation(
-            player,
-            &game.player.sprite,
-            presentation_animation_alpha(game, alpha),
-        ),
+        presentation_player_animation(player, &game.player.sprite),
         player.facing > 0,
     )
 }
@@ -73,7 +54,6 @@ fn presentation_entity_frame_matches(
     entity: &Entity,
     quad: &DrawQuad,
     atlas: &Atlas,
-    alpha: f64,
     mirrored: bool,
 ) -> bool {
     quad_matches_sprite_transition(
@@ -91,7 +71,6 @@ fn presentation_entity_frame_matches(
                         .find(|current| current.id == entity.id && current.alive)
                 })
                 .map(|current| current.sprite.as_str()),
-            presentation_animation_alpha(game, alpha),
         ),
         mirrored,
     )
@@ -158,7 +137,7 @@ fn natural_duck_draw_anchor(game: &Game, alpha: f64, atlas: &Atlas) -> [f64; 2] 
     let quads = game_scene(game, alpha, false, atlas);
     let quad = quads
         .iter()
-        .find(|quad| presentation_player_frame_matches(game, quad, atlas, alpha))
+        .find(|quad| presentation_player_frame_matches(game, quad, atlas))
         .expect("source last Draw frame absent");
     [
         f64::from(
@@ -759,7 +738,7 @@ fn assert_source_player_color(game: &Game, atlas: &Atlas, color: [f32; 4], bypas
             let quads = game_scene_in_view(game, alpha, false, atlas, view);
             let player: Vec<_> = quads
                 .iter()
-                .filter(|quad| presentation_player_frame_matches(game, quad, atlas, alpha))
+                .filter(|quad| presentation_player_frame_matches(game, quad, atlas))
                 .collect();
             assert_eq!(
                 player.len(),
@@ -802,7 +781,7 @@ fn source_kapala_tint_interpolates_between_draw_samples_without_advancing_state(
         let quads = game_scene(&game, alpha, false, &atlas);
         let player = quads
             .iter()
-            .find(|quad| presentation_player_frame_matches(&game, quad, &atlas, alpha))
+            .find(|quad| presentation_player_frame_matches(&game, quad, &atlas))
             .expect("player tint frame missing");
         colors.push(player.color);
     }
@@ -849,7 +828,7 @@ fn dying_web_alpha_interpolates_between_draw_samples_without_advancing_state() {
         let quads = game_scene(&game, alpha, false, &atlas);
         let web_quad = quads
             .iter()
-            .find(|quad| presentation_entity_frame_matches(&game, web, quad, &atlas, alpha, false))
+            .find(|quad| presentation_entity_frame_matches(&game, web, quad, &atlas, false))
             .expect("web sprite missing from scene");
         let expected = (previous + (current - previous) * alpha) as f32;
         assert!((web_quad.color[3] - expected).abs() < 1.0e-6);
@@ -988,9 +967,9 @@ fn source_kapala_flash_jetpack_exception_whipping_decorations_and_blink_draw_con
                     draw.player.data.insert("blink_toggle".into(), 1.0);
                     let hidden = game_scene(&draw, 0.5, false, &atlas);
                     assert!(
-                        !hidden.iter().any(|quad| {
-                            presentation_player_frame_matches(&draw, quad, &atlas, 0.5)
-                        }),
+                        !hidden
+                            .iter()
+                            .any(|quad| { presentation_player_frame_matches(&draw, quad, &atlas) }),
                         "blink must hide source player layer"
                     );
                     for uv in [back_uv, side_uv, atlas.sprite(arrow, 0.0).unwrap().uv] {
@@ -1077,7 +1056,7 @@ fn high_refresh_keeps_source_sprite_frames_discrete_and_interpolates_motion() {
         assert_eq!(actor.next_uv, frame_zero);
         assert_eq!(actor.frame_mix, 0.0);
         assert_eq!(
-            presentation_player_animation(&game.player, "sRunLeft", alpha),
+            presentation_player_animation(&game.player, "sRunLeft"),
             animation
         );
         x_positions.push(actor.rect[0]);
@@ -1700,9 +1679,7 @@ fn actual_snake_whip_kill_draws_opaque_blood_at_fractional_refresh() {
                     .iter()
                     .find(|quad| {
                         quad.rect == expected
-                            && presentation_entity_frame_matches(
-                                &game, entity, quad, &atlas, alpha, false,
-                            )
+                            && presentation_entity_frame_matches(&game, entity, quad, &atlas, false)
                     })
                     .expect("natural death blood has its own interpolated scene quad");
                 assert_eq!(quad.color, WHITE);
@@ -1794,7 +1771,7 @@ fn actual_frog_whip_death_burst_is_created_and_drawn() {
             .iter()
             .find(|quad| {
                 quad.rect == expected
-                    && presentation_entity_frame_matches(&game, entity, quad, &atlas, 1.0, false)
+                    && presentation_entity_frame_matches(&game, entity, quad, &atlas, false)
             })
             .expect("each real frog death drop has a scene quad");
         assert_eq!(quad.color, WHITE);
@@ -1817,7 +1794,7 @@ fn actual_animation_end_destruction_keeps_the_last_source_draw_frame() {
         for alpha in [0.0, 0.5, 1.0] {
             let quads = game_scene(&game, alpha, false, &atlas);
             assert!(quads.iter().any(|quad| {
-                presentation_entity_frame_matches(&game, draw, quad, &atlas, alpha, false)
+                presentation_entity_frame_matches(&game, draw, quad, &atlas, false)
             }));
             if tick == 15 {
                 let last_frame = atlas.sprite("sPoof", 5.0).unwrap();
@@ -1880,9 +1857,7 @@ fn input_skipped_intro_dummy_uses_source_draw_phase_at_fractional_refresh() {
             let quads = game_scene(&game, alpha, false, &atlas);
             let quad = quads
                 .iter()
-                .find(|quad| {
-                    presentation_entity_frame_matches(&game, draw, quad, &atlas, alpha, true)
-                })
+                .find(|quad| presentation_entity_frame_matches(&game, draw, quad, &atlas, true))
                 .unwrap();
             assert_eq!(quad.rect[0], position.x as f32 - 8.0);
             assert_eq!(game.state_hash(), hash);
@@ -1949,7 +1924,7 @@ fn input_fired_web_cannon_draws_all_source_frames_before_animation_end_birth() {
             let draw_hash = game.presentation().state_hash();
             for alpha in [0.0, 0.5, 1.0] {
                 assert!(game_scene(&game, alpha, false, &atlas).iter().any(|quad| {
-                    presentation_entity_frame_matches(&game, draw, quad, &atlas, alpha, false)
+                    presentation_entity_frame_matches(&game, draw, quad, &atlas, false)
                 }));
                 assert_eq!(game.state_hash(), hash);
                 assert_eq!(game.presentation().state_hash(), draw_hash);
@@ -1975,9 +1950,9 @@ fn input_fired_web_cannon_draws_all_source_frames_before_animation_end_birth() {
     assert!(game.presentation().world.entity(ball).is_none());
     let draw = game.presentation().world.entity(web).unwrap();
     assert!(
-        game_scene(&game, 1.0, false, &atlas).iter().any(|quad| {
-            presentation_entity_frame_matches(&game, draw, quad, &atlas, 1.0, false)
-        })
+        game_scene(&game, 1.0, false, &atlas)
+            .iter()
+            .any(|quad| { presentation_entity_frame_matches(&game, draw, quad, &atlas, false) })
     );
 }
 
@@ -3408,7 +3383,7 @@ fn equal_depth_terrain_entities_and_player_follow_source_instance_order() {
         .unwrap();
     let player_index = terrain_first
         .iter()
-        .position(|q| presentation_player_frame_matches(&game, q, &atlas, 1.0))
+        .position(|q| presentation_player_frame_matches(&game, q, &atlas))
         .unwrap();
     assert!(terrain_index < entity_index && entity_index < player_index);
 
@@ -3423,7 +3398,7 @@ fn equal_depth_terrain_entities_and_player_follow_source_instance_order() {
     let entity_index = player_first.iter().position(|q| q.uv == entity_uv).unwrap();
     let player_index = player_first
         .iter()
-        .position(|q| presentation_player_frame_matches(&game, q, &atlas, 1.0))
+        .position(|q| presentation_player_frame_matches(&game, q, &atlas))
         .unwrap();
     assert!(player_index < entity_index && entity_index < terrain_index);
 
@@ -3435,7 +3410,7 @@ fn equal_depth_terrain_entities_and_player_follow_source_instance_order() {
     let entity_index = fallback.iter().position(|q| q.uv == entity_uv).unwrap();
     let player_index = fallback
         .iter()
-        .position(|q| presentation_player_frame_matches(&game, q, &atlas, 1.0))
+        .position(|q| presentation_player_frame_matches(&game, q, &atlas))
         .unwrap();
     assert!(player_index < terrain_index && terrain_index < entity_index);
 }
@@ -4325,14 +4300,12 @@ fn newly_created_whip_stays_at_source_offset_during_intermediate_frames() {
         let quads = game_scene(&game, alpha, false, &atlas);
         let player = quads
             .iter()
-            .find(|quad| presentation_player_frame_matches(&game, quad, &atlas, alpha))
+            .find(|quad| presentation_player_frame_matches(&game, quad, &atlas))
             .unwrap();
         let whip_entity = game.world.entity(id).unwrap();
         let whip = quads
             .iter()
-            .find(|quad| {
-                presentation_entity_frame_matches(&game, whip_entity, quad, &atlas, alpha, false)
-            })
+            .find(|quad| presentation_entity_frame_matches(&game, whip_entity, quad, &atlas, false))
             .unwrap();
         assert_eq!(whip.rect[0] - player.rect[0], 16.0);
     }

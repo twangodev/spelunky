@@ -4584,15 +4584,7 @@ fn drawn_player_anchor_in_view(
     pixel_snap: bool,
 ) -> [f64; 2] {
     let player = &game.presentation().player;
-    let animation_alpha = if game.presentation().flags.contains("render_discontinuity") {
-        0.0
-    } else if alpha.is_finite() {
-        alpha.clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    let animation =
-        scene::presentation_player_animation(player, &game.player.sprite, animation_alpha);
+    let animation = scene::presentation_player_animation(player, &game.player.sprite);
     let frame = atlas.sprite(&player.sprite, animation).unwrap();
     let mirrored = player.facing > 0;
     let quads = scene::game_scene_in_view(game, alpha, pixel_snap, atlas, viewport);

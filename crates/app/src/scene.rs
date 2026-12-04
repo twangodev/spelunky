@@ -96,34 +96,25 @@ fn screen(previous: Vec2, current: Vec2, camera: Vec2, alpha: f64, pixel_snap: b
     result
 }
 
-pub(crate) fn presentation_entity_animation(
-    entity: &Entity,
-    current_sprite: Option<&str>,
-    _alpha: f64,
-) -> f64 {
-    if current_sprite == Some(entity.sprite.as_str()) {
-        entity.animation
-    } else if entity.animation.is_finite() {
-        // Animation End runs on the authoritative tick. If it destroys this
-        // instance or changes its sprite, retain the last source subimage.
-        entity.animation.floor()
+fn presented_subimage(animation: f64, same_sprite: bool) -> f64 {
+    // Animation End can change the sprite or destroy the instance. In either
+    // case the Draw snapshot keeps the last whole subimage it presented.
+    if !same_sprite && animation.is_finite() {
+        animation.floor()
     } else {
-        entity.animation
+        animation
     }
 }
 
-pub(crate) fn presentation_player_animation(
-    player: &Player,
-    current_sprite: &str,
-    _alpha: f64,
-) -> f64 {
-    if current_sprite == player.sprite {
-        player.animation
-    } else if player.animation.is_finite() {
-        player.animation.floor()
-    } else {
-        player.animation
-    }
+pub(crate) fn presentation_entity_animation(entity: &Entity, current_sprite: Option<&str>) -> f64 {
+    presented_subimage(
+        entity.animation,
+        current_sprite == Some(entity.sprite.as_str()),
+    )
+}
+
+pub(crate) fn presentation_player_animation(player: &Player, current_sprite: &str) -> f64 {
+    presented_subimage(player.animation, current_sprite == player.sprite)
 }
 
 fn entity_sprite<'a>(atlas: &Atlas, entity: &'a Entity) -> Option<&'a str> {
@@ -236,12 +227,11 @@ fn entity_draw_extras(
     layer: &mut Vec<DrawQuad>,
     game: &Game,
     entity: &Entity,
-    current_sprite: Option<&str>,
+    subimage: f64,
     price_marker_frame: Option<f64>,
     atlas: &Atlas,
     x: f32,
     y: f32,
-    animation_alpha: f64,
     view: Viewport,
 ) {
     let sprite =
@@ -269,7 +259,7 @@ fn entity_draw_extras(
                     layer,
                     atlas,
                     item.held_sprite,
-                    presentation_entity_animation(entity, current_sprite, animation_alpha),
+                    subimage,
                     x + 4.0,
                     y + 2.0,
                     false,
@@ -491,7 +481,7 @@ pub fn game_scene_in_view_into(
     } else {
         1.0
     };
-    let animation_alpha = if discontinuity { 0.0 } else { alpha };
+    let rotation_alpha = if discontinuity { 0.0 } else { alpha };
     // Keep camera follow phase-aligned with actors between fixed ticks. The
     // source moves actors on X and then Y; using the same path prevents a
     // tracked player from visibly drifting against a diagonally interpolated
@@ -797,8 +787,7 @@ pub fn game_scene_in_view_into(
         let current_sprite = current_entities
             .get(&entity.id)
             .map(|location| location.entity(current_game).sprite.as_str());
-        let entity_animation =
-            presentation_entity_animation(entity, current_sprite, animation_alpha);
+        let entity_animation = presentation_entity_animation(entity, current_sprite);
         if matches!(entity.object.as_str(), "oPDummy" | "oPDummy2")
             && game.player.has("Jetpack")
             && !matches!(
@@ -817,12 +806,13 @@ pub fn game_scene_in_view_into(
                 WHITE,
             );
         }
+        let draw_x = entity_draw_x(&entity.object, x, mirror);
         sprite(
             layer,
             atlas,
             name,
             entity_animation,
-            entity_draw_x(&entity.object, x, mirror),
+            draw_x,
             y,
             mirror,
             [1.0, 1.0, 1.0, alpha],
@@ -844,7 +834,7 @@ pub fn game_scene_in_view_into(
                     } else {
                         current_rotation
                     };
-                    interpolated_angle(previous_rotation, current_rotation, animation_alpha)
+                    interpolated_angle(previous_rotation, current_rotation, rotation_alpha)
                 }
                 _ => current_rotation,
             };
@@ -852,10 +842,7 @@ pub fn game_scene_in_view_into(
                 // Core velocity.atan2 uses screen-space y-down coordinates,
                 // already the renderer's positive clockwise convention.
                 quad.rotation = rotation as f32;
-                quad.pivot = [
-                    entity_draw_x(&entity.object, x, mirror) - quad.rect[0],
-                    y - quad.rect[1],
-                ];
+                quad.pivot = [draw_x - quad.rect[0], y - quad.rect[1]];
             }
         }
         if game.world.name == "rLevelEditor"
@@ -891,12 +878,11 @@ pub fn game_scene_in_view_into(
             layer,
             game,
             entity,
-            current_sprite,
+            entity_animation,
             price_marker_frame,
             atlas,
             x,
             y,
-            animation_alpha,
             view,
         );
         let depth = entity_draw_depth(game, entity, definition.map_or(60, |def| def.depth));
@@ -974,7 +960,7 @@ pub fn game_scene_in_view_into(
             layer,
             atlas,
             name,
-            presentation_player_animation(player, &current_game.player.sprite, animation_alpha),
+            presentation_player_animation(player, &current_game.player.sprite),
             x,
             y,
             player.facing > 0,

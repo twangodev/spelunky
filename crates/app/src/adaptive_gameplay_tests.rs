@@ -89,7 +89,6 @@ fn rendered(game: &Game, id: u64, view: Viewport, alpha: f64, atlas: &Atlas) -> 
     let animation = presentation_entity_animation(
         entity,
         actor(game, id).map(|current| current.sprite.as_str()),
-        if discontinuity { 0.0 } else { alpha },
     );
     let rendered_frame = atlas
         .sprite(&entity.sprite, animation)

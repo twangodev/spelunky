@@ -35,9 +35,7 @@ fn assert_source_body(game: &Game, id: u64, right: bool, atlas: &Atlas) {
     let before = game.state_hash();
     let random = game.rng.clone().next_u64();
     for alpha in [0.0, 0.5, 1.0] {
-        let animation_alpha = if discontinuity { 0.0 } else { alpha };
-        let animation =
-            scene::presentation_entity_animation(actor, current_sprite, animation_alpha);
+        let animation = scene::presentation_entity_animation(actor, current_sprite);
         let image = atlas.sprite(&actor.sprite, animation).unwrap();
         assert_eq!(image.origin, [0.0, 0.0]);
         for snap in [false, true] {
