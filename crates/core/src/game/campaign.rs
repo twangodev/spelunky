@@ -1,7 +1,7 @@
 //! Start a run and advance generated campaign rooms.
 
 use crate::{
-    Game, GameEvent, GenerationRevision, RngAlgorithm, RngSeedError, RulesPreset, RunState,
+    Area, Game, GameEvent, GenerationRevision, RngAlgorithm, RngSeedError, RulesPreset, RunState,
     SourceMusicState, characters, generation, music, progression, traps,
 };
 
@@ -10,12 +10,10 @@ use super::CAMPAIGN_ROOM_CREATE_HEALTH;
 use super::{clear_level_layout_flags, rooms::is_transition_carry_flag, run_globals};
 
 pub(super) fn campaign_level_type(level: u32) -> u32 {
-    match level {
-        5..=8 => 1,
-        9..=12 => 2,
-        13..=15 => 3,
-        16 => 4,
-        _ => 0,
+    if level <= 16 {
+        Area::for_level(level).classic_level_type()
+    } else {
+        0
     }
 }
 

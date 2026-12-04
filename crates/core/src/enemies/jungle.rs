@@ -6,8 +6,8 @@ mod mantrap;
 use super::event_bounds;
 use super::{center, create_blood, move_body, move_body_preserving_velocity};
 #[cfg(test)]
-use crate::model::PlayerState;
-use crate::model::{Area, CollisionPrecision, Entity, Game, Vec2, World};
+use crate::model::{Area, PlayerState};
+use crate::model::{CollisionPrecision, Entity, Game, Vec2, World};
 
 pub fn matches(object: &str) -> bool {
     matches!(
@@ -428,13 +428,7 @@ fn release_monkey(game: &mut Game, e: &mut Entity) {
 }
 
 fn monkey_steal(game: &mut Game, e: &Entity) {
-    let area = match game.world.area {
-        Area::Mines => 0,
-        Area::Jungle => 1,
-        Area::Ice => 2,
-        Area::Temple => 3,
-        Area::Boss => 4,
-    };
+    let area = game.world.area.classic_level_type();
     let money = 500 + 125 * area;
     let object;
     // GML evaluates both operands of the source money-and-rand condition,

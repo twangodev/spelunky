@@ -1,7 +1,9 @@
 //! Treasure and pickup effects translated from Classic 1.1's collectible Create
 //! events, oPlayer1 Step, and scrStealItem. Ordinary item motion belongs to items.
 use crate::collision_queries::source_point_bbox;
-use crate::model::{Area, Entity, Game, GameEvent, InputFrame, Vec2};
+#[cfg(test)]
+use crate::model::Area;
+use crate::model::{Entity, Game, GameEvent, InputFrame, Vec2};
 
 pub(crate) struct TreasureDefinition {
     object: &'static str,
@@ -402,14 +404,7 @@ pub fn player_step(game: &mut Game) {
         let can_collect = e.value("canCollect") > 0.;
         if can_collect {
             let base = e.value("value") as u32;
-            let area = match game.world.area {
-                Area::Mines => 0,
-                Area::Jungle => 1,
-                Area::Ice => 2,
-                Area::Temple => 3,
-                // Classic sets levelType=4 for currLevel 16 (Olmec's Lair).
-                Area::Boss => 4,
-            };
+            let area = game.world.area.classic_level_type();
             let value = base.saturating_add(base.div_ceil(4).saturating_mul(area));
             let id = e.id;
             let object = e.object.clone();

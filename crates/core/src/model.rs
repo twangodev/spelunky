@@ -573,6 +573,16 @@ impl Area {
             _ => Self::Boss,
         }
     }
+
+    pub(crate) fn classic_level_type(self) -> u32 {
+        match self {
+            Self::Mines => 0,
+            Self::Jungle => 1,
+            Self::Ice => 2,
+            Self::Temple => 3,
+            Self::Boss => 4,
+        }
+    }
 }
 
 /// An adapter-local graphic handle. This is neither an actor ID nor the
