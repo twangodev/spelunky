@@ -180,7 +180,6 @@ impl Level {
             }
         }
         let mut record_indices = RecordIndices::default();
-        let mut entrances = Vec::new();
         let mut first_exit = true;
         for y in 0..LEVEL_HEIGHT {
             for x in 0..LEVEL_WIDTH {
@@ -278,27 +277,43 @@ impl Level {
                         };
                         entity.text.insert(text_field.into(), text.into());
                         entity.data.insert(index_field.into(), index as f64);
-                        if matches!(tile, RecordTile::Entrance) {
-                            entrances.push((Vec2::new(pos.x + 8.0, pos.y + 8.0), text));
-                        }
                     }
                 }
             }
         }
-        if let Some((pos, _)) = entrances.iter().min_by(|a, b| {
-            (a.0.x - 8.0)
-                .hypot(a.0.y - 8.0)
-                .total_cmp(&(b.0.x - 8.0).hypot(b.0.y - 8.0))
-        }) {
-            world.entrance = *pos;
-        }
-        if let Some(previous) = previous_level {
-            if let Some((pos, _)) = entrances.iter().find(|(_, target)| *target == previous) {
-                world.entrance = *pos;
-            }
-        }
+        world.entrance = previous_level
+            .and_then(|previous| linked_entrance(&world, previous))
+            .or_else(|| {
+                entrances(&world)
+                    .map(|entity| (entity.pos.x.hypot(entity.pos.y), entity))
+                    .min_by(|(a, _), (b, _)| a.total_cmp(b))
+                    .map(|(_, entity)| entrance_position(entity))
+            })
+            .unwrap_or(world.entrance);
         world
     }
+}
+
+fn entrances(world: &World) -> impl Iterator<Item = &crate::Entity> {
+    world
+        .entities
+        .iter()
+        .filter(|entity| entity.object == RecordTile::Entrance.receiver())
+}
+
+fn entrance_position(entity: &crate::Entity) -> Vec2 {
+    Vec2::new(entity.pos.x + 8.0, entity.pos.y + 8.0)
+}
+
+pub(crate) fn linked_entrance(world: &World, previous: &str) -> Option<Vec2> {
+    entrances(world)
+        .find(|entity| {
+            entity
+                .text
+                .get("leadsTo")
+                .is_some_and(|target| target == previous)
+        })
+        .map(entrance_position)
 }
 
 fn is_static_terrain(object: &str) -> bool {

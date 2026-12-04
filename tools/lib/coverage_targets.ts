@@ -5,7 +5,7 @@ export type ReviewedBehavior = {
 };
 
 export const reviewedBehaviors: ReviewedBehavior[] = [
-  { module: 'crates/core/src/game/rooms.rs', objects: ['oEntrance'] },
+  { module: 'crates/core/src/level.rs', objects: ['oEntrance'], target: { functions: ['linked_entrance'] } },
   { module: 'crates/core/src/enemies/temple/olmec.rs', objects: ['oOlmec'], target: { functions: ['create'] } },
   { module: 'crates/core/src/enemies/temple/olmec.rs', objects: ['oHawkmanWorship'], target: { functions: ['intro_alarm'] } },
   { module: 'crates/core/src/progression/exits.rs', objects: ['oExit', 'oXMarket'] },

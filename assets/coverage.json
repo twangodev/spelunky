@@ -4020,8 +4020,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 197,
-          "module": "crates/core/src/game/rooms.rs"
+          "line": 308,
+          "module": "crates/core/src/level.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",

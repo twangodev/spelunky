@@ -189,15 +189,8 @@ impl Game {
             self.player.bombs = bombs;
             self.player.ropes = ropes;
         }
-        self.world.entrance = self
-            .world
-            .entities
-            .iter()
-            .find(|e| {
-                e.object == "oEntrance" && e.text.get("leadsTo").is_some_and(|s| s == previous)
-            })
-            .map(|e| Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0))
-            .unwrap_or(self.world.entrance);
+        self.world.entrance =
+            level::linked_entrance(&self.world, previous).unwrap_or(self.world.entrance);
         self.data.insert(
             "custom_music".into(),
             // Classic startMusic compares these authored codes exactly.
