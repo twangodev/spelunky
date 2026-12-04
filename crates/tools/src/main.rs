@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
-use spelunky_core::{Area, Rng, RngAlgorithm, World, generation, level, replay};
 #[cfg(test)]
-use spelunky_core::{InputFrame, RulesPreset};
+use spelunky_core::InputFrame;
+use spelunky_core::{Area, Rng, RngAlgorithm, RulesPreset, World, generation, level, replay};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
@@ -26,22 +26,25 @@ fn main() -> ExitCode {
 }
 
 fn execute(args: Vec<String>) -> Result<String, String> {
-    match args.first().map(String::as_str) {
-        Some("inventory") if args.len() == 1 => {
+    let Some((command, args)) = args.split_first() else {
+        return Err("Unknown command or incorrect argument count".into());
+    };
+    match (command.as_str(), args) {
+        ("inventory", []) => {
             let path =
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("../../references/source-index.json");
             let index: Value = serde_json::from_str(&read_text(&path, 16 * 1024 * 1024)?)
                 .map_err(|e| format!("Invalid source inventory: {e}"))?;
             print_json(json!({"source": index["source"], "counts": index["counts"]}))
         }
-        Some("generate") if (3..=4).contains(&args.len()) => {
-            let seed = number::<u32>(&args[1], "canonical seed (0..4294967295)")?;
-            let level = number::<u32>(&args[2], "level")?;
+        ("generate", [seed, level, special @ ..]) if special.len() <= 1 => {
+            let seed = number::<u32>(seed, "canonical seed (0..4294967295)")?;
+            let level = number::<u32>(level, "level")?;
             if !(1..=16).contains(&level) {
                 return Err("Level must be between 1 and 16".into());
             }
             let mut flags = BTreeSet::new();
-            if let Some(special) = args.get(3) {
+            if let Some(special) = special.first() {
                 let required_area = match special.as_str() {
                     "dark" => None,
                     "snake_pit" => Some(Area::Mines),
@@ -58,43 +61,59 @@ fn execute(args: Vec<String>) -> Result<String, String> {
                 flags.insert(special.clone());
             }
             let world = generation::generate(&mut Rng::new_canonical(seed), level, &flags);
-            let summary = json!({"seed":seed.to_string(),"algorithm":RngAlgorithm::Gm8Lcg32V1,"level":level,"area":world.area,"width":world.width,"height":world.height,"entities":entity_counts(&world),"dark":world.dark,"entrance":world.entrance,"exit":world.exit});
-            Ok(format!(
-                "{}\n{}",
-                serde_json::to_string(&summary).map_err(|e| e.to_string())?,
-                ascii(&world)
-            ))
+            let summary = print_json(json!({
+                "seed": seed.to_string(),
+                "algorithm": RngAlgorithm::Gm8Lcg32V1,
+                "level": level,
+                "area": world.area,
+                "width": world.width,
+                "height": world.height,
+                "entities": entity_counts(&world),
+                "dark": world.dark,
+                "entrance": world.entrance,
+                "exit": world.exit,
+            }))?;
+            Ok(format!("{summary}\n{}", ascii(&world)))
         }
-        Some("replay" | "replay-legacy") if (3..=4).contains(&args.len()) => {
-            let seed = number::<u64>(&args[1], "seed")?;
-            let ticks = number::<u32>(&args[2], "ticks")?;
-            let rules = replay::parse_rules(args.get(3).map(String::as_str).unwrap_or("classic"))?;
-            let algorithm = if args[0] == "replay-legacy" {
+        ("replay" | "replay-legacy", [seed, ticks, rules @ ..]) if rules.len() <= 1 => {
+            let seed = number::<u64>(seed, "seed")?;
+            let ticks = number::<u32>(ticks, "ticks")?;
+            let rules = replay_rules(rules.first())?;
+            let algorithm = if command == "replay-legacy" {
                 RngAlgorithm::LegacySplitMix64V1
             } else {
                 RngAlgorithm::Gm8Lcg32V1
             };
             replay::try_scripted_with_algorithm(seed, ticks, rules, algorithm)?.to_sorted_json()
         }
-        Some("validate-level") if args.len() == 2 => {
-            let text = read_level_text(Path::new(&args[1]))?;
+        ("validate-level", [path]) => {
+            let text = read_level_text(Path::new(path))?;
             let custom = level::Level::parse(&text)?;
             let world = custom.to_world();
-            print_json(
-                json!({"valid":true,"rows":level::LEVEL_HEIGHT,"columns":level::LEVEL_WIDTH,"author":custom.author,"music":custom.music,"life":custom.starting_life,"bombs":custom.starting_bombs,"ropes":custom.starting_ropes,"next_level":custom.next_level,"exit_targets":custom.exit_targets.len(),"signs":custom.signs.len(),"entities":entity_counts(&world)}),
-            )
+            print_json(json!({
+                "valid": true,
+                "rows": level::LEVEL_HEIGHT,
+                "columns": level::LEVEL_WIDTH,
+                "author": custom.author,
+                "music": custom.music,
+                "life": custom.starting_life,
+                "bombs": custom.starting_bombs,
+                "ropes": custom.starting_ropes,
+                "next_level": custom.next_level,
+                "exit_targets": custom.exit_targets.len(),
+                "signs": custom.signs.len(),
+                "entities": entity_counts(&world),
+            }))
         }
-        Some("replay-adaptive") if (5..=6).contains(&args.len()) => {
-            let seed = number::<u32>(&args[1], "canonical seed (0..4294967295)")?;
-            let ticks = number::<u32>(&args[2], "ticks")?;
-            let width = args[3]
-                .parse::<f64>()
-                .map_err(|_| "Invalid logical width")?;
-            let height = args[4]
+        ("replay-adaptive", [seed, ticks, width, height, rules @ ..]) if rules.len() <= 1 => {
+            let seed = number::<u32>(seed, "canonical seed (0..4294967295)")?;
+            let ticks = number::<u32>(ticks, "ticks")?;
+            let width = width.parse::<f64>().map_err(|_| "Invalid logical width")?;
+            let height = height
                 .parse::<f64>()
                 .map_err(|_| "Invalid logical height")?;
             let view = replay::ReplayViewTimeline::fixed(width, height)?;
-            let rules = replay::parse_rules(args.get(5).map(String::as_str).unwrap_or("classic"))?;
+            let rules = replay_rules(rules.first())?;
             replay::try_scripted_with_view_timeline(
                 u64::from(seed),
                 ticks,
@@ -104,13 +123,17 @@ fn execute(args: Vec<String>) -> Result<String, String> {
             )?
             .to_sorted_json()
         }
-        Some("replay-file") if args.len() == 2 => {
-            let text = read_text(Path::new(&args[1]), MAX_REPLAY_BYTES)?;
+        ("replay-file", [path]) => {
+            let text = read_text(Path::new(path), MAX_REPLAY_BYTES)?;
             replay::from_recording_json(&text)?.to_sorted_json()
         }
-        Some("--help" | "-h" | "help") if args.len() == 1 => Ok(HELP.into()),
+        ("--help" | "-h" | "help", []) => Ok(HELP.into()),
         _ => Err("Unknown command or incorrect argument count".into()),
     }
+}
+
+fn replay_rules(value: Option<&String>) -> Result<RulesPreset, String> {
+    value.map_or(Ok(RulesPreset::Classic), |rules| replay::parse_rules(rules))
 }
 
 fn read_text(path: &Path, max_bytes: u64) -> Result<String, String> {
