@@ -1584,7 +1584,13 @@ pub(crate) fn initialize_authored_setup_walls(
     else {
         return false;
     };
-    terrain::setup_authored_walls(world, rng, graphics_high, city, cemetery);
+    terrain::setup_loaded_source_walls(
+        world,
+        rng,
+        terrain::LoadedSourceRoom::Authored { city_of_gold: city },
+        graphics_high,
+        cemetery,
+    );
     // oBricks.Create immediately calls instance_destroy() after SetupWalls.
     world.entity_mut(bricks_id).unwrap().alive = false;
     true
@@ -1842,9 +1848,10 @@ pub(crate) fn initialize_custom_source_setup(game: &mut crate::Game) {
     initialize_custom_source_predicates(game, probabilities);
 
     let graphics_high = !has(&game.flags, "low_graphics");
-    terrain::setup_custom_source(
+    terrain::setup_loaded_source_walls(
         &mut game.world,
         &mut game.rng,
+        terrain::LoadedSourceRoom::Custom,
         graphics_high,
         has(&game.flags, "cemetery"),
     );

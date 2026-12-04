@@ -1121,38 +1121,30 @@ pub(super) fn setup_generated_with_revision(
     setup_wall_remainder(world, rng, graphics_high, revision, city, cemetery);
 }
 
-/// Custom levels always enter with levelType 0 and without City of Gold state,
-/// even when the selected file happens to use that display name.
-pub(super) fn setup_custom_source(
-    world: &mut World,
-    rng: &mut Rng,
-    graphics_high: bool,
-    cemetery: bool,
-) {
-    initialize_authored_lava_creates(world, rng);
-    setup_source_parents(world, rng, false, graphics_high, 528.0);
-    setup_wall_remainder(
-        world,
-        rng,
-        graphics_high,
-        crate::GenerationRevision::SourceClassicV2,
-        false,
-        cemetery,
-    );
+pub(super) enum LoadedSourceRoom {
+    Custom,
+    Authored { city_of_gold: bool },
 }
 
-/// Execute the authored controller's scrSetupWalls(224) after the room has
-/// been assembled. The source-room argument is distinct from generated-level
-/// bounds (528/656/864), especially for transition-room terrain at the floor.
-pub(super) fn setup_authored_walls(
+pub(super) fn setup_loaded_source_walls(
     world: &mut World,
     rng: &mut Rng,
+    room: LoadedSourceRoom,
     graphics_high: bool,
-    city: bool,
     cemetery: bool,
 ) {
-    initialize_authored_lava_creates(world, rng);
-    setup_source_parents(world, rng, city, graphics_high, 224.);
+    let (bottom, city) = match room {
+        LoadedSourceRoom::Custom => (528.0, false),
+        LoadedSourceRoom::Authored { city_of_gold } => (224.0, city_of_gold),
+    };
+    for receiver in receivers::collect(world, Selection::Exact("oLava"), Activity::All) {
+        let id = setup_state_id(world, receiver.instance);
+        create_lava(
+            world.entity_mut(id).expect("loaded Lava Create receiver"),
+            rng,
+        );
+    }
+    setup_source_parents(world, rng, city, graphics_high, bottom);
     setup_wall_remainder(
         world,
         rng,
@@ -1161,16 +1153,6 @@ pub(super) fn setup_authored_walls(
         city,
         cemetery,
     );
-}
-
-fn initialize_authored_lava_creates(world: &mut World, rng: &mut Rng) {
-    for receiver in receivers::collect(world, Selection::Exact("oLava"), Activity::All) {
-        let id = setup_state_id(world, receiver.instance);
-        create_lava(
-            world.entity_mut(id).expect("authored lava Create receiver"),
-            rng,
-        );
-    }
 }
 
 fn setup_wall_remainder(
