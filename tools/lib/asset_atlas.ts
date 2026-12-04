@@ -1,5 +1,4 @@
 import type { RgbaImage } from './png.ts';
-import { pythonJson } from './python_json.ts';
 
 export type Bounds = [left: number, top: number, right: number, bottom: number] | null;
 
@@ -40,9 +39,21 @@ export function compareNames(left: string, right: string): number {
 
 export const ATLAS_JSON_OPTIONS = { sortKeys: compareNames };
 
+/** Compare parsed atlas metadata, including absent optional fields. */
 export function sameMetadata(left: unknown, right: unknown): boolean {
-  if (left === undefined || right === undefined) return left === right;
-  return pythonJson(left, ATLAS_JSON_OPTIONS) === pythonJson(right, ATLAS_JSON_OPTIONS);
+  if (left === right || (Number.isNaN(left) && Number.isNaN(right))) return true;
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return false;
+  if (Array.isArray(left)) {
+    return Array.isArray(right)
+      && left.length === right.length
+      && left.every((value, index) => sameMetadata(value, right[index]));
+  }
+  if (Array.isArray(right)) return false;
+
+  const fields = Object.entries(left);
+  const other = right as Record<string, unknown>;
+  return fields.length === Object.keys(other).length
+    && fields.every(([key, value]) => Object.hasOwn(other, key) && sameMetadata(value, other[key]));
 }
 
 export function packAtlas(frames: AtlasFrame[], width: number): RgbaImage {
