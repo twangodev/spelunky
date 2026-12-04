@@ -160,10 +160,7 @@ fn source_uses_axis_resolved_motion(object: &str) -> bool {
     // The source oItem, oEnemy, oTreasure, and oDetritus Step bodies all call
     // moveTo; their descendants inherit or invoke that path. oBoulder has its
     // own Step that calls moveTo while inheriting from oMovingSolid.
-    catalog::is_a(object, "oItem")
-        || catalog::is_a(object, "oEnemy")
-        || catalog::is_a(object, "oTreasure")
-        || catalog::is_a(object, "oDetritus")
+    catalog::is_any_a(object, &["oItem", "oEnemy", "oTreasure", "oDetritus"])
         || object == "oBoulder"
 }
 

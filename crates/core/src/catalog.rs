@@ -67,11 +67,20 @@ pub(crate) fn object_names() -> impl Iterator<Item = &'static str> {
 
 /// True for the named object itself and for all descendants of `parent`.
 pub fn is_a(name: &str, parent: &str) -> bool {
+    object_ancestors(name).is_some_and(|ancestors| ancestors.contains(&parent))
+}
+
+pub fn is_any_a(name: &str, parents: &[&str]) -> bool {
+    object_ancestors(name)
+        .is_some_and(|ancestors| parents.iter().any(|parent| ancestors.contains(parent)))
+}
+
+fn object_ancestors(name: &str) -> Option<&'static [&'static str]> {
     static ANCESTORS: OnceLock<HashMap<&'static str, Vec<&'static str>>> = OnceLock::new();
     ANCESTORS
         .get_or_init(|| ancestry(&catalog().objects))
         .get(name)
-        .is_some_and(|ancestors| ancestors.contains(&parent))
+        .map(Vec::as_slice)
 }
 
 /// The source walk follows lookup keys and caps visits at the size of the catalog,

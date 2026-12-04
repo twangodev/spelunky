@@ -15,9 +15,7 @@ enum TraversalMode {
 
 fn collision_scene_actor(entity: &Entity) -> bool {
     entity.solid
-        || catalog::is_a(&entity.object, "oLadder")
-        || catalog::is_a(&entity.object, "oPlatform")
-        || catalog::is_a(&entity.object, "oWater")
+        || catalog::is_any_a(&entity.object, &["oLadder", "oPlatform", "oWater"])
         || entity.object == "oExit"
 }
 
