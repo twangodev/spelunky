@@ -1,6 +1,6 @@
 //! Platform-independent level editing, with reversible tile and metadata edits.
 use crate::{
-    level::{LEVEL_HEIGHT, LEVEL_WIDTH, Level},
+    level::{LEVEL_HEIGHT, LEVEL_WIDTH, Level, RecordIndices, RecordKind, RecordTile},
     model::World,
 };
 
@@ -379,31 +379,23 @@ fn anchor(x: usize, y: usize) -> Vec2 {
 }
 fn build_previews(level: &Level, context: PreviewContext, rng: crate::Rng) -> PreviewRoom {
     let mut previews = PreviewRoom::with_rng(context, rng);
-    let mut door_index = 0;
-    let mut sign_index = 0;
+    let mut record_indices = RecordIndices::default();
     // The source creates every cell, including zero: a later empty cell may
     // remove an earlier overlapping preview while its saved anchor remains.
     for y in 0..LEVEL_HEIGHT {
         for x in 0..LEVEL_WIDTH {
             let tile = level.get_tile(x, y).unwrap_or('0');
             previews.create_tile(tile, x, y);
-            let (family, records, index) = match tile {
-                '@' => ("oEntrance", &level.exit_targets, &mut door_index),
-                'X' => ("oExit", &level.exit_targets, &mut door_index),
-                'I' => ("oMsgSign", &level.signs, &mut sign_index),
-                _ => continue,
+            let Some(record) = RecordTile::for_tile(tile) else {
+                continue;
             };
-            if !records.is_empty() {
-                if let Some(id) = previews.at_point(anchor(x, y), family) {
-                    // Retain the port's final-record fallback for malformed
-                    // short lists; valid original files never need this adapter.
-                    previews.instance_mut(id).unwrap().text = records
-                        .get(*index)
-                        .or_else(|| records.last())
-                        .cloned()
-                        .unwrap();
-                    *index += 1;
-                }
+            let kind = record.kind();
+            if !kind.records(level).is_empty()
+                && let Some(id) = previews.at_point(anchor(x, y), record.receiver())
+            {
+                // Classic advances the preview cursor only when this receiver exists.
+                let index = record_indices.next(kind);
+                previews.instance_mut(id).unwrap().text = kind.text(level, index).to_owned();
             }
         }
     }
@@ -411,44 +403,9 @@ fn build_previews(level: &Level, context: PreviewContext, rng: crate::Rng) -> Pr
     previews
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RecordKind {
-    Door,
-    Sign,
-}
-
 impl RecordKind {
-    fn for_tile(tile: char) -> Option<Self> {
-        match tile {
-            '@' | 'X' => Some(Self::Door),
-            'I' => Some(Self::Sign),
-            _ => None,
-        }
-    }
-
     fn matches(self, tile: char) -> bool {
         Self::for_tile(tile) == Some(self)
-    }
-
-    fn records(self, level: &Level) -> &[String] {
-        match self {
-            Self::Door => &level.exit_targets,
-            Self::Sign => &level.signs,
-        }
-    }
-
-    fn records_mut(self, level: &mut Level) -> &mut Vec<String> {
-        match self {
-            Self::Door => &mut level.exit_targets,
-            Self::Sign => &mut level.signs,
-        }
-    }
-
-    fn text(self, level: &Level, index: usize) -> &str {
-        match self {
-            Self::Door => level.exit_target(index),
-            Self::Sign => level.sign_message(index),
-        }
     }
 
     fn index(self, level: &Level, x: usize, y: usize) -> Option<usize> {
@@ -479,9 +436,9 @@ impl RecordKind {
         let point = anchor(x, y);
         match self {
             Self::Door => previews
-                .at_point(point, "oExit")
-                .or_else(|| previews.at_point(point, "oEntrance")),
-            Self::Sign => previews.at_point(point, "oMsgSign"),
+                .at_point(point, RecordTile::Exit.receiver())
+                .or_else(|| previews.at_point(point, RecordTile::Entrance.receiver())),
+            Self::Sign => previews.at_point(point, RecordTile::Sign.receiver()),
         }
     }
 

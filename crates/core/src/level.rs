@@ -28,6 +28,92 @@ pub struct Level {
     pub signs: Vec<String>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RecordKind {
+    Door,
+    Sign,
+}
+
+impl RecordKind {
+    pub(crate) fn for_tile(tile: char) -> Option<Self> {
+        RecordTile::for_tile(tile).map(RecordTile::kind)
+    }
+
+    pub(crate) fn records(self, level: &Level) -> &[String] {
+        match self {
+            Self::Door => &level.exit_targets,
+            Self::Sign => &level.signs,
+        }
+    }
+
+    pub(crate) fn records_mut(self, level: &mut Level) -> &mut Vec<String> {
+        match self {
+            Self::Door => &mut level.exit_targets,
+            Self::Sign => &mut level.signs,
+        }
+    }
+
+    pub(crate) fn text(self, level: &Level, index: usize) -> &str {
+        let records = self.records(level);
+        records
+            .get(index)
+            .or_else(|| records.last())
+            .map(String::as_str)
+            .unwrap_or("")
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum RecordTile {
+    Entrance,
+    Exit,
+    Sign,
+}
+
+impl RecordTile {
+    pub(crate) fn for_tile(tile: char) -> Option<Self> {
+        match tile {
+            '@' => Some(Self::Entrance),
+            'X' => Some(Self::Exit),
+            'I' => Some(Self::Sign),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn kind(self) -> RecordKind {
+        match self {
+            Self::Entrance | Self::Exit => RecordKind::Door,
+            Self::Sign => RecordKind::Sign,
+        }
+    }
+
+    pub(crate) const fn receiver(self) -> &'static str {
+        match self {
+            Self::Entrance => "oEntrance",
+            Self::Exit => "oExit",
+            Self::Sign => "oMsgSign",
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct RecordIndices {
+    door: usize,
+    sign: usize,
+}
+
+impl RecordIndices {
+    pub(crate) fn next(&mut self, kind: RecordKind) -> usize {
+        let index = match kind {
+            RecordKind::Door => &mut self.door,
+            RecordKind::Sign => &mut self.sign,
+        };
+        let current = *index;
+        *index += 1;
+        current
+    }
+}
+
 impl Default for Level {
     fn default() -> Self {
         Self {
@@ -69,10 +155,10 @@ impl Level {
     }
 
     pub fn exit_target(&self, index: usize) -> &str {
-        repeated_record(&self.exit_targets, index)
+        RecordKind::Door.text(self, index)
     }
     pub fn sign_message(&self, index: usize) -> &str {
-        repeated_record(&self.signs, index)
+        RecordKind::Sign.text(self, index)
     }
 
     pub fn to_world(&self) -> World {
@@ -93,13 +179,17 @@ impl Level {
                 }
             }
         }
-        let mut exit_index = 0;
-        let mut sign_index = 0;
+        let mut record_indices = RecordIndices::default();
         let mut entrances = Vec::new();
         let mut first_exit = true;
         for y in 0..LEVEL_HEIGHT {
             for x in 0..LEVEL_WIDTH {
                 let symbol = self.get_tile(x, y).unwrap_or('0');
+                let record = RecordTile::for_tile(symbol).map(|tile| {
+                    let kind = tile.kind();
+                    let index = record_indices.next(kind);
+                    (tile, index, kind.text(self, index))
+                });
                 let base = Vec2::new(16.0 + x as f64 * 16.0, 16.0 + y as f64 * 16.0);
                 for spawn in tile_spawn_specs(symbol) {
                     let pos = Vec2::new(base.x + spawn.offset.x, base.y + spawn.offset.y);
@@ -161,7 +251,7 @@ impl Level {
                     if spawn.object == "oLeaves" {
                         crate::world_events::initialize_leaves(&mut world, id, false);
                     }
-                    if symbol == 'X' && first_exit {
+                    if matches!(record, Some((RecordTile::Exit, ..))) && first_exit {
                         world.exit = Vec2::new(pos.x + 8.0, pos.y + 8.0);
                         first_exit = false;
                     }
@@ -181,30 +271,17 @@ impl Level {
                     if spawn.object == "oPushBlock" {
                         entity.solid = true;
                     }
-                    if matches!(symbol, '@' | 'X') {
-                        entity
-                            .text
-                            .insert("leadsTo".into(), self.exit_target(exit_index).into());
-                        entity.data.insert("link_index".into(), exit_index as f64);
-                        if symbol == '@' {
-                            entrances.push((
-                                Vec2::new(pos.x + 8.0, pos.y + 8.0),
-                                self.exit_target(exit_index),
-                            ));
+                    if let Some((tile, index, text)) = record {
+                        let (text_field, index_field) = match tile.kind() {
+                            RecordKind::Door => ("leadsTo", "link_index"),
+                            RecordKind::Sign => ("message", "sign_index"),
+                        };
+                        entity.text.insert(text_field.into(), text.into());
+                        entity.data.insert(index_field.into(), index as f64);
+                        if matches!(tile, RecordTile::Entrance) {
+                            entrances.push((Vec2::new(pos.x + 8.0, pos.y + 8.0), text));
                         }
                     }
-                    if symbol == 'I' {
-                        entity
-                            .text
-                            .insert("message".into(), self.sign_message(sign_index).into());
-                        entity.data.insert("sign_index".into(), sign_index as f64);
-                    }
-                }
-                if matches!(symbol, '@' | 'X') {
-                    exit_index += 1;
-                }
-                if symbol == 'I' {
-                    sign_index += 1;
                 }
             }
         }
@@ -224,13 +301,6 @@ impl Level {
     }
 }
 
-fn repeated_record(records: &[String], index: usize) -> &str {
-    records
-        .get(index)
-        .or_else(|| records.last())
-        .map(String::as_str)
-        .unwrap_or("")
-}
 fn is_static_terrain(object: &str) -> bool {
     matches!(
         object,
@@ -294,9 +364,9 @@ impl TileSpawn {
 static TILE_SPAWN_SPECS: [&[TileSpawn]; 128] = {
     const WATER: TileSpawn = TileSpawn::new("oWaterSwim");
     const ENTRIES: &[(u8, &[TileSpawn])] = &[
-        (b'@', &[TileSpawn::new("oEntrance")]),
-        (b'X', &[TileSpawn::new("oExit")]),
-        (b'I', &[TileSpawn::new("oMsgSign")]),
+        (b'@', &[TileSpawn::new(RecordTile::Entrance.receiver())]),
+        (b'X', &[TileSpawn::new(RecordTile::Exit.receiver())]),
+        (b'I', &[TileSpawn::new(RecordTile::Sign.receiver())]),
         (b'1', &[TileSpawn::new("oBrick").with_sprite("sBrick")]),
         (b'2', &[TileSpawn::new("oLush").with_sprite("sLush")]),
         (b'w', &[WATER]),
