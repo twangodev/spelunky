@@ -2049,6 +2049,24 @@ fn browser_direction_capture_flows_through_settings_host_and_round_trips() {
     );
 }
 
+fn source_play(name: &str, looping: bool, if_idle: bool) -> SourceMusicCommand {
+    SourceMusicCommand::Play {
+        name: name.into(),
+        looping,
+        if_idle,
+    }
+}
+
+fn source_music_start_and_rate(name: &str) -> [SourceMusicCommand; 2] {
+    [
+        source_play(name, true, true),
+        SourceMusicCommand::Frequency {
+            name: name.into(),
+            hz: 44_100,
+        },
+    ]
+}
+
 #[test]
 fn ordinary_fatal_collision_stops_music_at_player_death_step_but_ankh_keeps_it_playing() {
     for has_ankh in [false, true] {
@@ -2067,23 +2085,20 @@ fn ordinary_fatal_collision_stops_music_at_player_death_step_but_ankh_keeps_it_p
         }
         game.world
             .spawn("oBullet", spelunky_core::Vec2::new(88., 149.));
-        assert_eq!(game_music(&game), "cave");
-        assert!(!stop_music_immediately(&game, game_music(&game)));
         game.step(&spelunky_core::InputFrame::default());
         assert_eq!(game.player.health, 0.0);
         assert_eq!(game.state, RunState::Playing);
-        assert_eq!(game_music(&game), "cave");
-        assert!(
-            !stop_music_immediately(&game, game_music(&game)),
-            "The collision occurs after Player Step; the independent dead flag is still clear"
+        assert_eq!(
+            game.source_music.take_commands(),
+            source_music_start_and_rate("musCave"),
+            "The collision occurs after Player Step, so Room Create music still plays"
         );
         game.step(&spelunky_core::InputFrame::default());
         if has_ankh {
             assert_eq!(game.state, RunState::Playing);
             assert_eq!(game.player.health, 4.0);
             assert!(!game.player.has("Ankh"));
-            assert_eq!(game_music(&game), "cave");
-            assert!(!stop_music_immediately(&game, game_music(&game)));
+            assert!(game.source_music.take_commands().is_empty());
             assert!(
                 !game
                     .events
@@ -2092,8 +2107,10 @@ fn ordinary_fatal_collision_stops_music_at_player_death_step_but_ankh_keeps_it_p
             );
         } else {
             assert_eq!(game.state, RunState::Dead);
-            assert_eq!(game_music(&game), "");
-            assert!(stop_music_immediately(&game, game_music(&game)));
+            assert_eq!(
+                game.source_music.take_commands(),
+                [SourceMusicCommand::StopAll]
+            );
             assert!(
                 game.events
                     .iter()
@@ -2203,7 +2220,10 @@ fn source_custom_selector_return_clears_session_markers_and_loads_title_start_tw
     game.load_hub(spelunky_core::hub::HubKind::Title);
     assert_eq!(game.world.name, "rTitle");
     assert!(game.opening.is_none());
-    assert_eq!(game_music(&game), "title");
+    assert_eq!(
+        game.source_music.take_commands(),
+        [source_play("musTitle", true, true)]
+    );
 }
 #[test]
 fn source_paused_bomb_consumes_rope_and_start_even_when_life_or_room_blocks_suicide() {
@@ -2272,10 +2292,21 @@ fn source_paused_bomb_consumes_rope_and_start_even_when_life_or_room_blocks_suic
         None
     );
 }
+fn mines_with_room_music_started() -> Game {
+    let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+    game.step(&Default::default());
+    assert_eq!(
+        game.source_music.take_commands(),
+        source_music_start_and_rate("musCave")
+    );
+    game.events.clear();
+    game
+}
+
 #[test]
 fn source_paused_bomb_ankh_revival_keeps_music_but_preserves_an_existing_stop() {
     for already_stopped in [false, true] {
-        let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+        let mut game = mines_with_room_music_started();
         game.player.equipment.insert("Ankh".into());
         game.player.invincible = 77;
         if already_stopped {
@@ -2298,7 +2329,8 @@ fn source_paused_bomb_ankh_revival_keeps_music_but_preserves_an_existing_stop() 
         assert_eq!(game.state, RunState::Playing);
         assert_eq!(game.player.health, 4.0);
         assert!(!game.player.has("Ankh"));
-        assert_eq!(game_music(&game), if already_stopped { "" } else { "cave" });
+        assert!(game.source_music.take_commands().is_empty());
+        assert_eq!(game.flags.contains("source_music_stopped"), already_stopped);
         assert!(
             !game
                 .events
@@ -2306,11 +2338,15 @@ fn source_paused_bomb_ankh_revival_keeps_music_but_preserves_an_existing_stop() 
                 .any(|event| matches!(event, GameEvent::Damage { .. } | GameEvent::Died))
         );
     }
-    let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+    let mut game = mines_with_room_music_started();
     assert!(apply_source_pause_suicide(&mut game));
     assert!(game.flags.contains("source_music_stopped"));
     game.step(&Default::default());
     assert_eq!(game.state, RunState::Dead);
+    assert_eq!(
+        game.source_music.take_commands(),
+        [SourceMusicCommand::StopAll]
+    );
     assert_eq!(game.lifetime_stats.level_deaths, [0; 16]);
 }
 #[test]
@@ -2544,7 +2580,7 @@ fn f2_filename_prompt_loads_existing_catalog_entries_or_starts_a_named_blank() {
 #[test]
 fn source_f1_sets_raw_health_and_knockback_before_ordinary_ankh_processing() {
     for facing in [-1, 1] {
-        let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+        let mut game = mines_with_room_music_started();
         game.player.facing = facing;
         game.player.invincible = 77;
         game.player.equipment.insert("Ankh".into());
@@ -2558,7 +2594,7 @@ fn source_f1_sets_raw_health_and_knockback_before_ordinary_ankh_processing() {
         assert!(game.player.has("Ankh"));
         assert_eq!(game.state, RunState::Playing);
         assert!(game.events.is_empty());
-        assert_eq!(game_music(&game), "");
+        assert!(game.flags.contains("source_music_stopped"));
         game.step(&spelunky_core::InputFrame::default());
         assert_eq!(game.player.health, 4.0);
         assert!(!game.player.has("Ankh"));
@@ -2574,11 +2610,11 @@ fn source_f1_sets_raw_health_and_knockback_before_ordinary_ankh_processing() {
                 .iter()
                 .any(|event| matches!(event, GameEvent::Damage { .. } | GameEvent::Died))
         );
-        assert_eq!(
-            game_music(&game),
-            "",
+        assert!(
+            game.source_music.take_commands().is_empty(),
             "Ankh revival does not restart F1-stopped music"
         );
+        assert!(game.flags.contains("source_music_stopped"));
         assert_eq!(game.lifetime_stats.level_deaths, [0; 16]);
     }
 }
@@ -2604,14 +2640,19 @@ fn source_f1_ordinary_death_keeps_level_death_for_later_acknowledgment() {
 }
 #[test]
 fn source_f1_stopped_music_resumes_only_after_a_later_room_entry() {
-    let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+    let mut game = mines_with_room_music_started();
     game.player.equipment.insert("Ankh".into());
     apply_source_suicide(&mut game);
     game.step(&spelunky_core::InputFrame::default());
-    assert_eq!(game_music(&game), "");
+    assert!(game.source_music.take_commands().is_empty());
+    assert!(game.flags.contains("source_music_stopped"));
     game.next_level();
+    assert_eq!(game.level_tick, 0);
+    assert_eq!(
+        game.source_music.take_commands(),
+        source_music_start_and_rate("musCave")
+    );
     resume_room_music(&mut game);
-    assert_eq!(game_music(&game), "cave");
     assert!(!game.flags.contains("source_music_stopped"));
 }
 #[test]
@@ -5580,66 +5621,81 @@ fn custom_and_editor_starts_preserve_the_unlocked_character_selection() {
 #[test]
 fn destination_music_resets_before_first_step_then_preserves_tick_frequency() {
     let mut game = Game::legacy(42, spelunky_core::RulesPreset::Classic);
-    game.data.insert("music_frequency".into(), 34_100.0);
+    game.set_source_music_frequency("musCave", 34_100);
+    game.source_music.take_commands();
     game.next_level();
     assert_eq!(game.world.level, 2);
     assert_eq!(game.level_tick, 0);
-    let (music, _) = game_music_request(&game);
-    assert_eq!(music, "cave");
-    // No destination Step has run: the host must reset before music().
-    assert_eq!(initial_level_music_frequency(&game, music), Some(44_100));
-    assert_eq!(initial_level_music_frequency(&game, music), Some(44_100));
-    game.step(&spelunky_core::InputFrame::default());
-    assert!(game.level_tick > 0);
-    // Subsequent polling must leave source tick-driven deceleration intact.
-    game.data.insert("music_frequency".into(), 44_000.0);
     assert_eq!(
-        initial_level_music_frequency(&game, game_music(&game)),
-        None
+        game.source_music.take_commands(),
+        source_music_start_and_rate("musCave")
     );
+
+    game.flags.insert("music_fade".into());
+    for hz in [44_000, 43_900] {
+        game.step(&Default::default());
+        assert_eq!(
+            game.source_music.take_commands(),
+            [SourceMusicCommand::Frequency {
+                name: "musCave".into(),
+                hz,
+            }]
+        );
+    }
+    assert_eq!(game.source_music.frequency("musCave"), 43_900);
 }
 
 #[test]
-fn initial_frequency_reset_excludes_muted_boss_hubs_and_cinematics() {
+fn room_entry_skips_frequency_reset_for_inactive_boss_title_and_live_exit() {
     let mut boss = Game::legacy(42, spelunky_core::RulesPreset::Classic);
+    boss.set_source_music_frequency("musBoss", 34_100);
+    boss.source_music.take_commands();
     boss.data.insert("next_level".into(), 16.0);
     boss.next_level();
     assert_eq!(boss.level_tick, 0);
-    assert_eq!(game_music(&boss), "");
-    assert_eq!(
-        initial_level_music_frequency(&boss, game_music(&boss)),
-        None
-    );
+    assert_eq!(boss.player.data["active"], 0.0);
+    assert!(boss.source_music.take_commands().is_empty());
+    assert_eq!(boss.source_music.frequency("musBoss"), 34_100);
 
     let mut game = Game::legacy(42, spelunky_core::RulesPreset::Classic);
-    assert_eq!(initial_level_music_frequency(&game, ""), None);
+    game.source_music.take_commands();
     game.load_hub(spelunky_core::hub::HubKind::Title);
-    assert_eq!(game_music(&game), "title");
     assert_eq!(
-        initial_level_music_frequency(&game, game_music(&game)),
-        None
+        game.source_music.take_commands(),
+        [source_play("musTitle", true, true)]
     );
 
-    let mut game = Game::legacy(42, spelunky_core::RulesPreset::Classic);
+    let mut game = Game::legacy_shell(42, spelunky_core::RulesPreset::Classic);
     spelunky_core::opening::begin_title(&mut game, 0);
-    assert_eq!(initial_level_music_frequency(&game, "title"), None);
+    assert!(game.source_music.take_commands().is_empty());
 
     let mut game = Game::legacy(42, spelunky_core::RulesPreset::Classic);
+    game.set_source_music_frequency("musCave", 34_100);
+    game.source_music.take_commands();
     spelunky_core::ending::begin_exit(&mut game, spelunky_core::ending::EndingKind::Transition);
     assert!(game.is_level(), "Exit remains in the level room");
-    assert_eq!(initial_level_music_frequency(&game, "cave"), None);
+    assert!(game.source_music.take_commands().is_empty());
+    game.step(&Default::default());
+    assert_eq!(game.source_music.frequency("musCave"), 34_100);
+    assert!(
+        !game
+            .source_music
+            .take_commands()
+            .iter()
+            .any(|command| matches!(command, SourceMusicCommand::Frequency { .. }))
+    );
 }
 
 #[test]
 fn custom_music_tracks_are_independent_from_campaign_area_rules() {
     for (code, track) in [
-        ("CAVE", "cave"),
-        ("LUSH", "lush"),
-        ("ICE", "ice"),
-        ("TEMPLE", "temple"),
-        ("BOSS", "boss"),
-        ("JUNGLE", "cave"),
-        ("unknown", "cave"),
+        ("CAVE", "musCave"),
+        ("LUSH", "musLush"),
+        ("ICE", "musIce"),
+        ("TEMPLE", "musTemple"),
+        ("BOSS", "musBoss"),
+        ("JUNGLE", "musCave"),
+        ("unknown", "musCave"),
     ] {
         let mut level = spelunky_core::level::Level::default();
         level.music = code.into();
@@ -5650,25 +5706,38 @@ fn custom_music_tracks_are_independent_from_campaign_area_rules() {
             Area::Mines,
             "{code} must not change gameplay rules"
         );
-        assert_eq!(game_music(&game), track, "custom music code {code}");
-        assert_eq!(game_music_request(&game), (track, true));
-        game.state = RunState::Dead;
-        assert_eq!(game_music(&game), "");
+        assert_eq!(
+            game.source_music.take_commands(),
+            source_music_start_and_rate(track),
+            "custom music code {code}"
+        );
+        game.player.health = 0.0;
+        game.step(&Default::default());
+        assert_eq!(game.state, RunState::Dead);
+        assert_eq!(
+            game.source_music.take_commands(),
+            [SourceMusicCommand::StopAll]
+        );
     }
 }
 
 #[test]
-fn natural_custom_summary_keeps_its_one_shot_music_request() {
+fn natural_custom_summary_requests_victory_once() {
     let mut game = Game::shell(42, spelunky_core::RulesPreset::Classic);
     spelunky_core::ending::begin_custom(&mut game);
-    assert_eq!(game_music_request(&game).0, "");
-    for _ in 0..50 {
+    assert!(game.source_music.take_commands().is_empty());
+    for _ in 0..49 {
         game.step(&spelunky_core::InputFrame::default());
+        assert!(game.source_music.take_commands().is_empty());
     }
-    assert_eq!(game_music_request(&game), ("victory", false));
+    game.step(&Default::default());
+    assert_eq!(
+        game.source_music.take_commands(),
+        [source_play("musVictory", false, true)]
+    );
     for _ in 0..100 {
         game.step(&spelunky_core::InputFrame::default());
-        assert_eq!(game_music_request(&game), ("victory", false));
+        assert!(game.source_music.take_commands().is_empty());
     }
 }
 
@@ -5676,16 +5745,18 @@ fn natural_custom_summary_keeps_its_one_shot_music_request() {
 fn boss_music_waits_for_the_natural_intro_unlock() {
     let mut game = Game::new(42, spelunky_core::RulesPreset::Classic);
     while game.world.level < 16 {
+        game.source_music.take_commands();
         game.next_level();
     }
-    assert_eq!(game_music(&game), "");
+    assert!(game.source_music.take_commands().is_empty());
     for _ in 0..600 {
         game.step(&spelunky_core::InputFrame::default());
+        let commands = game.source_music.take_commands();
         if game.player.data.get("active") == Some(&1.0) {
-            assert_eq!(game_music(&game), "boss");
+            assert_eq!(commands, [source_play("musBoss", true, true)]);
             return;
         }
-        assert_eq!(game_music(&game), "");
+        assert!(commands.is_empty());
     }
     panic!("Olmec intro never restored player control and boss music");
 }
@@ -5695,24 +5766,33 @@ fn source_opening_and_hub_music_follow_room_alarms() {
     use spelunky_core::{InputFrame, RulesPreset, hub::HubKind, opening};
     let mut game = Game::shell(42, RulesPreset::Classic);
     opening::begin_intro(&mut game);
-    assert_eq!(game_music(&game), "");
-    opening::begin_title(&mut game, 0);
+    assert!(game.source_music.take_commands().is_empty());
+    game.flags.insert("title_start:0".into());
+    game.load_hub(HubKind::Title);
+    assert!(game.source_music.take_commands().is_empty());
     for _ in 0..266 {
         game.step(&InputFrame::default());
-        assert_eq!(game_music(&game), "");
+        assert!(game.source_music.take_commands().is_empty());
     }
     game.step(&InputFrame::default());
-    assert_eq!(game_music(&game), "title");
+    assert_eq!(
+        game.source_music.take_commands(),
+        [source_play("musTitle", false, false)]
+    );
     game.load_hub(HubKind::Scores);
-    assert_eq!(game_music(&game), "");
+    assert!(game.source_music.take_commands().is_empty());
     for kind in [HubKind::Sun, HubKind::Moon, HubKind::Stars] {
         game.load_hub(kind);
+        assert!(game.source_music.take_commands().is_empty());
         for _ in 0..99 {
             game.step(&InputFrame::default());
-            assert_eq!(game_music(&game), "");
+            assert!(game.source_music.take_commands().is_empty());
         }
         game.step(&InputFrame::default());
-        assert_eq!(game_music(&game), "boss");
+        assert_eq!(
+            game.source_music.take_commands(),
+            source_music_start_and_rate("musBoss")
+        );
     }
 }
 
