@@ -48,9 +48,10 @@ const stateAdapter = 'manually_reviewed_state_adapter';
 const sourceAdapter = 'manually_reviewed_source_adapter';
 
 export const reviewedCallbacks: ReviewedCallback[] = [
-  { module: 'crates/core/src/opening.rs', symbol: 'begin_intro', objects: ['oIntro'], kind: stateAdapter },
-  { module: 'crates/core/src/opening.rs', symbol: 'begin_title', objects: ['oTitle'], kind: stateAdapter },
-  { module: 'crates/core/src/opening.rs', symbol: 'actor_step', objects: ['oPDummy3', 'oPDummy4'], kind: stateAdapter },
+  { module: 'crates/core/src/opening/intro.rs', symbol: 'begin_intro', objects: ['oIntro'], kind: stateAdapter },
+  { module: 'crates/core/src/opening/title.rs', symbol: 'begin_title', objects: ['oTitle'], kind: stateAdapter },
+  { module: 'crates/core/src/opening/intro.rs', symbol: 'step_dummy', objects: ['oPDummy3'], kind: stateAdapter },
+  { module: 'crates/core/src/opening/title.rs', symbol: 'step_dummy', objects: ['oPDummy4'], kind: stateAdapter },
   {
     module: 'crates/core/src/hub/portals.rs',
     symbol: 'activate_portal',
@@ -69,6 +70,6 @@ export const reviewedCallbacks: ReviewedCallback[] = [
     kind: 'generic_entity_sprite_renderer',
   },
   { module: 'crates/app/src/scene.rs', symbol: 'background_in_view', objects: ['oBlackBG', 'oBlackFadeUp'], kind: sourceAdapter },
-  { module: 'crates/core/src/ending.rs', symbol: 'actor_alarm', objects: ['oBigChest'], kind: sourceAdapter },
+  { module: 'crates/core/src/ending/actors.rs', symbol: 'actor_alarm', objects: ['oBigChest'], kind: sourceAdapter },
   { module: 'crates/core/src/generation/terrain.rs', symbol: 'edge_sprite', objects: ['oCaveUp'], kind: sourceAdapter },
 ];

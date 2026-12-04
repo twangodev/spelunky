@@ -807,13 +807,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2704,
-          "module": "crates/core/src/ending.rs"
+          "line": 137,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3526,
-          "module": "crates/core/src/ending.rs"
+          "line": 469,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -891,13 +891,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2644,
-          "module": "crates/core/src/ending.rs"
+          "line": 77,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3382,
-          "module": "crates/core/src/ending.rs"
+          "line": 346,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "generic_item_body_registration",
@@ -1145,8 +1145,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 491,
-          "module": "crates/core/src/opening.rs"
+          "line": 283,
+          "module": "crates/core/src/opening/intro.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -1219,8 +1219,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 3262,
-          "module": "crates/core/src/ending.rs"
+          "line": 232,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -1267,13 +1267,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2638,
-          "module": "crates/core/src/ending.rs"
+          "line": 71,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3381,
-          "module": "crates/core/src/ending.rs"
+          "line": 345,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -1995,13 +1995,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2721,
-          "module": "crates/core/src/ending.rs"
+          "line": 154,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 245,
-          "module": "crates/core/src/opening.rs"
+          "line": 173,
+          "module": "crates/core/src/opening/intro.rs"
         },
         {
           "kind": "manually_reviewed_shared_behavior",
@@ -2115,18 +2115,18 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2691,
-          "module": "crates/core/src/ending.rs"
+          "line": 124,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2749,
-          "module": "crates/core/src/ending.rs"
+          "line": 182,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3566,
-          "module": "crates/core/src/ending.rs"
+          "line": 481,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -2196,13 +2196,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2668,
-          "module": "crates/core/src/ending.rs"
+          "line": 101,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3504,
-          "module": "crates/core/src/ending.rs"
+          "line": 468,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -2221,13 +2221,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2749,
-          "module": "crates/core/src/ending.rs"
+          "line": 182,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3590,
-          "module": "crates/core/src/ending.rs"
+          "line": 505,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -2332,13 +2332,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2676,
-          "module": "crates/core/src/ending.rs"
+          "line": 109,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3504,
-          "module": "crates/core/src/ending.rs"
+          "line": 468,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -2642,13 +2642,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2755,
-          "module": "crates/core/src/ending.rs"
+          "line": 188,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3616,
-          "module": "crates/core/src/ending.rs"
+          "line": 531,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -2970,8 +2970,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2722,
-          "module": "crates/core/src/ending.rs"
+          "line": 155,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3001,8 +3001,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2722,
-          "module": "crates/core/src/ending.rs"
+          "line": 155,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3212,18 +3212,18 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2633,
-          "module": "crates/core/src/ending.rs"
+          "line": 66,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2749,
-          "module": "crates/core/src/ending.rs"
+          "line": 182,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3490,
-          "module": "crates/core/src/ending.rs"
+          "line": 454,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3296,8 +3296,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 237,
-          "module": "crates/core/src/opening.rs"
+          "line": 165,
+          "module": "crates/core/src/opening/intro.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3417,13 +3417,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 196,
-          "module": "crates/core/src/opening.rs"
+          "line": 124,
+          "module": "crates/core/src/opening/intro.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 251,
-          "module": "crates/core/src/opening.rs"
+          "line": 179,
+          "module": "crates/core/src/opening/intro.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3441,13 +3441,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 197,
-          "module": "crates/core/src/opening.rs"
+          "line": 125,
+          "module": "crates/core/src/opening/intro.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 252,
-          "module": "crates/core/src/opening.rs"
+          "line": 180,
+          "module": "crates/core/src/opening/intro.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3465,23 +3465,23 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2700,
-          "module": "crates/core/src/ending.rs"
+          "line": 133,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2729,
-          "module": "crates/core/src/ending.rs"
+          "line": 162,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2750,
-          "module": "crates/core/src/ending.rs"
+          "line": 183,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3551,
-          "module": "crates/core/src/ending.rs"
+          "line": 471,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3500,23 +3500,23 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2700,
-          "module": "crates/core/src/ending.rs"
+          "line": 133,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2730,
-          "module": "crates/core/src/ending.rs"
+          "line": 163,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2750,
-          "module": "crates/core/src/ending.rs"
+          "line": 183,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3551,
-          "module": "crates/core/src/ending.rs"
+          "line": 471,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3535,8 +3535,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 253,
-          "module": "crates/core/src/opening.rs"
+          "line": 181,
+          "module": "crates/core/src/opening/intro.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3554,18 +3554,18 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2700,
-          "module": "crates/core/src/ending.rs"
+          "line": 133,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2731,
-          "module": "crates/core/src/ending.rs"
+          "line": 164,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3551,
-          "module": "crates/core/src/ending.rs"
+          "line": 471,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3945,8 +3945,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2721,
-          "module": "crates/core/src/ending.rs"
+          "line": 154,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3966,8 +3966,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2721,
-          "module": "crates/core/src/ending.rs"
+          "line": 154,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -4006,8 +4006,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2721,
-          "module": "crates/core/src/ending.rs"
+          "line": 154,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -4034,8 +4034,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2721,
-          "module": "crates/core/src/ending.rs"
+          "line": 154,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -4062,8 +4062,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 3467,
-          "module": "crates/core/src/ending.rs"
+          "line": 431,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -4903,8 +4903,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2721,
-          "module": "crates/core/src/ending.rs"
+          "line": 154,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -5823,23 +5823,23 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2697,
-          "module": "crates/core/src/ending.rs"
+          "line": 130,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2749,
-          "module": "crates/core/src/ending.rs"
+          "line": 182,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3351,
-          "module": "crates/core/src/ending.rs"
+          "line": 315,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3561,
-          "module": "crates/core/src/ending.rs"
+          "line": 476,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -6040,13 +6040,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 240,
-          "module": "crates/core/src/opening.rs"
+          "line": 168,
+          "module": "crates/core/src/opening/intro.rs"
         },
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 215,
-          "module": "crates/core/src/opening.rs"
+          "line": 143,
+          "module": "crates/core/src/opening/intro.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6070,18 +6070,18 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2709,
-          "module": "crates/core/src/ending.rs"
+          "line": 142,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3535,
-          "module": "crates/core/src/ending.rs"
+          "line": 470,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 485,
-          "module": "crates/core/src/opening.rs"
+          "line": 277,
+          "module": "crates/core/src/opening/intro.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6902,8 +6902,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2615,
-          "module": "crates/core/src/ending.rs"
+          "line": 53,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -7007,18 +7007,18 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2718,
-          "module": "crates/core/src/ending.rs"
+          "line": 151,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3350,
-          "module": "crates/core/src/ending.rs"
+          "line": 314,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3431,
-          "module": "crates/core/src/ending.rs"
+          "line": 395,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8416,8 +8416,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 485,
-          "module": "crates/core/src/opening.rs"
+          "line": 277,
+          "module": "crates/core/src/opening/intro.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8770,18 +8770,18 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2618,
-          "module": "crates/core/src/ending.rs"
+          "line": 56,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3267,
-          "module": "crates/core/src/ending.rs"
+          "line": 237,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3372,
-          "module": "crates/core/src/ending.rs"
+          "line": 336,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8808,23 +8808,23 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2623,
-          "module": "crates/core/src/ending.rs"
+          "line": 56,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2749,
-          "module": "crates/core/src/ending.rs"
+          "line": 182,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3328,
-          "module": "crates/core/src/ending.rs"
+          "line": 297,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3373,
-          "module": "crates/core/src/ending.rs"
+          "line": 337,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8847,8 +8847,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 387,
-          "module": "crates/core/src/opening.rs"
+          "line": 226,
+          "module": "crates/core/src/opening/intro.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8870,8 +8870,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 387,
-          "module": "crates/core/src/opening.rs"
+          "line": 56,
+          "module": "crates/core/src/opening/title.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8891,13 +8891,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2749,
-          "module": "crates/core/src/ending.rs"
+          "line": 182,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3374,
-          "module": "crates/core/src/ending.rs"
+          "line": 338,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8916,8 +8916,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2628,
-          "module": "crates/core/src/ending.rs"
+          "line": 56,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -9014,18 +9014,18 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2701,
-          "module": "crates/core/src/ending.rs"
+          "line": 134,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2732,
-          "module": "crates/core/src/ending.rs"
+          "line": 165,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3552,
-          "module": "crates/core/src/ending.rs"
+          "line": 472,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -9455,13 +9455,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2661,
-          "module": "crates/core/src/ending.rs"
+          "line": 94,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3468,
-          "module": "crates/core/src/ending.rs"
+          "line": 432,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -9480,18 +9480,18 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2691,
-          "module": "crates/core/src/ending.rs"
+          "line": 124,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2749,
-          "module": "crates/core/src/ending.rs"
+          "line": 182,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3562,
-          "module": "crates/core/src/ending.rs"
+          "line": 477,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -11173,18 +11173,18 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2700,
-          "module": "crates/core/src/ending.rs"
+          "line": 133,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2733,
-          "module": "crates/core/src/ending.rs"
+          "line": 166,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3551,
-          "module": "crates/core/src/ending.rs"
+          "line": 471,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12327,13 +12327,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2715,
-          "module": "crates/core/src/ending.rs"
+          "line": 148,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2750,
-          "module": "crates/core/src/ending.rs"
+          "line": 183,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12779,8 +12779,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 268,
-          "module": "crates/core/src/opening.rs"
+          "line": 7,
+          "module": "crates/core/src/opening/title.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12973,8 +12973,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2721,
-          "module": "crates/core/src/ending.rs"
+          "line": 154,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13041,13 +13041,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2661,
-          "module": "crates/core/src/ending.rs"
+          "line": 94,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3468,
-          "module": "crates/core/src/ending.rs"
+          "line": 432,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13205,8 +13205,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 3560,
-          "module": "crates/core/src/ending.rs"
+          "line": 473,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "manually_reviewed_shared_behavior",
@@ -13567,13 +13567,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2685,
-          "module": "crates/core/src/ending.rs"
+          "line": 118,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3575,
-          "module": "crates/core/src/ending.rs"
+          "line": 490,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13594,13 +13594,13 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2682,
-          "module": "crates/core/src/ending.rs"
+          "line": 115,
+          "module": "crates/core/src/ending/actors.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 3496,
-          "module": "crates/core/src/ending.rs"
+          "line": 460,
+          "module": "crates/core/src/ending/actors.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
