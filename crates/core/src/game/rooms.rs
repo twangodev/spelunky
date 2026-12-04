@@ -6,7 +6,7 @@ use crate::{
     world_events,
 };
 
-const SOURCE_CUSTOM_ROOM_LAYOUT_FLAGS: [&str; 10] = [
+pub(super) const SOURCE_CUSTOM_ROOM_LAYOUT_FLAGS: [&str; 10] = [
     "snake_pit",
     "snakePit",
     "sacrifice_pit",

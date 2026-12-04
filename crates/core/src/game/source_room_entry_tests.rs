@@ -1,3 +1,4 @@
+use super::rooms::SOURCE_CUSTOM_ROOM_LAYOUT_FLAGS;
 use super::*;
 
 fn custom_room_with_wanted_exit(wanted: &str, linked: bool) -> Game {
