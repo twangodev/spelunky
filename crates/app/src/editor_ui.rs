@@ -5,11 +5,11 @@ use crate::{
     scene::{rect, text},
 };
 use spelunky_core::{
-    Vec2, catalog,
+    Vec2,
     editor::{
         BLOCK_PALETTE, ENEMY_PALETTE, EditorPaletteProgress, EditorState, ITEM_PALETTE,
         TRAP_PALETTE,
-        preview::{self, PreviewContext},
+        preview::{self, PreviewContext, cursor_sprite as editor_icon},
     },
     level::{LEVEL_HEIGHT, LEVEL_WIDTH, Level, tile_spawn_specs},
 };
@@ -842,14 +842,6 @@ fn file_name(name: &str) -> Result<String, String> {
         .map_err(|_| "ENTER A VALID RELATIVE FILE NAME".into())
 }
 
-// Both tables are authored in the core preview model, independently of gameplay.
-fn editor_icon(tile: char) -> Option<&'static str> {
-    preview::cursor_sprite(tile)
-}
-fn editor_preview_icon(tile: char) -> Option<&'static str> {
-    preview::preview_sprite(tile)
-}
-
 fn draw_ui_sprite(quads: &mut Vec<DrawQuad>, atlas: &Atlas, sprite: &str, x: f32, y: f32) {
     let Some(frame) = atlas.sprite(sprite, 0.0) else {
         return;
@@ -927,13 +919,7 @@ fn draw_tile(quads: &mut Vec<DrawQuad>, atlas: &Atlas, tile: char, x: f32, y: f3
     if tile == '0' {
         return;
     }
-    if let Some(frame) = editor_preview_icon(tile)
-        .or_else(|| {
-            tile_spawn_specs(tile)
-                .first()
-                .and_then(|spawn| spawn.sprite.or_else(|| catalog::sprite(spawn.object)))
-        })
-        .and_then(|sprite| atlas.sprite(sprite, 0.0))
+    if let Some(frame) = preview::preview_sprite(tile).and_then(|sprite| atlas.sprite(sprite, 0.0))
     {
         quads.push(DrawQuad {
             rect: [x, y, size, size],

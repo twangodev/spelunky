@@ -1,5 +1,7 @@
 //! Authored editor instances, independent of the file's one-character grid.
 use crate::{Area, CollisionPrecision, Entity, Rng, Vec2, World, catalog};
+use std::sync::OnceLock;
+
 mod create;
 mod dark_fall;
 mod effects;
@@ -278,7 +280,7 @@ impl PreviewRoom {
                 }
             }
         }
-        let (object, mut sprite, _) = definition(tile)?;
+        let (object, mut sprite) = tile_definition(tile)?;
         create::consume_rng(object, &mut self.rng);
         if tile == 'B' && self.context.city_of_gold {
             sprite = "sGoldBlock";
@@ -325,101 +327,126 @@ impl PreviewRoom {
 }
 
 pub fn cursor_sprite(tile: char) -> Option<&'static str> {
-    definition(tile).map(|(_, _, sprite)| sprite)
+    match tile {
+        '&' => Some("sWeb"),
+        'b' => Some("sBatLeft"),
+        's' => Some("sSpider"),
+        'E' => Some("sAlienBoss"),
+        _ => preview_sprite(tile),
+    }
 }
+
 pub fn preview_sprite(tile: char) -> Option<&'static str> {
-    definition(tile).map(|(_, sprite, _)| sprite)
+    tile_definition(tile).map(|(_, sprite)| sprite)
 }
-fn definition(tile: char) -> Option<(&'static str, &'static str, &'static str)> {
+
+fn tile_definition(tile: char) -> Option<(&'static str, &'static str)> {
+    static SPRITES: OnceLock<[Option<&'static str>; 128]> = OnceLock::new();
+
+    let object = preview_object(tile)?;
+    let sprites = SPRITES.get_or_init(|| {
+        std::array::from_fn(|index| {
+            let tile = char::from(index as u8);
+            // scrCreateTile overrides these sprites after the object's Create event.
+            match tile {
+                '1' => Some("sBrick"),
+                '2' => Some("sLush"),
+                '3' => Some("sDark"),
+                '4' => Some("sTemple"),
+                'x' => Some("sTreeTop"),
+                _ => preview_object(tile).and_then(catalog::sprite),
+            }
+        })
+    });
+    Some((object, sprites[tile as usize]?))
+}
+
+fn preview_object(tile: char) -> Option<&'static str> {
     Some(match tile {
-        '@' => ("oEntrance", "sEntrance", "sEntrance"),
-        'X' => ("oExit", "sExit", "sExit"),
-        'I' => ("oMsgSign", "sMsgSign", "sMsgSign"),
-        '1' => ("oBrick", "sBrick", "sBrick"),
-        '2' => ("oLush", "sLush", "sLush"),
-        'w' => ("oWaterTile", "sWater", "sWater"),
-        '3' => ("oDark", "sDark", "sDark"),
-        'i' => ("oIceTile", "sIce", "sIce"),
-        'd' => ("oDarkFall", "sDarkFall", "sDarkFall"),
-        '4' => ("oTemple", "sTemple", "sTemple"),
-        'l' => ("oLavaTile", "sLava", "sLava"),
-        'L' => ("oLadderOrange", "sLadder", "sLadder"),
-        'P' => ("oLadderTop", "sLadderTop", "sLadderTop"),
-        'v' => ("oVine", "sVine", "sVine"),
-        't' => ("oVineTop", "sVineTop", "sVineTop"),
-        '|' => ("oTreeTile", "sTreeTrunk", "sTreeTrunk"),
-        'x' => ("oTreeTile", "sTreeTop", "sTreeTop"),
-        ')' => ("oLeavesTile", "sLeaves", "sLeaves"),
-        'q' => ("oTreeBranchTile", "sTreeBranchLeft", "sTreeBranchLeft"),
-        'B' => ("oBlock", "sBlock", "sBlock"),
-        '&' => ("oWebTile", "sWebTile", "sWeb"),
-        'r' => ("oRockTile", "sRockTile", "sRockTile"),
-        'j' => ("oJarTile", "sJarTile", "sJarTile"),
-        'k' => ("oBonesTile", "sFakeBonesLeft", "sFakeBonesLeft"),
-        'b' => ("oBatTile", "sBatHang", "sBatLeft"),
-        'n' => ("oSnakeTile", "sSnakeLeft", "sSnakeLeft"),
-        's' => ("oSpiderTile", "sSpiderHang", "sSpider"),
-        'S' => ("oGiantSpiderTile", "sGiantSpiderHang", "sGiantSpiderHang"),
-        'K' => ("oSkeletonTile", "sSkeletonLeft", "sSkeletonLeft"),
-        'h' => ("oCavemanTile", "sCavemanLeft", "sCavemanLeft"),
-        '!' => ("oShopkeeperTile", "sShopLeftIco", "sShopLeftIco"),
-        'f' => ("oFrogTile", "sFrogLeft", "sFrogLeft"),
-        'F' => ("oFireFrogTile", "sFireFrogLeft", "sFireFrogLeft"),
-        'z' => ("oZombieTile", "sZombieLeft", "sZombieLeft"),
-        'A' => ("oVampireTile", "sVampireLeft", "sVampireLeft"),
-        'p' => ("oPiranhaTile", "sPiranhaTile", "sPiranhaTile"),
-        '{' => ("oMegaMouthTile", "sMegaMouthTile", "sMegaMouthTile"),
-        'M' => ("oManTrapTile", "sManTrapLeft", "sManTrapLeft"),
-        'm' => ("oMonkeyTile", "sMonkeyLeft", "sMonkeyLeft"),
-        'y' => ("oYetiTile", "sYetiLeft", "sYetiLeft"),
-        'Y' => ("oYetiKingTile", "sYetiKingLeft", "sYetiKingLeft"),
-        'a' => ("oAlienTile", "sAlien", "sAlien"),
-        'U' => ("oUFOTile", "sUFO", "sUFO"),
-        'E' => ("oAlienBossTile", "sAlienBossTile", "sAlienBoss"),
-        'H' => ("oHawkmanTile", "sHawkLeft", "sHawkLeft"),
-        'T' => ("oTombLordTile", "sTombLordLeft", "sTombLordLeft"),
-        '^' => ("oSpikes", "sSpikes", "sSpikes"),
-        '<' => ("oArrowTrapLeft", "sArrowTrapLeft", "sArrowTrapLeft"),
-        '>' => ("oArrowTrapRight", "sArrowTrapRight", "sArrowTrapRight"),
-        ']' => ("oSpearTrapTileTop", "sSpearTrap1", "sSpearTrap1"),
-        '[' => ("oSpearTrapTileBot", "sSpearTrap2", "sSpearTrap2"),
-        '_' => ("oSpringTrapTile", "sSpringTrap", "sSpringTrap"),
-        '+' => ("oSmashTrapTile", "sSmashTrap", "sSmashTrap"),
-        '$' => ("oGoldBarTile", "sGoldBarTile", "sGoldBarTile"),
-        '*' => ("oGoldBarsTile", "sGoldBarsTile", "sGoldBarsTile"),
-        '#' => ("oGoldIdolTile", "sGoldIdolTile", "sGoldIdolTile"),
-        'O' => (
-            "oCrystalSkullTile",
-            "sCrystalSkullTile",
-            "sCrystalSkullTile",
-        ),
-        '5' => ("oEmeraldBigTile", "sEmeraldBigTile", "sEmeraldBigTile"),
-        '6' => ("oSapphireBigTile", "sSapphireBigTile", "sSapphireBigTile"),
-        '7' => ("oRubyBigTile", "sRubyBigTile", "sRubyBigTile"),
-        '8' => ("oDiamondTile", "sDiamondTile", "sDiamondTile"),
-        'c' => ("oChestTile", "sChestTile", "sChestTile"),
-        'C' => ("oCrateTile", "sCrateTile", "sCrateTile"),
-        'D' => ("oDamselTile", "sDamselLeftIco", "sDamselLeftIco"),
-        '.' => ("oBombBagTile", "sBombBagTile", "sBombBagTile"),
-        ':' => ("oBombBoxTile", "sBombBoxTile", "sBombBoxTile"),
-        'u' => ("oBombPasteTile", "sBombPasteTile", "sBombPasteTile"),
-        'R' => ("oRopePileTile", "sRopePileTile", "sRopePileTile"),
-        '`' => ("oParachuteTile", "sParachuteTile", "sParachuteTile"),
-        'o' => ("oCompassTile", "sCompassTile", "sCompassTile"),
-        '/' => ("oMacheteTile", "sMacheteTile", "sMacheteTile"),
-        '~' => ("oSpringShoesTile", "sSpringShoesTile", "sSpringShoesTile"),
-        'V' => ("oSpikeShoesTile", "sSpikeShoesTile", "sSpikeShoesTile"),
-        '}' => ("oBowTile", "sBowTile", "sBowTile"),
-        '-' => ("oPistolTile", "sPistolTile", "sPistolTile"),
-        '=' => ("oShotgunTile", "sShotgunTile", "sShotgunTile"),
-        'W' => ("oWebCannonTile", "sWebCannonTile", "sWebCannonTile"),
-        '%' => ("oSpectaclesTile", "sSpectaclesTile", "sSpectaclesTile"),
-        'G' => ("oGlovesTile", "sGlovesTile", "sGlovesTile"),
-        'g' => ("oMittTile", "sMittTile", "sMittTile"),
-        '?' => ("oTeleporterTile", "sTeleporterTile", "sTeleporterTile"),
-        '(' => ("oMattockTile", "sMattockTile", "sMattockTile"),
-        '\\' => ("oCapeTile", "sCapeTile", "sCapeTile"),
-        'J' => ("oJetpackTile", "sJetpackTile", "sJetpackTile"),
+        '@' => "oEntrance",
+        'X' => "oExit",
+        'I' => "oMsgSign",
+        '1' => "oBrick",
+        '2' => "oLush",
+        'w' => "oWaterTile",
+        '3' => "oDark",
+        'i' => "oIceTile",
+        'd' => "oDarkFall",
+        '4' => "oTemple",
+        'l' => "oLavaTile",
+        'L' => "oLadderOrange",
+        'P' => "oLadderTop",
+        'v' => "oVine",
+        't' => "oVineTop",
+        '|' => "oTreeTile",
+        'x' => "oTreeTile",
+        ')' => "oLeavesTile",
+        'q' => "oTreeBranchTile",
+        'B' => "oBlock",
+        '&' => "oWebTile",
+        'r' => "oRockTile",
+        'j' => "oJarTile",
+        'k' => "oBonesTile",
+        'b' => "oBatTile",
+        'n' => "oSnakeTile",
+        's' => "oSpiderTile",
+        'S' => "oGiantSpiderTile",
+        'K' => "oSkeletonTile",
+        'h' => "oCavemanTile",
+        '!' => "oShopkeeperTile",
+        'f' => "oFrogTile",
+        'F' => "oFireFrogTile",
+        'z' => "oZombieTile",
+        'A' => "oVampireTile",
+        'p' => "oPiranhaTile",
+        '{' => "oMegaMouthTile",
+        'M' => "oManTrapTile",
+        'm' => "oMonkeyTile",
+        'y' => "oYetiTile",
+        'Y' => "oYetiKingTile",
+        'a' => "oAlienTile",
+        'U' => "oUFOTile",
+        'E' => "oAlienBossTile",
+        'H' => "oHawkmanTile",
+        'T' => "oTombLordTile",
+        '^' => "oSpikes",
+        '<' => "oArrowTrapLeft",
+        '>' => "oArrowTrapRight",
+        ']' => "oSpearTrapTileTop",
+        '[' => "oSpearTrapTileBot",
+        '_' => "oSpringTrapTile",
+        '+' => "oSmashTrapTile",
+        '$' => "oGoldBarTile",
+        '*' => "oGoldBarsTile",
+        '#' => "oGoldIdolTile",
+        'O' => "oCrystalSkullTile",
+        '5' => "oEmeraldBigTile",
+        '6' => "oSapphireBigTile",
+        '7' => "oRubyBigTile",
+        '8' => "oDiamondTile",
+        'c' => "oChestTile",
+        'C' => "oCrateTile",
+        'D' => "oDamselTile",
+        '.' => "oBombBagTile",
+        ':' => "oBombBoxTile",
+        'u' => "oBombPasteTile",
+        'R' => "oRopePileTile",
+        '`' => "oParachuteTile",
+        'o' => "oCompassTile",
+        '/' => "oMacheteTile",
+        '~' => "oSpringShoesTile",
+        'V' => "oSpikeShoesTile",
+        '}' => "oBowTile",
+        '-' => "oPistolTile",
+        '=' => "oShotgunTile",
+        'W' => "oWebCannonTile",
+        '%' => "oSpectaclesTile",
+        'G' => "oGlovesTile",
+        'g' => "oMittTile",
+        '?' => "oTeleporterTile",
+        '(' => "oMattockTile",
+        '\\' => "oCapeTile",
+        'J' => "oJetpackTile",
         _ => return None,
     })
 }
