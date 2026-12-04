@@ -1,13 +1,12 @@
 #!/usr/bin/env bun
 /** Export Classic Collision event declarations, including empty local events. */
-import { readFileSync } from "node:fs";
-import { basename, dirname, join, parse, relative, sep } from "node:path";
-import { integer, parseArgs, walkFiles, writeOrCheck } from "./lib/common.ts";
-import { pythonJson } from "./lib/python_json.ts";
+import { basename, dirname, join, parse } from "node:path";
+import { integer, parseExportArgs, writeJsonArtifact } from "./lib/common.ts";
+import { readJson, relativeResourcePath, walkFiles } from "./lib/files.ts";
 import { readXml, type XmlElement } from "./lib/xml.ts";
 
 export function exportCollisionEvents(source: string, catalogPath: string) {
-  const catalog = JSON.parse(readFileSync(catalogPath, "utf8")).objects;
+  const { objects: catalog } = readJson<{ objects: Record<string, { id: number }> }>(catalogPath);
   const objectIds: Record<string, number> = Object.create(null);
   const eventPaths: [string, XmlElement][] = [];
   for (const path of walkFiles(join(source, "Objects"), ".xml")) {
@@ -32,7 +31,7 @@ export function exportCollisionEvents(source: string, catalogPath: string) {
     if (seen.has(key)) throw new Error(`Duplicate Collision declaration: ${owner} -> ${target}`);
     seen.add(key);
     events.push({ owner, owner_id: objectIds[owner], target, target_id: objectIds[target],
-      source: relative(source, path).split(sep).join("/"), action_count: root.findAll("./actions/action").length });
+      source: relativeResourcePath(source, path), action_count: root.findAll("./actions/action").length });
   }
   if (!events.length) throw new Error(`No Collision events in ${source}`);
   events.sort((left, right) => left.owner_id - right.owner_id || left.target_id - right.target_id);
@@ -40,8 +39,8 @@ export function exportCollisionEvents(source: string, catalogPath: string) {
 }
 
 if (import.meta.main) {
-  const args = parseArgs({ source: "references/classic-1.1", catalog: "assets/catalog.json", output: "assets/collision-events.json" }, "Export Classic Collision event declarations from the preserved source XML.");
-  const metadata = exportCollisionEvents(String(args.source), String(args.catalog));
-  writeOrCheck(String(args.output), pythonJson(metadata, { indent: 2 }) + "\n", Boolean(args.check));
+  const args = parseExportArgs({ source: "references/classic-1.1", catalog: "assets/catalog.json", output: "assets/collision-events.json" }, "Export Classic Collision event declarations from the preserved source XML.");
+  const metadata = exportCollisionEvents(args.source, args.catalog);
+  writeJsonArtifact(args.output, metadata, args.check);
   console.log(`${metadata.events.length} Collision events: ${args.output}`);
 }

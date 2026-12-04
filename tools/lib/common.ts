@@ -1,56 +1,47 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { jsonDocument, type PythonJsonOptions } from "./python_json.ts";
 
-/** Match pathlib's sorted rglob for the resource exports, without following symlinks. */
-export function walkFiles(directory: string, suffix = ""): string[] {
-  if (!existsSync(directory)) return [];
-  const files: string[] = [];
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) files.push(...walkFiles(path, suffix));
-    else if (entry.isFile() && entry.name.endsWith(suffix)) files.push(path);
-  }
-  return files.sort();
-}
+type OptionValues<Defaults> = { [Key in keyof Defaults]: string };
 
-/** Small dependency-free equivalent of these tools' argparse option sets. */
-export function parseArgs(
-  defaults: Record<string, string>,
+export function parseExportArgs<Defaults extends Record<string, string>>(
+  defaults: Defaults,
   description: string,
-  flags: readonly string[] = ["check"],
   argv = process.argv.slice(2),
-): Record<string, string | boolean> {
-  const result: Record<string, string | boolean> = { ...defaults };
-  for (const flag of flags) result[flag] = false;
-  const fail = (message: string): never => {
+): OptionValues<Defaults> & { check: boolean } {
+  const values: OptionValues<Defaults> = { ...defaults };
+  let check = false;
+  function fail(message: string): never {
     console.error(message);
     process.exit(2);
-  };
+  }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--help" || arg === "-h") {
-      console.log(`${description}\n\n${Object.keys(defaults).map(key => `--${key} VALUE (default: ${defaults[key]})`).concat(flags.map(flag => `--${flag}`)).join("\n")}`);
+      const options = Object.entries(defaults).map(([key, value]) => `--${key} VALUE (default: ${value})`);
+      console.log([description, "", ...options, "--check"].join("\n"));
       process.exit(0);
     }
     if (!arg.startsWith("--")) fail(`unrecognized argument: ${arg}`);
     const equal = arg.indexOf("=");
     const name = arg.slice(2, equal < 0 ? undefined : equal);
-    if (flags.includes(name)) {
-      if (equal >= 0) fail(`argument --${name}: ignored explicit argument`);
-      result[name] = true;
-    } else if (Object.hasOwn(defaults, name)) {
-      if (equal >= 0) result[name] = arg.slice(equal + 1);
-      else {
-        const value = argv[++i];
-        if (value === undefined || value.startsWith("--")) fail(`argument --${name}: expected one argument`);
-        result[name] = value;
-      }
-    } else fail(`unrecognized argument: ${arg}`);
+    if (name === "check") {
+      if (equal >= 0) fail("argument --check: ignored explicit argument");
+      check = true;
+      continue;
+    }
+    if (!Object.hasOwn(defaults, name)) fail(`unrecognized argument: ${arg}`);
+
+    const value = equal >= 0 ? arg.slice(equal + 1) : argv[++i];
+    if (value === undefined || (equal < 0 && value.startsWith("--"))) {
+      fail(`argument --${name}: expected one argument`);
+    }
+    values[name as keyof Defaults] = value;
   }
-  return result;
+  return { ...values, check };
 }
 
-export function writeOrCheck(output: string, contents: string, check: boolean): void {
+export function writeJsonArtifact(output: string, data: unknown, check: boolean, options?: PythonJsonOptions): void {
+  const contents = jsonDocument(data, options);
   if (check) {
     if (!existsSync(output) || readFileSync(output, "utf8").replace(/\r\n?/g, "\n") !== contents) {
       console.error(`${output} is out of date`);

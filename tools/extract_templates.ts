@@ -1,11 +1,10 @@
 #!/usr/bin/env bun
 /** Export Classic literal templates and their source conditions, without running GML. */
-import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, basename } from "node:path";
 import { readXml } from "./lib/xml.ts";
-import { pythonJson } from "./lib/python_json.ts";
-import { integer, parseArgs, writeOrCheck } from "./lib/common.ts";
+import { integer, parseExportArgs, writeJsonArtifact } from "./lib/common.ts";
+import { sha256Bytes } from "./lib/files.ts";
 
 interface Token {
   text: string;
@@ -186,7 +185,7 @@ export function exportTemplates(reference: string) {
     }
     scripts[name] = {
       source: relative(reference, path).replaceAll("\\", "/"),
-      source_sha256: createHash("sha256").update(raw).digest("hex"),
+      source_sha256: sha256Bytes(raw),
       selection_source: dataSource,
       records,
     };
@@ -203,11 +202,11 @@ export function exportTemplates(reference: string) {
 
 if (import.meta.main) {
   try {
-    const args = parseArgs({ reference: "references/classic-1.1", output: "assets/generation.json" }, "Export Classic room/obstacle literals with source conditions");
-    const data = exportTemplates(String(args.reference));
-    const output = String(args.output);
+    const args = parseExportArgs({ reference: "references/classic-1.1", output: "assets/generation.json" }, "Export Classic room/obstacle literals with source conditions");
+    const data = exportTemplates(args.reference);
+    const output = args.output;
     if (!args.check) mkdirSync(dirname(output), { recursive: true });
-    writeOrCheck(output, pythonJson(data, { ensureAscii: false }) + "\n", Boolean(args.check));
+    writeJsonArtifact(output, data, args.check, { ensureAscii: false });
     const scripts = Object.values(data.scripts);
     const count = scripts.reduce((sum, script) => sum + script.records.length, 0);
     console.log(`${args.check ? "Verified" : "Exported"} ${count} literals from ${scripts.length} scripts and ${data.title.instances.length} title instances`);

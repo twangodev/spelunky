@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import { parseXml, XmlElement } from "./xml.ts";
 import { integer } from "./common.ts";
+import { sha256Bytes } from "./files.ts";
 
 function boolean(element: XmlElement, name: string): boolean {
   const value = element.findText(name, "false");
@@ -48,11 +48,15 @@ export function readAuthoredRoom(path: string) {
       depth: integer(node.findText("depth", "0")), locked: boolean(node, "locked") };
   });
   return {
-    source: `Rooms/${basename(path)}`, source_sha256: createHash("sha256").update(raw).digest("hex"),
+    source: `Rooms/${basename(path)}`, source_sha256: sha256Bytes(raw),
     id: integer(root.attrib.id), ...attributes(root, "size"), speed: integer(root.findText("speed", "0")),
     caption: root.findText("caption", "") || "", persistent: boolean(root, "persistent"),
     creation_code: root.findText("creationCode", "") || "", background_color: root.findText("backgroundColor", "") || "",
     draw_background_color: boolean(root, "drawBackgroundColor"), backgrounds,
     enable_views: boolean(root, "enableViews"), views, instances, tiles,
   };
+}
+
+export function readAuthoredRooms(source: string, names: readonly string[]) {
+  return Object.fromEntries(names.map(name => [name, readAuthoredRoom(join(source, "Rooms", `${name}.xml`))]));
 }

@@ -3,13 +3,14 @@
  * Supply --splitter /path/gmksplit.jar --java java for source export.
  * Without --splitter, download/verify originals and extract safe data.
  */
-import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from 'node:fs';
-import { dirname, resolve, join, relative, basename, posix, sep } from 'node:path';
+import { dirname, resolve, join, basename, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { crc32 } from './lib/crc32.ts';
+import { relativeResourcePath, sha256File } from './lib/files.ts';
+import { jsonDocument } from './lib/python_json.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DOWNLOADS: Record<string, [string, string]> = {
@@ -17,7 +18,6 @@ const DOWNLOADS: Record<string, [string, string]> = {
  'spelunky_1_1.zip': ['https://www.derekyu.com/games/spelunky_1_1.zip','572f0a1976e76ebbd295daae651b8b6f00c6b9cf960d3e1c2cc57128d6437727'],
 };
 const SPLITTER_SHA256 = '319b9b0bf7a724059a18dfbe167b4057ec9d32d8269bf5ff4e0b2a6aed5ad3ed';
-export const sha256 = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
 function requireZip(condition: boolean, message: string): asserts condition { if (!condition) throw new Error(`Invalid ZIP archive: ${message}`); }
 // ZIP's legacy filename encoding is CP437, not the host locale.
 const cp437 = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ ';
@@ -63,37 +63,87 @@ export function extractSafe(archive: string, destination: string, suffixes: Set<
  requireZip(cursor === offset + size, 'central directory size mismatch');
 }
 function walk(path: string): string[] { return readdirSync(path, {withFileTypes:true}).flatMap(entry => { const child = join(path,entry.name); return entry.isDirectory() ? walk(child) : statSync(child).isFile() ? [child] : []; }).sort(); }
-function asciiJson(value: unknown): string { return JSON.stringify(value,null,2).replace(/[\u007f-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4,'0')) + '\n'; }
+function parseOptions(args: string[]) {
+  let splitter: string | undefined;
+  let java = 'java';
+  let offline = false;
+  let reference = join(ROOT, 'references');
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    const equals = arg.indexOf('=');
+    const option = equals < 0 ? arg : arg.slice(0, equals);
+    if (arg === '--offline') {
+      offline = true;
+    } else if (option === '--splitter' || option === '--java' || option === '--reference-dir') {
+      const inline = equals < 0 ? undefined : arg.slice(equals + 1);
+      if (inline === undefined && (!args[index + 1] || args[index + 1].startsWith('-'))) {
+        throw new Error(`Missing value for ${option}`);
+      }
+      const value = inline ?? args[++index];
+      if (option === '--java') java = value;
+      else if (option === '--splitter') splitter = resolve(value);
+      else reference = resolve(value);
+    } else if (arg === '--help' || arg === '-h') {
+      console.log('Usage: bun tools/acquire_reference.ts [--offline] [--splitter JAR] [--java JAVA] [--reference-dir PATH]\nAcquire and verify Classic 1.1 reference data; never execute original binaries.');
+      return undefined;
+    } else {
+      throw new Error(`Unknown or incomplete argument: ${arg}`);
+    }
+  }
+  return { reference, offline, splitter, java };
+}
+
+async function verifyOriginalArchives(original: string, offline: boolean): Promise<void> {
+  mkdirSync(original, { recursive: true });
+  for (const [name, [url, expected]] of Object.entries(DOWNLOADS)) {
+    const output = join(original, name);
+    if (!existsSync(output)) {
+      if (offline) throw new Error(`Missing offline archive: ${output}`);
+      const response = await fetch(url, { signal: AbortSignal.timeout(120000) });
+      if (!response.ok) throw new Error(`Download failed: ${response.status} ${url}`);
+      writeFileSync(output, new Uint8Array(await response.arrayBuffer()));
+    }
+    if (sha256File(output) !== expected) {
+      throw new Error(`Checksum mismatch: ${output}; preserve it for inspection and reacquire explicitly`);
+    }
+  }
+}
+
+function exportGameMakerSource(reference: string, original: string, splitter: string, java: string): void {
+  if (sha256File(splitter) !== SPLITTER_SHA256) {
+    throw new Error('Expected the verified GmkSplitter v0.21 JAR; checksum differs');
+  }
+  const exported = join(reference, 'classic-1.1');
+  if (existsSync(exported)) {
+    console.log(`Keeping existing export: ${exported}`);
+    return;
+  }
+  const game = join(original, 'source/spelunky.gmk');
+  const result = spawnSync(java, ['-jar', splitter, '--preserve-ids', 'all', '--charset', 'windows-1252', game, exported], { stdio: 'inherit' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`GmkSplitter failed (${result.signal ?? result.status})`);
+}
+
+function writeReferenceHashes(reference: string): number {
+  const manifest = Object.fromEntries(walk(reference)
+    .filter(path => basename(path) !== 'SHA256SUMS.json')
+    .map(path => [relativeResourcePath(reference, path), sha256File(path)]));
+  const paths = Object.keys(manifest).sort();
+  const sorted = Object.fromEntries(paths.map(path => [path, manifest[path]]));
+  writeFileSync(join(reference, 'SHA256SUMS.json'), jsonDocument(sorted));
+  return paths.length;
+}
+
 async function main(): Promise<void> {
- let splitter: string | undefined, java = 'java', offline = false, reference = join(ROOT,'references'); const args = process.argv.slice(2);
- for (let i = 0; i < args.length; i++) {
-  const arg = args[i], equals = arg.indexOf('='), option = equals < 0 ? arg : arg.slice(0, equals);
-  if (arg === '--offline') offline = true;
-  else if (['--splitter','--java','--reference-dir'].includes(option)) {
-   const inline = equals < 0 ? undefined : arg.slice(equals + 1);
-   if (inline === undefined && (!args[i + 1] || args[i + 1].startsWith('-'))) throw new Error(`Missing value for ${option}`);
-   const value = inline ?? args[++i];
-   if (option === '--java') java = value; else if (option === '--splitter') splitter = resolve(value); else reference = resolve(value);
-  } else if (['--help','-h'].includes(arg)) { console.log('Usage: bun tools/acquire_reference.ts [--offline] [--splitter JAR] [--java JAVA] [--reference-dir PATH]\nAcquire and verify Classic 1.1 reference data; never execute original binaries.'); return; }
-  else throw new Error(`Unknown or incomplete argument: ${arg}`);
- }
- const original = join(reference,'original'); mkdirSync(original,{recursive:true});
- for (const [name,[url,expected]] of Object.entries(DOWNLOADS)) {
-  const output = join(original,name);
-  if (!existsSync(output)) { if (offline) throw new Error(`Missing offline archive: ${output}`); const response = await fetch(url,{signal:AbortSignal.timeout(120000)}); if (!response.ok) throw new Error(`Download failed: ${response.status} ${url}`); writeFileSync(output,new Uint8Array(await response.arrayBuffer())); }
-  if (sha256(output) !== expected) throw new Error(`Checksum mismatch: ${output}; preserve it for inspection and reacquire explicitly`);
- }
- extractSafe(join(original,'spelunky_1_1_src.zip'),join(original,'source'),new Set(['.gmk','.txt']));
- extractSafe(join(original,'spelunky_1_1.zip'),join(original,'game'),new Set(['.wav','.ogg','.txt','.cfg']));
- if (splitter) {
-  if (sha256(splitter) !== SPLITTER_SHA256) throw new Error('Expected the verified GmkSplitter v0.21 JAR; checksum differs');
-  const exported = join(reference,'classic-1.1');
-  if (existsSync(exported)) console.log(`Keeping existing export: ${exported}`);
-  else { const result = spawnSync(java,['-jar',splitter,'--preserve-ids','all','--charset','windows-1252',join(original,'source/spelunky.gmk'),exported],{stdio:'inherit'}); if (result.error) throw result.error; if (result.status !== 0) throw new Error(`GmkSplitter failed (${result.signal ?? result.status})`); }
- }
- const manifest = Object.fromEntries(walk(reference).filter(path => basename(path) !== 'SHA256SUMS.json').map(path => [relative(reference,path).split(sep).join('/'),sha256(path)]));
- // Python sort_keys orders relative paths rather than traversal order.
- const sorted = Object.fromEntries(Object.keys(manifest).sort().map(key => [key,manifest[key]]));
- writeFileSync(join(reference,'SHA256SUMS.json'),asciiJson(sorted)); console.log(`Verified originals and indexed ${Object.keys(manifest).length} reference files`);
+  const options = parseOptions(process.argv.slice(2));
+  if (!options) return;
+  const { reference, offline, splitter, java } = options;
+  const original = join(reference, 'original');
+  await verifyOriginalArchives(original, offline);
+  extractSafe(join(original, 'spelunky_1_1_src.zip'), join(original, 'source'), new Set(['.gmk', '.txt']));
+  extractSafe(join(original, 'spelunky_1_1.zip'), join(original, 'game'), new Set(['.wav', '.ogg', '.txt', '.cfg']));
+  if (splitter) exportGameMakerSource(reference, original, splitter, java);
+  const fileCount = writeReferenceHashes(reference);
+  console.log(`Verified originals and indexed ${fileCount} reference files`);
 }
 if (import.meta.main) main().catch(error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });

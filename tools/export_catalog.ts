@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 /** Export original object defaults and sprite collision metadata deterministically. */
-import { readFileSync } from "node:fs";
 import { dirname, join, parse, sep } from "node:path";
-import { integer, parseArgs, walkFiles, writeOrCheck } from "./lib/common.ts";
-import { pythonJson } from "./lib/python_json.ts";
+import type { Asset, Atlas } from "./lib/asset_atlas.ts";
+import { integer, parseExportArgs, writeJsonArtifact } from "./lib/common.ts";
+import { readJson, walkFiles } from "./lib/files.ts";
 import { readXml } from "./lib/xml.ts";
 
 interface ObjectRecord {
@@ -12,7 +12,7 @@ interface ObjectRecord {
 }
 
 export function exportCatalog(source: string, atlasPath: string) {
-  const atlas = JSON.parse(readFileSync(atlasPath, "utf8"));
+  const atlas = readJson<Atlas>(atlasPath);
   const objects: Record<string, ObjectRecord> = Object.create(null);
   for (const path of walkFiles(join(source, "Objects"), ".xml")) {
     if (dirname(path).split(sep).some(part => part.endsWith(".events"))) continue;
@@ -43,16 +43,16 @@ export function exportCatalog(source: string, atlasPath: string) {
       if (object[field] && !Object.hasOwn(atlas.sprites, object[field])) throw new Error(`Unknown ${field} ${object[field]} for ${name}`);
     }
   }
-  const sprites: Record<string, unknown> = Object.create(null);
-  for (const [name, sprite] of Object.entries(atlas.sprites) as [string, any][]) {
+  const sprites: Record<string, Pick<Asset, "id" | "origin" | "bounds">> = Object.create(null);
+  for (const [name, sprite] of Object.entries(atlas.sprites)) {
     sprites[name] = { id: sprite.id, origin: sprite.origin, bounds: sprite.bounds };
   }
   return { version: 1, objects, sprites };
 }
 
 if (import.meta.main) {
-  const args = parseArgs({ source: "references/classic-1.1", atlas: "assets/atlas.json", output: "assets/catalog.json" }, "Export original object defaults and sprite collision metadata deterministically.");
-  const catalog = exportCatalog(String(args.source), String(args.atlas));
-  writeOrCheck(String(args.output), pythonJson(catalog, { indent: 2, sortKeys: true }) + "\n", Boolean(args.check));
+  const args = parseExportArgs({ source: "references/classic-1.1", atlas: "assets/atlas.json", output: "assets/catalog.json" }, "Export original object defaults and sprite collision metadata deterministically.");
+  const catalog = exportCatalog(args.source, args.atlas);
+  writeJsonArtifact(args.output, catalog, args.check, { sortKeys: true });
   console.log(`${Object.keys(catalog.objects).length} objects, ${Object.keys(catalog.sprites).length} sprites: ${args.output}`);
 }
