@@ -203,7 +203,11 @@ pub fn run() -> Result<(), String> {
         {
             match crate::editor_io::read_native_level_contents(std::path::Path::new(&path)) {
                 Ok(text) => app.import_level(path, text),
-                Err(error) => app.message = format!("IMPORT FAILED: {error}"),
+                Err(error) => {
+                    if let Some(notice) = &mut app.messages.notice {
+                        notice.text = format!("IMPORT FAILED: {error}");
+                    }
+                }
             }
         }
         event_loop.run_app(&mut app).map_err(|e| e.to_string())
