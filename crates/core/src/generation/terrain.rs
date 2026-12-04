@@ -7,6 +7,7 @@ use super::receivers::{self, Activity, Instance, Selection};
 use super::source_point_family;
 use crate::model::{Entity, Rng, Vec2, World};
 
+// scrGenerateItem(x, y, 2) selects these items in source switch order.
 const UNDERGROUND: [(&str, f64, f64); 19] = [
     ("oJetpack", 0.0, -2.0),
     ("oCapePickup", 0.0, 0.0),
@@ -29,25 +30,44 @@ const UNDERGROUND: [(&str, f64, f64); 19] = [
     ("oRopePile", 0.0, 0.0),
 ];
 
-fn roll_buried_treasure(rng: &mut Rng, terrain: &str) -> Option<(&'static str, f64, f64)> {
-    let denominators = match terrain {
-        "oBrick" => [100, 120, 140],
-        "oLush" => [80, 100, 120],
-        "oDark" => [40, 60, 80],
-        _ => [60, 80, 100],
-    };
-    for (gem, denominator) in ["oSapphireBig", "oEmeraldBig", "oRubyBig"]
-        .into_iter()
-        .zip(denominators)
-    {
-        if rng.chance(1, denominator) {
-            return Some((gem, 0.0, 0.0));
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BuriedTreasure {
+    SapphireBig,
+    EmeraldBig,
+    RubyBig,
+    Underground(u8),
+}
+
+impl BuriedTreasure {
+    pub(crate) fn roll(rng: &mut Rng, terrain: &str) -> Option<Self> {
+        let denominators = match terrain {
+            "oBrick" => [100, 120, 140],
+            "oLush" => [80, 100, 120],
+            "oDark" => [40, 60, 80],
+            _ => [60, 80, 100],
+        };
+        for (gem, denominator) in [Self::SapphireBig, Self::EmeraldBig, Self::RubyBig]
+            .into_iter()
+            .zip(denominators)
+        {
+            if rng.chance(1, denominator) {
+                return Some(gem);
+            }
+        }
+        if rng.chance(1, 1200) {
+            return Some(Self::Underground(rng.range(UNDERGROUND.len() as u32) as u8));
+        }
+        None
+    }
+
+    pub(crate) fn spawn_spec(self) -> (&'static str, f64, f64) {
+        match self {
+            Self::SapphireBig => ("oSapphireBig", 0.0, 0.0),
+            Self::EmeraldBig => ("oEmeraldBig", 0.0, 0.0),
+            Self::RubyBig => ("oRubyBig", 0.0, 0.0),
+            Self::Underground(index) => UNDERGROUND[usize::from(index)],
         }
     }
-    if rng.chance(1, 1200) {
-        return Some(UNDERGROUND[rng.range(UNDERGROUND.len() as u32) as usize]);
-    }
-    None
 }
 
 pub(super) fn metadata_at_center(world: &World, center: Vec2) -> Option<&Entity> {
@@ -118,15 +138,7 @@ pub(super) fn create_authored_boss_temple(
         return;
     };
     let center = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
-    let (object, dx, dy, underground_item) = match treasure {
-        super::special::BossTempleTreasure::SapphireBig => ("oSapphireBig", 0.0, 0.0, false),
-        super::special::BossTempleTreasure::EmeraldBig => ("oEmeraldBig", 0.0, 0.0, false),
-        super::special::BossTempleTreasure::RubyBig => ("oRubyBig", 0.0, 0.0, false),
-        super::special::BossTempleTreasure::Underground(index) => {
-            let (object, dx, dy) = UNDERGROUND[usize::from(index)];
-            (object, dx, dy, true)
-        }
-    };
+    let (object, dx, dy) = treasure.spawn_spec();
     let child = crate::creation::spawn_generated_terrain_child(
         world,
         rng,
@@ -134,7 +146,7 @@ pub(super) fn create_authored_boss_temple(
         Vec2::new(center.x + dx, center.y + dy),
         has_spectacles,
     );
-    if underground_item {
+    if matches!(treasure, BuriedTreasure::Underground(_)) {
         let child = world.entity_mut(child).unwrap();
         // scrGenerateItem(...,2) applies these producer overrides after Create.
         child.data.insert("cost".into(), 0.0);
@@ -396,7 +408,7 @@ pub(super) fn create_source_room_terrain_for_object(
                 && x + 1 < world.width
                 && y + 1 < world.height
             {
-                selected = roll_buried_treasure(rng, object);
+                selected = BuriedTreasure::roll(rng, object);
             }
         }
     }
@@ -416,7 +428,8 @@ pub(super) fn create_source_room_terrain_for_object(
             .data
             .insert("gold_nuggets".into(), if gold == 2 { 1. } else { 0. });
     }
-    if let Some((object, dx, dy)) = selected {
+    if let Some(treasure) = selected {
+        let (object, dx, dy) = treasure.spawn_spec();
         spawn_live_terrain_child(
             world,
             rng,
@@ -851,7 +864,7 @@ fn create_terrain_tile(
             sprite = format!("s{}GoldBig", &object[1..]);
             gold = 2;
         } else if x > 0 && y > 0 && x + 1 < world.width && y + 1 < world.height {
-            treasure = roll_buried_treasure(rng, &object);
+            treasure = BuriedTreasure::roll(rng, &object).map(BuriedTreasure::spawn_spec);
         }
     }
     if let Some(explicit) = explicit_sprite {
@@ -1509,10 +1522,11 @@ fn initialize_custom_instance(
             && origin.y > 1.0
             && origin.y < (world.height - 1) as f64 * 16.0
         {
-            treasure = roll_buried_treasure(rng, &object);
+            treasure = BuriedTreasure::roll(rng, &object);
         }
     }
-    if let Some((object, dx, dy)) = treasure {
+    if let Some(treasure) = treasure {
+        let (object, dx, dy) = treasure.spawn_spec();
         spawn_live_terrain_child(
             world,
             rng,

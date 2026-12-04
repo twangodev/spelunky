@@ -1,28 +1,6 @@
 //! oTempleFake's own Step and the synchronous oTemple Create it invokes.
+use crate::generation::BuriedTreasure;
 use crate::{Entity, Game, Vec2};
-
-// scrGenerateItem(x,y,2): switch(rand(0,18)), in literal source order.
-const UNDERGROUND: [(&str, f64, f64); 19] = [
-    ("oJetpack", 0.0, -2.0),
-    ("oCapePickup", 0.0, 0.0),
-    ("oShotgun", 0.0, 0.0),
-    ("oMattock", 0.0, 0.0),
-    ("oTeleporter", 0.0, 3.0),
-    ("oGloves", 0.0, -1.0),
-    ("oSpectacles", 0.0, 0.0),
-    ("oWebCannon", -2.0, 0.0),
-    ("oPistol", 0.0, 0.0),
-    ("oMitt", 0.0, -1.0),
-    ("oPaste", 0.0, 0.0),
-    ("oSpringShoes", 0.0, 0.0),
-    ("oSpikeShoes", 0.0, 0.0),
-    ("oMachete", 0.0, 0.0),
-    ("oBombBox", 0.0, -2.0),
-    ("oBow", 0.0, 0.0),
-    ("oCompass", 0.0, 0.0),
-    ("oParaPickup", 0.0, 0.0),
-    ("oRopePile", 0.0, 0.0),
-];
 
 pub(super) fn create(game: &mut Game, id: u64) {
     let Some(entity) = game.world.entity_mut(id) else {
@@ -69,22 +47,14 @@ pub(super) fn create(game: &mut Game, id: u64) {
     {
         return;
     }
-    let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
-    for (object, denominator) in [("oSapphireBig", 60), ("oEmeraldBig", 80), ("oRubyBig", 100)] {
-        if game.rng.chance(1, denominator) {
-            game.spawn(object, center);
-            return;
-        }
-    }
-    if game.rng.chance(1, 1200) {
-        underground(game, center);
-    }
-}
-
-fn underground(game: &mut Game, center: Vec2) {
-    let (object, dx, dy) = UNDERGROUND[game.rng.range(19) as usize];
-    let item = game.spawn(object, Vec2::new(center.x + dx, center.y + dy));
-    if let Some(item) = game.world.entity_mut(item) {
+    let Some(treasure) = BuriedTreasure::roll(&mut game.rng, "oTemple") else {
+        return;
+    };
+    let (object, dx, dy) = treasure.spawn_spec();
+    let child = game.spawn(object, Vec2::new(origin.x + 8.0 + dx, origin.y + 8.0 + dy));
+    if matches!(treasure, BuriedTreasure::Underground(_))
+        && let Some(item) = game.world.entity_mut(child)
+    {
         item.data.insert("cost".into(), 0.0);
         item.data.insert("forSale".into(), 0.0);
     }

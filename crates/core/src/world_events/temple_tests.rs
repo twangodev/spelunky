@@ -338,21 +338,25 @@ fn source_underground_cases() -> Vec<(&'static str, f64, f64)> {
 #[test]
 fn underground_switch_preserves_all_source_offsets_and_post_create_sale_overrides() {
     let source_cases = source_underground_cases();
-    let mut seen = [false; 19];
-    for seed in 1..=512 {
+    let seeds: [u32; 19] = [
+        373, 6688, 68258, 18686, 531, 6846, 6214, 99201, 18844, 689, 57, 6372, 130144, 49787, 215,
+        6530, 37315, 123355, 18528,
+    ];
+    for (index, seed) in seeds.into_iter().enumerate() {
         let mut game = room(seed);
         let mut expected = game.rng.clone();
-        let index = expected.range(19) as usize;
-        if seen[index] {
-            continue;
+        assert!(expected.range(100) + 1 >= 30);
+        for denominator in [60, 80, 100] {
+            assert_ne!(expected.range(denominator), 0);
         }
-        seen[index] = true;
+        assert_eq!(expected.range(1200), 0);
+        assert_eq!(expected.range(19) as usize, index);
         let (object, dx, dy) = source_cases[index];
         let position = Vec2::new(88.0 + dx, 88.0 + dy);
         let mut source_control = room(seed);
         source_control.rng = expected;
         let expected_id = source_control.spawn(object, position);
-        super::underground(&mut game, Vec2::new(88.0, 88.0));
+        game.spawn("oTemple", Vec2::new(80.0, 80.0));
         let actual = game
             .world
             .entities
@@ -372,8 +376,4 @@ fn underground_switch_preserves_all_source_offsets_and_post_create_sale_override
             source_control.rng.clone().next_u64()
         );
     }
-    assert!(
-        seen.into_iter().all(|case| case),
-        "all19 source switch branches must be exercised"
-    );
 }

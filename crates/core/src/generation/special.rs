@@ -6,6 +6,7 @@
 //! Copyright (c) 2008, 2009 Derek Yu and Mossmouth, LLC.
 //! Source-derived layout is covered by the Spelunky User License; see LICENSE.
 
+use super::BuriedTreasure;
 use crate::model::{Area, Rng, Vec2, World};
 use std::collections::BTreeSet;
 
@@ -39,17 +40,9 @@ pub(super) const BOSS_TEMPLE_CREATE_ORDER: [u8; 80] = [
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum BossTempleTreasure {
-    SapphireBig,
-    EmeraldBig,
-    RubyBig,
-    Underground(u8),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct BossTempleCreate {
     pub roll: u8,
-    pub treasure: Option<BossTempleTreasure>,
+    pub treasure: Option<BuriedTreasure>,
 }
 
 /// The source Create results captured before any route or room draws. Temple
@@ -65,16 +58,8 @@ pub(super) struct BossCreateTape {
 
 fn create_boss_temple(rng: &mut Rng, city: bool) -> BossTempleCreate {
     let roll = (rng.range(100) + 1) as u8;
-    let treasure = if city || roll < 30 {
-        None
-    } else if rng.range(60) == 0 {
-        Some(BossTempleTreasure::SapphireBig)
-    } else if rng.range(80) == 0 {
-        Some(BossTempleTreasure::EmeraldBig)
-    } else if rng.range(100) == 0 {
-        Some(BossTempleTreasure::RubyBig)
-    } else if rng.range(1200) == 0 {
-        Some(BossTempleTreasure::Underground(rng.range(19) as u8))
+    let treasure = if !city && roll >= 30 {
+        BuriedTreasure::roll(rng, "oTemple")
     } else {
         None
     };
@@ -808,7 +793,7 @@ mod tests {
         let tape = create_source_boss_tape(&mut rng, false, false);
         assert_eq!(
             tape.temple_creates[78].treasure,
-            Some(BossTempleTreasure::Underground(6))
+            Some(BuriedTreasure::Underground(6))
         );
         let mut world = World::new(42, 55, Area::Boss, 16);
         super::create_source_boss_temples(&mut world, &mut rng, &tape);

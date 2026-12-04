@@ -32,6 +32,8 @@ mod traversal;
 #[path = "generation/water.rs"]
 mod water;
 
+pub(crate) use terrain::BuriedTreasure;
+
 #[derive(Deserialize)]
 struct Archive {
     scripts: BTreeMap<String, Script>,
