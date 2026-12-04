@@ -269,7 +269,11 @@ impl App {
     }
 
     fn selectable_level_names(&self) -> Vec<String> {
-        visible_custom_level_names(&self.custom_level_catalog, &self.unreadable_custom_levels)
+        #[cfg(not(target_arch = "wasm32"))]
+        let unreadable = &self.unreadable_custom_levels;
+        #[cfg(target_arch = "wasm32")]
+        let unreadable = &BTreeSet::new();
+        visible_custom_level_names(self.custom_level_sources(), unreadable)
     }
 
     pub(super) fn custom_level_key(
@@ -362,6 +366,7 @@ impl App {
         else {
             return;
         };
+        #[cfg(not(target_arch = "wasm32"))]
         if self.unreadable_custom_levels.contains(name) {
             self.toast("NO SUCH LEVEL EXISTS!");
             return;
@@ -404,6 +409,7 @@ impl App {
         // Save firstCustomLevel before loading, so both failures and completed
         // runs keep the same filename for retries.
         self.level_selector.filename = name.to_owned();
+        #[cfg(not(target_arch = "wasm32"))]
         if self.unreadable_custom_levels.contains(name) {
             self.toast("NO SUCH LEVEL EXISTS!");
             return;

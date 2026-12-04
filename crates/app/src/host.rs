@@ -247,9 +247,11 @@ struct App {
     #[cfg(target_arch = "wasm32")]
     audio_activation_prompt: bool,
     store: Store,
+    #[cfg(not(target_arch = "wasm32"))]
     custom_level_catalog: std::collections::BTreeMap<String, String>,
     #[cfg(not(target_arch = "wasm32"))]
     native_custom_level_paths: std::collections::BTreeMap<String, std::path::PathBuf>,
+    #[cfg(not(target_arch = "wasm32"))]
     unreadable_custom_levels: std::collections::BTreeSet<String>,
     timing: HostTiming,
     sfx_preload_was_ready: bool,
@@ -488,6 +490,7 @@ impl App {
         Self::new_with_store(None, store)
     }
     fn new_with_store(proxy: Option<EventLoopProxy<UserEvent>>, store: Store) -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
         let custom_level_catalog = store.data.custom_levels.clone();
         let mut audio = Audio::new();
         // Classic applies the saved effects level to every loaded sound once
@@ -522,9 +525,11 @@ impl App {
             #[cfg(target_arch = "wasm32")]
             audio_activation_prompt: false,
             store,
+            #[cfg(not(target_arch = "wasm32"))]
             custom_level_catalog,
             #[cfg(not(target_arch = "wasm32"))]
             native_custom_level_paths: std::collections::BTreeMap::new(),
+            #[cfg(not(target_arch = "wasm32"))]
             unreadable_custom_levels: std::collections::BTreeSet::new(),
             timing: HostTiming::default(),
             sfx_preload_was_ready,
@@ -664,6 +669,7 @@ impl App {
         reactivate_instances_after_pause(previous_screen, screen, Some(&mut self.game));
         let entering_settings = screen == Screen::Settings && self.screen != Screen::Settings;
         if screen == Screen::Custom && previous_screen != Screen::Custom {
+            #[cfg(not(target_arch = "wasm32"))]
             self.refresh_custom_level_catalog();
             self.level_selector.reset_navigation();
         }
@@ -671,7 +677,7 @@ impl App {
             self.pause_summary = source_pause_summary(
                 &self.game,
                 self.input.controller_enabled(),
-                &self.custom_level_catalog,
+                self.custom_level_sources(),
             );
         } else {
             self.pause_summary.clear();
@@ -718,6 +724,7 @@ impl App {
     /// the title screen, so a fresh title/editor entry must not revive the last
     /// document. Its preview still shares the game's source RNG stream.
     fn enter_fresh_editor(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
         self.refresh_custom_level_catalog();
         self.editor = fresh_editor_for_game(&self.game);
         self.editor.begin_open_level_name(String::new());
@@ -729,14 +736,11 @@ impl App {
         self.game.flags.insert("source_music_stopped".into());
         self.screen(Screen::Editor);
     }
+    #[cfg(not(target_arch = "wasm32"))]
     fn refresh_custom_level_catalog(&mut self) {
         self.custom_level_catalog = self.store.data.custom_levels.clone();
         self.unreadable_custom_levels.clear();
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.native_custom_level_paths.clear();
-        }
-        #[cfg(not(target_arch = "wasm32"))]
+        self.native_custom_level_paths.clear();
         match crate::editor_io::index_native_level_directory(std::path::Path::new("levels")) {
             Ok(catalog) => {
                 for (name, path) in catalog.paths {
@@ -750,6 +754,15 @@ impl App {
             Err(error) => self.toast(error),
         }
     }
+
+    fn custom_level_sources(&self) -> &std::collections::BTreeMap<String, String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        let sources = &self.custom_level_catalog;
+        #[cfg(target_arch = "wasm32")]
+        let sources = &self.store.data.custom_levels;
+        sources
+    }
+
     fn custom_level_contents(&mut self, name: &str) -> Result<String, String> {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = self.native_custom_level_paths.get(name).cloned() {
@@ -766,7 +779,7 @@ impl App {
                 }
             };
         }
-        self.custom_level_catalog
+        self.custom_level_sources()
             .get(name)
             .cloned()
             .ok_or_else(|| "NO SUCH LEVEL EXISTS!".into())
@@ -1356,19 +1369,21 @@ impl App {
             self.toast(format!("INVALID LEVEL: {error}"));
             return;
         }
-        if let Err(error) = self
-            .store
-            .persist_custom_level(name.clone(), contents.clone())
-        {
+        #[cfg(not(target_arch = "wasm32"))]
+        let catalog_source = contents.clone();
+        if let Err(error) = self.store.persist_custom_level(name.clone(), contents) {
             self.toast(error);
             return;
         }
         self.editor = imported_editor;
         self.game.rng = self.editor.source_rng().clone();
         #[cfg(not(target_arch = "wasm32"))]
-        self.native_custom_level_paths.remove(&name);
-        self.unreadable_custom_levels.remove(&name);
-        self.custom_level_catalog.insert(name.clone(), contents);
+        {
+            self.native_custom_level_paths.remove(&name);
+            self.unreadable_custom_levels.remove(&name);
+            self.custom_level_catalog
+                .insert(name.clone(), catalog_source);
+        }
         self.apply_source_cursor_visibility();
         self.toast(format!("IMPORTED {name}"));
     }
@@ -1383,13 +1398,7 @@ impl App {
             }
         };
         let count = levels.len();
-        let old_levels = self.store.data.custom_levels.clone();
-        let old_catalog = self.custom_level_catalog.clone();
-        self.store.data.custom_levels.extend(levels.clone());
-        self.custom_level_catalog.extend(levels);
-        if let Err(error) = self.store.save() {
-            self.store.data.custom_levels = old_levels;
-            self.custom_level_catalog = old_catalog;
+        if let Err(error) = self.store.persist_custom_levels(levels) {
             self.editor.message(error.clone());
             self.toast(error);
         } else {
@@ -1462,7 +1471,7 @@ impl App {
                     open_editor_level_name(&mut self.editor, &self.custom_level_catalog, &name);
                 }
                 #[cfg(target_arch = "wasm32")]
-                open_editor_level_name(&mut self.editor, &self.custom_level_catalog, &name);
+                open_editor_level_name(&mut self.editor, &self.store.data.custom_levels, &name);
             }
             EditorCommand::Back => {
                 self.flush_source_music();
@@ -1498,12 +1507,12 @@ impl App {
                     complete_editor_save(&mut self.editor, &name, Err(error));
                     return;
                 }
-                self.store
-                    .data
-                    .custom_levels
-                    .insert(key.clone(), text.clone());
-                self.unreadable_custom_levels.remove(&key);
-                self.custom_level_catalog.insert(key.clone(), text);
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    self.unreadable_custom_levels.remove(&key);
+                    self.custom_level_catalog.insert(key.clone(), text.clone());
+                }
+                self.store.data.custom_levels.insert(key.clone(), text);
                 let result = self.store.save();
                 #[cfg(not(target_arch = "wasm32"))]
                 let command = complete_native_editor_save(&mut self.editor, &key, result);
@@ -1702,7 +1711,7 @@ impl App {
                 &self.custom_level_catalog
             };
             #[cfg(target_arch = "wasm32")]
-            let levels = &self.custom_level_catalog;
+            let levels = &self.store.data.custom_levels;
             match custom_exit(game, levels, self.editor_play) {
                 CustomExit::Editor => self.screen(Screen::Editor),
                 CustomExit::Finished => {}

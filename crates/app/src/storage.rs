@@ -471,15 +471,29 @@ impl Store {
         }
     }
 
-    /// Persist one imported custom level without leaving memory ahead of disk
-    /// or browser storage when the write fails.
+    /// Restore replaced levels if the profile write fails.
     pub fn persist_custom_level(&mut self, key: String, source: String) -> Result<(), String> {
-        let previous = self.data.custom_levels.insert(key.clone(), source);
+        self.persist_custom_levels([(key, source)])
+    }
+
+    pub(crate) fn persist_custom_levels(
+        &mut self,
+        levels: impl IntoIterator<Item = (String, String)>,
+    ) -> Result<(), String> {
+        let previous: Vec<_> = levels
+            .into_iter()
+            .map(|(key, source)| {
+                let replaced = self.data.custom_levels.insert(key.clone(), source);
+                (key, replaced)
+            })
+            .collect();
         if let Err(error) = self.save() {
-            if let Some(previous) = previous {
-                self.data.custom_levels.insert(key, previous);
-            } else {
-                self.data.custom_levels.remove(&key);
+            for (key, replaced) in previous.into_iter().rev() {
+                if let Some(replaced) = replaced {
+                    self.data.custom_levels.insert(key, replaced);
+                } else {
+                    self.data.custom_levels.remove(&key);
+                }
             }
             return Err(error);
         }
@@ -541,9 +555,13 @@ mod tests {
 
         assert!(
             store
-                .persist_custom_level("new".into(), "not persisted".into())
+                .persist_custom_levels([
+                    ("room".into(), "second replacement".into()),
+                    ("new".into(), "not persisted".into()),
+                ])
                 .is_err()
         );
+        assert_eq!(store.data.custom_levels["room"], "previous level");
         assert!(!store.data.custom_levels.contains_key("new"));
     }
 
