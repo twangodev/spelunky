@@ -275,27 +275,55 @@ struct App {
     control: bool,
     #[cfg(target_arch = "wasm32")]
     browser_hooks: BrowserHooks,
-    message: String,
-    message_until: f64,
-    message_simulated: bool,
-    source_message: Option<spelunky_core::SourceMessage>,
-    drawn_source_message: Option<spelunky_core::SourceMessage>,
+    messages: HostMessages,
     #[cfg(not(target_arch = "wasm32"))]
     epoch: std::time::Instant,
 }
-/// A source assignment replaces both global strings and their lifetime. Retire
-/// the modern wall-clock toast permanently instead of revealing it on expiry.
-fn replace_source_dialogue(
-    bare: &mut String,
-    until: &mut f64,
-    simulated: &mut bool,
-    logical: &mut Option<spelunky_core::SourceMessage>,
-    message: &spelunky_core::SourceMessage,
-) {
-    bare.clear();
-    *until = 0.0;
-    *simulated = true;
-    *logical = Some(message.clone());
+struct HostNotice {
+    text: String,
+    expires_at: f64,
+}
+
+#[derive(Default)]
+struct HostMessages {
+    notice: Option<HostNotice>,
+    dialogue: Option<spelunky_core::SourceMessage>,
+    drawn_dialogue: Option<spelunky_core::SourceMessage>,
+}
+
+impl HostMessages {
+    fn show_notice(&mut self, text: impl Into<String>, expires_at: f64) {
+        self.notice = Some(HostNotice {
+            text: text.into(),
+            expires_at,
+        });
+    }
+
+    fn visible_notice(&self, now: f64) -> Option<&str> {
+        let notice = self.notice.as_ref()?;
+        (now < notice.expires_at && !notice.text.is_empty()).then_some(notice.text.as_str())
+    }
+
+    fn clear_dialogue(&mut self) {
+        self.dialogue = None;
+        self.drawn_dialogue = None;
+    }
+
+    fn capture_begin_step(&mut self, game: &Game) {
+        self.drawn_dialogue = begin_source_message(game, self.dialogue.as_ref());
+    }
+
+    fn apply_event(&mut self, event: &GameEvent, now: f64) {
+        match event {
+            GameEvent::Message(text) => self.show_notice(text, now + 5.),
+            GameEvent::Dialogue(message) => {
+                self.dialogue = Some(message.clone());
+                self.notice = None;
+            }
+            GameEvent::ClearSourceDialogue => self.clear_dialogue(),
+            _ => {}
+        }
+    }
 }
 
 /// Screen Begin's text predates this tick's producers in BOTH brightness modes.
@@ -310,27 +338,6 @@ fn begin_source_message(
         .is_some_and(|timer| *timer > 0.0)
         .then(|| previous.cloned())
         .flatten()
-}
-
-fn clear_source_dialogue_on_transition(
-    source_message: &mut Option<spelunky_core::SourceMessage>,
-    drawn_source_message: &mut Option<spelunky_core::SourceMessage>,
-) {
-    *source_message = None;
-    *drawn_source_message = None;
-}
-
-/// A modern notice does not assign or clear either source global string.
-fn replace_host_toast(
-    bare: &mut String,
-    until: &mut f64,
-    simulated: &mut bool,
-    message: &str,
-    expiry: f64,
-) {
-    *bare = message.into();
-    *until = expiry;
-    *simulated = false;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -542,11 +549,7 @@ impl App {
             control: false,
             #[cfg(target_arch = "wasm32")]
             browser_hooks: BrowserHooks::default(),
-            message: String::new(),
-            message_until: 0.,
-            message_simulated: false,
-            source_message: None,
-            drawn_source_message: None,
+            messages: HostMessages::default(),
             #[cfg(not(target_arch = "wasm32"))]
             epoch: std::time::Instant::now(),
         }
@@ -706,8 +709,7 @@ impl App {
         self.editor.begin_open_level_name(String::new());
         self.editor_play = false;
         self.editor_test_previous_level.clear();
-        self.source_message = None;
-        self.drawn_source_message = None;
+        self.messages.clear_dialogue();
         self.game.flags.remove("editor_test");
         self.game.flags.remove("source_load_level_menu");
         self.game.flags.insert("source_music_stopped".into());
@@ -783,15 +785,7 @@ impl App {
         self.audio.set_music_muted(policy.mute_music);
     }
     fn toast(&mut self, message: impl Into<String>) {
-        let expiry = self.now() + 6.;
-        let message = message.into();
-        replace_host_toast(
-            &mut self.message,
-            &mut self.message_until,
-            &mut self.message_simulated,
-            &message,
-            expiry,
-        );
+        self.messages.show_notice(message, self.now() + 6.);
     }
     fn snapshot_lifetime_stats(&mut self) {
         capture_lifetime_stats(&self.game, &mut self.store.data);
@@ -880,8 +874,7 @@ impl App {
         // skips that physical exit, so perform the same boundary here.
         self.audio.stop_all_music();
         self.snapshot_lifetime_stats();
-        self.source_message = None;
-        self.drawn_source_message = None;
+        self.messages.clear_dialogue();
         let seed = wall_seed() ^ fold_seed_entropy(u128::from(self.now().to_bits()));
         let rules = self.store.data.settings.rules;
         let music = self.game.source_music.session_state();
@@ -922,8 +915,7 @@ impl App {
     }
     fn start_from_hub(&mut self, tutorial: bool, level: u32) {
         self.snapshot_lifetime_stats();
-        self.source_message = None;
-        self.drawn_source_message = None;
+        self.messages.clear_dialogue();
         self.game.start_from_hub(tutorial, level);
         if tutorial {
             self.input.apply_tutorial_sign_labels(&mut self.game);
@@ -933,8 +925,7 @@ impl App {
     }
     fn open_hub(&mut self, kind: spelunky_core::hub::HubKind) {
         self.snapshot_lifetime_stats();
-        self.source_message = None;
-        self.drawn_source_message = None;
+        self.messages.clear_dialogue();
         if refresh_profile_score_unlocks(&mut self.store.data) {
             if let Err(error) = self.store.save() {
                 self.toast(error);
@@ -1516,8 +1507,7 @@ impl App {
                 let tunnel_session = Some(tunnel_session_state(&self.game));
                 self.flush_source_music();
                 self.snapshot_lifetime_stats();
-                self.source_message = None;
-                self.drawn_source_message = None;
+                self.messages.clear_dialogue();
                 let mut game = new_custom_game(
                     wall_seed(),
                     self.store.data.settings.rules,
@@ -1657,10 +1647,7 @@ impl App {
     }
     fn transition(&mut self) {
         // Classic's oTransition Create event clears both source message globals.
-        clear_source_dialogue_on_transition(
-            &mut self.source_message,
-            &mut self.drawn_source_message,
-        );
+        self.messages.clear_dialogue();
         if self.capture_source_records() {
             if let Err(error) = self.store.save() {
                 self.toast(error);
@@ -1944,13 +1931,8 @@ impl App {
                 if let Some(ui) = &mut self.donation {
                     let paid = ui.tick(&mut self.game, &input);
                     if paid > 0 {
-                        replace_host_toast(
-                            &mut self.message,
-                            &mut self.message_until,
-                            &mut self.message_simulated,
-                            &format!("THANKS FOR THE ${paid} DONATION!"),
-                            now + 4.,
-                        );
+                        self.messages
+                            .show_notice(format!("THANKS FOR THE ${paid} DONATION!"), now + 4.);
                     }
                 }
             }
@@ -1987,7 +1969,6 @@ impl App {
                 apply_credits_keyboard_skip(&mut input, &mut self.credits_keyboard_skip);
                 let viewport = self.viewport();
                 let game = &mut self.game;
-                let mut begin_message = self.source_message.clone();
                 game.down_to_run = self.store.data.settings.down_to_run;
                 configure_simulation_view(game, Screen::Playing, viewport);
                 consume_source_music(&mut self.audio, game);
@@ -1998,6 +1979,7 @@ impl App {
                 self.browser_diagnostics.publish_source_step(game);
                 consume_source_music(&mut self.audio, game);
                 self.timing.mark_history_ready();
+                self.messages.capture_begin_step(game);
                 for event in &game.events {
                     match event {
                         GameEvent::SoundStop { name } => self.audio.stop_sound(name),
@@ -2008,37 +1990,9 @@ impl App {
                         GameEvent::SoundIfIdle { name, pos } => {
                             self.audio.play_if_idle(name, source_sound_pan(*pos))
                         }
-                        GameEvent::Message(message) => {
-                            // Bare events are host notices, never source
-                            // assignments inferred from an unrelated timer.
-                            replace_host_toast(
-                                &mut self.message,
-                                &mut self.message_until,
-                                &mut self.message_simulated,
-                                message,
-                                now + 5.,
-                            );
-                        }
-                        GameEvent::Dialogue(message) => {
-                            replace_source_dialogue(
-                                &mut self.message,
-                                &mut self.message_until,
-                                &mut self.message_simulated,
-                                &mut self.source_message,
-                                message,
-                            );
-                        }
-                        GameEvent::ClearSourceDialogue => {
-                            clear_source_dialogue_on_transition(
-                                &mut self.source_message,
-                                &mut self.drawn_source_message,
-                            );
-                            begin_message = None;
-                        }
-                        _ => {}
+                        _ => self.messages.apply_event(event, now),
                     }
                 }
-                self.drawn_source_message = begin_source_message(game, begin_message.as_ref());
                 let source_score_changed =
                     commit_source_highscore_update(game, &mut self.store.data);
                 if source_score_changed {
@@ -2545,22 +2499,9 @@ impl App {
                 WHITE,
             );
         }
-        let message_visible = if self.message_simulated {
-            matches!(
-                self.screen,
-                Screen::Playing | Screen::Pause | Screen::Finished | Screen::Donation
-            ) && self
-                .game
-                .data
-                .get("message_timer")
-                .is_some_and(|timer| *timer > 0.)
-        } else {
-            self.now() < self.message_until
-        };
-        let source_visible = matches!(self.screen, Screen::Playing | Screen::Pause)
-            && self.drawn_source_message.is_some();
-        if source_visible {
-            let message = self.drawn_source_message.as_ref().unwrap();
+        if matches!(self.screen, Screen::Playing | Screen::Pause)
+            && let Some(message) = &self.messages.drawn_dialogue
+        {
             let pay = self.input.source_action_label("pay");
             scene::source_message(
                 quads,
@@ -2569,13 +2510,8 @@ impl App {
                 &message.second.replace("{PAY}", &pay),
                 self.game.flags.contains("tutorial"),
             );
-        }
-        if !source_visible
-            && !(self.message_simulated && self.source_message.is_some())
-            && !self.message.is_empty()
-            && message_visible
-        {
-            let lines = wrap_message(&self.message, 54);
+        } else if let Some(message) = self.messages.visible_notice(self.now()) {
+            let lines = wrap_message(message, 54);
             let height = lines.len() as f32 * 9. + 8.;
             let top = 240. - height;
             rect(quads, [0., top, 320., height], [0., 0., 0., 0.92]);
@@ -3988,62 +3924,37 @@ mod source_message_lifecycle_tests {
     use super::*;
     use spelunky_core::{InputFrame, RulesPreset, SourceMessage, Vec2, World};
 
-    fn step_with_host_dialogue(
-        game: &mut Game,
-        source: &mut Option<SourceMessage>,
-        drawn: &mut Option<SourceMessage>,
-        bare: &mut String,
-        until: &mut f64,
-        simulated: &mut bool,
-    ) {
-        step_with_host_dialogue_input(
-            game,
-            source,
-            drawn,
-            bare,
-            until,
-            simulated,
-            &InputFrame::default(),
-        );
+    fn step_with_host_dialogue(game: &mut Game, messages: &mut HostMessages) {
+        step_with_host_dialogue_input(game, messages, &InputFrame::default());
     }
 
     fn step_with_host_dialogue_input(
         game: &mut Game,
-        source: &mut Option<SourceMessage>,
-        drawn: &mut Option<SourceMessage>,
-        bare: &mut String,
-        until: &mut f64,
-        simulated: &mut bool,
+        messages: &mut HostMessages,
         input: &InputFrame,
     ) {
-        let mut begin_message = source.clone();
         game.step(input);
+        messages.capture_begin_step(game);
         for event in &game.events {
-            match event {
-                GameEvent::Dialogue(message) => {
-                    replace_source_dialogue(bare, until, simulated, source, message);
-                }
-                GameEvent::ClearSourceDialogue => {
-                    clear_source_dialogue_on_transition(source, drawn);
-                    begin_message = None;
-                }
-                _ => {}
-            }
+            messages.apply_event(event, 0.);
         }
-        *drawn = begin_source_message(game, begin_message.as_ref());
     }
 
     #[test]
     fn room_transition_retires_live_and_captured_dialogue() {
-        let mut source = Some(SourceMessage {
+        let dialogue = Some(SourceMessage {
             first: "OLD SOURCE".into(),
             second: "OLD SECOND".into(),
             ticks: 200,
         });
-        let mut drawn = source.clone();
-        clear_source_dialogue_on_transition(&mut source, &mut drawn);
-        assert!(source.is_none());
-        assert!(drawn.is_none());
+        let mut messages = HostMessages {
+            drawn_dialogue: dialogue.clone(),
+            dialogue,
+            ..Default::default()
+        };
+        messages.clear_dialogue();
+        assert!(messages.dialogue.is_none());
+        assert!(messages.drawn_dialogue.is_none());
     }
 
     #[test]
@@ -4058,73 +3969,53 @@ mod source_message_lifecycle_tests {
         sign.text.insert("message".into(), "OLD ROOM SIGN".into());
         sign.text.insert("message2".into(), "SECOND LINE".into());
 
-        let mut source = None;
-        let mut drawn = None;
-        let mut bare = String::new();
-        let mut until = 0.;
-        let mut simulated = false;
-        step_with_host_dialogue(
-            &mut game,
-            &mut source,
-            &mut drawn,
-            &mut bare,
-            &mut until,
-            &mut simulated,
-        );
-        let old_message = source.clone().expect("real sign collision emits Dialogue");
+        let mut messages = HostMessages::default();
+        step_with_host_dialogue(&mut game, &mut messages);
+        let old_message = messages
+            .dialogue
+            .clone()
+            .expect("real sign collision emits Dialogue");
         assert_eq!(old_message.first, "OLD ROOM SIGN");
         assert_eq!(old_message.second, "SECOND LINE");
         game.world.entity_mut(sign_id).unwrap().alive = false;
 
-        step_with_host_dialogue(
-            &mut game,
-            &mut source,
-            &mut drawn,
-            &mut bare,
-            &mut until,
-            &mut simulated,
-        );
-        assert_eq!(drawn.as_ref(), Some(&old_message));
+        step_with_host_dialogue(&mut game, &mut messages);
+        assert_eq!(messages.drawn_dialogue.as_ref(), Some(&old_message));
         assert!(game.data["message_timer"] > 0.);
 
         // This is the dialogue clear followed by Game::next_level performed
         // by App::transition when the source transition room completes.
-        clear_source_dialogue_on_transition(&mut source, &mut drawn);
+        messages.clear_dialogue();
         game.next_level();
         assert!(
             game.data["message_timer"] > 0.,
             "source keeps this global timer"
         );
-        assert!(source.is_none());
-        assert!(drawn.is_none());
+        assert!(messages.dialogue.is_none());
+        assert!(messages.drawn_dialogue.is_none());
 
-        step_with_host_dialogue(
-            &mut game,
-            &mut source,
-            &mut drawn,
-            &mut bare,
-            &mut until,
-            &mut simulated,
-        );
+        step_with_host_dialogue(&mut game, &mut messages);
         assert!(
             game.data["message_timer"] > 0.,
             "timer is still live in the new room"
         );
         assert!(
-            source.is_none(),
+            messages.dialogue.is_none(),
             "no old host string can be restored from the timer"
         );
         assert!(
-            drawn.is_none(),
+            messages.drawn_dialogue.is_none(),
             "no stale source text is eligible to render"
         );
-        assert!(bare.is_empty(), "Dialogue retired the bare-toast copy");
+        assert!(
+            messages.notice.is_none(),
+            "Dialogue retired the wall-clock notice"
+        );
         assert!(
             game.events
                 .iter()
                 .all(|event| !matches!(event, GameEvent::Dialogue(_)))
         );
-        assert!(simulated);
     }
 
     #[test]
@@ -4146,29 +4037,14 @@ mod source_message_lifecycle_tests {
         sign.text.insert("message".into(), "OLD ROOM SIGN".into());
         sign.text.insert("message2".into(), "SECOND LINE".into());
 
-        let mut source = None;
-        let mut drawn = None;
-        let mut bare = String::new();
-        let mut until = 0.;
-        let mut simulated = false;
-        step_with_host_dialogue(
-            &mut game,
-            &mut source,
-            &mut drawn,
-            &mut bare,
-            &mut until,
-            &mut simulated,
-        );
-        let old_message = source.clone().expect("real sign collision emits Dialogue");
-        step_with_host_dialogue(
-            &mut game,
-            &mut source,
-            &mut drawn,
-            &mut bare,
-            &mut until,
-            &mut simulated,
-        );
-        assert_eq!(drawn.as_ref(), Some(&old_message));
+        let mut messages = HostMessages::default();
+        step_with_host_dialogue(&mut game, &mut messages);
+        let old_message = messages
+            .dialogue
+            .clone()
+            .expect("real sign collision emits Dialogue");
+        step_with_host_dialogue(&mut game, &mut messages);
+        assert_eq!(messages.drawn_dialogue.as_ref(), Some(&old_message));
         game.world
             .entities
             .iter_mut()
@@ -4179,11 +4055,7 @@ mod source_message_lifecycle_tests {
 
         step_with_host_dialogue_input(
             &mut game,
-            &mut source,
-            &mut drawn,
-            &mut bare,
-            &mut until,
-            &mut simulated,
+            &mut messages,
             &InputFrame {
                 up: true,
                 ..Default::default()
@@ -4191,21 +4063,14 @@ mod source_message_lifecycle_tests {
         );
         assert_eq!(game.ending.as_ref().unwrap().stage, EndingStage::Exit);
         assert_eq!(game.ending.as_ref().unwrap().kind, EndingKind::Transition);
-        assert_eq!(source.as_ref(), Some(&old_message));
-        assert_eq!(drawn.as_ref(), Some(&old_message));
+        assert_eq!(messages.dialogue.as_ref(), Some(&old_message));
+        assert_eq!(messages.drawn_dialogue.as_ref(), Some(&old_message));
 
         for _ in 0..100 {
             if game.ending.as_ref().unwrap().stage != EndingStage::Exit {
                 break;
             }
-            step_with_host_dialogue(
-                &mut game,
-                &mut source,
-                &mut drawn,
-                &mut bare,
-                &mut until,
-                &mut simulated,
-            );
+            step_with_host_dialogue(&mut game, &mut messages);
         }
         assert_eq!(game.world.name, "rTransition1");
         assert_eq!(game.ending.as_ref().unwrap().stage, EndingStage::Transition);
@@ -4216,39 +4081,31 @@ mod source_message_lifecycle_tests {
                 .any(|event| matches!(event, GameEvent::ClearSourceDialogue)),
             "oTransition Create must clear both source strings on room entry"
         );
-        assert!(source.is_none());
-        assert!(drawn.is_none());
+        assert!(messages.dialogue.is_none());
+        assert!(messages.drawn_dialogue.is_none());
     }
 
     #[test]
     fn dialogue_permanently_retires_live_wall_clock_toast_and_both_old_lines() {
-        let mut bare = "OLD MODERN TOAST".to_string();
-        let mut until = 10_000.;
-        let mut simulated = false;
-        let mut logical = Some(SourceMessage {
-            first: "OLD SOURCE".into(),
-            second: "OLD SECOND".into(),
-            ticks: 200,
-        });
+        let mut messages = HostMessages {
+            dialogue: Some(SourceMessage {
+                first: "OLD SOURCE".into(),
+                second: "OLD SECOND".into(),
+                ticks: 200,
+            }),
+            ..Default::default()
+        };
+        messages.show_notice("OLD MODERN TOAST", 10_000.);
         let incoming = SourceMessage {
             first: "I'M OUT OF ARROWS!".into(),
             second: String::new(),
             ticks: 80,
         };
-        replace_source_dialogue(
-            &mut bare,
-            &mut until,
-            &mut simulated,
-            &mut logical,
-            &incoming,
-        );
-        assert!(bare.is_empty());
-        assert_eq!(until, 0.);
-        assert!(simulated);
-        assert_eq!(logical.as_ref(), Some(&incoming));
-        // Expiry cannot expose any previous bare string, regardless of wall time.
+        messages.apply_event(&GameEvent::Dialogue(incoming.clone()), 0.);
+        assert!(messages.notice.is_none());
+        assert_eq!(messages.dialogue.as_ref(), Some(&incoming));
         for now in [0., 1., 9_999.] {
-            assert!(!(!bare.is_empty() && now < until));
+            assert!(messages.visible_notice(now).is_none());
         }
     }
     #[test]
@@ -4337,31 +4194,22 @@ mod typed_source_message_tests {
             second: "SECOND".into(),
             ticks: 80,
         };
-        let mut logical = Some(source.clone());
-        let mut bare = String::new();
-        let mut until = 0.;
-        let mut simulated = true;
-        replace_host_toast(&mut bare, &mut until, &mut simulated, "MODERN NOTICE", 15.);
-        assert_eq!(logical.as_ref(), Some(&source));
-        assert_eq!(bare, "MODERN NOTICE");
-        assert_eq!(until, 15.);
-        assert!(!simulated);
+        let mut messages = HostMessages {
+            dialogue: Some(source.clone()),
+            ..Default::default()
+        };
+        messages.show_notice("MODERN NOTICE", 15.);
+        assert_eq!(messages.dialogue.as_ref(), Some(&source));
+        assert_eq!(messages.visible_notice(14.), Some("MODERN NOTICE"));
+        assert_eq!(messages.visible_notice(15.), None);
         let replacement = spelunky_core::SourceMessage {
             first: String::new(),
             second: "NEW SECOND".into(),
             ticks: 200,
         };
-        replace_source_dialogue(
-            &mut bare,
-            &mut until,
-            &mut simulated,
-            &mut logical,
-            &replacement,
-        );
-        assert_eq!(logical.as_ref(), Some(&replacement));
-        assert!(bare.is_empty());
-        assert_eq!(until, 0.);
-        assert!(simulated);
+        messages.apply_event(&GameEvent::Dialogue(replacement.clone()), 0.);
+        assert_eq!(messages.dialogue.as_ref(), Some(&replacement));
+        assert!(messages.notice.is_none());
     }
 }
 

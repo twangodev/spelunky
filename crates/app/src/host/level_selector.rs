@@ -263,8 +263,7 @@ impl App {
         // Classic's F3 entry clears firstCustomLevel. Returning after a run
         // instead keeps the filename so the same level can be loaded again.
         self.level_selector.filename.clear();
-        self.source_message = None;
-        self.drawn_source_message = None;
+        self.messages.clear_dialogue();
         mark_source_custom_level_entry(&mut self.game);
         self.screen(Screen::Custom);
     }
@@ -411,8 +410,7 @@ impl App {
         }
         self.flush_source_music();
         self.snapshot_lifetime_stats();
-        self.source_message = None;
-        self.drawn_source_message = None;
+        self.messages.clear_dialogue();
         let contents = match self.custom_level_contents(name) {
             Ok(contents) => contents,
             Err(error) => {

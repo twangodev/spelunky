@@ -62,7 +62,7 @@ impl App {
             self.viewport(),
             self.store.data.settings.pixel_snap,
         );
-        snapshot["sourceMessage"] = self.drawn_source_message.as_ref().map(|message| {
+        snapshot["sourceMessage"] = self.messages.drawn_dialogue.as_ref().map(|message| {
             serde_json::json!({
                 "first": message.first, "second": message.second,
                 "timer": self.game.presentation().data.get("source_message_begin_timer").copied().unwrap_or(0.),
