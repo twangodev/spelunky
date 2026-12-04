@@ -13,6 +13,23 @@ pub enum Character {
     TunnelMan,
 }
 
+impl Character {
+    pub(crate) fn reset_starting_stats(self, player: &mut Player) {
+        (player.health, player.bombs, player.ropes) = match self {
+            Self::Explorer | Self::Damsel => (4.0, 4.0, 4.0),
+            Self::TunnelMan => (2.0, 0.0, 0.0),
+        };
+    }
+
+    pub(crate) fn idle_sprite(self) -> &'static str {
+        match self {
+            Self::Explorer => "sStandLeft",
+            Self::Damsel => "sDamselLeft",
+            Self::TunnelMan => "sTunnelLeft",
+        }
+    }
+}
+
 /// Select a character at run start or a title-room changing door.
 /// Unlock authorization belongs to the host; this also supports editor tests.
 pub fn apply(game: &mut Game, character: Character) {
@@ -27,20 +44,12 @@ pub fn apply(game: &mut Game, character: Character) {
             game.flags.insert("character_tunnelman".into());
         }
     }
-    let tunnel = character == Character::TunnelMan;
-    game.player.health = if tunnel { 2.0 } else { 4.0 };
-    game.player.bombs = if tunnel { 0.0 } else { 4.0 };
-    game.player.ropes = if tunnel { 0.0 } else { 4.0 };
+    character.reset_starting_stats(&mut game.player);
     game.player.data.remove("character_attack_active");
     game.player.data.remove("character_attack_elapsed");
     game.player.attack_timer = 0;
     game.player.animation = 0.0;
-    let sprite = match character {
-        Character::Explorer => "sStandLeft",
-        Character::Damsel => "sDamselLeft",
-        Character::TunnelMan => "sTunnelLeft",
-    };
-    game.player.set_sprite(sprite);
+    game.player.set_sprite(character.idle_sprite());
 }
 
 pub fn selected(game: &Game) -> Character {

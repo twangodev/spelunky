@@ -148,11 +148,7 @@ pub fn complete_portal(game: &mut Game, portal: HubPortal) {
         game.player.data.insert("active".into(), 1.);
         game.player.data.insert("depth".into(), 50.);
         game.player.facing = if portal == HubPortal::Change { -1 } else { 1 };
-        game.player.set_sprite(match character {
-            crate::characters::Character::Damsel => "sDamselLeft",
-            crate::characters::Character::TunnelMan => "sTunnelLeft",
-            crate::characters::Character::Explorer => "sStandLeft",
-        });
+        game.player.set_sprite(character.idle_sprite());
         game.state = RunState::Playing;
         return;
     }
@@ -178,8 +174,7 @@ pub fn complete_portal(game: &mut Game, portal: HubPortal) {
             // Both xSTART's first-use branch and xTUTORIAL use these inventory
             // values. Only the former consumes the firstTime sentinel.
             game.world.level = 0;
-            game.player.bombs = 0.0;
-            game.player.ropes = 2.0;
+            game.set_tutorial_supplies();
         }
         HubDestination::Hub(HubKind::Scores) => {
             let start = if game.flags.contains("hub_sun") {

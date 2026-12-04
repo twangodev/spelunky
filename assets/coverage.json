@@ -6403,7 +6403,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 450,
+          "line": 451,
           "module": "crates/core/src/game/campaign.rs"
         },
         {
@@ -7211,7 +7211,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 456,
+          "line": 457,
           "module": "crates/core/src/game/campaign.rs"
         },
         {
@@ -8146,7 +8146,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 459,
+          "line": 460,
           "module": "crates/core/src/game/campaign.rs"
         },
         {
@@ -13873,7 +13873,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 462,
+          "line": 463,
           "module": "crates/core/src/game/campaign.rs"
         },
         {

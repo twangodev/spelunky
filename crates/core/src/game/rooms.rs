@@ -252,11 +252,8 @@ impl Game {
         self.player.animation = 0.0;
         // Recreate the selected character's initial sprite so the previous
         // room's exit animation cannot keep the new controller disabled.
-        self.player.set_sprite(match characters::selected(self) {
-            characters::Character::Explorer => "sStandLeft",
-            characters::Character::Damsel => "sDamselLeft",
-            characters::Character::TunnelMan => "sTunnelLeft",
-        });
+        self.player
+            .set_sprite(characters::selected(self).idle_sprite());
         self.player.data.clear();
         self.player.data.insert("active".into(), 1.0);
         self.player.invincible = 0;

@@ -126,8 +126,7 @@ impl Game {
         // tutorial bypasses scrInitLevel, so both entry paths publish them.
         self.data.insert("currLevel".into(), 0.0);
         self.data.insert("levelType".into(), 0.0);
-        self.player.bombs = 0.0;
-        self.player.ropes = 2.0;
+        self.set_tutorial_supplies();
 
         self.world = if self.generation_revision == GenerationRevision::SourceClassicV2 {
             let context = self.generation_context();
@@ -141,16 +140,18 @@ impl Game {
         };
     }
 
+    pub(crate) fn set_tutorial_supplies(&mut self) {
+        self.player.bombs = 0.0;
+        self.player.ropes = 2.0;
+    }
+
     /// scrClearGlobals changes run globals without replacing the current room,
     /// actor callbacks, selected character, profile, or random stream.
     pub(crate) fn clear_run_globals(&mut self) {
         // The lethal-step counters have been consumed by the score boundary
         // before Classic clears run globals on Game Over or a hub return.
         self.death_stats_snapshot = None;
-        let tunnel = characters::selected(self) == characters::Character::TunnelMan;
-        self.player.health = if tunnel { 2.0 } else { 4.0 };
-        self.player.bombs = if tunnel { 0.0 } else { 4.0 };
-        self.player.ropes = if tunnel { 0.0 } else { 4.0 };
+        characters::selected(self).reset_starting_stats(&mut self.player);
         self.player.money = 0;
         self.player.equipment.clear();
         for flag in run_globals::RESET_FLAGS.iter().copied().chain([
