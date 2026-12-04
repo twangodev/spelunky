@@ -2126,7 +2126,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 255,
+          "line": 260,
           "module": "crates/core/src/hub/scores.rs"
         }
       ],
@@ -5629,7 +5629,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 255,
+          "line": 260,
           "module": "crates/core/src/hub/scores.rs"
         }
       ],
@@ -8283,7 +8283,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 149,
+          "line": 154,
           "module": "crates/core/src/hub/scores.rs"
         },
         {
@@ -12763,7 +12763,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 149,
+          "line": 154,
           "module": "crates/core/src/hub/scores.rs"
         },
         {

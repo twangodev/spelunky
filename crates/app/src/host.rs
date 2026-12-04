@@ -1691,12 +1691,7 @@ impl App {
                 record.kills,
                 record.rescues,
             ));
-        if ["unlock_sun", "unlock_moon", "unlock_stars", "unlock_damsel"]
-            .iter()
-            .all(|key| self.store.data.unlocks.contains(*key))
-        {
-            self.store.data.unlocks.insert("unlock_tunnel_man".into());
-        }
+        spelunky_core::hub::unlock_tunnel_man_for_trophies(&mut self.store.data.unlocks);
         if let Err(error) = self.store.add_record(record) {
             self.toast(error)
         }

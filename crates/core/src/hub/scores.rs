@@ -129,10 +129,15 @@ pub fn record_unlocks(
             }
         }
     }
-    if all_gold(&flags) {
+    unlock_tunnel_man_for_trophies(&mut flags);
+    flags
+}
+
+/// Apply the character unlock to gold trophies earned across any number of runs.
+pub fn unlock_tunnel_man_for_trophies(flags: &mut BTreeSet<String>) {
+    if all_gold(flags) {
         flags.insert("unlock_tunnel_man".into());
     }
-    flags
 }
 
 pub(super) fn all_gold(flags: &BTreeSet<String>) -> bool {

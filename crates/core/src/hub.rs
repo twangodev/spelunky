@@ -27,7 +27,7 @@ pub(crate) use challenges::{
 };
 pub use portals::{HubPortal, complete_portal};
 pub(crate) use portals::{begin_title_exit, player_portal_actions};
-pub use scores::record_unlocks;
+pub use scores::{record_unlocks, unlock_tunnel_man_for_trophies};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HubKind {
