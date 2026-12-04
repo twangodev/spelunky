@@ -583,10 +583,7 @@ fn damsel(game: &mut Game, e: &mut Entity) {
         e.data.insert("canPickUp".into(), 0.0);
         e.data.insert("depth".into(), 1000.0);
         e.data.insert("invincible".into(), 1.0);
-        game.flags.insert("damsel_rescued".into());
-        *game.data.entry("pending_damsel_kisses".into()).or_default() += 1.0;
-        *game.data.entry("damsels".into()).or_default() += 1.0;
-        *game.data.entry("xdamsels".into()).or_default() += 1.0;
+        crate::progression::record_damsel_rescue(game);
         game.lifetime_stats
             .increment(LifetimeCounter::DamselsSavedTotal);
         game.sound("sndSteps", e.pos);

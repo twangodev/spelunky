@@ -390,14 +390,14 @@ impl Game {
     pub fn next_level(&mut self) {
         progression::consume_tunnel_first_encounter(self);
         let carry = self.take_transition_carry();
-        let kisses = self.take_pending_kisses();
+        let kiss_earned = self.take_kiss_reward();
         let next = self
             .data
             .remove("next_level")
             .unwrap_or(f64::from(self.world.level + 1)) as u32;
         // The transition room's Room End event grants the rescue kiss before
         // leaving for either another level or the campaign ending.
-        self.apply_kisses(kisses);
+        self.apply_kiss_reward(kiss_earned);
         if next > 16 {
             self.state = RunState::Won;
             self.events.push(GameEvent::Won);

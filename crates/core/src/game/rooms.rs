@@ -47,9 +47,9 @@ impl Game {
     /// does, while restoring the light item selected by the exit handler.
     pub fn continue_custom(&mut self, level: &level::Level, name: &str, previous: &str) {
         let carry = self.take_transition_carry();
-        let kisses = self.take_pending_kisses();
+        let kiss_earned = self.take_kiss_reward();
         self.load_custom_room(level, name, previous, None);
-        self.apply_kisses(kisses);
+        self.apply_kiss_reward(kiss_earned);
         self.restore_transition_carry(carry);
         self.finish_custom_room_init();
     }
@@ -70,8 +70,8 @@ impl Game {
     /// Complete the authored custom-level transition reward when a run ends
     /// instead of loading another linked room.
     pub fn finish_custom_transition(&mut self) {
-        let kisses = self.take_pending_kisses();
-        self.apply_kisses(kisses);
+        let kiss_earned = self.take_kiss_reward();
+        self.apply_kiss_reward(kiss_earned);
     }
 
     fn load_custom_room(
@@ -301,18 +301,15 @@ impl Game {
         self.previous_camera = self.camera;
     }
 
-    pub(super) fn take_pending_kisses(&mut self) -> i32 {
+    pub(super) fn take_kiss_reward(&mut self) -> bool {
         let rescued = self.flags.remove("damsel_rescued");
         self.data
             .remove("pending_damsel_kisses")
-            .map(|count| count.clamp(0.0, 99.0) as i32)
-            .unwrap_or(i32::from(rescued))
+            .map_or(rescued, |count| count >= 1.0)
     }
 
-    pub(super) fn apply_kisses(&mut self, kisses: i32) {
-        if kisses > 0 {
-            // Transition Create spawns one kiss actor when xdamsels > 0,
-            // independently of the number of rescue icons in its tally.
+    pub(super) fn apply_kiss_reward(&mut self, kiss_earned: bool) {
+        if kiss_earned {
             self.player.health = (self.player.health + 1.0).min(99.0);
         }
     }

@@ -12,7 +12,7 @@ use crate::model::{Area, RunState, Vec2};
 use crate::model::{Game, InputFrame};
 
 pub(crate) use door_unlocks::{final_boss_step, gold_door_collision};
-pub(crate) use exits::{player_actions, player_deposits};
+pub(crate) use exits::{player_actions, player_deposits, record_damsel_rescue};
 pub use game_over::{GameOverDestination, GameOverState, acknowledge_game_over};
 pub(crate) use revival::player_revival;
 pub(crate) use room::{game_alarm, game_step, initialize_level, level_music_step};

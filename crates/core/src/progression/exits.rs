@@ -52,6 +52,13 @@ pub(crate) fn player_deposits(game: &mut Game) {
     }
 }
 
+pub(crate) fn record_damsel_rescue(game: &mut Game) {
+    for key in ["damsels", "xdamsels", "pending_damsel_kisses"] {
+        increment_run_stat(game, key);
+    }
+    game.flags.insert("damsel_rescued".into());
+}
+
 /// A damsel enters the door independently of the player. Each rescue increments
 /// the source tally, but the transition creates one kiss actor whenever at
 /// least one Damsel was saved; continuation therefore grants one life total.
@@ -79,14 +86,11 @@ fn rescue_held_damsel(game: &mut Game, id: u64, door_center: Vec2, action: ExitA
     damsel.data.insert("inactive".into(), 1.);
     damsel.data.insert("canPickUp".into(), 0.);
     game.player.held = None;
-    increment_run_stat(game, "damsels");
-    increment_run_stat(game, "xdamsels");
-    increment_run_stat(game, "pending_damsel_kisses");
+    record_damsel_rescue(game);
     if crate::statistics::is_real_level(game) {
         game.lifetime_stats
             .increment(crate::statistics::LifetimeCounter::DamselsSavedTotal);
     }
-    game.flags.insert("damsel_rescued".into());
     game.sound("sndSteps", door_center);
 }
 
