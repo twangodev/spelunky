@@ -43,6 +43,13 @@ pub(super) fn rooms() -> &'static Rooms {
     })
 }
 
+pub(crate) fn authored_instance_objects(name: &str) -> impl Iterator<Item = &'static str> {
+    rooms().rooms[name]
+        .instances
+        .iter()
+        .map(|instance| instance.object.as_str())
+}
+
 pub(crate) fn authored_world(name: &str) -> World {
     let room = &rooms().rooms[name];
     let mut world = World::new(

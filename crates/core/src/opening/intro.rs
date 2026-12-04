@@ -141,8 +141,9 @@ fn setup_intro_walls(game: &mut Game) {
 }
 
 pub fn begin_intro(game: &mut Game) {
+    let room = "rIntro";
     game.draw_view = None;
-    game.world = hub::authored_world("rIntro");
+    game.world = hub::authored_world(room);
     game.state = RunState::Playing;
     game.ending = None;
     game.dispatcher = Default::default();
@@ -158,10 +159,8 @@ pub fn begin_intro(game: &mut Game) {
     state.alarms[11] = 20;
     // Source room Create visits authored instances in order. oDark consumes
     // its ordinary Create roll even though rIntro suppresses its gold variants.
-    let data: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../assets/hub.json")).unwrap();
-    for instance in data["rooms"]["rIntro"]["instances"].as_array().unwrap() {
-        match instance["object"].as_str().unwrap() {
+    for object in hub::authored_instance_objects(room) {
+        match object {
             "oDark" => {
                 game.rng.range(100);
             }

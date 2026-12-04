@@ -1135,7 +1135,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 283,
+          "line": 282,
           "module": "crates/core/src/opening/intro.rs"
         }
       ],
@@ -1931,7 +1931,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 477,
+          "line": 484,
           "module": "crates/core/src/hub/authored.rs"
         },
         {
@@ -1980,7 +1980,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 173,
+          "line": 172,
           "module": "crates/core/src/opening/intro.rs"
         },
         {
@@ -3246,12 +3246,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 509,
+          "line": 516,
           "module": "crates/core/src/hub/authored.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 165,
+          "line": 164,
           "module": "crates/core/src/opening/intro.rs"
         }
       ],
@@ -3377,7 +3377,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 179,
+          "line": 178,
           "module": "crates/core/src/opening/intro.rs"
         }
       ],
@@ -3401,7 +3401,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 180,
+          "line": 179,
           "module": "crates/core/src/opening/intro.rs"
         }
       ],
@@ -3490,7 +3490,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 181,
+          "line": 180,
           "module": "crates/core/src/opening/intro.rs"
         }
       ],
@@ -5960,7 +5960,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 168,
+          "line": 167,
           "module": "crates/core/src/opening/intro.rs"
         },
         {
@@ -6000,7 +6000,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 277,
+          "line": 276,
           "module": "crates/core/src/opening/intro.rs"
         }
       ],
@@ -6822,7 +6822,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 535,
+          "line": 542,
           "module": "crates/core/src/hub/authored.rs"
         },
         {
@@ -7072,7 +7072,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 92,
+          "line": 99,
           "module": "crates/core/src/hub/authored.rs"
         },
         {
@@ -7111,7 +7111,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 92,
+          "line": 99,
           "module": "crates/core/src/hub/authored.rs"
         },
         {
@@ -8306,7 +8306,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 277,
+          "line": 276,
           "module": "crates/core/src/opening/intro.rs"
         }
       ],
@@ -8416,7 +8416,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 92,
+          "line": 99,
           "module": "crates/core/src/hub/authored.rs"
         },
         {
@@ -8752,7 +8752,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_state_adapter",
-          "line": 226,
+          "line": 225,
           "module": "crates/core/src/opening/intro.rs"
         }
       ],
