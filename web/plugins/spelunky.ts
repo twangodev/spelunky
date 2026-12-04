@@ -4,22 +4,27 @@ import { fileURLToPath } from 'node:url';
 import { normalizePath, type Plugin, type ResolvedConfig } from 'vite';
 
 const root = normalizePath(fileURLToPath(new URL('../../', import.meta.url))).replace(/\/$/, '');
-const pkg = `${root}/target/web-pkg`;
+const wasmPackage = `${root}/target/web-pkg`;
+const sourceDirectories = [`${root}/crates`, `${root}/assets`];
+const cargoFiles = [`${root}/Cargo.toml`, `${root}/Cargo.lock`];
 const virtualId = 'virtual:spelunky';
 const resolvedId = `\0${virtualId}`;
 
-/** Build the Rust app; Vite bundles the glue JS and hashes the imported Wasm. */
+function isWasmInput(path: string): boolean {
+  return cargoFiles.includes(path) || sourceDirectories.some((directory) => path.startsWith(`${directory}/`));
+}
+
 export function spelunky(): Plugin {
   let config: ResolvedConfig;
-  let ready: Promise<void> | undefined;
+  let wasmBuild: Promise<void> | undefined;
 
-  function compile(): Promise<void> {
-    const mode = config.command === 'build' ? '--release' : '--dev';
-    config.logger.info(`[spelunky] Building Wasm (${mode.slice(2)})`);
+  function buildWasm(): Promise<void> {
+    const profile = config.command === 'build' ? 'release' : 'dev';
+    config.logger.info(`[spelunky] Building Wasm (${profile})`);
     return new Promise((resolve, reject) => {
       const child = spawn('wasm-pack', [
-        'build', 'crates/app', '--target', 'web', '--no-pack', '--out-dir', pkg,
-        '--out-name', 'spelunky', mode, '--', '--locked',
+        'build', 'crates/app', '--target', 'web', '--no-pack', '--out-dir', wasmPackage,
+        '--out-name', 'spelunky', `--${profile}`, '--', '--locked',
       ], { cwd: root, stdio: 'inherit' });
       child.once('error', reject);
       child.once('exit', (code, signal) => {
@@ -43,31 +48,30 @@ export function spelunky(): Plugin {
     configResolved(resolved) { config = resolved; },
     async buildStart() {
       // SvelteKit builds the server first, then reuses its Wasm for the client.
-      if (config.command === 'serve' || config.build.ssr) await (ready ??= compile());
+      if (config.command === 'serve' || config.build.ssr) await (wasmBuild ??= buildWasm());
     },
     resolveId(id) { if (id === virtualId) return resolvedId; },
     async load(id) {
       if (id !== resolvedId) return;
-      await ready;
+      await wasmBuild;
       return `
-        import init, { start } from ${JSON.stringify(`${pkg}/spelunky.js`)};
-        import wasmUrl from ${JSON.stringify(`${pkg}/spelunky_bg.wasm?url`)};
+        import init, { start } from ${JSON.stringify(`${wasmPackage}/spelunky.js`)};
+        import wasmUrl from ${JSON.stringify(`${wasmPackage}/spelunky_bg.wasm?url`)};
         export { start };
         export default () => init({ module_or_path: wasmUrl });
       `;
     },
     configureServer(server) {
-      server.watcher.add([`${root}/crates`, `${root}/assets`, `${root}/Cargo.toml`, `${root}/Cargo.lock`]);
+      server.watcher.add([...sourceDirectories, ...cargoFiles]);
     },
     async handleHotUpdate({ file, server }) {
       const path = normalizePath(file);
       // Generated modules are invalidated together after compilation, never hot-swapped.
-      if (path.startsWith(`${pkg}/`)) return [];
-      if (path.startsWith(`${root}/crates/`) || path.startsWith(`${root}/assets/`) ||
-          path === `${root}/Cargo.toml` || path === `${root}/Cargo.lock`) {
+      if (path.startsWith(`${wasmPackage}/`)) return [];
+      if (isWasmInput(path)) {
         // Serialize edits so a change arriving during compilation is not missed.
-        ready = (ready ?? Promise.resolve()).catch(() => {}).then(compile);
-        await ready;
+        wasmBuild = Promise.resolve(wasmBuild).catch(() => undefined).then(buildWasm);
+        await wasmBuild;
         server.moduleGraph.invalidateAll();
       }
       // The Rust event loop owns its canvas for the lifetime of the page.

@@ -8,23 +8,19 @@
   let fullscreenStatus: HTMLParagraphElement;
 
   onMount(() => {
-    const pauseMenu = installPauseMenuState(
-      window as Window & { __spelunkyPauseMenuOpen?: unknown },
-      (open) => {
-        if (!open && fullscreenStatus) {
-          fullscreenStatus.hidden = true;
-          fullscreenStatus.textContent = '';
-        }
-      },
-    );
-    const clearFullscreenStatus = () => {
+    function clearFullscreenStatus() {
+      if (!fullscreenStatus) return;
       fullscreenStatus.hidden = true;
       fullscreenStatus.textContent = '';
-    };
+    }
+
+    const unsubscribePauseMenu = installPauseMenuState(window, (open) => {
+      if (!open) clearFullscreenStatus();
+    });
     document.addEventListener('fullscreenchange', clearFullscreenStatus);
     void startGame(canvas, status);
     return () => {
-      pauseMenu();
+      unsubscribePauseMenu();
       document.removeEventListener('fullscreenchange', clearFullscreenStatus);
     };
   });
