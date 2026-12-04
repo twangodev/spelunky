@@ -2564,7 +2564,7 @@ fn custom_ending_dummy_draw_always_faces_right() {
     let mut actor = Entity::new(1, "oPDummy6", Vec2::new(144.0, 184.0));
     actor.facing = -1;
     actor.data.insert("image_xscale".into(), 1.0);
-    assert!(entity_mirrored(&actor));
+    assert_eq!(entity_sprite_placement(&actor, 144.0), (144.0, true));
 }
 
 #[test]
@@ -4662,6 +4662,11 @@ fn alien_ship_variant_crops_source_background_and_solid_boundaries_are_visible()
 #[test]
 fn inherited_enemy_flip_preserves_top_left_sprite_footprint() {
     let atlas = Atlas::load().unwrap();
+    let mut snake = Entity::new(1, "oSnake", Vec2::new(40.0, 50.0));
+    snake.facing = -1;
+    let (normal_x, normal_mirror) = entity_sprite_placement(&snake, 40.0);
+    snake.facing = 1;
+    let (mirrored_x, mirror) = entity_sprite_placement(&snake, 40.0);
     let mut normal = Vec::new();
     let mut mirrored = Vec::new();
     sprite(
@@ -4669,9 +4674,9 @@ fn inherited_enemy_flip_preserves_top_left_sprite_footprint() {
         &atlas,
         "sSnakeLeft",
         0.0,
-        entity_draw_x("oSnake", 40.0, false),
+        normal_x,
         50.0,
-        false,
+        normal_mirror,
         WHITE,
     );
     sprite(
@@ -4679,9 +4684,9 @@ fn inherited_enemy_flip_preserves_top_left_sprite_footprint() {
         &atlas,
         "sSnakeLeft",
         0.0,
-        entity_draw_x("oSnake", 40.0, true),
+        mirrored_x,
         50.0,
-        true,
+        mirror,
         WHITE,
     );
     assert_eq!(normal[0].rect, [40.0, 50.0, 16.0, 16.0]);
@@ -4695,13 +4700,15 @@ fn inherited_enemy_flip_preserves_top_left_sprite_footprint() {
         &atlas,
         "sStandLeft",
         0.0,
-        entity_draw_x("oSnake", 40.0, true),
+        mirrored_x,
         50.0,
-        true,
+        mirror,
         WHITE,
     );
     assert_eq!(centered[0].rect[0], 48.0);
-    assert_eq!(entity_draw_x("oPlayer1", 40.0, true), 40.0);
+    let mut player = Entity::new(2, "oPlayer1", Vec2::new(40.0, 50.0));
+    player.data.insert("image_xscale".into(), -1.0);
+    assert_eq!(entity_sprite_placement(&player, 40.0), (40.0, true));
 }
 
 #[test]

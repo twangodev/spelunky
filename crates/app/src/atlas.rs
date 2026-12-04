@@ -89,14 +89,15 @@ impl Atlas {
 
     /// GameMaker floors fractional image indices and wraps them by frame count.
     pub fn sprite(&self, name: &str, frame: f64) -> Option<AtlasFrame> {
-        let frames = self.frames(name)?;
-        let index = sprite_frame_index(frame, frames.len()).unwrap_or(0);
-        frames.get(index).copied()
+        subimage(self.frames(name)?, frame).copied()
     }
 
     /// A source tile_add rectangle within a background image.
     pub fn region(&self, name: &str, source: [u32; 4]) -> Option<AtlasFrame> {
-        let mut frame = self.sprite(name, 0.0)?;
+        self.crop(self.sprite(name, 0.0)?, source)
+    }
+
+    pub(super) fn crop(&self, mut frame: AtlasFrame, source: [u32; 4]) -> Option<AtlasFrame> {
         let [x, y, width, height] = source;
         if width == 0
             || height == 0
@@ -114,6 +115,11 @@ impl Atlas {
         frame.bounds = [0, 0, width as i32 - 1, height as i32 - 1];
         Some(frame)
     }
+}
+
+pub(super) fn subimage(frames: &[AtlasFrame], frame: f64) -> Option<&AtlasFrame> {
+    let index = sprite_frame_index(frame, frames.len()).unwrap_or(0);
+    frames.get(index)
 }
 
 /// Match the source frame UV in a rendered quad, including horizontal mirroring.

@@ -200,12 +200,11 @@ fn enemy_own_draw_overrides_and_non_enemy_scale_remain_distinct() {
         let mut actor = Entity::new(1, object, Vec2::new(80.0, 80.0));
         actor.facing = 1;
         actor.data.insert("image_xscale".into(), -1.0);
-        assert!(!entity_mirrored(&actor));
+        assert_eq!(entity_sprite_placement(&actor, 80.0), (80.0, false));
     }
     let mut item = Entity::new(1, "oDamsel", Vec2::new(80.0, 80.0));
     item.data.insert("image_xscale".into(), -1.0);
-    assert!(entity_mirrored(&item));
-    assert_eq!(entity_draw_x("oDamsel", 80.0, true), 80.0);
+    assert_eq!(entity_sprite_placement(&item, 80.0), (80.0, true));
 }
 
 #[test]

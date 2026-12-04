@@ -1287,7 +1287,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 107,
+          "line": 111,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -1304,7 +1304,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 989,
+          "line": 995,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -1321,7 +1321,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 989,
+          "line": 995,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -2350,7 +2350,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 107,
+          "line": 111,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -2367,7 +2367,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 107,
+          "line": 111,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -3884,7 +3884,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 107,
+          "line": 111,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -3977,7 +3977,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 107,
+          "line": 111,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -5691,7 +5691,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 666,
+          "line": 670,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -6357,7 +6357,7 @@
       "handlers": [
         {
           "kind": "source_hierarchy_terrain_adapter",
-          "line": 97,
+          "line": 104,
           "module": "crates/core/src/catalog.rs"
         }
       ],
@@ -6374,7 +6374,7 @@
       "handlers": [
         {
           "kind": "source_hierarchy_terrain_adapter",
-          "line": 97,
+          "line": 104,
           "module": "crates/core/src/catalog.rs"
         }
       ],
@@ -6937,7 +6937,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 107,
+          "line": 111,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -6976,7 +6976,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 107,
+          "line": 111,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -8281,7 +8281,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 107,
+          "line": 111,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -8323,7 +8323,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 107,
+          "line": 111,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -8745,7 +8745,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 107,
+          "line": 111,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -8762,7 +8762,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 107,
+          "line": 111,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -10809,7 +10809,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 107,
+          "line": 111,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -10826,7 +10826,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 107,
+          "line": 111,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -12828,7 +12828,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 107,
+          "line": 111,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -13163,7 +13163,7 @@
       "handlers": [
         {
           "kind": "source_hierarchy_terrain_adapter",
-          "line": 97,
+          "line": 104,
           "module": "crates/core/src/catalog.rs"
         }
       ],
@@ -13180,7 +13180,7 @@
       "handlers": [
         {
           "kind": "source_hierarchy_terrain_adapter",
-          "line": 97,
+          "line": 104,
           "module": "crates/core/src/catalog.rs"
         }
       ],

@@ -27,6 +27,13 @@ pub struct ObjectDef {
     pub mask: String,
 }
 
+impl ObjectDef {
+    /// Default object sprite. An empty sprite is not inherited in GameMaker.
+    pub fn sprite_name(&self) -> Option<&str> {
+        (!self.sprite.is_empty()).then_some(self.sprite.as_str())
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct SpriteDef {
     pub id: i32,
@@ -100,8 +107,7 @@ pub fn is_solid(name: &str) -> bool {
 
 /// Default object sprite (an empty sprite is not inherited in GameMaker).
 pub fn sprite(name: &str) -> Option<&'static str> {
-    let def = object(name)?;
-    (!def.sprite.is_empty()).then_some(def.sprite.as_str())
+    object(name)?.sprite_name()
 }
 
 pub fn sprite_def(name: &str) -> Option<&'static SpriteDef> {

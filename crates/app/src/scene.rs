@@ -7,7 +7,11 @@ use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
 use crate::renderer::QuadBlend;
-use crate::{atlas::Atlas, renderer::DrawQuad, viewport::Viewport};
+use crate::{
+    atlas::{Atlas, AtlasFrame, subimage},
+    renderer::DrawQuad,
+    viewport::Viewport,
+};
 
 mod carried_item;
 mod hud;
@@ -104,11 +108,17 @@ pub(crate) fn presentation_player_animation(player: &Player, current_sprite: &st
     presented_subimage(player.animation, current_sprite == player.sprite)
 }
 
-fn entity_sprite<'a>(atlas: &Atlas, entity: &'a Entity) -> Option<&'a str> {
-    if atlas.sprite(&entity.sprite, entity.animation).is_some() {
-        return Some(&entity.sprite);
+fn entity_sprite<'a>(
+    atlas: &'a Atlas,
+    name: &'a str,
+    definition: Option<&'a catalog::ObjectDef>,
+) -> Option<(&'a str, &'a [AtlasFrame])> {
+    if let Some(frames @ [_, ..]) = atlas.frames(name) {
+        return Some((name, frames));
     }
-    catalog::sprite(&entity.object)
+    // A named fallback can still draw its attachments without body artwork.
+    let name = definition?.sprite_name()?;
+    Some((name, atlas.frames(name).unwrap_or_default()))
 }
 
 fn entity_position(game: &Game, entity: &Entity, alpha: f64) -> Vec2 {
@@ -165,33 +175,27 @@ fn presented_entity_position(game: &Game, entity: &Entity, alpha: f64, frozen: b
     }
 }
 
-fn entity_draw_x(object: &str, x: f32, mirrored: bool) -> f32 {
-    // oEnemy's inherited Draw event compensates by exactly 16 original
-    // pixels. A raw origin flip would move its top-left-origin sprite into
-    // the neighboring tile. Other objects retain their own origin semantics.
-    if mirrored && catalog::is_a(object, "oEnemy") {
-        x + 16.0
-    } else {
-        x
+fn entity_sprite_placement(entity: &Entity, x: f32) -> (f32, bool) {
+    let object = entity.object.as_str();
+    // These bosses draw directional sprites without the inherited flip.
+    if matches!(object, "oJaws" | "oYetiKing" | "oTombLord") {
+        return (x, false);
     }
-}
-
-fn entity_mirrored(entity: &Entity) -> bool {
-    match entity.object.as_str() {
-        // These bosses draw directional sprites without the inherited flip.
-        "oJaws" | "oYetiKing" | "oTombLord" => false,
+    let enemy = catalog::is_a(object, "oEnemy");
+    let mirrored = match object {
         "oPDummy6" => true,
         "oPDummy" | "oPDummy2" | "oPDummy3" => entity.facing > 0,
-        object if catalog::is_a(object, "oEnemy") => {
-            spelunky_core::enemies::source_facing(entity) > 0
-        }
+        _ if enemy => spelunky_core::enemies::source_facing(entity) > 0,
         // Ordinary instances retain their image_xscale. Their direction or
         // chosen sprite (for example, a left muzzle flash) doesn't set it.
         _ => entity
             .data
             .get("image_xscale")
             .is_some_and(|scale| *scale < 0.0),
-    }
+    };
+    // Inherited oEnemy Draw compensates for the origin flip by exactly 16 pixels.
+    let draw_x = if mirrored && enemy { x + 16.0 } else { x };
+    (draw_x, mirrored)
 }
 
 fn entity_draw_depth(game: &Game, entity: &Entity, fallback: i32) -> i32 {
@@ -654,7 +658,7 @@ pub fn game_scene_in_view_into(
         if definition.is_some_and(|def| !def.visible) && !entity.data.contains_key("visible") {
             continue;
         }
-        let Some(name) = entity_sprite(atlas, entity) else {
+        let Some((name, frames)) = entity_sprite(atlas, &entity.sprite, definition) else {
             continue;
         };
         // Hidden actors retain stale previous_pos while source simulation is frozen.
@@ -673,6 +677,9 @@ pub fn game_scene_in_view_into(
             text(layer, atlas, message, text_x, text_y, 1.0, WHITE);
         }
         if entity.object == "oGenerationDecoration" {
+            let Some(frame) = frames.first().copied() else {
+                continue;
+            };
             let region =
                 if entity.data.contains_key("source_x") || entity.data.contains_key("source_y") {
                     let crop = [
@@ -682,13 +689,13 @@ pub fn game_scene_in_view_into(
                         entity.data.get("source_h").copied().unwrap_or(16.0),
                     ];
                     if crop.iter().all(|value| value.is_finite() && *value >= 0.0) {
-                        atlas.region(name, crop.map(|value| value as u32))
+                        atlas.crop(frame, crop.map(|value| value as u32))
                     } else {
                         None
                     }
                 } else if name == "bgAlienShip" {
-                    atlas.region(
-                        name,
+                    atlas.crop(
+                        frame,
                         [
                             if entity.value("variant") > 0.0 { 32 } else { 0 },
                             0,
@@ -697,7 +704,7 @@ pub fn game_scene_in_view_into(
                         ],
                     )
                 } else {
-                    atlas.sprite(name, 0.0)
+                    Some(frame)
                 };
             if let Some(frame) = region {
                 layer.push(DrawQuad {
@@ -723,7 +730,7 @@ pub fn game_scene_in_view_into(
             }
             continue;
         }
-        let mirror = entity_mirrored(entity);
+        let (draw_x, mirror) = entity_sprite_placement(entity, x);
         let source_alpha = entity
             .data
             .get("image_alpha")
@@ -764,17 +771,16 @@ pub fn game_scene_in_view_into(
                 WHITE,
             );
         }
-        let draw_x = entity_draw_x(&entity.object, x, mirror);
-        sprite(
-            layer,
-            atlas,
-            name,
-            entity_animation,
-            draw_x,
-            y,
-            mirror,
-            [1.0, 1.0, 1.0, alpha],
-        );
+        if let Some(frame) = subimage(frames, entity_animation) {
+            sprite_frame_in_view(
+                layer,
+                frame,
+                [draw_x, y],
+                mirror,
+                [1.0, 1.0, 1.0, alpha],
+                view,
+            );
+        }
         if let Some(quad) = layer[layer_start..].last_mut() {
             // Fish Bone inherits oItem Draw's literal zero angle while its
             // collision angle stays in Game. Arrow owns Draw; smooth its
