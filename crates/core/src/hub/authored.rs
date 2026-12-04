@@ -7,11 +7,18 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::{hash::Hash, sync::OnceLock};
 
 #[derive(Deserialize)]
-pub(super) struct Instance {
-    pub(super) object: String,
+pub(crate) struct AuthoredInstance {
+    pub(crate) object: String,
     pub(super) x: f64,
     pub(super) y: f64,
 }
+
+impl AuthoredInstance {
+    pub(crate) fn position(&self) -> Vec2 {
+        Vec2::new(self.x, self.y)
+    }
+}
+
 #[derive(Deserialize)]
 struct RoomTile {
     background: String,
@@ -27,7 +34,7 @@ struct RoomTile {
 pub(super) struct Room {
     width: usize,
     height: usize,
-    pub(super) instances: Vec<Instance>,
+    pub(super) instances: Vec<AuthoredInstance>,
     #[serde(default)]
     tiles: Vec<RoomTile>,
 }
@@ -61,7 +68,7 @@ pub(crate) fn authored_world(name: &str) -> World {
     world.name = name.into();
     world.entrance = Vec2::new(600., 184.);
     for instance in &room.instances {
-        let pos = Vec2::new(instance.x, instance.y);
+        let pos = instance.position();
         if instance.object == "oPlayer1" {
             world.entrance = pos;
             continue;
@@ -375,7 +382,8 @@ pub(super) fn initialize_authored_room_creates(game: &mut Game, kind: HubKind) -
         if instance.object == "oPlayer1" {
             continue;
         }
-        let origin = origin_key(instance.x, instance.y);
+        let Vec2 { x, y } = instance.position();
+        let origin = origin_key(x, y);
         if let Some(id) = entities.take(&(instance.object.clone(), origin)) {
             initialize_authored_entity_create(game, id);
             entities.mark_initialized(id);
@@ -410,8 +418,8 @@ pub(super) fn initialize_authored_room_creates(game: &mut Game, kind: HubKind) -
             initialize_authored_tile_create(game, &instance.object, metadata_id);
             metadata.mark_initialized(metadata_id);
         }
-        let x = (instance.x / 16.0) as usize;
-        let y = (instance.y / 16.0) as usize;
+        let x = (x / 16.0) as usize;
+        let y = (y / 16.0) as usize;
         if x < game.world.width
             && y < game.world.height
             && game

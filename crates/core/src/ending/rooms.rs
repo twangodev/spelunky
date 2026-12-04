@@ -2,6 +2,7 @@ use std::{collections::BTreeMap, sync::OnceLock};
 
 use serde::Deserialize;
 
+pub(super) use crate::hub::AuthoredInstance;
 use crate::{
     generation::GenerationContext,
     model::{Game, Vec2, World},
@@ -23,19 +24,6 @@ struct AuthoredRoom {
     width: u64,
     height: u64,
     instances: Vec<AuthoredInstance>,
-}
-
-#[derive(Deserialize)]
-pub(super) struct AuthoredInstance {
-    object: String,
-    x: f64,
-    y: f64,
-}
-
-impl AuthoredInstance {
-    fn position(&self) -> Vec2 {
-        Vec2::new(self.x, self.y)
-    }
 }
 
 fn generation_context(game: &Game) -> GenerationContext {
@@ -78,8 +66,7 @@ pub(super) fn initialize_room_terrain_creates(game: &mut Game, instances: &[Auth
         ) {
             continue;
         }
-        let x = instance.x;
-        let y = instance.y;
+        let Vec2 { x, y } = instance.position();
         if x < 0. || y < 0. || x % 16. != 0. || y % 16. != 0. {
             continue;
         }
