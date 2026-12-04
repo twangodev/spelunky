@@ -400,12 +400,7 @@ pub fn fire_bow_on_drop(game: &mut Game) {
 /// Player Step1795–1797 calls scrFireBow without a bowArmed guard after hurt.
 /// Its live held reference and source type remain available until inventory release.
 pub(crate) fn fire_bow_on_late_hurt(game: &mut Game) {
-    if game
-        .player
-        .held
-        .and_then(|id| game.world.entity(id))
-        .is_some_and(|item| super::explosives::source_type(item) == "Bow")
-    {
+    if holds_bow_type(game) {
         fire_bow(game);
     }
 }
@@ -413,15 +408,16 @@ pub(crate) fn fire_bow_on_late_hurt(game: &mut Game) {
 /// WHOA uses the held receiver's source type and GameMaker's boolean threshold.
 /// Other drop paths retain their existing guards independently.
 pub(crate) fn fire_bow_on_balance(game: &mut Game) {
-    if game.player.data.get("bow_armed").copied().unwrap_or(0.0) >= 0.5
-        && game
-            .player
-            .held
-            .and_then(|id| game.world.entity(id))
-            .is_some_and(|item| super::explosives::source_type(item) == "Bow")
-    {
+    if game.player.data.get("bow_armed").copied().unwrap_or(0.0) >= 0.5 && holds_bow_type(game) {
         fire_bow(game);
     }
+}
+
+fn holds_bow_type(game: &Game) -> bool {
+    game.player
+        .held
+        .and_then(|id| game.world.entity(id))
+        .is_some_and(|item| super::explosives::source_type(item) == "Bow")
 }
 
 fn fire_bow(game: &mut Game) {
@@ -1181,19 +1177,13 @@ pub(crate) fn player_bow_step_with_release(game: &mut Game, attack_released: boo
             // inside this strict gate, replacing any bomb arrow but leaving
             // the independent fuse counter running.
             game.player.data.insert("bow_bomb_armed".into(), 0.0);
-        }
-        if held && bow_strength < 12.0 {
             game.player.data.insert("hold_arrow".into(), 1.0);
         }
         // Player Step1518 and scrFireBow independently guard release and the
         // actual held receiver's type. A different item is not cancellation.
         if attack_released
             && game.player.data.get("bow_armed").copied().unwrap_or(0.0) != 0.0
-            && game
-                .player
-                .held
-                .and_then(|id| game.world.entity(id))
-                .is_some_and(|item| super::explosives::source_type(item) == "Bow")
+            && holds_bow_type(game)
         {
             fire_bow(game);
         }

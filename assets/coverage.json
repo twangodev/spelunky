@@ -483,12 +483,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1382,
+          "line": 1372,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1356,
+          "line": 1346,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -2070,27 +2070,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 1378,
+          "line": 1368,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1574,
+          "line": 1564,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1582,
+          "line": 1572,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1583,
+          "line": 1573,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1355,
+          "line": 1345,
           "module": "crates/core/src/items/weapons.rs"
         }
       ],
@@ -4577,12 +4577,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1436,
+          "line": 1426,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1357,
+          "line": 1347,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -7427,7 +7427,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1151,
+          "line": 1147,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -7462,12 +7462,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1516,
+          "line": 1506,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1360,
+          "line": 1350,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -7842,7 +7842,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1152,
+          "line": 1148,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -7896,17 +7896,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1516,
+          "line": 1506,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1628,
+          "line": 1618,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1363,
+          "line": 1353,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -7942,12 +7942,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1516,
+          "line": 1506,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1361,
+          "line": 1351,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -9363,7 +9363,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1148,
+          "line": 1144,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -9719,22 +9719,22 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1459,
+          "line": 1449,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1574,
+          "line": 1564,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1629,
+          "line": 1619,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1358,
+          "line": 1348,
           "module": "crates/core/src/items/weapons.rs"
         }
       ],
@@ -10680,7 +10680,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1150,
+          "line": 1146,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -11022,7 +11022,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1149,
+          "line": 1145,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -11062,12 +11062,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1629,
+          "line": 1619,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1364,
+          "line": 1354,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -11097,12 +11097,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1629,
+          "line": 1619,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1365,
+          "line": 1355,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -11346,17 +11346,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1516,
+          "line": 1506,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1629,
+          "line": 1619,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1362,
+          "line": 1352,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -13746,22 +13746,22 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1491,
+          "line": 1481,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1588,
+          "line": 1578,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1620,
+          "line": 1610,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1359,
+          "line": 1349,
           "module": "crates/core/src/items/weapons.rs"
         }
       ],
@@ -13825,7 +13825,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1153,
+          "line": 1149,
           "module": "crates/core/src/items/weapons.rs"
         },
         {

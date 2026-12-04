@@ -1056,12 +1056,15 @@ fn is_usable_weapon(name: &str) -> bool {
     )
 }
 
-/// Returns true when pickup-triggered source code aborts the enclosing Action.
-fn pick_up(game: &mut Game) -> bool {
-    let first = Vec2::new(game.player.pos.x - 8.0, game.player.pos.y);
-    let second = Vec2::new(game.player.pos.x + 8.0, game.player.pos.y + 8.0);
-    crate::dispatcher::register_instances(game);
-    let items: Vec<_> = crate::dispatcher::descendant_instances(game, "oItem")
+// Classic gates on any contact, then searches the whole active family for the
+// nearest member. Ties retain the first receiver in dispatcher order.
+fn nearest_after_family_contact<'a>(
+    game: &'a Game,
+    family: &str,
+    first: Vec2,
+    second: Vec2,
+) -> Option<&'a Entity> {
+    let candidates: Vec<_> = crate::dispatcher::descendant_instances(game, family)
         .into_iter()
         .filter_map(|instance| match instance {
             crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
@@ -1069,73 +1072,52 @@ fn pick_up(game: &mut Game) -> bool {
         })
         .filter(|entity| entity.engine_active)
         .collect();
-    // The rectangle gates the attempt; instance_nearest then searches the
-    // complete active parent array before eligibility checks its one result.
-    if !items.iter().any(|entity| {
+    if !candidates.iter().any(|entity| {
         entity
             .collision_mask()
-            .intersects_rectangle(first, second, CollisionPrecision::BoundingBox)
+            .intersects_rectangle_bbox(first, second)
     }) {
-        // Source's Enemy query is an else-if: any overlapping Item prevents
-        // this fallback, even when that branch's nearest Item is ineligible.
-        let enemies: Vec<_> = crate::dispatcher::descendant_instances(game, "oEnemy")
-            .into_iter()
-            .filter_map(|instance| match instance {
-                crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-                _ => None,
-            })
-            .filter(|entity| entity.engine_active)
-            .collect();
-        if enemies.iter().any(|entity| {
-            entity.collision_mask().intersects_rectangle(
-                first,
-                second,
-                CollisionPrecision::BoundingBox,
-            )
-        }) {
-            let nearest = enemies
-                .into_iter()
-                .fold(None, |nearest: Option<&Entity>, entity| {
-                    if nearest.is_none_or(|current| {
-                        entity.pos.distance(game.player.pos) < current.pos.distance(game.player.pos)
-                    }) {
-                        Some(entity)
-                    } else {
-                        nearest
-                    }
-                })
-                .filter(|entity| entity.state >= 98 && entity.value("canPickUp") != 0.0)
-                .map(|entity| entity.id);
-            if let Some(id) = nearest {
-                game.world.entity_mut(id).unwrap().held = true;
-                game.player.held = Some(id);
-                game.player.pickup_item_type =
-                    inventory::source_type(game.world.entity(id).unwrap());
-                inventory::reset_balance_timer(game);
+        return None;
+    }
+
+    candidates
+        .into_iter()
+        .map(|entity| (entity, entity.pos.distance(game.player.pos)))
+        .reduce(|(nearest, nearest_distance), (candidate, distance)| {
+            if distance < nearest_distance {
+                (candidate, distance)
+            } else {
+                (nearest, nearest_distance)
             }
+        })
+        .map(|(entity, _)| entity)
+}
+
+/// Returns true when pickup-triggered source code aborts the enclosing Action.
+fn pick_up(game: &mut Game) -> bool {
+    let first = Vec2::new(game.player.pos.x - 8.0, game.player.pos.y);
+    let second = Vec2::new(game.player.pos.x + 8.0, game.player.pos.y + 8.0);
+    crate::dispatcher::register_instances(game);
+    let Some(item) = nearest_after_family_contact(game, "oItem", first, second) else {
+        // Item contact blocks the Enemy fallback even if the item is ineligible.
+        if let Some(id) = nearest_after_family_contact(game, "oEnemy", first, second)
+            .filter(|entity| entity.state >= 98 && entity.value("canPickUp") != 0.0)
+            .map(|entity| entity.id)
+        {
+            let entity = game.world.entity_mut(id).unwrap();
+            entity.held = true;
+            game.player.held = Some(id);
+            game.player.pickup_item_type = inventory::source_type(entity);
+            inventory::reset_balance_timer(game);
         }
         return false;
-    }
-    let nearest = items
-        .into_iter()
-        .fold(None, |nearest: Option<&Entity>, entity| {
-            if nearest.is_none_or(|current| {
-                entity.pos.distance(game.player.pos) < current.pos.distance(game.player.pos)
-            }) {
-                Some(entity)
-            } else {
-                nearest
-            }
-        });
-    let nearest = nearest
-        .filter(|entity| {
-            entity.value("canPickUp") != 0.0
-                && !game
-                    .world
-                    .solid_point_active(entity.pos, CollisionPrecision::BoundingBox, None)
-        })
-        .map(|entity| entity.id);
-    if let Some(id) = nearest {
+    };
+    if item.value("canPickUp") != 0.0
+        && !game
+            .world
+            .solid_point_active(item.pos, CollisionPrecision::BoundingBox, None)
+    {
+        let id = item.id;
         let entity = game.world.entity_mut(id).unwrap();
         entity.held = true;
         let new_bow = entity
@@ -1228,17 +1210,7 @@ fn throw_item(game: &mut Game, id: u64, input: &InputFrame) {
         if input.down {
             if grounded {
                 entity.pos.y -= 2.0;
-                entity.vel.x *= if matches!(
-                    entity.object.as_str(),
-                    "oMachete"
-                        | "oMattock"
-                        | "oShotgun"
-                        | "oBow"
-                        | "oPistol"
-                        | "oSceptre"
-                        | "oWebCannon"
-                        | "oTeleporter"
-                ) {
+                entity.vel.x *= if is_usable_weapon(&entity.object) {
                     0.4
                 } else {
                     0.6

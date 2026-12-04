@@ -363,43 +363,10 @@ pub fn player_step(game: &mut Game) {
     if super::player_dead(game) || game.player.is_stunned() {
         return;
     }
-    // Source first tests contact with any treasure, then independently selects
-    // instance_nearest across the whole treasure family (not only the hits).
     crate::dispatcher::register_instances(game);
-    let treasures: Vec<_> = crate::dispatcher::descendant_instances(game, "oTreasure")
-        .into_iter()
-        .filter_map(|instance| match instance {
-            crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
-        .filter(|entity| entity.engine_active)
-        .collect();
-    let touching_treasure = treasures.iter().any(|entity| {
-        // Source collision_rectangle uses raw inclusive query corners and
-        // the target's cached aggregate integer bbox (precision=false).
-        entity.collision_mask().intersects_rectangle_bbox(
-            Vec2::new(game.player.pos.x - 8., game.player.pos.y - 8.),
-            Vec2::new(game.player.pos.x + 8., game.player.pos.y + 8.),
-        )
-    });
-    let treasure = touching_treasure
-        .then(|| {
-            treasures
-                .into_iter()
-                .fold(None, |nearest: Option<&Entity>, entity| {
-                    if nearest.is_none_or(|current| {
-                        entity.pos.distance(game.player.pos) < current.pos.distance(game.player.pos)
-                    }) {
-                        Some(entity)
-                    } else {
-                        nearest
-                    }
-                })
-                .map(|entity| entity.id)
-        })
-        .flatten();
-    if let Some(id) = treasure {
-        let e = game.world.entity(id).unwrap();
+    let first = Vec2::new(game.player.pos.x - 8., game.player.pos.y - 8.);
+    let second = Vec2::new(game.player.pos.x + 8., game.player.pos.y + 8.);
+    if let Some(e) = super::nearest_after_family_contact(game, "oTreasure", first, second) {
         let can_collect = e.value("canCollect") > 0.;
         if can_collect {
             let base = e.value("value") as u32;
@@ -412,6 +379,7 @@ pub fn player_step(game: &mut Game) {
                 Area::Boss => 4,
             };
             let value = base.saturating_add(base.div_ceil(4).saturating_mul(area));
+            let id = e.id;
             let object = e.object.clone();
             let pos = e.pos;
             game.world.entity_mut(id).unwrap().alive = false;

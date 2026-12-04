@@ -153,7 +153,7 @@ pub(crate) fn hold_item_type(game: &mut Game, item_type: &str) {
 }
 
 pub fn restore_stashed_item(game: &mut Game) {
-    let item_type = game.player.pickup_item_type.clone();
+    let item_type = std::mem::take(&mut game.player.pickup_item_type);
     hold_item_type(game, &item_type);
 }
 
@@ -173,36 +173,35 @@ pub(crate) fn migrate_legacy_stash(game: &mut Game) {
         // Previous saves without a reservation have only the ordinary held
         // actor. Its validated source type supplies the missing serde field.
         // Reserved Bomb/Rope and unmarked references never become a weapon.
-        if game.player.pickup_item_type.is_empty() {
-            if let Some(entity) = game.player.held.and_then(|id| game.world.entity(id)) {
-                if entity.held && entity.value("stashed") == 0.0 {
-                    if let Some(item_type) = object_type(&entity.object) {
-                        game.player.pickup_item_type = item_type.to_owned();
-                    }
-                }
-            }
+        if game.player.pickup_item_type.is_empty()
+            && let Some(entity) = game.player.held.and_then(|id| game.world.entity(id))
+            && entity.held
+            && entity.value("stashed") == 0.0
+            && let Some(item_type) = object_type(&entity.object)
+        {
+            game.player.pickup_item_type = item_type.to_owned();
         }
         return;
     };
-    let legacy = game
-        .world
-        .entities
-        .iter()
-        .find(|entity| {
-            reference.is_finite()
-                && reference > 0.0
-                && reference == entity.id as f64
-                && entity.alive
-                && entity.held
-                && entity.value("stashed") > 0.0
-                && object_type(&entity.object).is_some_and(|kind| kind == source_type(entity))
-        })
-        .map(|entity| (entity.id, source_type(entity)));
+    if !reference.is_finite() || reference <= 0.0 {
+        return;
+    }
+    let legacy = game.world.entities.iter().find_map(|entity| {
+        if !(reference == entity.id as f64
+            && entity.alive
+            && entity.held
+            && entity.value("stashed") > 0.0)
+        {
+            return None;
+        }
+        let item_type = object_type(&entity.object)?;
+        (item_type == source_type(entity)).then_some((entity.id, item_type))
+    });
     let Some((id, item_type)) = legacy else {
         return;
     };
     if game.player.pickup_item_type.is_empty() {
-        game.player.pickup_item_type = item_type;
+        game.player.pickup_item_type = item_type.to_owned();
     }
     let entity = game
         .world
