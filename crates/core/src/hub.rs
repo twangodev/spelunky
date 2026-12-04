@@ -273,6 +273,12 @@ fn start_flag(flags: &BTreeSet<String>, prefix: &str) -> Option<u8> {
         .find_map(|flag| flag.strip_prefix(prefix)?.parse().ok())
 }
 
+pub(crate) fn scores_start_from_challenge(flags: &BTreeSet<String>) -> Option<u8> {
+    [("hub_sun", 1), ("hub_moon", 2), ("hub_stars", 3)]
+        .into_iter()
+        .find_map(|(flag, start)| flags.contains(flag).then_some(start))
+}
+
 pub fn tick(game: &mut Game, _input: &InputFrame) {
     let Some(kind) = HubKind::active(game) else {
         // The authored tutorial also contains an oXStart-derived return door.

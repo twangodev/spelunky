@@ -1,6 +1,6 @@
 //! Source start-door selection and Animation End transitions.
 
-use super::{HubDestination, HubKind, authored::ShortcutUnlocks};
+use super::{HubDestination, HubKind, authored::ShortcutUnlocks, scores_start_from_challenge};
 use crate::{Game, PlayerState, RunState, collision_queries::player_door_contact};
 use serde::{Deserialize, Serialize};
 
@@ -177,15 +177,7 @@ pub fn complete_portal(game: &mut Game, portal: HubPortal) {
             game.set_tutorial_supplies();
         }
         HubDestination::Hub(HubKind::Scores) => {
-            let start = if game.flags.contains("hub_sun") {
-                1
-            } else if game.flags.contains("hub_moon") {
-                2
-            } else if game.flags.contains("hub_stars") {
-                3
-            } else {
-                0
-            };
+            let start = scores_start_from_challenge(&game.flags).unwrap_or(0);
             game.flags.retain(|f| !f.starts_with("scores_start:"));
             game.flags.insert(format!("scores_start:{start}"));
         }

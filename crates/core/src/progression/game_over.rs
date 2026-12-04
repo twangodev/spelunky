@@ -1,6 +1,9 @@
 //! Game Over reveal, score tally, and exit routing.
 
-use crate::model::{Game, InputFrame, RunState};
+use crate::{
+    hub::scores_start_from_challenge,
+    model::{Game, InputFrame, RunState},
+};
 use serde::{Deserialize, Serialize};
 
 const TITLE_VISIBLE: u8 = 1;
@@ -89,11 +92,8 @@ pub fn acknowledge_game_over(game: &mut Game, input: &InputFrame) -> bool {
     } else if game.flags.contains("custom") || game.flags.contains("custom_level") {
         GameOverDestination::CustomLevels
     } else {
-        for (flag, start) in [("hub_sun", 1), ("hub_moon", 2), ("hub_stars", 3)] {
-            if game.flags.contains(flag) {
-                game.flags.insert(format!("scores_start:{start}"));
-                break;
-            }
+        if let Some(start) = scores_start_from_challenge(&game.flags) {
+            game.flags.insert(format!("scores_start:{start}"));
         }
         game.flags.insert("reset_run_on_hub".into());
         GameOverDestination::Scores
