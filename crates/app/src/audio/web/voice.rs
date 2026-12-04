@@ -225,12 +225,6 @@ impl PlaybackSource {
             source.set_playback_rate(rate);
         }
     }
-    pub(super) fn is_playing(&self) -> bool {
-        match self {
-            Self::Buffer { .. } => true,
-            Self::Streamed(source) => source.state.get() == StreamState::Playing,
-        }
-    }
     fn audio_node(&self) -> &AudioNode {
         match self {
             Self::Buffer { node, .. } => node.unchecked_ref(),

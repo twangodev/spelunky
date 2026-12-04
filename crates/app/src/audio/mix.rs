@@ -3,7 +3,6 @@
 use super::assets::{AssetKind, AudioAsset};
 use std::collections::HashMap;
 
-const CROSSFADE_SECONDS: f64 = 0.35;
 const DEFAULT_MUSIC_HZ: u32 = 44_100;
 
 #[derive(Clone, Copy)]
@@ -118,18 +117,6 @@ impl PlaybackMix {
 
 pub(super) fn playback_rate(hz: u32) -> f32 {
     hz as f32 / DEFAULT_MUSIC_HZ as f32
-}
-
-pub(super) fn fade_step(delta_seconds: f64) -> f32 {
-    (delta_seconds / CROSSFADE_SECONDS) as f32
-}
-
-pub(super) fn advance_fade(gain: f32, target: f32, step: f32) -> f32 {
-    if target > gain {
-        (gain + step).min(target)
-    } else {
-        (gain - step).max(target)
-    }
 }
 
 pub(super) fn volume(value: f32) -> f32 {

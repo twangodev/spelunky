@@ -61,17 +61,8 @@ impl Audio {
         }
     }
 
-    #[cfg(test)]
-    fn set_music_frequency(&mut self, name: &str, hz: u32) {
-        self.set_resource_frequency(name, hz, false);
-    }
-
     /// Source frequency changes also affect literal `playSound` music voices.
     pub fn set_source_music_frequency(&mut self, name: &str, hz: u32) {
-        self.set_resource_frequency(name, hz, true);
-    }
-
-    fn set_resource_frequency(&mut self, name: &str, hz: u32, include_literal_music: bool) {
         let Some(asset) = asset(name) else {
             return;
         };
@@ -82,7 +73,7 @@ impl Audio {
         self.apply_music_rate(
             asset.name,
             playback_rate(hz),
-            include_literal_music && asset.kind == AssetKind::Music,
+            asset.kind == AssetKind::Music,
         );
     }
 }

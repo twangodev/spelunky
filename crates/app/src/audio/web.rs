@@ -6,11 +6,7 @@ use super::{
         EffectSchedule, QueuedEffect, defer_effect, effect_preload_ready, effect_schedule,
         pending_effect_offset, require_effect_preload_if_available, resumed_unlock_state,
     },
-    mix::{PlaybackMix, VolumeScope, advance_fade, fade_step, pan, web_panner_controls},
-};
-use spelunky_core::audio_policy::{
-    keep_music_track, pending_music_start, should_cancel_waiting_music_track,
-    waiting_crossfade_targets,
+    mix::{PlaybackMix, VolumeScope, pan, web_panner_controls},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -51,9 +47,6 @@ struct Effect {
 struct Track {
     name: &'static str,
     voice: Voice,
-    gain: f32,
-    target: f32,
-    wait_for_playback: bool,
 }
 pub struct Audio {
     context: Option<AudioContext>,
@@ -63,14 +56,13 @@ pub struct Audio {
     queued: VecDeque<QueuedEffect>,
     effects: Vec<Effect>,
     tracks: Vec<Track>,
-    requested_music: Option<(&'static str, bool, bool)>,
-    current_music: Option<&'static str>,
+    requested_music: Option<(&'static str, bool)>,
+    last_started_music: Option<&'static str>,
     failed_stream_music: HashSet<&'static str>,
     pub(super) mix: PlaybackMix,
     unlocked: Rc<Cell<bool>>,
     paused: bool,
     shutdown: bool,
-    last_update: f64,
 }
 impl Default for Audio {
     fn default() -> Self {
@@ -90,13 +82,12 @@ impl Audio {
             effects: Vec::new(),
             tracks: Vec::new(),
             requested_music: None,
-            current_music: None,
+            last_started_music: None,
             failed_stream_music: HashSet::new(),
             mix: PlaybackMix::default(),
             unlocked: Rc::new(Cell::new(false)),
             paused: false,
             shutdown: false,
-            last_update: 0.0,
         };
         audio.preload_effects();
         audio
@@ -127,31 +118,13 @@ impl Audio {
         }
     }
     fn record_rejected_streams(&mut self) {
-        let mut current_rejected = false;
         for track in &self.tracks {
             if track.voice.source.rejected() {
                 self.failed_stream_music.insert(track.name);
-                current_rejected |= self.current_music == Some(track.name);
+                if self.last_started_music == Some(track.name) {
+                    self.last_started_music = None;
+                }
             }
-        }
-        if current_rejected {
-            self.current_music = None;
-        }
-    }
-    fn cancel_stale_waiting_tracks(&mut self, requested: Option<&'static str>) {
-        let current_music = self.current_music;
-        let mut canceled_current = false;
-        self.tracks.retain(|track| {
-            let stale =
-                should_cancel_waiting_music_track(track.wait_for_playback, track.name, requested);
-            if stale {
-                canceled_current |= current_music == Some(track.name);
-                track.voice.stop();
-            }
-            !stale
-        });
-        if canceled_current {
-            self.current_music = None;
         }
     }
     /// Try to resume after a browser-accepted user gesture. Only a fulfilled
@@ -197,10 +170,10 @@ impl Audio {
                 !rejected
             });
             if self
-                .current_music
+                .last_started_music
                 .is_some_and(|name| retryable.contains(name))
             {
-                self.current_music = None;
+                self.last_started_music = None;
             }
         }
         if !self.paused {
@@ -378,38 +351,20 @@ impl Audio {
         if self.resource_is_playing_or_queued(name)
             || (self
                 .requested_music
-                .is_some_and(|(pending, _, _)| pending == name)
-                && self.current_music != Some(name))
+                .is_some_and(|(pending, _)| pending == name)
+                && self.last_started_music != Some(name))
         {
             return;
         }
-        if self.current_music == Some(name) {
-            self.current_music = None;
+        if self.last_started_music == Some(name) {
+            self.last_started_music = None;
         }
-        self.cancel_stale_waiting_tracks(Some(name));
-        self.requested_music = Some((name, looping, false));
-    }
-    pub fn music(&mut self, name: &str, looping: bool) {
-        if self.shutdown {
-            return;
-        }
-        if name.is_empty() {
-            self.cancel_stale_waiting_tracks(None);
-            self.requested_music = None;
-            self.current_music = None;
-            self.failed_stream_music.clear();
-            for track in &mut self.tracks {
-                track.target = 0.0;
-            }
-        } else if let Some(asset) = asset(name) {
-            self.cancel_stale_waiting_tracks(Some(asset.name));
-            self.requested_music = Some((asset.name, looping, true));
-        }
+        self.requested_music = Some((name, looping));
     }
     /// Clearing the track request also stops retries after this boundary.
     pub fn stop_music(&mut self) {
         self.requested_music = None;
-        self.current_music = None;
+        self.last_started_music = None;
         self.failed_stream_music.clear();
         for track in self.tracks.drain(..) {
             track.voice.mute_and_stop();
@@ -440,7 +395,7 @@ impl Audio {
         if scope.includes_tracks() {
             let gain = self.mix.music_gain();
             for track in &self.tracks {
-                track.voice.set_gain(track.gain * gain);
+                track.voice.set_gain(gain);
             }
         }
         for effect in &self.effects {
@@ -469,7 +424,6 @@ impl Audio {
             }
         }
         if let Some(context) = &self.context {
-            self.last_update = context.current_time();
             let result = if paused {
                 context.suspend()
             } else if self.unlocked.get() {
@@ -543,27 +497,28 @@ impl Audio {
                 true
             }
         });
-        if self.current_music == Some(name) {
-            self.current_music = None;
+        if self.last_started_music == Some(name) {
+            self.last_started_music = None;
         }
         if self
             .requested_music
-            .is_some_and(|(requested, _, _)| requested == name)
+            .is_some_and(|(requested, _)| requested == name)
         {
             self.requested_music = None;
         }
     }
+    fn music_request_to_start(&self) -> Option<(&'static str, bool)> {
+        self.requested_music.filter(|(name, _)| {
+            self.last_started_music != Some(*name) && !self.failed_stream_music.contains(name)
+        })
+    }
     fn start_requested_music(&mut self) {
-        if let Some((name, looping, fade_in)) = pending_music_start(
-            self.requested_music,
-            self.current_music,
-            &self.failed_stream_music,
-        ) {
-            self.start_music(name, looping, fade_in);
+        if let Some((name, looping)) = self.music_request_to_start() {
+            self.start_music(name, looping);
         }
     }
 
-    fn start_music(&mut self, name: &'static str, looping: bool, fade_in: bool) {
+    fn start_music(&mut self, name: &'static str, looping: bool) {
         let Some(context) = self.context.clone() else {
             return;
         };
@@ -584,39 +539,23 @@ impl Audio {
         let (panner_position, _) = web_panner_controls(position);
         let voice = Voice::new(source, gain_node, panner);
         voice.set_pan(panner_position);
-        let gain = if fade_in { 0.0 } else { 1.0 };
-        voice.set_gain(gain * self.mix.music_gain());
+        voice.set_gain(self.mix.music_gain());
         if voice.connect(&context).is_err() || voice.source.start().is_err() {
             if voice.source.rejected() {
                 self.failed_stream_music.insert(name);
-                if self.current_music == Some(name) {
-                    self.current_music = None;
+                if self.last_started_music == Some(name) {
+                    self.last_started_music = None;
                 }
             }
             voice.disconnect();
             return;
         }
-        let wait_for_playback = fade_in && !voice.source.is_playing();
-        if fade_in && !wait_for_playback {
-            for track in &mut self.tracks {
-                track.target = 0.0;
-            }
-        }
-        // A newer request supersedes any older not-yet-audible stream,
-        // including an immediate (non-fading) replacement.
-        self.cancel_stale_waiting_tracks(Some(name));
         while self.tracks.len() >= 3 {
             let old = self.tracks.remove(0);
             old.voice.stop();
         }
-        self.tracks.push(Track {
-            name,
-            voice,
-            gain,
-            target: if wait_for_playback { 0.0 } else { 1.0 },
-            wait_for_playback,
-        });
-        self.current_music = Some(name);
+        self.tracks.push(Track { name, voice });
+        self.last_started_music = Some(name);
     }
     fn drain_effect_queue(&mut self) {
         let count = self.queued.len();
@@ -661,8 +600,6 @@ impl Audio {
             return;
         };
         let now = context.current_time();
-        let delta = (now - self.last_update).max(0.0);
-        self.last_update = now;
         if self.paused || !self.unlocked.get() {
             return;
         }
@@ -675,41 +612,13 @@ impl Audio {
             }
         });
         self.start_requested_music();
-        let incoming = self.tracks.iter().enumerate().find_map(|(index, track)| {
-            waiting_crossfade_targets(
-                track.wait_for_playback,
-                track.voice.source.is_playing(),
-                self.current_music == Some(track.name),
-            )
-            .map(|targets| (index, targets))
-        });
-        if let Some((incoming, (outgoing_target, incoming_target))) = incoming {
-            for (index, track) in self.tracks.iter_mut().enumerate() {
-                track.wait_for_playback = false;
-                track.target = if index == incoming {
-                    incoming_target
-                } else {
-                    outgoing_target
-                };
-            }
-        }
         self.drain_effect_queue();
-        let step = fade_step(delta);
-        for track in &mut self.tracks {
-            track.gain = advance_fade(track.gain, track.target, step);
-            track.voice.set_gain(track.gain * self.mix.music_gain());
-        }
         self.tracks.retain(|track| {
-            let keep = keep_music_track(
-                track.wait_for_playback,
-                track.voice.source.is_finished(now),
-                track.target,
-                track.gain,
-            );
-            if !keep {
+            let finished = track.voice.source.is_finished(now);
+            if finished {
                 track.voice.stop();
             }
-            keep
+            !finished
         });
     }
 }
