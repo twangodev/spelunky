@@ -117,6 +117,14 @@ pub struct ReplayResult {
     pub adaptive_view: Option<ReplayViewTimeline>,
 }
 
+impl ReplayResult {
+    /// Encode the shared CLI and recording diagnostic format with sorted object keys.
+    pub fn to_sorted_json(&self) -> Result<String, String> {
+        let value = serde_json::to_value(self).map_err(|error| error.to_string())?;
+        serde_json::to_string(&value).map_err(|error| error.to_string())
+    }
+}
+
 /// Strict shared legacy/versioned recording decoder. No platform IO or defaults
 /// beyond omitted InputFrame fields; view metadata requires explicit version 2.
 #[derive(Debug)]
@@ -127,6 +135,14 @@ pub struct ReplayRecording {
     pub algorithm: RngAlgorithm,
     pub frames: Vec<InputFrame>,
     pub adaptive_view: Option<ReplayViewTimeline>,
+}
+
+pub fn parse_rules(value: &str) -> Result<RulesPreset, String> {
+    match value {
+        "classic" | "Classic" => Ok(RulesPreset::Classic),
+        "assisted" | "Assisted" => Ok(RulesPreset::Assisted),
+        _ => Err("Rules must be classic or assisted".into()),
+    }
 }
 
 pub fn parse_recording_json(text: &str) -> Result<ReplayRecording, String> {
@@ -219,22 +235,17 @@ pub fn parse_recording_json(text: &str) -> Result<ReplayRecording, String> {
         }
         None
     };
-    let rules = match object
-        .get("rules")
-        .and_then(Value::as_str)
-        .ok_or("Replay rules must be a string")?
-    {
-        "classic" | "Classic" => RulesPreset::Classic,
-        "assisted" | "Assisted" => RulesPreset::Assisted,
-        _ => return Err("Rules must be classic or assisted".into()),
-    };
+    let rules = parse_rules(
+        object
+            .get("rules")
+            .and_then(Value::as_str)
+            .ok_or("Replay rules must be a string")?,
+    )?;
     let frames = object
         .get("frames")
         .and_then(Value::as_array)
         .ok_or("Replay frames must be an array")?;
-    if frames.len() > MAX_REPLAY_TICKS as usize {
-        return Err("Replay exceeds the 100000 tick limit".into());
-    }
+    check_ticks(frames.len())?;
     let defaults = serde_json::to_value(InputFrame::default()).map_err(|e| e.to_string())?;
     let defaults = defaults
         .as_object()
@@ -277,24 +288,14 @@ pub fn parse_recording_json(text: &str) -> Result<ReplayRecording, String> {
 /// Evaluate the exact same recording transport on native and Wasm hosts.
 pub fn from_recording_json(text: &str) -> Result<ReplayResult, String> {
     let parsed = parse_recording_json(text)?;
-    if let Some(view) = &parsed.adaptive_view {
-        from_frames_with_view_timeline(
-            parsed.seed,
-            parsed.rules,
-            &parsed.frames,
-            parsed.algorithm,
-            parsed.simulation_version,
-            view,
-        )
-    } else {
-        from_frames_with_simulation_version(
-            parsed.seed,
-            parsed.rules,
-            &parsed.frames,
-            parsed.algorithm,
-            parsed.simulation_version,
-        )
-    }
+    run(
+        parsed.seed,
+        parsed.rules,
+        parsed.algorithm,
+        parsed.simulation_version,
+        parsed.frames.into_iter(),
+        parsed.adaptive_view.as_ref(),
+    )
 }
 
 pub fn scripted_input(t: u32) -> InputFrame {
@@ -328,13 +329,11 @@ pub fn try_scripted_with_algorithm(
     rules: RulesPreset,
     algorithm: RngAlgorithm,
 ) -> Result<ReplayResult, String> {
-    check_ticks(ticks as usize)?;
     run(
         seed,
         rules,
         algorithm,
         fresh_simulation_version(algorithm),
-        ticks,
         (0..ticks).map(scripted_input),
         None,
     )
@@ -356,15 +355,12 @@ pub fn from_frames_with_algorithm(
     frames: &[InputFrame],
     algorithm: RngAlgorithm,
 ) -> Result<ReplayResult, String> {
-    check_ticks(frames.len())?;
-    run(
+    from_frames_with_simulation_version(
         seed,
         rules,
+        frames,
         algorithm,
         fresh_simulation_version(algorithm),
-        frames.len() as u32,
-        frames.iter().copied(),
-        None,
     )
 }
 
@@ -377,14 +373,11 @@ pub fn from_frames_with_simulation_version(
     algorithm: RngAlgorithm,
     simulation_version: u32,
 ) -> Result<ReplayResult, String> {
-    check_ticks(frames.len())?;
-    validate_simulation_version(algorithm, simulation_version)?;
     run(
         seed,
         rules,
         algorithm,
         simulation_version,
-        frames.len() as u32,
         frames.iter().copied(),
         None,
     )
@@ -399,15 +392,13 @@ pub fn from_frames_with_view_timeline(
     simulation_version: u32,
     view: &ReplayViewTimeline,
 ) -> Result<ReplayResult, String> {
-    view.validate(frames.len())?;
     run(
         seed,
         rules,
         algorithm,
         simulation_version,
-        frames.len() as u32,
         frames.iter().copied(),
-        Some(view.clone()),
+        Some(view),
     )
 }
 
@@ -418,15 +409,13 @@ pub fn try_scripted_with_view_timeline(
     algorithm: RngAlgorithm,
     view: &ReplayViewTimeline,
 ) -> Result<ReplayResult, String> {
-    view.validate(ticks as usize)?;
     run(
         seed,
         rules,
         algorithm,
         fresh_simulation_version(algorithm),
-        ticks,
         (0..ticks).map(scripted_input),
-        Some(view.clone()),
+        Some(view),
     )
 }
 
@@ -460,10 +449,15 @@ fn run(
     rules: RulesPreset,
     algorithm: RngAlgorithm,
     simulation_version: u32,
-    requested_ticks: u32,
-    frames: impl IntoIterator<Item = InputFrame>,
-    view: Option<ReplayViewTimeline>,
+    frames: impl ExactSizeIterator<Item = InputFrame>,
+    view: Option<&ReplayViewTimeline>,
 ) -> Result<ReplayResult, String> {
+    let requested_ticks = frames.len();
+    if let Some(view) = view {
+        view.validate(requested_ticks)?;
+    } else {
+        check_ticks(requested_ticks)?;
+    }
     validate_simulation_version(algorithm, simulation_version)?;
     let mut game = if simulation_version == crate::HISTORICAL_SIMULATION_VERSION {
         Game::new_historical_with_algorithm(seed, rules, algorithm)
@@ -471,12 +465,12 @@ fn run(
         Game::new_with_algorithm(seed, rules, algorithm)
     }
     .map_err(|error| error.to_string())?;
-    let mut changes = view.as_ref().map(|view| view.changes.iter().peekable());
-    let mut current_extent = view.as_ref().map(|view| view.initial);
+    let mut changes = view.map(|view| view.changes.iter().peekable());
+    let mut current_extent = view.map(|view| view.initial);
     if let Some(extent) = current_extent {
         extent.apply(&mut game)?;
     }
-    for (frame, input) in frames.into_iter().enumerate() {
+    for (frame, input) in frames.enumerate() {
         if let Some(changes) = &mut changes {
             if changes
                 .peek()
@@ -502,7 +496,7 @@ fn run(
         algorithm,
         seed: seed.to_string(),
         rules,
-        requested_ticks,
+        requested_ticks: requested_ticks as u32,
         ticks: game.tick,
         hash: format!("{:016x}", game.state_hash()),
         score: game.player.money,
@@ -510,7 +504,7 @@ fn run(
         level: game.world.level,
         entities: game.world.entities.len(),
         state: game.state,
-        adaptive_view: view,
+        adaptive_view: view.cloned(),
     })
 }
 

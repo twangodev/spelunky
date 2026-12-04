@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
+use spelunky_core::{Area, Rng, RngAlgorithm, World, generation, level, replay};
 #[cfg(test)]
-use spelunky_core::InputFrame;
-use spelunky_core::{Rng, RngAlgorithm, RulesPreset, World, generation, level, replay};
+use spelunky_core::{InputFrame, RulesPreset};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
@@ -44,20 +44,13 @@ fn execute(args: Vec<String>) -> Result<String, String> {
             if let Some(special) = args.get(3) {
                 let required_area = match special.as_str() {
                     "dark" => None,
-                    "snake_pit" => Some(0),
-                    "cemetery" | "lake" | "black_market" => Some(1),
-                    "yeti_lair" | "alien_ship" | "moai" => Some(2),
-                    "sacrifice_pit" | "city_of_gold" => Some(3),
+                    "snake_pit" => Some(Area::Mines),
+                    "cemetery" | "lake" | "black_market" => Some(Area::Jungle),
+                    "yeti_lair" | "alien_ship" | "moai" => Some(Area::Ice),
+                    "sacrifice_pit" | "city_of_gold" => Some(Area::Temple),
                     _ => return Err("Unknown special: use dark, snake_pit, cemetery, lake, black_market, yeti_lair, alien_ship, moai, sacrifice_pit, or city_of_gold".into()),
                 };
-                let area = match level {
-                    1..=4 => 0,
-                    5..=8 => 1,
-                    9..=12 => 2,
-                    13..=15 => 3,
-                    _ => 4,
-                };
-                if required_area.is_some_and(|a| a != area) {
+                if required_area.is_some_and(|area| area != Area::for_level(level)) {
                     return Err(format!(
                         "Special {special} is incompatible with level {level}"
                     ));
@@ -75,14 +68,13 @@ fn execute(args: Vec<String>) -> Result<String, String> {
         Some("replay" | "replay-legacy") if (3..=4).contains(&args.len()) => {
             let seed = number::<u64>(&args[1], "seed")?;
             let ticks = number::<u32>(&args[2], "ticks")?;
-            let rules = parse_rules(args.get(3).map(String::as_str).unwrap_or("classic"))?;
+            let rules = replay::parse_rules(args.get(3).map(String::as_str).unwrap_or("classic"))?;
             let algorithm = if args[0] == "replay-legacy" {
                 RngAlgorithm::LegacySplitMix64V1
             } else {
                 RngAlgorithm::Gm8Lcg32V1
             };
-            let result = replay::try_scripted_with_algorithm(seed, ticks, rules, algorithm)?;
-            print_json(serde_json::to_value(result).map_err(|e| e.to_string())?)
+            replay::try_scripted_with_algorithm(seed, ticks, rules, algorithm)?.to_sorted_json()
         }
         Some("validate-level") if args.len() == 2 => {
             let text = read_level_text(Path::new(&args[1]))?;
@@ -102,20 +94,19 @@ fn execute(args: Vec<String>) -> Result<String, String> {
                 .parse::<f64>()
                 .map_err(|_| "Invalid logical height")?;
             let view = replay::ReplayViewTimeline::fixed(width, height)?;
-            let rules = parse_rules(args.get(5).map(String::as_str).unwrap_or("classic"))?;
-            let result = replay::try_scripted_with_view_timeline(
+            let rules = replay::parse_rules(args.get(5).map(String::as_str).unwrap_or("classic"))?;
+            replay::try_scripted_with_view_timeline(
                 u64::from(seed),
                 ticks,
                 rules,
                 RngAlgorithm::Gm8Lcg32V1,
                 &view,
-            )?;
-            print_json(serde_json::to_value(result).map_err(|e| e.to_string())?)
+            )?
+            .to_sorted_json()
         }
         Some("replay-file") if args.len() == 2 => {
             let text = read_text(Path::new(&args[1]), MAX_REPLAY_BYTES)?;
-            let result = replay::from_recording_json(&text)?;
-            print_json(serde_json::to_value(result).map_err(|e| e.to_string())?)
+            replay::from_recording_json(&text)?.to_sorted_json()
         }
         Some("--help" | "-h" | "help") if args.len() == 1 => Ok(HELP.into()),
         _ => Err("Unknown command or incorrect argument count".into()),
@@ -158,13 +149,6 @@ fn number<T: std::str::FromStr>(value: &str, name: &str) -> Result<T, String> {
     value
         .parse()
         .map_err(|_| format!("Invalid {name}: expected an unsigned integer"))
-}
-fn parse_rules(value: &str) -> Result<RulesPreset, String> {
-    match value {
-        "classic" | "Classic" => Ok(RulesPreset::Classic),
-        "assisted" | "Assisted" => Ok(RulesPreset::Assisted),
-        _ => Err("Rules must be classic or assisted".into()),
-    }
 }
 fn print_json(value: Value) -> Result<String, String> {
     serde_json::to_string(&value).map_err(|e| e.to_string())

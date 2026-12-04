@@ -66,10 +66,7 @@ pub fn replay_recording(recording: &str) -> Result<String, wasm_bindgen::JsValue
 
 #[cfg(any(target_arch = "wasm32", test))]
 fn diagnostic_recording(recording: &str) -> Result<String, String> {
-    let result = spelunky_core::replay::from_recording_json(recording)?;
-    // Match replay-file's JSON field ordering as well as its evaluated result.
-    serde_json::to_string(&serde_json::to_value(result).map_err(|error| error.to_string())?)
-        .map_err(|error| error.to_string())
+    spelunky_core::replay::from_recording_json(recording)?.to_sorted_json()
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
