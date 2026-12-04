@@ -2120,7 +2120,7 @@ fn pause_summary_shows_source_level_depth_counters_clocks_and_control_hints() {
     game.data.insert("time".into(), 125_900.0);
     game.data.insert("damsels".into(), 2.0);
 
-    let keyboard = source_pause_summary(&game, false, &Default::default());
+    let keyboard = source_pause_summary(&game, false, &BTreeMap::new());
     assert_eq!(
         keyboard,
         [
@@ -2134,7 +2134,7 @@ fn pause_summary_shows_source_level_depth_counters_clocks_and_control_hints() {
         ]
     );
 
-    let controller = source_pause_summary(&game, true, &Default::default());
+    let controller = source_pause_summary(&game, true, &BTreeMap::new());
     assert_eq!(
         controller.last().unwrap(),
         "START-RETURN  BOMB-DIE  ROPE-QUIT"
@@ -2143,7 +2143,7 @@ fn pause_summary_shows_source_level_depth_counters_clocks_and_control_hints() {
     game.world.name = "rTitle".into();
     game.flags.extend(["hub".into(), "hub_title".into()]);
     assert_eq!(
-        source_pause_summary(&game, false, &Default::default()),
+        source_pause_summary(&game, false, &BTreeMap::new()),
         ["ESC-RETURN  F10-QUIT"]
     );
 }
@@ -6073,7 +6073,7 @@ fn editor_live_preview_rebuilds_after_f5_and_an_ordinary_authored_door_exit() {
         "editor return bypasses transition room"
     );
     assert_eq!(
-        custom_exit(&mut game, &Default::default(), true),
+        custom_exit(&mut game, &BTreeMap::new(), true),
         CustomExit::Editor
     );
     editor.set_source_rng(game.rng.clone());
@@ -6113,20 +6113,17 @@ fn native_continuation_refreshes_created_changed_and_deleted_targets() {
             .as_nanos()
     ));
     std::fs::create_dir_all(root.join("sub")).unwrap();
-    let mut paths = crate::editor_io::index_native_level_directory(&root)
-        .unwrap()
-        .paths;
-    let mut levels = std::collections::BTreeMap::from([
+    let mut store = Store::fresh_for_test();
+    store.data.custom_levels = BTreeMap::from([
         ("imported".into(), "saved import".into()),
         ("sub/next".into(), "shadowed import".into()),
     ]);
-    let mut unreadable = std::collections::BTreeSet::new();
+    let mut app = App::new_for_test(store);
     let path = root.join("sub/next.lvl");
     let mut next = spelunky_core::level::Level::default();
     next.author = "created".into();
     std::fs::write(&path, next.to_text()).unwrap();
-    refresh_native_custom_target(&root, "sub/next", &mut paths, &mut levels, &mut unreadable)
-        .unwrap();
+    refresh_native_custom_target(&root, "sub/next", &mut app.native_levels).unwrap();
     let mut game = Game::new(42, spelunky_core::RulesPreset::Classic);
     load_custom(
         &mut game,
@@ -6136,30 +6133,44 @@ fn native_continuation_refreshes_created_changed_and_deleted_targets() {
     );
     game.flags.insert("custom_level:sub/next".into());
     assert_eq!(
-        custom_exit(&mut game, &levels, false),
+        custom_exit(&mut game, app.custom_level_sources(), false),
         CustomExit::Continued
     );
     assert_eq!(game.custom_level_author.as_deref(), Some("created"));
 
     next.author = "changed".into();
-    std::fs::write(&path, next.to_text()).unwrap();
-    refresh_native_custom_target(&root, "sub/next", &mut paths, &mut levels, &mut unreadable)
-        .unwrap();
+    let changed_source = next.to_text();
+    std::fs::write(&path, &changed_source).unwrap();
+    refresh_native_custom_target(&root, "sub/next", &mut app.native_levels).unwrap();
     game.flags.insert("custom_level:sub/next".into());
     assert_eq!(
-        custom_exit(&mut game, &levels, false),
+        custom_exit(&mut game, app.custom_level_sources(), false),
         CustomExit::Continued
     );
     assert_eq!(game.custom_level_author.as_deref(), Some("changed"));
 
     std::fs::remove_file(path).unwrap();
-    refresh_native_custom_target(&root, "sub/next", &mut paths, &mut levels, &mut unreadable)
-        .unwrap();
+    assert!(app.custom_level_contents("sub/next").is_err());
+    assert!(app.native_levels["sub/next"].blocks_selector_read());
+    assert_eq!(
+        app.custom_level_sources().get("sub/next"),
+        Some(changed_source.as_str())
+    );
+    refresh_native_custom_target(&root, "sub/next", &mut app.native_levels).unwrap();
     game.flags.insert("custom_level:sub/next".into());
-    assert_eq!(custom_exit(&mut game, &levels, false), CustomExit::Finished);
-    refresh_native_custom_target(&root, "imported", &mut paths, &mut levels, &mut unreadable)
-        .unwrap();
-    assert_eq!(levels["imported"], "saved import");
+    assert_eq!(
+        custom_exit(&mut game, app.custom_level_sources(), false),
+        CustomExit::Finished
+    );
+    refresh_native_custom_target(&root, "imported", &mut app.native_levels).unwrap();
+    assert_eq!(
+        app.custom_level_sources().get("imported"),
+        Some("saved import")
+    );
+    assert!(matches!(
+        app.native_levels.get("sub/next"),
+        Some(NativeLevel::Removed)
+    ));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -6178,45 +6189,33 @@ fn native_continuation_index_error_rejects_stale_file_but_keeps_imports() {
     let path = root.join("next.lvl");
     let level = spelunky_core::level::Level::default();
     std::fs::write(&path, level.to_text()).unwrap();
-    let mut paths = crate::editor_io::index_native_level_directory(&root)
-        .unwrap()
-        .paths;
-    let mut levels = std::collections::BTreeMap::from([
+    let mut native = BTreeMap::new();
+    refresh_native_custom_target(&root, "next", &mut native).unwrap();
+    let saved = BTreeMap::from([
         ("next".into(), level.to_text()),
         ("imported".into(), level.to_text()),
     ]);
-    let mut unreadable = std::collections::BTreeSet::new();
     // A regular file cannot be listed as a directory, even as root.
     let invalid_directory = root.join("not-a-directory");
     std::fs::write(&invalid_directory, "").unwrap();
-    assert!(
-        refresh_native_custom_target(
-            &invalid_directory,
-            "next",
-            &mut paths,
-            &mut levels,
-            &mut unreadable,
-        )
-        .is_err()
-    );
-    assert!(unreadable.contains("next"));
-    assert!(!levels.contains_key("next"));
-    assert!(levels.contains_key("imported"));
-    assert!(
-        refresh_native_custom_target(
-            &invalid_directory,
-            "imported",
-            &mut paths,
-            &mut levels,
-            &mut unreadable,
-        )
-        .is_err()
-    );
-    assert!(levels.contains_key("imported"));
+    assert!(refresh_native_custom_target(&invalid_directory, "next", &mut native).is_err());
+    let levels = CustomLevelSources {
+        saved: &saved,
+        native: Some(&native),
+    };
+    assert!(native["next"].blocks_selector_read());
+    assert_eq!(levels.get("next"), None);
+    assert!(levels.get("imported").is_some());
+    assert!(refresh_native_custom_target(&invalid_directory, "imported", &mut native).is_err());
+    let levels = CustomLevelSources {
+        saved: &saved,
+        native: Some(&native),
+    };
+    assert!(levels.get("imported").is_some());
     let mut game = Game::new(42, spelunky_core::RulesPreset::Classic);
     load_custom(&mut game, &level, "first.lvl", "");
     game.flags.insert("custom_level:next".into());
-    assert_eq!(custom_exit(&mut game, &levels, false), CustomExit::Finished);
+    assert_eq!(custom_exit(&mut game, levels, false), CustomExit::Finished);
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -6238,7 +6237,7 @@ fn native_transition_does_not_use_import_when_target_lookup_fails() {
         app.game = game;
         app.transition();
         assert_eq!(app.game.state, RunState::Ending);
-        assert!(app.custom_level_catalog.contains_key("next"));
+        assert!(app.custom_level_sources().get("next").is_some());
         return;
     }
     let root = std::env::temp_dir().join(format!(
@@ -6337,7 +6336,7 @@ fn empty_existing_custom_link_loads_as_blank_room_not_missing() {
 fn hidden_source_custom_level_remains_available_to_authored_links() {
     let next = spelunky_core::level::Level::default();
     let levels = std::collections::BTreeMap::from([("!secret".into(), next.to_text())]);
-    assert!(visible_custom_level_names(&levels, &Default::default()).is_empty());
+    assert!(visible_custom_level_names(levels.keys()).is_empty());
 
     let mut game = Game::new(42, spelunky_core::RulesPreset::Classic);
     load_custom(
@@ -6719,7 +6718,7 @@ fn custom_summary_awards_its_bonus_without_a_campaign_record() {
     load_custom(&mut game, &level, "final.lvl", "");
     game.player.money = 150_000;
     assert_eq!(
-        custom_exit(&mut game, &Default::default(), false),
+        custom_exit(&mut game, &BTreeMap::new(), false),
         CustomExit::Finished
     );
     for _ in 0..2_000 {

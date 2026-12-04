@@ -1,5 +1,5 @@
 use super::{
-    App, Screen, SourceHostControl,
+    App, CustomLevelSources, Screen, SourceHostControl,
     clock::{HostFrame, ui_tick_clock_running},
     custom_level_source, source_host_control, truncate,
 };
@@ -428,10 +428,10 @@ pub(super) fn source_paused_control(
         None
     }
 }
-pub(super) fn source_pause_summary(
+pub(super) fn source_pause_summary<'a>(
     game: &Game,
     controller_enabled: bool,
-    custom_levels: &std::collections::BTreeMap<String, String>,
+    custom_levels: impl Into<CustomLevelSources<'a>>,
 ) -> Vec<String> {
     let mut lines = Vec::new();
     if game.is_level() {

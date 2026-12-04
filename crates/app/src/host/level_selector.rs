@@ -1,7 +1,4 @@
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    ops::Range,
-};
+use std::{collections::BTreeSet, ops::Range};
 
 use winit::keyboard::KeyCode;
 
@@ -35,13 +32,10 @@ const CUSTOM_LOAD_BUTTON_BOTTOM: f32 = 40.0;
 const CUSTOM_LOAD_BUTTON_TEXT_X: f32 = 266.0;
 const CUSTOM_LOAD_BUTTON_TEXT_Y: f32 = 29.0;
 
-pub(super) fn visible_custom_level_names(
-    levels: &BTreeMap<String, String>,
-    unreadable: &BTreeSet<String>,
+pub(super) fn visible_custom_level_names<'a>(
+    names: impl Iterator<Item = &'a String>,
 ) -> Vec<String> {
-    levels
-        .keys()
-        .chain(unreadable.iter())
+    names
         .filter(|name| {
             !name.starts_with('!') && crate::editor_io::relative_level_filename(name).is_ok()
         })
@@ -269,11 +263,7 @@ impl App {
     }
 
     fn selectable_level_names(&self) -> Vec<String> {
-        #[cfg(not(target_arch = "wasm32"))]
-        let unreadable = &self.unreadable_custom_levels;
-        #[cfg(target_arch = "wasm32")]
-        let unreadable = &BTreeSet::new();
-        visible_custom_level_names(self.custom_level_sources(), unreadable)
+        visible_custom_level_names(self.custom_level_sources().names())
     }
 
     pub(super) fn custom_level_key(
@@ -367,7 +357,11 @@ impl App {
             return;
         };
         #[cfg(not(target_arch = "wasm32"))]
-        if self.unreadable_custom_levels.contains(name) {
+        if self
+            .native_levels
+            .get(name)
+            .is_some_and(|level| level.blocks_selector_read())
+        {
             self.toast("NO SUCH LEVEL EXISTS!");
             return;
         }
@@ -410,7 +404,11 @@ impl App {
         // runs keep the same filename for retries.
         self.level_selector.filename = name.to_owned();
         #[cfg(not(target_arch = "wasm32"))]
-        if self.unreadable_custom_levels.contains(name) {
+        if self
+            .native_levels
+            .get(name)
+            .is_some_and(|level| level.blocks_selector_read())
+        {
             self.toast("NO SUCH LEVEL EXISTS!");
             return;
         }

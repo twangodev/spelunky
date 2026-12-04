@@ -302,7 +302,7 @@ fn custom_selector_hides_internal_files_but_lists_unreadable_entries() {
     ]);
     let unreadable = std::collections::BTreeSet::from(["unreadable.lvl".into()]);
     assert_eq!(
-        visible_custom_level_names(&levels, &unreadable),
+        visible_custom_level_names(levels.keys().chain(unreadable.iter())),
         ["alpha.lvl", "beta.lvl", "sub/room", "unreadable.lvl"]
     );
     assert!(!levels.contains_key("unreadable.lvl"));

@@ -20,7 +20,9 @@ use spelunky_core::{Area, InputFrame};
 use spelunky_core::{
     Game, GameEvent, RunState, SourceMusicCommand, SourceMusicState, hub::HubDestination,
 };
-use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::{Path, PathBuf};
+use std::{collections::BTreeMap, sync::Arc};
 use winit::{
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     keyboard::KeyCode,
@@ -238,6 +240,86 @@ struct Graphics {
     atlas: Atlas,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+enum NativeLevel {
+    Indexed {
+        path: PathBuf,
+        contents: NativeLevelContents,
+    },
+    Removed,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+enum NativeLevelContents {
+    Cached(String),
+    Unreadable(Option<String>),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl NativeLevel {
+    fn path(&self) -> Option<&Path> {
+        match self {
+            Self::Indexed { path, .. } => Some(path),
+            Self::Removed => None,
+        }
+    }
+
+    fn cached_text(&self) -> Option<&str> {
+        match self {
+            Self::Indexed { contents, .. } => match contents {
+                NativeLevelContents::Cached(text) => Some(text),
+                NativeLevelContents::Unreadable(previous) => previous.as_deref(),
+            },
+            Self::Removed => None,
+        }
+    }
+
+    fn blocks_selector_read(&self) -> bool {
+        matches!(
+            self,
+            Self::Removed
+                | Self::Indexed {
+                    contents: NativeLevelContents::Unreadable(_),
+                    ..
+                }
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CustomLevelSources<'a> {
+    saved: &'a BTreeMap<String, String>,
+    #[cfg(not(target_arch = "wasm32"))]
+    native: Option<&'a BTreeMap<String, NativeLevel>>,
+}
+
+impl<'a> From<&'a BTreeMap<String, String>> for CustomLevelSources<'a> {
+    fn from(saved: &'a BTreeMap<String, String>) -> Self {
+        Self {
+            saved,
+            #[cfg(not(target_arch = "wasm32"))]
+            native: None,
+        }
+    }
+}
+
+impl<'a> CustomLevelSources<'a> {
+    fn get(self, key: &str) -> Option<&'a str> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(level) = self.native.and_then(|native| native.get(key)) {
+            return level.cached_text();
+        }
+        self.saved.get(key).map(String::as_str)
+    }
+
+    fn names(self) -> impl Iterator<Item = &'a String> {
+        let names = self.saved.keys();
+        #[cfg(not(target_arch = "wasm32"))]
+        let names = names.chain(self.native.into_iter().flat_map(BTreeMap::keys));
+        names
+    }
+}
+
 struct App {
     proxy: Option<EventLoopProxy<UserEvent>>,
     window: Option<Arc<Window>>,
@@ -248,11 +330,7 @@ struct App {
     audio_activation_prompt: bool,
     store: Store,
     #[cfg(not(target_arch = "wasm32"))]
-    custom_level_catalog: std::collections::BTreeMap<String, String>,
-    #[cfg(not(target_arch = "wasm32"))]
-    native_custom_level_paths: std::collections::BTreeMap<String, std::path::PathBuf>,
-    #[cfg(not(target_arch = "wasm32"))]
-    unreadable_custom_levels: std::collections::BTreeSet<String>,
+    native_levels: BTreeMap<String, NativeLevel>,
     timing: HostTiming,
     sfx_preload_was_ready: bool,
     scene_buffers: scene::SceneBuffers,
@@ -490,8 +568,6 @@ impl App {
         Self::new_with_store(None, store)
     }
     fn new_with_store(proxy: Option<EventLoopProxy<UserEvent>>, store: Store) -> Self {
-        #[cfg(not(target_arch = "wasm32"))]
-        let custom_level_catalog = store.data.custom_levels.clone();
         let mut audio = Audio::new();
         // Classic applies the saved effects level to every loaded sound once
         // during initialization. Live slider changes are resource-specific.
@@ -526,11 +602,7 @@ impl App {
             audio_activation_prompt: false,
             store,
             #[cfg(not(target_arch = "wasm32"))]
-            custom_level_catalog,
-            #[cfg(not(target_arch = "wasm32"))]
-            native_custom_level_paths: std::collections::BTreeMap::new(),
-            #[cfg(not(target_arch = "wasm32"))]
-            unreadable_custom_levels: std::collections::BTreeSet::new(),
+            native_levels: BTreeMap::new(),
             timing: HostTiming::default(),
             sfx_preload_was_ready,
             scene_buffers: scene::SceneBuffers::default(),
@@ -738,50 +810,54 @@ impl App {
     }
     #[cfg(not(target_arch = "wasm32"))]
     fn refresh_custom_level_catalog(&mut self) {
-        self.custom_level_catalog = self.store.data.custom_levels.clone();
-        self.unreadable_custom_levels.clear();
-        self.native_custom_level_paths.clear();
-        match crate::editor_io::index_native_level_directory(std::path::Path::new("levels")) {
+        self.native_levels.clear();
+        match crate::editor_io::index_native_level_directory(Path::new("levels")) {
             Ok(catalog) => {
-                for (name, path) in catalog.paths {
-                    // The native file shadows saved imports as Classic's
-                    // levels/ directory is the selector's source of truth.
-                    self.custom_level_catalog
-                        .insert(name.clone(), String::new());
-                    self.native_custom_level_paths.insert(name, path);
-                }
+                // An indexed file shadows the import immediately. Pause sees
+                // blank cached text until the first file read fills it in.
+                self.native_levels
+                    .extend(catalog.paths.into_iter().map(|(name, path)| {
+                        (
+                            name,
+                            NativeLevel::Indexed {
+                                path,
+                                contents: NativeLevelContents::Cached(String::new()),
+                            },
+                        )
+                    }));
             }
             Err(error) => self.toast(error),
         }
     }
 
-    fn custom_level_sources(&self) -> &std::collections::BTreeMap<String, String> {
-        #[cfg(not(target_arch = "wasm32"))]
-        let sources = &self.custom_level_catalog;
-        #[cfg(target_arch = "wasm32")]
-        let sources = &self.store.data.custom_levels;
-        sources
+    fn custom_level_sources(&self) -> CustomLevelSources<'_> {
+        CustomLevelSources {
+            saved: &self.store.data.custom_levels,
+            #[cfg(not(target_arch = "wasm32"))]
+            native: Some(&self.native_levels),
+        }
     }
 
     fn custom_level_contents(&mut self, name: &str) -> Result<String, String> {
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(path) = self.native_custom_level_paths.get(name).cloned() {
-            return match crate::editor_io::read_native_level_contents(&path) {
-                Ok(contents) => {
-                    self.custom_level_catalog
-                        .insert(name.to_owned(), contents.clone());
-                    self.unreadable_custom_levels.remove(name);
-                    Ok(contents)
+        if let Some(NativeLevel::Indexed { path, contents }) = self.native_levels.get_mut(name) {
+            return match crate::editor_io::read_native_level_contents(path) {
+                Ok(text) => {
+                    *contents = NativeLevelContents::Cached(text.clone());
+                    Ok(text)
                 }
                 Err(_) => {
-                    self.unreadable_custom_levels.insert(name.to_owned());
+                    // A direct read failure keeps the last text seen by Pause.
+                    if let NativeLevelContents::Cached(text) = contents {
+                        *contents = NativeLevelContents::Unreadable(Some(std::mem::take(text)));
+                    }
                     Err("NO SUCH LEVEL EXISTS!".into())
                 }
             };
         }
         self.custom_level_sources()
             .get(name)
-            .cloned()
+            .map(str::to_owned)
             .ok_or_else(|| "NO SUCH LEVEL EXISTS!".into())
     }
     fn dispatch_source_host_control(&mut self, control: SourceHostControl) {
@@ -1369,8 +1445,6 @@ impl App {
             self.toast(format!("INVALID LEVEL: {error}"));
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        let catalog_source = contents.clone();
         if let Err(error) = self.store.persist_custom_level(name.clone(), contents) {
             self.toast(error);
             return;
@@ -1378,12 +1452,7 @@ impl App {
         self.editor = imported_editor;
         self.game.rng = self.editor.source_rng().clone();
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.native_custom_level_paths.remove(&name);
-            self.unreadable_custom_levels.remove(&name);
-            self.custom_level_catalog
-                .insert(name.clone(), catalog_source);
-        }
+        self.native_levels.remove(&name);
         self.apply_source_cursor_visibility();
         self.toast(format!("IMPORTED {name}"));
     }
@@ -1454,10 +1523,14 @@ impl App {
             EditorCommand::None => {}
             EditorCommand::OpenLevel { name } => {
                 #[cfg(not(target_arch = "wasm32"))]
-                let native_key =
-                    crate::editor_io::canonical_level_target_key(&name.to_ascii_lowercase());
+                let native_key = crate::editor_io::canonical_level_target_key(&name);
                 #[cfg(not(target_arch = "wasm32"))]
-                if self.native_custom_level_paths.contains_key(&native_key) {
+                if self
+                    .native_levels
+                    .get(&native_key)
+                    .and_then(NativeLevel::path)
+                    .is_some()
+                {
                     match self.custom_level_contents(&native_key) {
                         Ok(contents) => {
                             open_editor_level_contents(&mut self.editor, &name, &contents)
@@ -1467,11 +1540,14 @@ impl App {
                             self.toast(error);
                         }
                     }
-                } else {
-                    open_editor_level_name(&mut self.editor, &self.custom_level_catalog, &name);
+                    return;
                 }
-                #[cfg(target_arch = "wasm32")]
-                open_editor_level_name(&mut self.editor, &self.store.data.custom_levels, &name);
+                let sources = CustomLevelSources {
+                    saved: &self.store.data.custom_levels,
+                    #[cfg(not(target_arch = "wasm32"))]
+                    native: Some(&self.native_levels),
+                };
+                open_editor_level_name(&mut self.editor, sources, &name);
             }
             EditorCommand::Back => {
                 self.flush_source_music();
@@ -1498,19 +1574,28 @@ impl App {
                     }
                 };
                 #[cfg(not(target_arch = "wasm32"))]
-                let native_save = self.native_custom_level_paths.get(&key).map_or_else(
-                    || crate::editor_io::save_native_level(&name, &text),
-                    |path| crate::editor_io::save_native_level_at_path(path, &text),
-                );
+                let native_save = self
+                    .native_levels
+                    .get(&key)
+                    .and_then(NativeLevel::path)
+                    .map_or_else(
+                        || crate::editor_io::save_native_level(&name, &text),
+                        |path| crate::editor_io::save_native_level_at_path(path, &text),
+                    );
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Err(error) = native_save {
                     complete_editor_save(&mut self.editor, &name, Err(error));
                     return;
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                {
-                    self.unreadable_custom_levels.remove(&key);
-                    self.custom_level_catalog.insert(key.clone(), text.clone());
+                match self.native_levels.get_mut(&key) {
+                    Some(NativeLevel::Indexed { contents, .. }) => {
+                        *contents = NativeLevelContents::Cached(text.clone());
+                    }
+                    Some(NativeLevel::Removed) => {
+                        self.native_levels.remove(&key);
+                    }
+                    None => {}
                 }
                 self.store.data.custom_levels.insert(key.clone(), text);
                 let result = self.store.save();
@@ -1682,13 +1767,9 @@ impl App {
         if self.is_custom()
             && let Some(key) = custom_level_target(&self.game).map(str::to_owned)
         {
-            if let Err(error) = refresh_native_custom_target(
-                std::path::Path::new("levels"),
-                &key,
-                &mut self.native_custom_level_paths,
-                &mut self.custom_level_catalog,
-                &mut self.unreadable_custom_levels,
-            ) {
+            if let Err(error) =
+                refresh_native_custom_target(Path::new("levels"), &key, &mut self.native_levels)
+            {
                 native_resolution_failed = true;
                 self.toast(error);
             }
@@ -1704,14 +1785,19 @@ impl App {
             return;
         }
         if game.flags.contains("custom") {
+            let levels = CustomLevelSources {
+                saved: &self.store.data.custom_levels,
+                #[cfg(not(target_arch = "wasm32"))]
+                native: Some(&self.native_levels),
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            let empty = BTreeMap::new();
             #[cfg(not(target_arch = "wasm32"))]
             let levels = if native_resolution_failed {
-                &std::collections::BTreeMap::new()
+                CustomLevelSources::from(&empty)
             } else {
-                &self.custom_level_catalog
+                levels
             };
-            #[cfg(target_arch = "wasm32")]
-            let levels = &self.store.data.custom_levels;
             match custom_exit(game, levels, self.editor_play) {
                 CustomExit::Editor => self.screen(Screen::Editor),
                 CustomExit::Finished => {}
@@ -3036,9 +3122,9 @@ fn complete_native_editor_save(
     }
 }
 
-fn open_editor_level_name(
+fn open_editor_level_name<'a>(
     editor: &mut EditorUi,
-    catalog: &std::collections::BTreeMap<String, String>,
+    catalog: impl Into<CustomLevelSources<'a>>,
     name: &str,
 ) {
     // Classic lowercases the entered level name, then appends `.lvl`. Keeping
@@ -3046,7 +3132,7 @@ fn open_editor_level_name(
     let name = name.to_ascii_lowercase();
     let key = crate::editor_io::canonical_level_target_key(&name);
     let filename = format!("{name}.lvl");
-    if let Some(source) = catalog.get(&key) {
+    if let Some(source) = catalog.into().get(&key) {
         open_editor_level_contents(editor, &name, source);
         return;
     }
@@ -3532,40 +3618,31 @@ fn set_custom_previous_level(game: &mut Game, name: &str) {
 /// imported levels when no native file has shadowed that key.
 #[cfg(not(target_arch = "wasm32"))]
 fn refresh_native_custom_target(
-    directory: &std::path::Path,
+    directory: &Path,
     target: &str,
-    paths: &mut std::collections::BTreeMap<String, std::path::PathBuf>,
-    levels: &mut std::collections::BTreeMap<String, String>,
-    unreadable: &mut std::collections::BTreeSet<String>,
+    native: &mut BTreeMap<String, NativeLevel>,
 ) -> Result<(), String> {
     let key = crate::editor_io::canonical_level_target_key(target);
-    let resolved = match crate::editor_io::resolve_native_level_target(directory, target) {
-        Ok(resolved) => resolved,
+    match crate::editor_io::resolve_native_level_target(directory, target) {
+        Ok(Some(path)) => {
+            let contents = crate::editor_io::read_native_level_contents(&path)
+                .map(NativeLevelContents::Cached)
+                .unwrap_or(NativeLevelContents::Unreadable(None));
+            native.insert(key, NativeLevel::Indexed { path, contents });
+        }
+        Ok(None) => {
+            if let Some(level) = native.get_mut(&key) {
+                *level = NativeLevel::Removed;
+            }
+        }
         Err(error) => {
             // Never continue with stale native room contents when the index
             // cannot establish whether the previously indexed file exists.
-            if paths.contains_key(&key) {
-                levels.remove(&key);
-                unreadable.insert(key.clone());
+            if let Some(NativeLevel::Indexed { contents, .. }) = native.get_mut(&key) {
+                *contents = NativeLevelContents::Unreadable(None);
             }
             return Err(error);
         }
-    };
-    if let Some(path) = resolved {
-        paths.insert(key.clone(), path.clone());
-        match crate::editor_io::read_native_level_contents(&path) {
-            Ok(contents) => {
-                levels.insert(key.clone(), contents);
-                unreadable.remove(&key);
-            }
-            Err(_) => {
-                levels.remove(&key);
-                unreadable.insert(key.clone());
-            }
-        }
-    } else if paths.remove(&key).is_some() {
-        levels.remove(&key);
-        unreadable.insert(key);
     }
     Ok(())
 }
@@ -3582,9 +3659,9 @@ fn custom_level_target(game: &Game) -> Option<&str> {
         .into_iter()
         .find_map(|prefix| game.flags.iter().find_map(|flag| flag.strip_prefix(prefix)))
 }
-fn custom_exit(
+fn custom_exit<'a>(
     game: &mut Game,
-    levels: &std::collections::BTreeMap<String, String>,
+    levels: impl Into<CustomLevelSources<'a>>,
     editor_play: bool,
 ) -> CustomExit {
     // Source oPlayer1 Animation end returns testLevel sessions directly to
@@ -3814,21 +3891,19 @@ fn runtime_custom_level_name(value: &str) -> String {
     crate::editor_io::canonical_level_target_key(value)
 }
 fn custom_level_source<'a>(
-    levels: &'a std::collections::BTreeMap<String, String>,
+    levels: impl Into<CustomLevelSources<'a>>,
     target: &str,
 ) -> Option<&'a str> {
+    let levels = levels.into();
     let key = runtime_custom_level_name(target);
-    levels
-        .get(target)
-        .or_else(|| levels.get(&key))
-        .or_else(|| {
-            levels.iter().find_map(|(name, text)| {
-                runtime_custom_level_name(name)
-                    .eq_ignore_ascii_case(&key)
-                    .then_some(text)
-            })
-        })
-        .map(String::as_str)
+    levels.get(target).or_else(|| levels.get(&key)).or_else(|| {
+        levels
+            .names()
+            .filter(|name| runtime_custom_level_name(name).eq_ignore_ascii_case(&key))
+            .filter_map(|name| levels.get(name).map(|text| (name, text)))
+            .min_by_key(|(name, _)| *name)
+            .map(|(_, text)| text)
+    })
 }
 /// Fold host-provided automatic entropy into the canonical seed domain.
 /// This is a portable host policy, not the original runner's QPC randomize.
