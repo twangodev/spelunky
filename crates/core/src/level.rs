@@ -101,7 +101,7 @@ impl Level {
             for x in 0..LEVEL_WIDTH {
                 let symbol = self.get_tile(x, y).unwrap_or('0');
                 let base = Vec2::new(16.0 + x as f64 * 16.0, 16.0 + y as f64 * 16.0);
-                for spawn in tile_spawns(symbol) {
+                for spawn in tile_spawn_specs(symbol) {
                     let pos = Vec2::new(base.x + spawn.offset.x, base.y + spawn.offset.y);
                     let terrain = is_static_terrain(spawn.object);
                     if terrain {
@@ -258,673 +258,172 @@ pub struct TileSpawn {
     pub free_item: bool,
 }
 
-/// Exact direct instance creation and overrides in Classic 1.1 scrCreateTileObj.
-pub fn tile_spawns(tile: char) -> Vec<TileSpawn> {
-    match tile {
-        '@' => vec![TileSpawn {
-            object: "oEntrance",
+impl TileSpawn {
+    const fn new(object: &'static str) -> Self {
+        Self {
+            object,
             offset: Vec2::new(0.0, 0.0),
             sprite: None,
             state: 0,
             free_item: false,
-        }],
-        'X' => vec![TileSpawn {
-            object: "oExit",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'I' => vec![TileSpawn {
-            object: "oMsgSign",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '1' => vec![TileSpawn {
-            object: "oBrick",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: Some("sBrick"),
-            state: 0,
-            free_item: false,
-        }],
-        '2' => vec![TileSpawn {
-            object: "oLush",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: Some("sLush"),
-            state: 0,
-            free_item: false,
-        }],
-        'w' => vec![TileSpawn {
-            object: "oWaterSwim",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '3' => vec![TileSpawn {
-            object: "oDark",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: Some("sDark"),
-            state: 0,
-            free_item: false,
-        }],
-        'i' => vec![TileSpawn {
-            object: "oIce",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'd' => vec![TileSpawn {
-            object: "oDarkFall",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '4' => vec![TileSpawn {
-            object: "oTemple",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: Some("sTemple"),
-            state: 0,
-            free_item: false,
-        }],
-        'l' => vec![TileSpawn {
-            object: "oLava",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'L' => vec![TileSpawn {
-            object: "oLadderOrange",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'P' => vec![TileSpawn {
-            object: "oLadderTop",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'v' => vec![TileSpawn {
-            object: "oVine",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        't' => vec![TileSpawn {
-            object: "oVineTop",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '|' => vec![TileSpawn {
-            object: "oTree",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'x' => vec![TileSpawn {
-            object: "oTree",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: Some("sTreeTop"),
-            state: 0,
-            free_item: false,
-        }],
-        ')' => vec![TileSpawn {
-            object: "oLeaves",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'q' => vec![TileSpawn {
-            object: "oTreeBranch",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'B' => vec![TileSpawn {
-            object: "oPushBlock",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '&' => vec![TileSpawn {
-            object: "oWeb",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'r' => vec![TileSpawn {
-            object: "oRock",
-            offset: Vec2::new(8.0, 12.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'j' => vec![TileSpawn {
-            object: "oJar",
-            offset: Vec2::new(8.0, 10.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'k' => vec![
-            TileSpawn {
-                object: "oBones",
-                offset: Vec2::new(0.0, 0.0),
-                sprite: None,
-                state: 0,
-                free_item: false,
-            },
-            TileSpawn {
-                object: "oSkull",
-                offset: Vec2::new(12.0, 12.0),
-                sprite: None,
-                state: 0,
-                free_item: false,
-            },
-        ],
-        'b' => vec![TileSpawn {
-            object: "oBat",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'n' => vec![TileSpawn {
-            object: "oSnake",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        's' => vec![TileSpawn {
-            object: "oSpiderHang",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'S' => vec![TileSpawn {
-            object: "oGiantSpiderHang",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'K' => vec![TileSpawn {
-            object: "oSkeleton",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'h' => vec![TileSpawn {
-            object: "oCaveman",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '!' => vec![TileSpawn {
-            object: "oShopkeeper",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 4,
-            free_item: false,
-        }],
-        'f' => vec![TileSpawn {
-            object: "oFrog",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'F' => vec![TileSpawn {
-            object: "oFireFrog",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'z' => vec![TileSpawn {
-            object: "oZombie",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'A' => vec![TileSpawn {
-            object: "oVampire",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'p' => vec![
-            TileSpawn {
-                object: "oWaterSwim",
-                offset: Vec2::new(0.0, 0.0),
-                sprite: None,
-                state: 0,
-                free_item: false,
-            },
-            TileSpawn {
-                object: "oPiranha",
-                offset: Vec2::new(4.0, 4.0),
-                sprite: None,
-                state: 0,
-                free_item: false,
-            },
-        ],
-        '{' => vec![
-            TileSpawn {
-                object: "oWaterSwim",
-                offset: Vec2::new(0.0, 0.0),
-                sprite: None,
-                state: 0,
-                free_item: false,
-            },
-            TileSpawn {
-                object: "oWaterSwim",
-                offset: Vec2::new(16.0, 0.0),
-                sprite: None,
-                state: 0,
-                free_item: false,
-            },
-            TileSpawn {
-                object: "oWaterSwim",
-                offset: Vec2::new(32.0, 0.0),
-                sprite: None,
-                state: 0,
-                free_item: false,
-            },
-            TileSpawn {
-                object: "oWaterSwim",
-                offset: Vec2::new(48.0, 0.0),
-                sprite: None,
-                state: 0,
-                free_item: false,
-            },
-            TileSpawn {
-                object: "oWaterSwim",
-                offset: Vec2::new(0.0, 16.0),
-                sprite: None,
-                state: 0,
-                free_item: false,
-            },
-            TileSpawn {
-                object: "oWaterSwim",
-                offset: Vec2::new(16.0, 16.0),
-                sprite: None,
-                state: 0,
-                free_item: false,
-            },
-            TileSpawn {
-                object: "oWaterSwim",
-                offset: Vec2::new(32.0, 16.0),
-                sprite: None,
-                state: 0,
-                free_item: false,
-            },
-            TileSpawn {
-                object: "oWaterSwim",
-                offset: Vec2::new(48.0, 16.0),
-                sprite: None,
-                state: 0,
-                free_item: false,
-            },
-            TileSpawn {
-                object: "oJaws",
-                offset: Vec2::new(0.0, 0.0),
-                sprite: None,
-                state: 0,
-                free_item: false,
-            },
-        ],
-        'M' => vec![TileSpawn {
-            object: "oManTrap",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'm' => vec![TileSpawn {
-            object: "oMonkey",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'y' => vec![TileSpawn {
-            object: "oYeti",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'Y' => vec![TileSpawn {
-            object: "oYetiKing",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'a' => vec![TileSpawn {
-            object: "oAlien",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'U' => vec![TileSpawn {
-            object: "oUFO",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'E' => vec![TileSpawn {
-            object: "oAlienBoss",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'H' => vec![TileSpawn {
-            object: "oHawkman",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'T' => vec![TileSpawn {
-            object: "oTombLord",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '^' => vec![TileSpawn {
-            object: "oSpikes",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '<' => vec![TileSpawn {
-            object: "oArrowTrapLeft",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '>' => vec![TileSpawn {
-            object: "oArrowTrapRight",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        ']' => vec![TileSpawn {
-            object: "oSpearTrapTop",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '[' => vec![TileSpawn {
-            object: "oSpearTrapBottom",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '_' => vec![TileSpawn {
-            object: "oSpringTrap",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '+' => vec![TileSpawn {
-            object: "oSmashTrap",
-            offset: Vec2::new(0.0, 0.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '$' => vec![TileSpawn {
-            object: "oGoldBar",
-            offset: Vec2::new(8.0, 12.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '*' => vec![TileSpawn {
-            object: "oGoldBars",
-            offset: Vec2::new(8.0, 8.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '#' => vec![TileSpawn {
-            object: "oGoldIdol",
-            offset: Vec2::new(8.0, 12.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'O' => vec![TileSpawn {
-            object: "oCrystalSkull",
-            offset: Vec2::new(8.0, 12.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '5' => vec![TileSpawn {
-            object: "oEmeraldBig",
-            offset: Vec2::new(8.0, 12.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '6' => vec![TileSpawn {
-            object: "oSapphireBig",
-            offset: Vec2::new(8.0, 12.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '7' => vec![TileSpawn {
-            object: "oRubyBig",
-            offset: Vec2::new(8.0, 12.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '8' => vec![TileSpawn {
-            object: "oDiamond",
-            offset: Vec2::new(8.0, 12.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'c' => vec![TileSpawn {
-            object: "oChest",
-            offset: Vec2::new(8.0, 8.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'C' => vec![TileSpawn {
-            object: "oCrate",
-            offset: Vec2::new(8.0, 8.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        'D' => vec![TileSpawn {
-            object: "oDamsel",
-            offset: Vec2::new(8.0, 8.0),
-            sprite: None,
-            state: 0,
-            free_item: false,
-        }],
-        '.' => vec![TileSpawn {
-            object: "oBombBag",
-            offset: Vec2::new(8.0, 10.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        ':' => vec![TileSpawn {
-            object: "oBombBox",
-            offset: Vec2::new(8.0, 8.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        'u' => vec![TileSpawn {
-            object: "oPaste",
-            offset: Vec2::new(8.0, 10.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        'R' => vec![TileSpawn {
-            object: "oRopePile",
-            offset: Vec2::new(8.0, 11.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        '`' => vec![TileSpawn {
-            object: "oParaPickup",
-            offset: Vec2::new(8.0, 10.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        'o' => vec![TileSpawn {
-            object: "oCompass",
-            offset: Vec2::new(8.0, 10.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        '/' => vec![TileSpawn {
-            object: "oMachete",
-            offset: Vec2::new(8.0, 12.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        '~' => vec![TileSpawn {
-            object: "oSpringShoes",
-            offset: Vec2::new(8.0, 10.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        'V' => vec![TileSpawn {
-            object: "oSpikeShoes",
-            offset: Vec2::new(8.0, 10.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        '}' => vec![TileSpawn {
-            object: "oBow",
-            offset: Vec2::new(8.0, 12.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        '-' => vec![TileSpawn {
-            object: "oPistol",
-            offset: Vec2::new(8.0, 12.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        '=' => vec![TileSpawn {
-            object: "oShotgun",
-            offset: Vec2::new(8.0, 12.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        'W' => vec![TileSpawn {
-            object: "oWebCannon",
-            offset: Vec2::new(8.0, 12.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        '%' => vec![TileSpawn {
-            object: "oSpectacles",
-            offset: Vec2::new(8.0, 10.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        'G' => vec![TileSpawn {
-            object: "oGloves",
-            offset: Vec2::new(8.0, 8.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        'g' => vec![TileSpawn {
-            object: "oMitt",
-            offset: Vec2::new(8.0, 8.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        '?' => vec![TileSpawn {
-            object: "oTeleporter",
-            offset: Vec2::new(8.0, 12.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        '(' => vec![TileSpawn {
-            object: "oMattock",
-            offset: Vec2::new(8.0, 10.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        '\\' => vec![TileSpawn {
-            object: "oCapePickup",
-            offset: Vec2::new(8.0, 10.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        'J' => vec![TileSpawn {
-            object: "oJetpack",
-            offset: Vec2::new(8.0, 8.0),
-            sprite: None,
-            state: 0,
-            free_item: true,
-        }],
-        _ => vec![],
+        }
     }
+
+    const fn at(self, x: f64, y: f64) -> Self {
+        Self {
+            offset: Vec2::new(x, y),
+            ..self
+        }
+    }
+
+    const fn with_sprite(self, sprite: &'static str) -> Self {
+        Self {
+            sprite: Some(sprite),
+            ..self
+        }
+    }
+
+    const fn free_pickup(object: &'static str, x: f64, y: f64) -> Self {
+        Self {
+            free_item: true,
+            ..Self::new(object).at(x, y)
+        }
+    }
+}
+
+static TILE_SPAWN_SPECS: [&[TileSpawn]; 128] = {
+    const WATER: TileSpawn = TileSpawn::new("oWaterSwim");
+    const ENTRIES: &[(u8, &[TileSpawn])] = &[
+        (b'@', &[TileSpawn::new("oEntrance")]),
+        (b'X', &[TileSpawn::new("oExit")]),
+        (b'I', &[TileSpawn::new("oMsgSign")]),
+        (b'1', &[TileSpawn::new("oBrick").with_sprite("sBrick")]),
+        (b'2', &[TileSpawn::new("oLush").with_sprite("sLush")]),
+        (b'w', &[WATER]),
+        (b'3', &[TileSpawn::new("oDark").with_sprite("sDark")]),
+        (b'i', &[TileSpawn::new("oIce")]),
+        (b'd', &[TileSpawn::new("oDarkFall")]),
+        (b'4', &[TileSpawn::new("oTemple").with_sprite("sTemple")]),
+        (b'l', &[TileSpawn::new("oLava")]),
+        (b'L', &[TileSpawn::new("oLadderOrange")]),
+        (b'P', &[TileSpawn::new("oLadderTop")]),
+        (b'v', &[TileSpawn::new("oVine")]),
+        (b't', &[TileSpawn::new("oVineTop")]),
+        (b'|', &[TileSpawn::new("oTree")]),
+        (b'x', &[TileSpawn::new("oTree").with_sprite("sTreeTop")]),
+        (b')', &[TileSpawn::new("oLeaves")]),
+        (b'q', &[TileSpawn::new("oTreeBranch")]),
+        (b'B', &[TileSpawn::new("oPushBlock")]),
+        (b'&', &[TileSpawn::new("oWeb")]),
+        (b'r', &[TileSpawn::new("oRock").at(8.0, 12.0)]),
+        (b'j', &[TileSpawn::new("oJar").at(8.0, 10.0)]),
+        (
+            b'k',
+            &[
+                TileSpawn::new("oBones"),
+                TileSpawn::new("oSkull").at(12.0, 12.0),
+            ],
+        ),
+        (b'b', &[TileSpawn::new("oBat")]),
+        (b'n', &[TileSpawn::new("oSnake")]),
+        (b's', &[TileSpawn::new("oSpiderHang")]),
+        (b'S', &[TileSpawn::new("oGiantSpiderHang")]),
+        (b'K', &[TileSpawn::new("oSkeleton")]),
+        (b'h', &[TileSpawn::new("oCaveman")]),
+        (
+            b'!',
+            &[TileSpawn {
+                state: 4,
+                ..TileSpawn::new("oShopkeeper")
+            }],
+        ),
+        (b'f', &[TileSpawn::new("oFrog")]),
+        (b'F', &[TileSpawn::new("oFireFrog")]),
+        (b'z', &[TileSpawn::new("oZombie")]),
+        (b'A', &[TileSpawn::new("oVampire")]),
+        (b'p', &[WATER, TileSpawn::new("oPiranha").at(4.0, 4.0)]),
+        (
+            b'{',
+            &[
+                WATER,
+                WATER.at(16.0, 0.0),
+                WATER.at(32.0, 0.0),
+                WATER.at(48.0, 0.0),
+                WATER.at(0.0, 16.0),
+                WATER.at(16.0, 16.0),
+                WATER.at(32.0, 16.0),
+                WATER.at(48.0, 16.0),
+                TileSpawn::new("oJaws"),
+            ],
+        ),
+        (b'M', &[TileSpawn::new("oManTrap")]),
+        (b'm', &[TileSpawn::new("oMonkey")]),
+        (b'y', &[TileSpawn::new("oYeti")]),
+        (b'Y', &[TileSpawn::new("oYetiKing")]),
+        (b'a', &[TileSpawn::new("oAlien")]),
+        (b'U', &[TileSpawn::new("oUFO")]),
+        (b'E', &[TileSpawn::new("oAlienBoss")]),
+        (b'H', &[TileSpawn::new("oHawkman")]),
+        (b'T', &[TileSpawn::new("oTombLord")]),
+        (b'^', &[TileSpawn::new("oSpikes")]),
+        (b'<', &[TileSpawn::new("oArrowTrapLeft")]),
+        (b'>', &[TileSpawn::new("oArrowTrapRight")]),
+        (b']', &[TileSpawn::new("oSpearTrapTop")]),
+        (b'[', &[TileSpawn::new("oSpearTrapBottom")]),
+        (b'_', &[TileSpawn::new("oSpringTrap")]),
+        (b'+', &[TileSpawn::new("oSmashTrap")]),
+        (b'$', &[TileSpawn::new("oGoldBar").at(8.0, 12.0)]),
+        (b'*', &[TileSpawn::new("oGoldBars").at(8.0, 8.0)]),
+        (b'#', &[TileSpawn::new("oGoldIdol").at(8.0, 12.0)]),
+        (b'O', &[TileSpawn::new("oCrystalSkull").at(8.0, 12.0)]),
+        (b'5', &[TileSpawn::new("oEmeraldBig").at(8.0, 12.0)]),
+        (b'6', &[TileSpawn::new("oSapphireBig").at(8.0, 12.0)]),
+        (b'7', &[TileSpawn::new("oRubyBig").at(8.0, 12.0)]),
+        (b'8', &[TileSpawn::new("oDiamond").at(8.0, 12.0)]),
+        (b'c', &[TileSpawn::new("oChest").at(8.0, 8.0)]),
+        (b'C', &[TileSpawn::new("oCrate").at(8.0, 8.0)]),
+        (b'D', &[TileSpawn::new("oDamsel").at(8.0, 8.0)]),
+        (b'.', &[TileSpawn::free_pickup("oBombBag", 8.0, 10.0)]),
+        (b':', &[TileSpawn::free_pickup("oBombBox", 8.0, 8.0)]),
+        (b'u', &[TileSpawn::free_pickup("oPaste", 8.0, 10.0)]),
+        (b'R', &[TileSpawn::free_pickup("oRopePile", 8.0, 11.0)]),
+        (b'`', &[TileSpawn::free_pickup("oParaPickup", 8.0, 10.0)]),
+        (b'o', &[TileSpawn::free_pickup("oCompass", 8.0, 10.0)]),
+        (b'/', &[TileSpawn::free_pickup("oMachete", 8.0, 12.0)]),
+        (b'~', &[TileSpawn::free_pickup("oSpringShoes", 8.0, 10.0)]),
+        (b'V', &[TileSpawn::free_pickup("oSpikeShoes", 8.0, 10.0)]),
+        (b'}', &[TileSpawn::free_pickup("oBow", 8.0, 12.0)]),
+        (b'-', &[TileSpawn::free_pickup("oPistol", 8.0, 12.0)]),
+        (b'=', &[TileSpawn::free_pickup("oShotgun", 8.0, 12.0)]),
+        (b'W', &[TileSpawn::free_pickup("oWebCannon", 8.0, 12.0)]),
+        (b'%', &[TileSpawn::free_pickup("oSpectacles", 8.0, 10.0)]),
+        (b'G', &[TileSpawn::free_pickup("oGloves", 8.0, 8.0)]),
+        (b'g', &[TileSpawn::free_pickup("oMitt", 8.0, 8.0)]),
+        (b'?', &[TileSpawn::free_pickup("oTeleporter", 8.0, 12.0)]),
+        (b'(', &[TileSpawn::free_pickup("oMattock", 8.0, 10.0)]),
+        (b'\\', &[TileSpawn::free_pickup("oCapePickup", 8.0, 10.0)]),
+        (b'J', &[TileSpawn::free_pickup("oJetpack", 8.0, 8.0)]),
+    ];
+
+    let mut specs = [&[] as &[TileSpawn]; 128];
+    let mut index = 0;
+    while index < ENTRIES.len() {
+        let (tile, spawns) = ENTRIES[index];
+        specs[tile as usize] = spawns;
+        index += 1;
+    }
+    specs
+};
+
+/// Direct instance creation and overrides in Classic 1.1 scrCreateTileObj, in spawn order.
+pub fn tile_spawn_specs(tile: char) -> &'static [TileSpawn] {
+    TILE_SPAWN_SPECS
+        .get(tile as usize)
+        .copied()
+        .unwrap_or_default()
+}
+
+/// Owned copy of the authored spawns for a tile.
+pub fn tile_spawns(tile: char) -> Vec<TileSpawn> {
+    tile_spawn_specs(tile).to_vec()
 }

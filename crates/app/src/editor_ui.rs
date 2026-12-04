@@ -11,7 +11,7 @@ use spelunky_core::{
         TRAP_PALETTE,
         preview::{self, PreviewContext},
     },
-    level::{LEVEL_HEIGHT, LEVEL_WIDTH, Level},
+    level::{LEVEL_HEIGHT, LEVEL_WIDTH, Level, tile_spawn_specs},
 };
 use winit::keyboard::KeyCode;
 
@@ -727,7 +727,7 @@ impl EditorUi {
             rect(quads, [x, y, 8.0, 8.0], [0.15, 0.15, 0.16, 1.0]);
             draw_tile(quads, atlas, tile, x, y, 8.0);
         }
-        let label = spelunky_core::level::tile_spawns(self.state.selected_tile)
+        let label = tile_spawn_specs(self.state.selected_tile)
             .first()
             .map_or("ERASER", |spawn| spawn.object);
         if self.is_source_edit_mode() {
@@ -927,10 +927,9 @@ fn draw_tile(quads: &mut Vec<DrawQuad>, atlas: &Atlas, tile: char, x: f32, y: f3
     if tile == '0' {
         return;
     }
-    let spawns = spelunky_core::level::tile_spawns(tile);
     if let Some(frame) = editor_preview_icon(tile)
         .or_else(|| {
-            spawns
+            tile_spawn_specs(tile)
                 .first()
                 .and_then(|spawn| spawn.sprite.or_else(|| catalog::sprite(spawn.object)))
         })
