@@ -4837,29 +4837,28 @@ fn explicit_discontinuity_snaps_player_and_camera_even_for_short_teleports() {
 fn high_refresh_positions_are_fractional_and_pixel_snap_is_explicit() {
     let previous = Vec2::new(40.0, 40.0);
     let current = Vec2::new(42.0, 40.0);
+    let position = interpolated(previous, current, 0.125);
     assert_eq!(
-        screen(previous, current, Vec2::default(), 0.125, false),
+        screen_position(position, Vec2::default(), false),
         [40.25, 40.0]
     );
     assert_eq!(
-        screen(previous, current, Vec2::default(), 0.125, true),
+        screen_position(position, Vec2::default(), true),
         [40.0, 40.0]
     );
+    let camera = Vec2::new(16_777_216.0, 0.0);
+    let point = Vec2::new(camera.x + 1.25, 0.5 - f64::EPSILON);
+    assert_eq!(screen_position(point, camera, true), [1.0, 1.0]);
+    let position = screen_position(Vec2::new(-0.0, f64::INFINITY), Vec2::default(), true);
+    assert_eq!(position[0].to_bits(), (-0.0_f32).to_bits());
+    assert_eq!(position[1], f32::INFINITY);
 }
 
 #[test]
 fn camera_and_entity_interpolate_together_and_teleports_do_not_sweep() {
     let camera = interpolated(Vec2::new(10.0, 0.0), Vec2::new(12.0, 0.0), 0.25);
-    assert_eq!(
-        screen(
-            Vec2::new(40.0, 40.0),
-            Vec2::new(42.0, 40.0),
-            camera,
-            0.25,
-            false
-        ),
-        [30.0, 40.0]
-    );
+    let position = interpolated(Vec2::new(40.0, 40.0), Vec2::new(42.0, 40.0), 0.25);
+    assert_eq!(screen_position(position, camera, false), [30.0, 40.0]);
     assert_eq!(
         interpolated(Vec2::default(), Vec2::new(500.0, 200.0), 0.5),
         Vec2::new(500.0, 200.0)

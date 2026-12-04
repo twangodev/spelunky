@@ -72,28 +72,13 @@ pub(crate) fn interpolated_move_to(previous: Vec2, current: Vec2, alpha: f64) ->
     }
 }
 
-fn screen_player(
-    previous: Vec2,
-    current: Vec2,
-    camera: Vec2,
-    alpha: f64,
-    pixel_snap: bool,
-) -> [f32; 2] {
-    let point = interpolated_move_to(previous, current, alpha);
-    let mut result = [(point.x - camera.x) as f32, (point.y - camera.y) as f32];
+fn screen_position(point: Vec2, camera: Vec2, pixel_snap: bool) -> [f32; 2] {
+    let position = [(point.x - camera.x) as f32, (point.y - camera.y) as f32];
     if pixel_snap {
-        result = result.map(f32::round);
+        position.map(f32::round)
+    } else {
+        position
     }
-    result
-}
-
-fn screen(previous: Vec2, current: Vec2, camera: Vec2, alpha: f64, pixel_snap: bool) -> [f32; 2] {
-    let point = interpolated(previous, current, alpha);
-    let mut result = [(point.x - camera.x) as f32, (point.y - camera.y) as f32];
-    if pixel_snap {
-        result = result.map(f32::round);
-    }
-    result
 }
 
 fn presented_subimage(animation: f64, same_sprite: bool) -> f64 {
@@ -370,7 +355,8 @@ fn generated_graphic_quad(
         return None;
     }
     let frame = atlas.region(&graphic.background, graphic.source.map(|v| v as u32))?;
-    let [x, y] = screen(graphic.position, graphic.position, camera, 1.0, pixel_snap);
+    let position = graphic.position.lerp(graphic.position, 1.0);
+    let [x, y] = screen_position(position, camera, pixel_snap);
     let width = (f64::from(frame.size[0]) * graphic.scale.x) as f32;
     let height = (f64::from(frame.size[1]) * graphic.scale.y) as f32;
     if ![x, y, width, height].iter().all(|v| v.is_finite()) {
@@ -417,7 +403,6 @@ pub struct SceneBuffers {
     draw_order: InstanceDrawOrder,
     current_entities: HashMap<u64, EntityLocation>,
     visible_ids: HashSet<u64>,
-    hidden_ids: HashSet<u64>,
     hidden_indices: Vec<usize>,
     terrain_sprite_metadata: HashMap<(usize, usize), EntityLocation>,
 }
@@ -449,7 +434,6 @@ pub fn game_scene_in_view_into(
         draw_order,
         current_entities,
         visible_ids,
-        hidden_ids,
         hidden_indices,
         terrain_sprite_metadata,
     } = buffers;
@@ -457,7 +441,6 @@ pub fn game_scene_in_view_into(
     layers.clear();
     current_entities.clear();
     visible_ids.clear();
-    hidden_ids.clear();
     hidden_indices.clear();
     terrain_sprite_metadata.clear();
     let current_game = game;
@@ -497,24 +480,29 @@ pub fn game_scene_in_view_into(
         |quads: &mut Vec<DrawQuad>, atlas: &Atlas, name: &str, frame, x, y, mirrored, color| {
             sprite_in_view(quads, atlas, name, frame, x, y, mirrored, color, view);
         };
+    // Preserve the source sample's signed-zero and nonfinite arithmetic.
+    let draw_position =
+        |position: Vec2| screen_position(position.lerp(position, alpha), camera, pixel_snap);
     if expanded {
         visible_ids.extend(game.world.entities.iter().map(|entity| entity.id));
         for (index, entity) in game.dispatcher.hidden_entities().iter().enumerate() {
             if !visible_ids.contains(&entity.id) {
                 hidden_indices.push(index);
-                hidden_ids.insert(entity.id);
             }
         }
     }
-    let hidden = hidden_indices
-        .iter()
-        .map(|&i| &game.dispatcher.hidden_entities()[i]);
-    let entities = game
+    let hidden_entities = hidden_indices.iter().map(|&index| {
+        let location = EntityLocation::Hidden(index);
+        (location, location.entity(game))
+    });
+    let active_entities = game
         .world
         .entities
         .iter()
-        .filter(|entity| entity.engine_active)
-        .chain(hidden.clone());
+        .enumerate()
+        .filter(|(_, entity)| entity.engine_active)
+        .map(|(index, entity)| (EntityLocation::World(index), entity));
+    let entities = active_entities.clone().chain(hidden_entities.clone());
     // Keep visible grid traversal first; hidden storage is borrowed, never activated.
     let hidden_tile_storage = if expanded {
         game.dispatcher.hidden_tiles()
@@ -542,21 +530,7 @@ pub fn game_scene_in_view_into(
         .filter(|ending| ending.stage != spelunky_core::ending::EndingStage::Exit);
     background_in_view(quads, game, camera, pixel_snap, atlas, view);
     // Active metadata takes precedence over borrowed inactive metadata.
-    for (location, entity) in hidden_indices
-        .iter()
-        .map(|&i| {
-            let location = EntityLocation::Hidden(i);
-            (location, location.entity(game))
-        })
-        .chain(
-            game.world
-                .entities
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| e.engine_active)
-                .map(|(i, e)| (EntityLocation::World(i), e)),
-        )
-    {
+    for (location, entity) in hidden_entities.chain(active_entities) {
         if entity.alive
             && entity.object == "oTerrainMetadata"
             && entity.pos.x >= 0.0
@@ -603,7 +577,7 @@ pub fn game_scene_in_view_into(
             continue;
         };
         let position = Vec2::new(tile_x as f64 * 16.0, tile_y as f64 * 16.0);
-        let [x, y] = screen(position, position, camera, alpha, pixel_snap);
+        let [x, y] = screen_position(position, camera, pixel_snap);
         let definition = catalog::object(&tile.object);
         if definition.is_some_and(|def| !def.visible) {
             continue;
@@ -625,9 +599,9 @@ pub fn game_scene_in_view_into(
             .unwrap_or_else(|| definition.map_or(100, |def| def.depth));
         layers.finish_instance(layer_start, depth, draw_order.terrain(index, tile));
     }
-    for metadata in entities
+    for (_, metadata) in entities
         .clone()
-        .filter(|entity| entity.alive && entity.object == "oTerrainMetadata")
+        .filter(|(_, entity)| entity.alive && entity.object == "oTerrainMetadata")
     {
         let frozen = metadata.value("frozen_caveman") != 0.0;
         let embedded = metadata.value("embedded_treasure") != 0.0;
@@ -673,13 +647,13 @@ pub fn game_scene_in_view_into(
                 if treasure { 0 } else { 51 },
             )
         };
-        let [x, y] = screen(position, position, camera, alpha, pixel_snap);
+        let [x, y] = draw_position(position);
         let layer_start = layers.sprites.len();
         let layer = &mut layers.sprites;
         sprite(layer, atlas, name, 0.0, x, y, false, WHITE);
         layers.finish_instance(layer_start, depth, draw_order.entity(metadata));
     }
-    for entity in entities.clone().filter(|entity| entity.alive) {
+    for (location, entity) in entities.filter(|(_, entity)| entity.alive) {
         if entity.data.get("visible") == Some(&0.0)
             || entity.data.get("hidden") == Some(&1.0)
             || entity.object == "oTerrainMetadata"
@@ -694,9 +668,9 @@ pub fn game_scene_in_view_into(
             continue;
         };
         // Hidden actors retain stale previous_pos while source simulation is frozen.
-        let position =
-            presented_entity_position(game, entity, alpha, hidden_ids.contains(&entity.id));
-        let [x, y] = screen(position, position, camera, alpha, pixel_snap);
+        let frozen = matches!(location, EntityLocation::Hidden(_));
+        let position = presented_entity_position(game, entity, alpha, frozen);
+        let [x, y] = draw_position(position);
         let layer_start = layers.sprites.len();
         let layer = &mut layers.sprites;
         if entity.object == "oHintHand" && (game.player.pos.x - (entity.pos.x + 8.0)).abs() < 8.0 {
@@ -705,13 +679,7 @@ pub fn game_scene_in_view_into(
             // to that source view while walking between the title screens.
             let message = "PRESS UP TO ENTER!";
             let text_x = 320.0 + ((320.0 - message.len() as f64 * 8.0) / 2.0).ceil();
-            let [text_x, text_y] = screen(
-                Vec2::new(text_x, 216.0),
-                Vec2::new(text_x, 216.0),
-                camera,
-                alpha,
-                pixel_snap,
-            );
+            let [text_x, text_y] = screen_position(Vec2::new(text_x, 216.0), camera, pixel_snap);
             text(layer, atlas, message, text_x, text_y, 1.0, WHITE);
         }
         if entity.object == "oGenerationDecoration" {
@@ -894,7 +862,8 @@ pub fn game_scene_in_view_into(
         && player.data.get("hidden") != Some(&1.0)
         && player.data.get("blink_toggle") != Some(&1.0)
     {
-        let [x, y] = screen_player(player.previous_pos, player.pos, camera, alpha, pixel_snap);
+        let position = interpolated_move_to(player.previous_pos, player.pos, alpha);
+        let [x, y] = screen_position(position, camera, pixel_snap);
         let jetpack = player.has("Jetpack") || player.has("jetpack");
         let climbing = spelunky_core::player::source_climbing(game)
             || matches!(
