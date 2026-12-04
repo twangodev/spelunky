@@ -632,16 +632,7 @@ pub(super) fn initialize_custom_with_context(
                     let id = metadata(world, x, y);
                     create_lava(world.entity_mut(id).unwrap(), rng);
                 } else {
-                    create_terrain_tile(
-                        world,
-                        rng,
-                        x,
-                        y,
-                        true,
-                        context,
-                        city,
-                        Some(creation_serial),
-                    );
+                    create_terrain_tile(world, rng, x, y, context, city, Some(creation_serial));
                 }
             }
             CustomCreateBirth::Entity(id) => {
@@ -733,61 +724,41 @@ pub(super) fn initialize_with_graphics(world: &mut World, rng: &mut Rng, graphic
     finalize_generated(world, crate::GenerationRevision::HistoricalV1);
 }
 
-/// Generated terrain Create events precede scrEntityGen. This phase establishes
-/// the original base/treasure sprites and buried contents without SetupWalls
-/// masks, fringes, drips or water surfaces.
 #[cfg(test)]
 pub(super) fn create_generated(world: &mut World, rng: &mut Rng) {
     create_generated_with_context(world, rng, super::GenerationContext::default());
 }
 
+/// Generated terrain Create runs before scrEntityGen and SetupWalls.
 pub(super) fn create_generated_with_context(
     world: &mut World,
     rng: &mut Rng,
     context: super::GenerationContext,
 ) {
-    create_terrain(world, rng, false, context);
-}
-
-fn create_terrain(
-    world: &mut World,
-    rng: &mut Rng,
-    custom: bool,
-    context: super::GenerationContext,
-) {
     let city = world.name == "City of Gold";
     for y in 0..world.height {
         for x in 0..world.width {
-            let object = world.tiles[y * world.width + x].object.clone();
-            if !matches!(
-                object.as_str(),
-                "oBrick" | "oLush" | "oDark" | "oTemple" | "oIce"
-            ) {
-                continue;
-            }
-            create_terrain_tile(world, rng, x, y, custom, context, city, None);
+            create_terrain_tile(world, rng, x, y, context, city, None);
         }
     }
     // oLava Create selects its spurt timer when the instance is created, before
     // population. Surface selection and its extra random roll belong later.
-    if !custom {
-        for y in 0..world.height {
-            for x in 0..world.width {
-                if world.tile(x as i32, y as i32).unwrap().object == "oLava" {
-                    let id = metadata(world, x, y);
-                    create_lava(world.entity_mut(id).unwrap(), rng);
-                }
+    for y in 0..world.height {
+        for x in 0..world.width {
+            if world.tile(x as i32, y as i32).unwrap().object == "oLava" {
+                let id = metadata(world, x, y);
+                create_lava(world.entity_mut(id).unwrap(), rng);
             }
         }
-        let lava: Vec<_> = world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && entity.object == "oLava")
-            .map(|entity| entity.id)
-            .collect();
-        for id in lava {
-            create_lava(world.entity_mut(id).unwrap(), rng);
-        }
+    }
+    let lava: Vec<_> = world
+        .entities
+        .iter()
+        .filter(|entity| entity.alive && entity.object == "oLava")
+        .map(|entity| entity.id)
+        .collect();
+    for id in lava {
+        create_lava(world.entity_mut(id).unwrap(), rng);
     }
 }
 
@@ -796,18 +767,16 @@ fn create_terrain_tile(
     rng: &mut Rng,
     x: usize,
     y: usize,
-    custom: bool,
     context: super::GenerationContext,
     city: bool,
     custom_creation_serial: Option<u64>,
 ) {
-    let object = world.tiles[y * world.width + x].object.clone();
-    if !matches!(
-        object.as_str(),
-        "oBrick" | "oLush" | "oDark" | "oTemple" | "oIce"
-    ) {
+    let object = world.tiles[y * world.width + x].object.as_str();
+    if !matches!(object, "oBrick" | "oLush" | "oDark" | "oTemple" | "oIce") {
         return;
     }
+    let object = object.to_owned();
+    let custom = custom_creation_serial.is_some();
     let id = metadata(world, x, y);
     if world.entity(id).unwrap().value("terrain_initialized") != 0.0 {
         return;
@@ -840,12 +809,12 @@ fn create_terrain_tile(
     } else if object == "oIce" {
         if rng.chance(1, 80) {
             // FrozenCaveman Destroy releases this live caveman.
-            if custom {
+            if let Some(parent_serial) = custom_creation_serial {
                 release_custom_frozen(
                     world,
                     rng,
                     Vec2::new(x as f64 * 16.0, y as f64 * 16.0),
-                    custom_creation_serial,
+                    parent_serial,
                 );
             } else {
                 treasure = Some(("oCaveman", -8.0, -8.0));
@@ -893,11 +862,9 @@ fn create_terrain_tile(
         }
     }
     if let Some((name, dx, dy)) = treasure {
-        let custom_tile = custom
-            && custom_creation_serial.is_some()
-            && matches!(object.as_str(), "oBrick" | "oLush" | "oDark" | "oTemple");
-        let generated_live_child = !custom && matches!(object.as_str(), "oLush" | "oTemple");
-        if custom_tile || generated_live_child {
+        let live_child = matches!(object.as_str(), "oLush" | "oTemple")
+            || (custom && matches!(object.as_str(), "oBrick" | "oDark"));
+        if live_child {
             // Classic instance_create runs the child's Create immediately.
             // Insert custom children after their parent because the loader's
             // initial birth list was collected before nested Creates ran.
@@ -1415,12 +1382,7 @@ fn setup_fake_temple(
     }
 }
 
-fn release_custom_frozen(
-    world: &mut World,
-    rng: &mut Rng,
-    origin: Vec2,
-    after_serial: Option<u64>,
-) {
+fn release_custom_frozen(world: &mut World, rng: &mut Rng, origin: Vec2, after_serial: u64) {
     // scrCreateTileObj destroys its freshly created FrozenCaveman. In
     // rLoadLevel cleanSolids is false, so that Destroy event releases a live,
     // stunned caveman; there is no frozen overlay left in the custom room.
@@ -1432,9 +1394,7 @@ fn release_custom_frozen(
     } else {
         world.spawn("oCaveman", origin)
     };
-    if let Some(after_serial) = after_serial {
-        insert_birth_after(world, id, after_serial);
-    }
+    insert_birth_after(world, id, after_serial);
     let caveman = world.entity_mut(id).unwrap();
     caveman.data.insert("invincible".into(), 20.0);
     caveman.state = 98;
@@ -1509,7 +1469,7 @@ fn initialize_custom_instance(
     let mut treasure = None;
     if object == "oIce" {
         if rng.chance(1, 80) {
-            release_custom_frozen(world, rng, origin, Some(creation_serial));
+            release_custom_frozen(world, rng, origin, creation_serial);
         }
     } else {
         if object == "oBrick" {
