@@ -419,7 +419,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 29,
+          "line": 57,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -891,7 +891,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 123,
+          "line": 118,
           "module": "crates/core/src/enemies/npcs.rs"
         },
         {
@@ -923,12 +923,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 123,
+          "line": 118,
           "module": "crates/core/src/enemies/npcs.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 358,
+          "line": 353,
           "module": "crates/core/src/enemies/npcs.rs"
         },
         {
@@ -1496,7 +1496,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 19,
+          "line": 47,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -1547,7 +1547,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 25,
+          "line": 53,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -1754,7 +1754,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 17,
+          "line": 45,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -2166,7 +2166,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 26,
+          "line": 54,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -2710,7 +2710,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 20,
+          "line": 48,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -2887,7 +2887,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 30,
+          "line": 58,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -2987,12 +2987,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 71,
+          "line": 66,
           "module": "crates/core/src/enemies/npcs.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 118,
+          "line": 113,
           "module": "crates/core/src/enemies/npcs.rs"
         },
         {
@@ -3207,12 +3207,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 54,
+          "line": 49,
           "module": "crates/core/src/enemies/npcs.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 122,
+          "line": 117,
           "module": "crates/core/src/enemies/npcs.rs"
         },
         {
@@ -4718,7 +4718,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 117,
+          "line": 112,
           "module": "crates/core/src/enemies/npcs.rs"
         },
         {
@@ -4973,7 +4973,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 24,
+          "line": 52,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -5930,7 +5930,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 28,
+          "line": 56,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -5992,7 +5992,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 29,
+          "line": 57,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -6089,7 +6089,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 30,
+          "line": 58,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -7007,7 +7007,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 23,
+          "line": 51,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -7402,7 +7402,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 24,
+          "line": 52,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -7760,7 +7760,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 21,
+          "line": 49,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -8619,7 +8619,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 18,
+          "line": 46,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -8746,7 +8746,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 20,
+          "line": 48,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -8853,7 +8853,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 22,
+          "line": 50,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -9580,7 +9580,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 19,
+          "line": 47,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -10048,22 +10048,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 49,
+          "line": 44,
           "module": "crates/core/src/enemies/npcs.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 77,
+          "line": 72,
           "module": "crates/core/src/enemies/npcs.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 121,
+          "line": 116,
           "module": "crates/core/src/enemies/npcs.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 377,
+          "line": 372,
           "module": "crates/core/src/enemies/npcs.rs"
         },
         {
@@ -10193,7 +10193,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 119,
+          "line": 114,
           "module": "crates/core/src/enemies/npcs.rs"
         },
         {
@@ -10305,7 +10305,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 120,
+          "line": 115,
           "module": "crates/core/src/enemies/npcs.rs"
         },
         {
@@ -10397,7 +10397,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 27,
+          "line": 55,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -11274,7 +11274,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 24,
+          "line": 52,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -11440,7 +11440,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 21,
+          "line": 49,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -11540,7 +11540,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 22,
+          "line": 50,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -11772,7 +11772,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 25,
+          "line": 53,
           "module": "crates/core/src/economy.rs"
         },
         {
@@ -13055,7 +13055,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 18,
+          "line": 46,
           "module": "crates/core/src/economy.rs"
         },
         {

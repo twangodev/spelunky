@@ -1,5 +1,7 @@
 //! oShopkeeper Step dialogue, including the source's welcome-time name draw.
-use crate::{Entity, Game, GameEvent, SourceMessage, Vec2};
+#[cfg(test)]
+use crate::Vec2;
+use crate::{Entity, Game, GameEvent, SourceMessage, economy::shop_room};
 use std::borrow::Cow;
 
 const NAMES: [&str; 32] = [
@@ -7,13 +9,6 @@ const NAMES: [&str; 32] = [
     "EARL", "IVAN", "OLLIE", "SPOONY", "BOB", "RUDY", "JIMBO", "TOR", "WILLY", "HAMISH", "LAZLO",
     "WANG", "HERBIE", "ANDY", "DONG", "LEMMY", "BARNEY", "LOU", "TARN", "SLASH", "BROM",
 ];
-
-fn room(pos: Vec2) -> (i32, i32) {
-    (
-        (((pos.x - 16.0).max(0.0) / 160.0).floor() as i32).min(3),
-        (((pos.y - 16.0).max(0.0) / 128.0).floor() as i32).min(4),
-    )
-}
 
 /// `{PAY}` is resolved by the host from its current keyboard/controller binding.
 pub(crate) fn say(
@@ -35,7 +30,7 @@ pub(super) fn can_follow(game: &Game, keeper: &Entity) -> bool {
         .text
         .get("style")
         .is_none_or(|style| style != "Craps")
-        && room(keeper.pos) == room(game.player.pos)
+        && shop_room(keeper.pos) == shop_room(game.player.pos)
         && game
             .player
             .held
@@ -60,7 +55,7 @@ pub(super) fn tick(game: &mut Game, keeper: &mut Entity, peaceful: bool) {
     if keeper.state != 0
         || !peaceful
         || keeper.value("welcomed") != 0.0
-        || room(keeper.pos) != room(game.player.pos)
+        || shop_room(keeper.pos) != shop_room(game.player.pos)
     {
         return;
     }
@@ -285,7 +280,7 @@ mod tests {
             (Vec2::new(496.0, 400.0), (3, 3)),
             (Vec2::new(9999.0, 528.0), (3, 4)),
         ] {
-            assert_eq!(room(pos), expected);
+            assert_eq!(shop_room(pos), expected);
         }
     }
 

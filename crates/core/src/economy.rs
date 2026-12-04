@@ -4,10 +4,38 @@ use crate::enemies::shop_dialogue::say;
 use crate::model::{Entity, Game, InputFrame, RunState, Vec2};
 use crate::statistics::{LifetimeCounter, is_real_level};
 
-fn room(pos: Vec2) -> (i32, i32) {
+pub(crate) fn shop_room(pos: Vec2) -> (i32, i32) {
     (
         (((pos.x - 16.).max(0.) / 160.).floor() as i32).min(3),
         (((pos.y - 16.).max(0.) / 128.).floor() as i32).min(4),
+    )
+}
+
+pub(crate) fn remember_shop_room(keeper: &mut Entity) {
+    let (x, y) = shop_room(keeper.pos);
+    keeper
+        .data
+        .entry("shop_room_x".into())
+        .or_insert(f64::from(x));
+    keeper
+        .data
+        .entry("shop_room_y".into())
+        .or_insert(f64::from(y));
+}
+
+fn keeper_shop_room(keeper: &Entity) -> (i32, i32) {
+    let (x, y) = shop_room(keeper.pos);
+    (
+        keeper
+            .data
+            .get("shop_room_x")
+            .copied()
+            .unwrap_or(f64::from(x)) as i32,
+        keeper
+            .data
+            .get("shop_room_y")
+            .copied()
+            .unwrap_or(f64::from(y)) as i32,
     )
 }
 
@@ -44,7 +72,7 @@ pub(crate) fn in_shop(game: &Game, pos: Vec2) -> bool {
     if let Some(path) = &game.world.source_room_path {
         // isInShop and scrGetRoomX/Y clamp the source global grid by origin.
         // Room ownership never follows live/dead/active keeper membership.
-        let (x, y) = room(pos);
+        let (x, y) = shop_room(pos);
         return matches!(path[y as usize][x as usize], 4 | 5);
     }
     // Historical snapshots and authored contexts lacking a source grid keep
@@ -52,16 +80,7 @@ pub(crate) fn in_shop(game: &Game, pos: Vec2) -> bool {
     game.world.entities.iter().any(|e| {
         e.alive
             && crate::catalog::is_a(&e.object, "oShopkeeper")
-            && (
-                e.data
-                    .get("shop_room_x")
-                    .copied()
-                    .unwrap_or(f64::from(room(e.pos).0)) as i32,
-                e.data
-                    .get("shop_room_y")
-                    .copied()
-                    .unwrap_or(f64::from(room(e.pos).1)) as i32,
-            ) == room(pos)
+            && keeper_shop_room(e) == shop_room(pos)
     })
 }
 /// isInShop and scrGetRoomX/Y write the calling Player's persistent tx/ty.
@@ -168,16 +187,7 @@ fn craps_keeper(game: &Game) -> bool {
             && e.engine_active
             && crate::catalog::is_a(&e.object, "oShopkeeper")
             && e.text.get("style").is_some_and(|style| style == "Craps")
-            && (
-                e.data
-                    .get("shop_room_x")
-                    .copied()
-                    .unwrap_or(f64::from(room(e.pos).0)) as i32,
-                e.data
-                    .get("shop_room_y")
-                    .copied()
-                    .unwrap_or(f64::from(room(e.pos).1)) as i32,
-            ) == room(game.player.pos)
+            && keeper_shop_room(e) == shop_room(game.player.pos)
     })
 }
 
@@ -186,7 +196,7 @@ fn craps_room(game: &Game) -> bool {
         || game.flags.contains("black_market")
         || game.flags.contains("blackMarket")
     {
-        let (x, y) = room(game.player.pos);
+        let (x, y) = shop_room(game.player.pos);
         return game
             .world
             .source_room_path
@@ -389,15 +399,7 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
     // following/patrol position. Retain each keeper's original shop room.
     for keeper in &mut game.world.entities {
         if crate::catalog::is_a(&keeper.object, "oShopkeeper") {
-            let (x, y) = room(keeper.pos);
-            keeper
-                .data
-                .entry("shop_room_x".into())
-                .or_insert(f64::from(x));
-            keeper
-                .data
-                .entry("shop_room_y".into())
-                .or_insert(f64::from(y));
+            remember_shop_room(keeper);
         }
     }
     if game.world.entities.iter().any(|keeper| {
@@ -568,7 +570,7 @@ pub(crate) fn player_pay_step(game: &mut Game, input: &InputFrame) {
             && (
                 keeper.value("shop_room_x") as i32,
                 keeper.value("shop_room_y") as i32,
-            ) == room(game.player.pos)
+            ) == shop_room(game.player.pos)
     }) {
         return;
     }
@@ -1489,7 +1491,7 @@ mod tests {
 
         game.step(&InputFrame::default());
         assert!(game.world.entity(keeper).unwrap().engine_active);
-        assert_eq!(room(game.player.pos), (2, 2));
+        assert_eq!(shop_room(game.player.pos), (2, 2));
         game.step(&InputFrame {
             pay_pressed: true,
             ..Default::default()
@@ -1542,9 +1544,9 @@ mod tests {
 
     #[test]
     fn shop_room_coordinates_match_source_outer_room_clamps() {
-        assert_eq!(room(Vec2::new(-100., -100.)), (0, 0));
-        assert_eq!(room(Vec2::new(176., 144.)), (1, 1));
-        assert_eq!(room(Vec2::new(10000., 10000.)), (3, 4));
+        assert_eq!(shop_room(Vec2::new(-100., -100.)), (0, 0));
+        assert_eq!(shop_room(Vec2::new(176., 144.)), (1, 1));
+        assert_eq!(shop_room(Vec2::new(10000., 10000.)), (3, 4));
     }
     #[test]
     fn held_theft_uses_player_room_before_attachment_and_counts_damsel_once() {

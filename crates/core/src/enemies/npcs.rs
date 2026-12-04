@@ -34,12 +34,7 @@ pub fn init(e: &mut Entity) {
             e.facing = -1;
             e.data.insert("has_gun".into(), 1.0);
             e.data.insert("stun_time".into(), 5.0);
-            e.data
-                .entry("shop_room_x".into())
-                .or_insert((((e.pos.x - 16.0).max(0.0) / 160.0).floor()).min(3.0));
-            e.data
-                .entry("shop_room_y".into())
-                .or_insert((((e.pos.y - 16.0).max(0.0) / 128.0).floor()).min(4.0));
+            crate::economy::remember_shop_room(e);
             if e.object == "oShopkeeper2" {
                 e.state = 2;
                 e.data.insert("has_gun".into(), 0.0);
