@@ -25,6 +25,14 @@ pub(crate) use tunnels::{
     tunnel_step,
 };
 
+pub(crate) fn money_count_increment(remaining: u32) -> u32 {
+    match remaining {
+        1001.. => 1000,
+        101.. => 100,
+        _ => remaining,
+    }
+}
+
 fn active_family_entities(game: &Game, family: &str) -> Vec<u64> {
     use crate::dispatcher::{self, Instance};
 

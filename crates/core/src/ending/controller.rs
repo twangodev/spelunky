@@ -1,4 +1,7 @@
-use crate::model::{Game, InputFrame, Vec2};
+use crate::{
+    model::{Game, InputFrame, Vec2},
+    progression::money_count_increment,
+};
 
 use super::{
     EndingKind, EndingStage, EndingState, action,
@@ -119,13 +122,7 @@ pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &Inpu
             }
             if s.draw_status > 2 {
                 let diff = game.player.money.saturating_sub(s.money_count);
-                s.money_count = s.money_count.saturating_add(if diff > 1000 {
-                    1000
-                } else if diff > 100 {
-                    100
-                } else {
-                    diff
-                });
+                s.money_count = s.money_count.saturating_add(money_count_increment(diff));
                 if s.draw_status == 3 && diff == 0 && !s.bonus_scheduled {
                     s.alarms[11] = 50;
                     s.bonus_scheduled = true;

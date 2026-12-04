@@ -1,5 +1,6 @@
 //! Game Over reveal, score tally, and exit routing.
 
+use super::money_count_increment;
 use crate::{
     hub::scores_start_from_challenge,
     model::{Game, InputFrame, RunState},
@@ -52,13 +53,10 @@ pub(super) fn advance_reveal(game: &mut Game) {
     }
     if reveal.draw_status >= SCORE_VISIBLE {
         let money = game.player.money;
-        reveal.money_count = match money.saturating_sub(reveal.money_count) {
-            1001.. => reveal.money_count.saturating_add(1000),
-            101.. => reveal.money_count.saturating_add(100),
-            // A Monkey can steal from the corpse during the reveal. The
-            // tally snaps down to the new total on the next Game Step.
-            _ => money,
-        };
+        // A Monkey can steal from the corpse during the reveal. The
+        // tally snaps down to the new total on the next Game Step.
+        let count = reveal.money_count.min(money);
+        reveal.money_count = count.saturating_add(money_count_increment(money - count));
     }
 }
 
