@@ -60,9 +60,13 @@ fn same(a: FamilyInstance, b: FamilyInstance) -> bool {
     }
 }
 fn live_solid(world: &World) -> impl Iterator<Item = TempleReceiver> + '_ {
-    family_instances(world, "oSolid")
-        .into_iter()
-        .filter_map(|(serial, instance, origin)| receiver(world, serial, instance, origin))
+    family_instances(world, "oSolid").into_iter().filter_map(
+        |Receiver {
+             serial,
+             instance,
+             origin,
+         }| receiver(world, serial, instance, origin),
+    )
 }
 fn point(world: &World, position: Vec2, family: &str) -> bool {
     world.tiles.iter().enumerate().any(|(index, tile)| {
@@ -194,7 +198,12 @@ pub(super) fn populate(
     // its count before those births. Later original receivers are revalidated;
     // a current receiver destroyed in its body still finishes that body.
     let receivers = family_instances(world, "oSolid");
-    for (serial, instance, origin) in receivers {
+    for Receiver {
+        serial,
+        instance,
+        origin,
+    } in receivers
+    {
         let Some(receiver) = receiver(world, serial, instance, origin) else {
             continue;
         };
@@ -408,7 +417,12 @@ pub(super) fn populate(
     // Outer guard only: original source deliberately keeps visiting every
     // eligible receiver after its first forced birth, including shop rooms.
     if gen_market && !campaign.made_market_entrance {
-        for (serial, instance, origin) in family_instances(world, "oSolid") {
+        for Receiver {
+            serial,
+            instance,
+            origin,
+        } in family_instances(world, "oSolid")
+        {
             let Some(receiver) = receiver(world, serial, instance, origin) else {
                 continue;
             };

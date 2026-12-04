@@ -6,6 +6,7 @@ mod buried_create;
 pub mod collectibles;
 #[path = "items/explosives.rs"]
 pub mod explosives;
+mod inventory;
 #[path = "items/utility.rs"]
 pub mod utility;
 #[path = "items/weapons.rs"]
@@ -164,17 +165,11 @@ pub(crate) fn pre_player_tick(game: &mut Game) {
 /// oPlayer1 Step165–186 runs against the previous sprite, before FIRING
 /// and the character controller. Balance releases preserve the item's yVel.
 pub(crate) fn player_balance_step(game: &mut Game) {
-    let maximum = game
-        .player
-        .data
-        .get("whoaTimerMax")
-        .copied()
-        .unwrap_or(30.0);
     if !matches!(
         game.player.sprite.as_str(),
         "sWhoaLeft" | "sDamselWhoaL" | "sTunnelWhoaL"
     ) {
-        game.player.data.insert("whoaTimer".into(), maximum);
+        inventory::reset_balance_timer(game);
         return;
     }
     let timer = game.player.data.get("whoaTimer").copied().unwrap_or(0.0);
@@ -188,7 +183,7 @@ pub(crate) fn player_balance_step(game: &mut Game) {
     let Some(item) = game.world.entity_mut(id) else {
         return;
     };
-    let item_type = explosives::source_type(item);
+    let item_type = inventory::source_type(item);
     item.held = false;
     item.vel.x = if game.player.facing < 0 { -2.0 } else { 2.0 };
     if item_type == "Damsel" {
@@ -199,12 +194,7 @@ pub(crate) fn player_balance_step(game: &mut Game) {
     if item_type == "Bow" {
         weapons::fire_bow_on_balance(game);
     }
-    if item_type == game.player.pickup_item_type {
-        game.player.held = None;
-        game.player.pickup_item_type.clear();
-    } else {
-        explosives::restore_stashed_item(game);
-    }
+    inventory::finish_held_release(game, &item_type);
 }
 
 pub(crate) fn handles(object: &str) -> bool {
@@ -228,24 +218,16 @@ pub(crate) fn initialize_source_jungle_child(entity: &mut Entity, has_spectacles
 
 pub(crate) fn create_instance(game: &mut Game, id: u64) {
     // Root Basket has no Create event and must not inherit Item defaults.
-    if game.world.entity(id).is_some_and(|e| e.object == "oBasket") {
-        return;
-    }
-    if game
-        .world
-        .entity(id)
-        .is_some_and(|e| e.object == "oBatTarget")
-    {
-        crate::hub::create_bat_target(game, id);
-        return;
-    }
-    if game.world.entity(id).is_some_and(|e| e.object == "oTarget") {
-        crate::hub::create_target(game, id);
-        return;
-    }
-    let Some(mut entity) = game.world.entity(id).cloned() else {
+    let Some(entity) = game.world.entity(id) else {
         return;
     };
+    match entity.object.as_str() {
+        "oBasket" => return,
+        "oBatTarget" => return crate::hub::create_bat_target(game, id),
+        "oTarget" => return crate::hub::create_target(game, id),
+        _ => {}
+    }
+    let mut entity = entity.clone();
     init_entity(&mut entity);
     initialize_inherited_depth(&mut entity, game.player.has("Spectacles"));
     if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
@@ -363,74 +345,31 @@ pub(crate) fn outside_room(game: &mut Game, id: u64) {
 
 pub(crate) fn step_instance(game: &mut Game, id: u64) {
     // Root Basket has only Animation End, not an inherited Item Step.
-    if game.world.entity(id).is_some_and(|e| e.object == "oBasket") {
-        return;
-    }
-    if game
-        .world
-        .entity(id)
-        .is_some_and(|e| e.object == "oBatTarget")
-    {
-        crate::hub::bat_target_step(game, id);
-        return;
-    }
-    if game.world.entity(id).is_some_and(|e| e.object == "oTarget") {
-        crate::hub::target_step(game, id);
-        return;
-    }
-    let Some(mut entity) = game.world.entity(id).cloned() else {
+    let Some(entity) = game.world.entity(id) else {
         return;
     };
+    match entity.object.as_str() {
+        "oBasket" => return,
+        "oBatTarget" => return crate::hub::bat_target_step(game, id),
+        "oTarget" => return crate::hub::target_step(game, id),
+        _ => {}
+    }
     if entity.value("stashed") != 0.0 {
         return;
     }
+    let mut entity = entity.clone();
     init_entity(&mut entity);
+    match entity.object.as_str() {
+        "oDice" => return step_dice(game, id, entity),
+        "oJar" | "oSkull" => return step_fragile_item(game, id, entity),
+        _ => {}
+    }
+    let inherits_item_step = crate::catalog::is_a(&entity.object, "oItem");
     // oItem's Step viewport guard is evaluated once before movement. Preserve
     // that entry decision for its later collision block if the item crosses
     // the camera margin during this same source Step.
-    let inherited_item_body_entered =
-        crate::catalog::is_a(&entity.object, "oItem") && item_body_active(game, &entity);
-    if entity.object == "oDice" {
-        // Dice replaces oItem Step. Its camera-gated theft check precedes
-        // attachment/movement; its final rolling block runs even off camera.
-        let body_active = utility::dice_begin_step(game, &mut entity);
-        if body_active {
-            if entity.held {
-                align_held(game, &mut entity);
-                entity.data.insert("depth".into(), 1.0);
-            } else {
-                if advance_item_body(game, &mut entity) {
-                    entity.alive = false;
-                }
-                entity.data.insert(
-                    "depth".into(),
-                    if game.player.has("Spectacles") {
-                        0.0
-                    } else {
-                        101.0
-                    },
-                );
-            }
-        }
-        if let Some(slot) = game.world.entities.iter_mut().find(|e| e.id == id) {
-            *slot = entity;
-        }
-        if body_active && !crate::enemies::dice_step_impacts(game, id) {
-            // Dice owns ONE Code action: a failed qualified target read
-            // aborts that same action before its later rolling/RNG statements.
-            return;
-        }
-        utility::step_instance(game, id);
-        return;
-    }
-    let fragile = matches!(entity.object.as_str(), "oJar" | "oSkull");
-    if fragile {
-        for name in ["colTop", "colLeft", "colRight", "colBot"] {
-            entity.data.insert(name.into(), 0.0);
-        }
-    }
-    // Jar and Skull replace the parent Step without action_inherited.
-    if !fragile && crate::catalog::is_a(&entity.object, "oItem") {
+    let inherited_item_body_entered = inherits_item_step && item_body_active(game, &entity);
+    if inherits_item_step {
         crate::economy::item_step(game, &mut entity);
     }
     if matches!(entity.object.as_str(), "oWhip" | "oWhipPre") {
@@ -449,8 +388,8 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
             }
         }
     }
-    let held_branch = entity.held
-        && (fragile || entity.object == "oRopeThrow" || item_body_active(game, &entity));
+    let held_branch =
+        entity.held && (entity.object == "oRopeThrow" || item_body_active(game, &entity));
     // Arrow and Flare call the parent event from their own Step below.
     if held_branch && !matches!(entity.object.as_str(), "oArrow" | "oFlare") {
         align_held(game, &mut entity);
@@ -461,41 +400,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
     } else if collectibles::treasure_value(&entity.object).is_some() && !held_branch {
         advance_treasure_body(game, &mut entity);
     }
-    if fragile {
-        entity
-            .data
-            .insert("depth".into(), if entity.held { 1.0 } else { 100.0 });
-    }
-    if let Some(slot) = game.world.entities.iter_mut().find(|e| e.id == id) {
-        *slot = entity;
-    }
-    if fragile {
-        // Lava's explicit instance_destroy precedes the remaining own Step;
-        // wall/ceiling/floor damage only sets the final destruction latch.
-        let lava_destroy = game.world.entity(id).is_some_and(|e| {
-            !e.held && utility::source_point_bbox(game, Vec2::new(e.pos.x, e.pos.y - 5.0), "oLava")
-        });
-        if lava_destroy {
-            destroy_fragile_item(game, id);
-        }
-        // Run BOTH creature queries with the post-response velocity. The
-        // receiver can continue its event after the explicit lava Destroy.
-        let destroy = crate::enemies::fragile_item_step_impacts(game, id) || broken;
-        if destroy {
-            if game.world.entity(id).is_some_and(|e| e.held) {
-                game.player.held = None;
-                game.player.pickup_item_type.clear();
-            }
-            destroy_fragile_item(game, id);
-        }
-        if let Some(mut entity) = game.world.entity(id).cloned() {
-            update_depth(game, &mut entity);
-            if let Some(slot) = game.world.entities.iter_mut().find(|e| e.id == id) {
-                *slot = entity;
-            }
-        }
-        return;
-    }
+    store_step_receiver(game, id, entity);
     if broken {
         break_item(game, id);
     }
@@ -597,14 +502,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         .cloned()
     {
         weapons::held_weapon_step(&mut weapon, game.player.facing);
-        if let Some(slot) = game
-            .world
-            .entities
-            .iter_mut()
-            .find(|entity| entity.id == id)
-        {
-            *slot = weapon;
-        }
+        store_step_receiver(game, id, weapon);
     }
     explosives::fire_frog_bomb_own_step(game, id);
     if game
@@ -624,14 +522,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         .cloned()
     {
         weapons::bow_step(game, &mut bow);
-        if let Some(slot) = game
-            .world
-            .entities
-            .iter_mut()
-            .find(|entity| entity.id == id)
-        {
-            *slot = bow;
-        }
+        store_step_receiver(game, id, bow);
     }
     let Some(mut entity) = game.world.entity(id).cloned() else {
         return;
@@ -644,8 +535,84 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
     {
         entity.data.insert("depth".into(), 1.0);
     }
-    if let Some(slot) = game.world.entities.iter_mut().find(|e| e.id == id) {
-        *slot = entity;
+    store_step_receiver(game, id, entity);
+}
+
+fn step_dice(game: &mut Game, id: u64, mut dice: Entity) {
+    // Dice replaces oItem Step. Its camera-gated theft check precedes
+    // attachment/movement; its final rolling block runs even off camera.
+    let body_active = utility::dice_begin_step(game, &mut dice);
+    if body_active {
+        if dice.held {
+            align_held(game, &mut dice);
+        } else {
+            if advance_item_body(game, &mut dice) {
+                dice.alive = false;
+            }
+            let depth = if game.player.has("Spectacles") {
+                0.0
+            } else {
+                101.0
+            };
+            dice.data.insert("depth".into(), depth);
+        }
+    }
+    store_step_receiver(game, id, dice);
+    if body_active && !crate::enemies::dice_step_impacts(game, id) {
+        // A failed qualified target read aborts the same Code action before
+        // its later rolling/RNG statements.
+        return;
+    }
+    utility::step_instance(game, id);
+}
+
+fn step_fragile_item(game: &mut Game, id: u64, mut item: Entity) {
+    // Jar and Skull replace the parent Step without action_inherited.
+    for contact in ["colTop", "colLeft", "colRight", "colBot"] {
+        item.data.insert(contact.into(), 0.0);
+    }
+    let broken = if item.held {
+        align_held(game, &mut item);
+        false
+    } else {
+        advance_item_body(game, &mut item)
+    };
+    item.data
+        .insert("depth".into(), if item.held { 1.0 } else { 100.0 });
+    store_step_receiver(game, id, item);
+
+    // Lava runs Destroy immediately; impact and terrain response decide
+    // whether to run it again at the end of this same Step.
+    let lava_destroy = game.world.entity(id).is_some_and(|item| {
+        !item.held
+            && utility::source_point_bbox(game, Vec2::new(item.pos.x, item.pos.y - 5.0), "oLava")
+    });
+    if lava_destroy {
+        destroy_fragile_item(game, id);
+    }
+    let broke_on_creature = crate::enemies::fragile_item_step_impacts(game, id);
+    if broken || broke_on_creature {
+        if game.world.entity(id).is_some_and(|item| item.held) {
+            game.player.held = None;
+            game.player.pickup_item_type.clear();
+        }
+        destroy_fragile_item(game, id);
+    }
+    if let Some(mut item) = game.world.entity(id).cloned() {
+        update_depth(game, &mut item);
+        store_step_receiver(game, id, item);
+    }
+}
+
+// Own Step tails can continue to write to a retired receiver.
+fn store_step_receiver(game: &mut Game, id: u64, receiver: Entity) {
+    if let Some(slot) = game
+        .world
+        .entities
+        .iter_mut()
+        .find(|entity| entity.id == id)
+    {
+        *slot = receiver;
     }
 }
 
@@ -821,7 +788,7 @@ fn player_actions(game: &mut Game, input: &InputFrame) -> bool {
     } else {
         let inventory_selected = if game.is_level() && game.player.attack_timer == 0 {
             if input.cycle_pressed {
-                explosives::cycle_inventory(game);
+                inventory::cycle_inventory(game);
                 true
             } else if input.rope_pressed && game.player.ropes > 0.0 {
                 explosives::use_rope(game, input);
@@ -1018,18 +985,14 @@ pub(crate) fn release_held_before_stunned_motion(game: &mut Game) {
         let released_type = game
             .world
             .entity(id)
-            .map(explosives::source_type)
+            .map(inventory::source_type)
             .unwrap_or_default();
         if let Some(entity) = game.world.entity_mut(id) {
             entity.held = false;
             entity.data.insert("visible".into(), 1.0);
             entity.data.insert("hidden".into(), 0.0);
         }
-        if released_type != game.player.pickup_item_type {
-            explosives::restore_stashed_item(game);
-        } else {
-            game.player.pickup_item_type.clear();
-        }
+        inventory::finish_held_release(game, &released_type);
     }
 }
 
@@ -1039,7 +1002,7 @@ pub(super) fn release_held_after_hit(game: &mut Game) {
     let Some(id) = game.player.held else {
         return;
     };
-    let Some(item_type) = game.world.entity(id).map(explosives::source_type) else {
+    let Some(item_type) = game.world.entity(id).map(inventory::source_type) else {
         return;
     };
     // Player Step1784–1805 is separate from scrDropItem: write the live
@@ -1058,12 +1021,7 @@ pub(super) fn release_held_after_hit(game: &mut Game) {
     if item_type == "Bow" {
         weapons::fire_bow_on_late_hurt(game);
     }
-    if item_type == game.player.pickup_item_type {
-        game.player.held = None;
-        game.player.pickup_item_type.clear();
-    } else {
-        explosives::restore_stashed_item(game);
-    }
+    inventory::finish_held_release(game, &item_type);
 }
 
 /// scrDropItem's explicit velocity release, also used by enemies that throw
@@ -1074,17 +1032,13 @@ pub fn drop_held_with_velocity(game: &mut Game, velocity: Vec2) -> Option<u64> {
     let dropped_type = game
         .world
         .entity(id)
-        .map(explosives::source_type)
+        .map(inventory::source_type)
         .unwrap_or_default();
     if let Some(entity) = game.world.entity_mut(id) {
         entity.held = false;
         entity.vel = velocity;
     }
-    if dropped_type != game.player.pickup_item_type {
-        explosives::restore_stashed_item(game);
-    } else {
-        game.player.pickup_item_type.clear();
-    }
+    inventory::finish_held_release(game, &dropped_type);
     Some(id)
 }
 
@@ -1156,8 +1110,8 @@ fn pick_up(game: &mut Game) -> bool {
                 game.world.entity_mut(id).unwrap().held = true;
                 game.player.held = Some(id);
                 game.player.pickup_item_type =
-                    explosives::source_type(game.world.entity(id).unwrap());
-                explosives::pickup_pose(game);
+                    inventory::source_type(game.world.entity(id).unwrap());
+                inventory::reset_balance_timer(game);
             }
         }
         return false;
@@ -1194,9 +1148,9 @@ fn pick_up(game: &mut Game) -> bool {
             entity.data.insert("bow_picked_up".into(), 1.0);
             *game.data.entry("arrows".into()).or_default() += 6.0;
         }
-        game.player.pickup_item_type = explosives::source_type(entity);
+        game.player.pickup_item_type = inventory::source_type(entity);
         game.player.held = Some(id);
-        explosives::pickup_pose(game);
+        inventory::reset_balance_timer(game);
         // Player Step1326-1338 selects the carried pose at pickup. Damsel's
         // later held Step only copies facing and must retain this sprite.
         if game.generation_revision == GenerationRevision::SourceClassicV2
@@ -1310,7 +1264,7 @@ fn throw_item(game: &mut Game, id: u64, input: &InputFrame) {
     }
     game.player.held = None;
     if throwing_bomb {
-        explosives::restore_stashed_item(game);
+        inventory::restore_stashed_item(game);
     } else {
         game.player.pickup_item_type.clear();
     }
@@ -4377,7 +4331,7 @@ mod source_balance_tests {
             game.player.data.insert("whoaTimerMax".into(), maximum);
             player_balance_step(&mut game);
             assert_eq!(game.player.data["whoaTimer"], maximum);
-            explosives::pickup_pose(&mut game);
+            inventory::reset_balance_timer(&mut game);
             assert_eq!(
                 game.player.data["whoaTimer"], maximum,
                 "an explicitly authored zero maximum is not missing"

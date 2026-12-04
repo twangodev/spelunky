@@ -3,6 +3,7 @@
 //! Tile instances are represented by invisible, centered metadata entities.
 //! Custom destructible terrain Create children are live during loading;
 //! generated legacy descriptors retain deferred adapters where the source does.
+use super::receivers::{self, Activity, Instance, Selection};
 use crate::model::{Entity, Rng, Vec2, World};
 
 const UNDERGROUND: [(&str, f64, f64); 19] = [
@@ -1017,23 +1018,18 @@ pub(super) fn setup_generated(world: &mut World, rng: &mut Rng, graphics_high: b
     );
 }
 
-#[derive(Clone, Copy)]
-enum SetupParent {
-    Tile(usize),
-    Entity(u64),
+pub(super) fn setup_state_id(world: &mut World, instance: Instance) -> u64 {
+    match instance {
+        Instance::Tile(index) => metadata(world, index % world.width, index / world.width),
+        Instance::Entity(id) => id,
+    }
 }
 
 fn setup_source_point(world: &World, point: Vec2, family: &str) -> bool {
     if family == "oSolid" {
         return world.solid_point_active(point, crate::CollisionPrecision::BoundingBox, None);
     }
-    world.tiles_point_active(point, family)
-        || world.entities.iter().any(|entity| {
-            entity.alive
-                && entity.engine_active
-                && crate::catalog::is_a(&entity.object, family)
-                && entity.mask_contains(point, crate::CollisionPrecision::BoundingBox)
-        })
+    world.point_family_active(point, family)
 }
 
 fn setup_source_sides(
@@ -1121,55 +1117,14 @@ fn setup_source_parents(
     graphics_high: bool,
     bottom: f64,
 ) {
-    // The five canonical families have no descendants. No body creates a
-    // new parent in its own family, changes activation, or deletes another
-    // parent: each captured identity list is valid for this generation pass.
-    // Tile storage cannot recover parents already discarded by a producer.
+    // Each family has no descendants, and its setup spawns only other families.
     for family in ["oBrick", "oLush", "oDark", "oIce", "oTemple"] {
-        let mut receivers: Vec<_> = world
-            .tiles
-            .iter()
-            .enumerate()
-            .filter(|(_, tile)| tile.engine_active && tile.object == family)
-            .map(|(index, tile)| (tile.creation_serial, SetupParent::Tile(index)))
-            .chain(
-                world
-                    .entities
-                    .iter()
-                    .filter(|entity| {
-                        entity.alive && entity.engine_active && entity.object == family
-                    })
-                    .map(|entity| (entity.creation_serial, SetupParent::Entity(entity.id))),
-            )
-            .collect();
-        receivers.sort_by_key(|(serial, _)| *serial);
-        for (serial, receiver) in receivers {
-            let (origin, id) = match receiver {
-                SetupParent::Tile(index) => {
-                    let tile = &world.tiles[index];
-                    if !tile.engine_active
-                        || tile.creation_serial != serial
-                        || tile.object != family
-                    {
-                        continue;
-                    }
-                    let (x, y) = (index % world.width, index / world.width);
-                    let origin = Vec2::new(x as f64 * 16., y as f64 * 16.);
-                    (origin, metadata(world, x, y))
-                }
-                SetupParent::Entity(id) => {
-                    let Some(entity) = world.entity(id) else {
-                        continue;
-                    };
-                    if !entity.engine_active
-                        || entity.creation_serial != serial
-                        || entity.object != family
-                    {
-                        continue;
-                    }
-                    (entity.pos, id)
-                }
+        let selection = Selection::Exact(family);
+        for receiver in receivers::collect(world, selection, Activity::Active) {
+            let Some(origin) = receiver.live_origin(world, selection, Activity::Active) else {
+                continue;
             };
+            let id = setup_state_id(world, receiver.instance);
             if world.entity(id).unwrap().value("terrain_setup_initialized") != 0. {
                 continue;
             }
@@ -1183,13 +1138,13 @@ fn setup_source_parents(
                 entity.data.insert(name.into(), f64::from(value));
             }
             if let Some(edge) = edge {
-                match receiver {
-                    SetupParent::Tile(_) => {
+                match receiver.instance {
+                    Instance::Tile(_) => {
                         entity.text.insert("terrain_sprite".into(), edge);
                     }
                     // Updating the real sprite also updates the live bbox;
                     // no proxy metadata or replacement parent is created.
-                    SetupParent::Entity(_) => {
+                    Instance::Entity(_) => {
                         entity.sprite = edge;
                     }
                 }
@@ -1330,26 +1285,8 @@ pub(super) fn setup_authored_walls(
 }
 
 fn initialize_authored_lava_creates(world: &mut World, rng: &mut Rng) {
-    let mut receivers: Vec<_> = world
-        .tiles
-        .iter()
-        .enumerate()
-        .filter(|(_, tile)| tile.object == "oLava")
-        .map(|(index, tile)| (tile.creation_serial, SetupParent::Tile(index)))
-        .chain(
-            world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && entity.object == "oLava")
-                .map(|entity| (entity.creation_serial, SetupParent::Entity(entity.id))),
-        )
-        .collect();
-    receivers.sort_by_key(|(serial, _)| *serial);
-    for (_, receiver) in receivers {
-        let id = match receiver {
-            SetupParent::Tile(index) => metadata(world, index % world.width, index / world.width),
-            SetupParent::Entity(id) => id,
-        };
+    for receiver in receivers::collect(world, Selection::Exact("oLava"), Activity::All) {
+        let id = setup_state_id(world, receiver.instance);
         create_lava(
             world.entity_mut(id).expect("authored lava Create receiver"),
             rng,
@@ -1368,35 +1305,12 @@ fn setup_wall_remainder(
     setup_fake_temple(world, rng, city, graphics_high, revision);
     super::water::setup_with_revision(world, rng, revision);
     if revision == crate::GenerationRevision::SourceClassicV2 {
-        let mut lava: Vec<_> = world
-            .tiles
-            .iter()
-            .enumerate()
-            .filter(|(_, tile)| tile.engine_active && crate::catalog::is_a(&tile.object, "oLava"))
-            .map(|(index, tile)| (tile.creation_serial, SetupParent::Tile(index)))
-            .chain(world.entities.iter().filter_map(|entity| {
-                (entity.alive
-                    && entity.engine_active
-                    && crate::catalog::is_a(&entity.object, "oLava"))
-                .then_some((entity.creation_serial, SetupParent::Entity(entity.id)))
-            }))
-            .collect();
-        lava.sort_by_key(|(serial, _)| *serial);
-        for (_, receiver) in lava {
-            let (id, origin, is_metadata) = match receiver {
-                SetupParent::Tile(index) => {
-                    let x = index % world.width;
-                    let y = index / world.width;
-                    (
-                        metadata(world, x, y),
-                        Vec2::new(x as f64 * 16.0, y as f64 * 16.0),
-                        true,
-                    )
-                }
-                SetupParent::Entity(id) => {
-                    let origin = world.entity(id).unwrap().pos;
-                    (id, origin, false)
-                }
+        let lava = receivers::collect(world, Selection::Family("oLava"), Activity::Active);
+        for receiver in lava {
+            let id = setup_state_id(world, receiver.instance);
+            let (origin, is_metadata) = match receiver.instance {
+                Instance::Tile(_) => (receiver.origin, true),
+                Instance::Entity(id) => (world.entity(id).unwrap().pos, false),
             };
             let exposed = lava_exposed(world, origin, revision);
             setup_lava(world.entity_mut(id).unwrap(), rng, exposed, is_metadata);

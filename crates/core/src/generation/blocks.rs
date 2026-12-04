@@ -1,17 +1,18 @@
-//! The oBlock family pass in scrSetupWalls:458–472.
+//! Block replacements in scrEntityGen and scrSetupWalls.
+use super::receivers::{self, Activity, Instance, Receiver, Selection};
 use crate::{Entity, GenerationRevision, Rng, Vec2, World, catalog};
 
-#[derive(Clone, Copy)]
-enum Instance {
-    Tile(usize),
-    Entity(u64),
+const BLOCK: Selection<'static> = Selection::Exact("oBlock");
+
+pub(super) enum BlockReplacement {
+    PushBlock,
+    ArrowTrap,
 }
 
-struct Receiver {
-    instance: Instance,
-    serial: u64,
+pub(super) struct Block {
+    receiver: Receiver,
     source: Entity,
-    metadata: Option<u64>,
+    metadata_id: Option<u64>,
 }
 
 fn point(world: &World, origin: Vec2, family: &str, revision: GenerationRevision) -> bool {
@@ -27,96 +28,93 @@ fn point(world: &World, origin: Vec2, family: &str, revision: GenerationRevision
     }
 }
 
-fn receivers(world: &World, revision: GenerationRevision) -> Vec<(u64, Instance)> {
-    let source = revision == GenerationRevision::SourceClassicV2;
-    let mut instances: Vec<_> = world
-        .tiles
-        .iter()
-        .enumerate()
-        .filter(|(_, tile)| tile.object == "oBlock" && (!source || tile.engine_active))
-        .map(|(index, tile)| (tile.creation_serial, Instance::Tile(index)))
-        .chain(
-            world
-                .entities
-                .iter()
-                .filter(|entity| {
-                    entity.alive && entity.object == "oBlock" && (!source || entity.engine_active)
-                })
-                .map(|entity| (entity.creation_serial, Instance::Entity(entity.id))),
-        )
-        .collect();
-    // Canonical oBlock has no descendants. Generation's family arrays append
-    // births across storage forms; no body here creates another Block, changes
-    // activation, or deletes any other Block. Identity snapshots preserve that
-    // bounded traversal, without claiming earlier port births match the source.
-    instances.sort_by_key(|(serial, _)| *serial);
-    instances
-}
-
-fn receiver(world: &World, serial: u64, instance: Instance) -> Option<Receiver> {
-    let (source, metadata) = match instance {
-        Instance::Tile(index) => {
-            let tile = world.tiles.get(index)?;
-            if tile.object != "oBlock" || tile.creation_serial != serial {
-                return None;
-            }
-            let origin = Vec2::new(
-                (index % world.width) as f64 * 16.0,
-                (index / world.width) as f64 * 16.0,
-            );
-            let metadata = world.entities.iter().find(|entity| {
-                entity.alive
-                    && entity.object == "oTerrainMetadata"
-                    && entity.pos == Vec2::new(origin.x + 8.0, origin.y + 8.0)
-            });
-            let mut source = Entity::new(0, "oBlock", origin);
-            source.creation_serial = serial;
-            if let Some(metadata) = metadata {
-                source.data = metadata.data.clone();
-                source.text = metadata.text.clone();
-            }
-            (source, metadata.map(|entity| entity.id))
-        }
-        Instance::Entity(id) => {
-            let entity = world.entity(id)?;
-            if entity.object != "oBlock" || entity.creation_serial != serial {
-                return None;
-            }
-            (entity.clone(), None)
-        }
-    };
-    Some(Receiver {
-        instance,
-        serial,
-        source,
-        metadata,
-    })
-}
-
-fn retire(world: &mut World, rng: &mut Rng, receiver: Receiver) {
-    if self::receiver(world, receiver.serial, receiver.instance).is_none() {
-        return;
+impl Block {
+    pub(super) fn capture(world: &World, receiver: Receiver) -> Option<Self> {
+        let origin = receiver.live_origin(world, BLOCK, Activity::All)?;
+        Some(Self::capture_live(world, receiver, origin))
     }
-    // The new PushBlock is already alive during the old Block's own Destroy.
-    // This non-inheriting event never writes checkWater or inspects attached
-    // fixtures. Preserve cleanDeath from EntityGen's preceding Temple pass.
-    let city = world.name == "City of Gold";
-    crate::items::explosives::destroy_generated_block_literal(world, rng, &receiver.source, city);
-    match receiver.instance {
-        Instance::Tile(index) => {
-            let was_dirty = world.fluid_dirty;
-            world.set_tile(index % world.width, index / world.width, "");
-            world.fluid_dirty = was_dirty;
-            if let Some(id) = receiver.metadata
-                && let Some(metadata) = world.entity_mut(id)
-            {
-                metadata.alive = false;
+
+    fn capture_live(world: &World, receiver: Receiver, origin: Vec2) -> Self {
+        let (source, metadata_id) = match receiver.instance {
+            Instance::Tile(_) => {
+                let metadata = world.entities.iter().find(|entity| {
+                    entity.alive
+                        && entity.object == "oTerrainMetadata"
+                        && entity.pos == Vec2::new(origin.x + 8.0, origin.y + 8.0)
+                });
+                let mut source = Entity::new(0, "oBlock", origin);
+                source.creation_serial = receiver.serial;
+                if let Some(metadata) = metadata {
+                    source.data = metadata.data.clone();
+                    source.text = metadata.text.clone();
+                }
+                (source, metadata.map(|entity| entity.id))
+            }
+            Instance::Entity(id) => (world.entity(id).unwrap().clone(), None),
+        };
+        Self {
+            receiver,
+            source,
+            metadata_id,
+        }
+    }
+
+    pub(super) fn mark_clean(&mut self, world: &mut World) {
+        self.source.data.insert("cleanDeath".into(), 1.0);
+        let id = match self.receiver.instance {
+            Instance::Tile(_) => *self.metadata_id.get_or_insert_with(|| {
+                let origin = self.source.pos;
+                world.spawn(
+                    "oTerrainMetadata",
+                    Vec2::new(origin.x + 8.0, origin.y + 8.0),
+                )
+            }),
+            Instance::Entity(id) => id,
+        };
+        if let Some(state) = world.entity_mut(id) {
+            state.data.insert("cleanDeath".into(), 1.0);
+        }
+    }
+
+    pub(super) fn retire(self, world: &mut World, rng: &mut Rng, replacement: BlockReplacement) {
+        if !self.receiver.is_live(world, BLOCK, Activity::All) {
+            return;
+        }
+        let city = world.name == "City of Gold";
+        // The replacement is already live during the old Block's Destroy.
+        match replacement {
+            BlockReplacement::PushBlock => {
+                crate::items::explosives::destroy_generated_block_literal(
+                    world,
+                    rng,
+                    &self.source,
+                    city,
+                );
+            }
+            BlockReplacement::ArrowTrap => {
+                // Arrow replacement retains deferred contents from legacy maps.
+                crate::items::explosives::destroy_generated_block_own(
+                    world,
+                    rng,
+                    &self.source,
+                    city,
+                );
             }
         }
-        Instance::Entity(id) => {
-            if let Some(entity) = world.entity_mut(id) {
-                entity.alive = false;
+        let state_id = match self.receiver.instance {
+            Instance::Tile(index) => {
+                // oBlock's own Destroy does not schedule a fluid check.
+                let was_dirty = world.fluid_dirty;
+                world.set_tile(index % world.width, index / world.width, "");
+                world.fluid_dirty = was_dirty;
+                self.metadata_id
             }
+            Instance::Entity(id) => Some(id),
+        };
+        if let Some(id) = state_id
+            && let Some(state) = world.entity_mut(id)
+        {
+            state.alive = false;
         }
     }
 }
@@ -130,16 +128,20 @@ pub(super) fn setup(world: &mut World, rng: &mut Rng, revision: GenerationRevisi
             rng_after: rng.clone(),
         })
     });
-    for (serial, instance) in receivers(world, revision) {
-        let Some(receiver) = receiver(world, serial, instance) else {
+    let activity = if revision == GenerationRevision::SourceClassicV2 {
+        Activity::Active
+    } else {
+        Activity::All
+    };
+    for block in receivers::collect(world, BLOCK, activity) {
+        let Some(origin) = block.live_origin(world, BLOCK, Activity::All) else {
             continue;
         };
-        let origin = receiver.source.pos;
         let below = Vec2::new(origin.x, origin.y + 16.0);
-        let mut down = point(world, below, "oBrick", revision)
+        let supported = point(world, below, "oBrick", revision)
             || point(world, below, "oTemple", revision)
             || point(world, below, "oHardBlock", revision);
-        if point(
+        let beside_lava = point(
             world,
             Vec2::new(origin.x - 16.0, origin.y),
             "oLava",
@@ -149,15 +151,14 @@ pub(super) fn setup(world: &mut World, rng: &mut Rng, revision: GenerationRevisi
             Vec2::new(origin.x + 16.0, origin.y),
             "oLava",
             revision,
-        ) {
-            down = false;
-        }
+        );
         // Source and/or are eager: every live Block consumes this roll,
         // including unsupported receivers and those beside lava.
         let promotes = rng.range(4) == 0;
-        if down && promotes {
+        if supported && !beside_lava && promotes {
+            let old_block = Block::capture_live(world, block, origin);
             crate::creation::spawn_generated_entity(world, rng, "oPushBlock", origin);
-            retire(world, rng, receiver);
+            old_block.retire(world, rng, BlockReplacement::PushBlock);
         }
     }
     #[cfg(test)]

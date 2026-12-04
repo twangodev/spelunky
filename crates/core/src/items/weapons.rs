@@ -756,9 +756,22 @@ fn hit_player(game: &mut Game, projectile: &mut Entity, damage: i32) {
     // Bullet's automatic Collision has no held-item release in source.
 }
 
-/// Source instance_nearest walks the current active object-family array.
-/// World storage retains lifetime order even after deactivation/reactivation.
-fn nearest_active_projectile(game: &mut Game, object: &str) -> Option<Entity> {
+/// The player rectangle gates an independent nearest search over the active
+/// family in dispatcher order, which can differ from world storage order.
+fn projectile_contact(game: &mut Game, object: &str) -> Option<Entity> {
+    let player_pos = game.player.pos;
+    let first = Vec2::new(player_pos.x - 8.0, player_pos.y - 8.0);
+    let second = Vec2::new(player_pos.x + 8.0, player_pos.y + 8.0);
+    if !game.world.entities.iter().any(|entity| {
+        entity.alive
+            && entity.engine_active
+            && entity.object == object
+            && entity
+                .collision_mask()
+                .intersects_rectangle_bbox(first, second)
+    }) {
+        return None;
+    }
     crate::dispatcher::register_instances(game);
     let origin = game.player.pos;
     crate::dispatcher::descendant_instances(game, object)
@@ -786,18 +799,7 @@ fn rock_player_contact(game: &mut Game) {
     if game.player.is_exiting() || super::player_dead(game) || game.player.is_stunned() {
         return;
     }
-    let first = Vec2::new(game.player.pos.x - 8.0, game.player.pos.y - 8.0);
-    let second = Vec2::new(game.player.pos.x + 8.0, game.player.pos.y + 8.0);
-    if !game.world.entities.iter().any(|e| {
-        e.alive
-            && e.engine_active
-            && e.object == "oRock"
-            && e.collision_mask().intersects_rectangle_bbox(first, second)
-    }) {
-        return;
-    }
-    // The original first tests collision_rectangle, then instance_nearest.
-    let Some(rock) = nearest_active_projectile(game, "oRock") else {
+    let Some(rock) = projectile_contact(game, "oRock") else {
         return;
     };
     if rock.vel.x.abs() <= 4.0 || rock.value("safe") != 0.0 {
@@ -1310,22 +1312,12 @@ pub fn attack_step(game: &mut Game) {
 
 /// Source oPlayer hurt queries run before later resource-ordered projectile Step.
 pub fn player_hurt_queries(game: &mut Game) {
-    let first = Vec2::new(game.player.pos.x - 8.0, game.player.pos.y - 8.0);
-    let second = Vec2::new(game.player.pos.x + 8.0, game.player.pos.y + 8.0);
-    if game.world.entities.iter().any(|e| {
-        e.alive
-            && e.engine_active
-            && e.object == "oArrow"
-            && e.collision_mask().intersects_rectangle_bbox(first, second)
-    }) {
-        let nearest = nearest_active_projectile(game, "oArrow");
-        if let Some(mut arrow) = nearest {
-            if arrow.vel.x.abs() > 3.0 && arrow.value("safe") == 0.0 {
-                hit_player(game, &mut arrow, 2);
-            }
-            if let Some(original) = game.world.entity_mut(arrow.id) {
-                *original = arrow;
-            }
+    if let Some(mut arrow) = projectile_contact(game, "oArrow") {
+        if arrow.vel.x.abs() > 3.0 && arrow.value("safe") == 0.0 {
+            hit_player(game, &mut arrow, 2);
+        }
+        if let Some(original) = game.world.entity_mut(arrow.id) {
+            *original = arrow;
         }
     }
     rock_player_contact(game);
@@ -1341,18 +1333,7 @@ pub(super) fn collect_arrows(game: &mut Game) {
     if !holding_bow || super::player_dead(game) || game.player.is_stunned() {
         return;
     }
-    let first = Vec2::new(game.player.pos.x - 8.0, game.player.pos.y - 8.0);
-    let second = Vec2::new(game.player.pos.x + 8.0, game.player.pos.y + 8.0);
-    if !game.world.entities.iter().any(|e| {
-        e.alive
-            && e.engine_active
-            && e.object == "oArrow"
-            && e.collision_mask().intersects_rectangle_bbox(first, second)
-    }) {
-        return;
-    }
-    // Collision gates the call; nearest then independently searches the family.
-    let Some(arrow) = nearest_active_projectile(game, "oArrow") else {
+    let Some(arrow) = projectile_contact(game, "oArrow") else {
         return;
     };
     if arrow.vel.x.abs() < 1.0 && arrow.vel.y.abs() < 1.0 && arrow.value("stuck") == 0.0 {

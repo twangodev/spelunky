@@ -151,7 +151,9 @@ const add = (name: string, handler: Handler) => { if (!handlers.has(name)) handl
 for (const [p, source] of sources) {
  if (excluded.has(resolve(p))) continue;
  const text = lexicalShadow(productionText(source)[0], false), portablePath = p.split(sep).join('/');
- const dispatchText = p === join(root, 'crates/core/src/items/explosives.rs') ? withoutFunctionDispatch(text, 'source_type') : text;
+ const dispatchText = p === join(root, 'crates/core/src/items/inventory.rs')
+  ? withoutFunctionDispatch(text, 'source_type_for_object')
+  : text;
  for (const [name,line] of objectMatchArms(dispatchText)) add(name, { module:relative(root,p).split(sep).join('/'), line, kind:'explicit_object_match_arm' });
  const registrations: [string, string][] = [];
  if (portablePath.includes('/enemies/')) registrations.push(['matches','enemy_dispatch_registration']);

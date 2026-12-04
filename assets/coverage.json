@@ -9,9 +9,9 @@
     "by_status": {
       "asset_only_unverified": 4,
       "host_replacement_unverified": 104,
-      "partial_handler_present": 333,
+      "partial_handler_present": 331,
       "partial_static_tile_adapter": 4,
-      "source_abstraction": 8
+      "source_abstraction": 10
     },
     "total": 453
   },
@@ -89,11 +89,6 @@
           "kind": "explicit_object_match_arm",
           "line": 1909,
           "module": "crates/core/src/enemies.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 163,
-          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -217,11 +212,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 164,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 689,
           "module": "crates/core/src/world_events.rs"
         }
@@ -342,7 +332,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 2309,
+          "line": 2015,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -362,7 +352,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 2309,
+          "line": 2015,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -401,7 +391,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2420,
+          "line": 2126,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -420,7 +410,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2420,
+          "line": 2126,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -466,11 +456,6 @@
           "kind": "explicit_object_match_arm",
           "line": 308,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 165,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -488,12 +473,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 166,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 837,
+          "line": 543,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -503,17 +483,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1401,
+          "line": 1382,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1375,
+          "line": 1356,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 64,
+          "line": 65,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -536,7 +516,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2423,
+          "line": 2129,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -584,7 +564,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2423,
+          "line": 2129,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -632,7 +612,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2421,
+          "line": 2127,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -717,7 +697,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2421,
+          "line": 2127,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -870,13 +850,8 @@
       "category": "gameplay",
       "handlers": [
         {
-          "kind": "explicit_object_match_arm",
-          "line": 167,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
           "kind": "generic_item_body_registration",
-          "line": 59,
+          "line": 60,
           "module": "crates/core/src/items.rs"
         },
         {
@@ -925,13 +900,8 @@
           "module": "crates/core/src/ending.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "line": 168,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
           "kind": "generic_item_body_registration",
-          "line": 60,
+          "line": 61,
           "module": "crates/core/src/items.rs"
         },
         {
@@ -1045,6 +1015,16 @@
           "module": "crates/core/src/items/utility.rs"
         },
         {
+          "kind": "explicit_object_match_arm",
+          "line": 225,
+          "module": "crates/core/src/items.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 352,
+          "module": "crates/core/src/items.rs"
+        },
+        {
           "kind": "manually_reviewed_shared_behavior",
           "line": 2103,
           "module": "crates/core/src/hub.rs"
@@ -1063,11 +1043,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 169,
-          "module": "crates/core/src/items/explosives.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "line": 17,
@@ -1095,7 +1070,7 @@
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 54,
+          "line": 55,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -1189,8 +1164,18 @@
       "category": "gameplay",
       "handlers": [
         {
+          "kind": "explicit_object_match_arm",
+          "line": 226,
+          "module": "crates/core/src/items.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 353,
+          "module": "crates/core/src/items.rs"
+        },
+        {
           "kind": "instance_event_family_registration",
-          "line": 216,
+          "line": 206,
           "module": "crates/core/src/items.rs"
         },
         {
@@ -1312,7 +1297,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 421,
+          "line": 431,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -1329,7 +1314,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 1860,
+          "line": 1763,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -1346,7 +1331,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 1860,
+          "line": 1763,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -1363,7 +1348,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2425,
+          "line": 2131,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -1507,37 +1492,32 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 14,
+          "line": 20,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 170,
+          "line": 372,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 666,
+          "line": 544,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 838,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1044,
+          "line": 750,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 630,
+          "line": 336,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 56,
+          "line": 57,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -1593,11 +1573,6 @@
           "kind": "explicit_object_match_arm",
           "line": 290,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 171,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -1679,11 +1654,6 @@
           "kind": "explicit_object_match_arm",
           "line": 290,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 172,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -1894,11 +1864,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 173,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 138,
           "module": "crates/core/src/items/weapons.rs"
         },
@@ -1909,7 +1874,7 @@
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 65,
+          "line": 66,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -1951,32 +1916,32 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 367,
+          "line": 368,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 568,
+          "line": 569,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 924,
+          "line": 925,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1049,
+          "line": 1045,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1483,
+          "line": 1397,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1700,
+          "line": 1614,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
@@ -1986,7 +1951,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2419,
+          "line": 2125,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -2006,7 +1971,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2420,
+          "line": 2126,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -2035,7 +2000,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 1504,
+          "line": 1506,
           "module": "crates/core/src/generation.rs"
         }
       ],
@@ -2100,27 +2065,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 1397,
+          "line": 1378,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1593,
+          "line": 1574,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1601,
+          "line": 1582,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1602,
+          "line": 1583,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1374,
+          "line": 1355,
           "module": "crates/core/src/items/weapons.rs"
         }
       ],
@@ -2328,11 +2293,6 @@
           "kind": "explicit_object_match_arm",
           "line": 132,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 174,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -2405,7 +2365,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 421,
+          "line": 431,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -2422,7 +2382,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 421,
+          "line": 431,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -2439,7 +2399,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 565,
+          "line": 566,
           "module": "crates/core/src/generation/terrain.rs"
         }
       ],
@@ -2531,11 +2491,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 175,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 332,
           "module": "crates/core/src/traps/altar.rs"
         },
@@ -2605,7 +2560,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2422,
+          "line": 2128,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -2818,7 +2773,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 106,
+          "line": 108,
           "module": "crates/core/src/generation/population.rs"
         },
         {
@@ -2827,13 +2782,8 @@
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "line": 176,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
           "kind": "generic_item_body_registration",
-          "line": 75,
+          "line": 76,
           "module": "crates/core/src/items.rs"
         },
         {
@@ -2907,11 +2857,6 @@
           "kind": "explicit_object_match_arm",
           "line": 131,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 177,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -2963,7 +2908,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 106,
+          "line": 108,
           "module": "crates/core/src/generation/population.rs"
         },
         {
@@ -2972,13 +2917,8 @@
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "line": 178,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
           "kind": "generic_item_body_registration",
-          "line": 78,
+          "line": 79,
           "module": "crates/core/src/items.rs"
         },
         {
@@ -3104,11 +3044,6 @@
           "kind": "explicit_object_match_arm",
           "line": 309,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 179,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3125,13 +3060,8 @@
       "category": "gameplay",
       "handlers": [
         {
-          "kind": "explicit_object_match_arm",
-          "line": 180,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
           "kind": "generic_item_body_registration",
-          "line": 51,
+          "line": 52,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -3227,18 +3157,13 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 106,
+          "line": 108,
           "module": "crates/core/src/generation/population.rs"
         },
         {
           "kind": "explicit_object_match_arm",
           "line": 1140,
           "module": "crates/core/src/generation/tiles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 181,
-          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -3321,27 +3246,27 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 368,
+          "line": 369,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 580,
+          "line": 581,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 926,
+          "line": 927,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1494,
+          "line": 1408,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1702,
+          "line": 1616,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
@@ -3452,7 +3377,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 108,
+          "line": 110,
           "module": "crates/core/src/generation/population.rs"
         }
       ],
@@ -3731,11 +3656,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 182,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 17,
           "module": "crates/core/src/items/utility.rs"
         },
@@ -3760,8 +3680,13 @@
           "module": "crates/core/src/items/utility.rs"
         },
         {
+          "kind": "explicit_object_match_arm",
+          "line": 363,
+          "module": "crates/core/src/items.rs"
+        },
+        {
           "kind": "generic_item_body_registration",
-          "line": 55,
+          "line": 56,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -3922,7 +3847,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 104,
+          "line": 106,
           "module": "crates/core/src/generation/population.rs"
         },
         {
@@ -4044,7 +3969,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 421,
+          "line": 431,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -4137,7 +4062,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 421,
+          "line": 431,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -4151,14 +4076,8 @@
     },
     {
       "category": "behavior",
-      "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 183,
-          "module": "crates/core/src/items/explosives.rs"
-        }
-      ],
-      "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
+      "handlers": [],
+      "note": "Source parent/group; requires inherited behavior coverage in concrete descendants.",
       "object": "oEnemy",
       "parity_verified": false,
       "source_events": [
@@ -4173,7 +4092,7 @@
       ],
       "source_id": 358,
       "source_path": "Objects/Basis/oEnemy.xml",
-      "status": "partial_handler_present"
+      "status": "source_abstraction"
     },
     {
       "category": "gameplay",
@@ -4286,17 +4205,17 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 31,
+          "line": 37,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1052,
+          "line": 758,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 633,
+          "line": 339,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -4419,11 +4338,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 184,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 333,
           "module": "crates/core/src/traps/altar.rs"
         },
@@ -4448,13 +4362,8 @@
       "category": "gameplay",
       "handlers": [
         {
-          "kind": "explicit_object_match_arm",
-          "line": 185,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
           "kind": "generic_item_body_registration",
-          "line": 58,
+          "line": 59,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -4474,32 +4383,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 21,
+          "line": 27,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 186,
+          "line": 372,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 666,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1044,
+          "line": 750,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 631,
+          "line": 337,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 57,
+          "line": 58,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -4539,17 +4443,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 187,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 837,
+          "line": 543,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 49,
+          "line": 50,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -4653,27 +4552,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 188,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 142,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1455,
+          "line": 1436,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1376,
+          "line": 1357,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 74,
+          "line": 75,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -4696,11 +4590,6 @@
           "kind": "explicit_object_match_arm",
           "line": 92,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 189,
-          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -4920,11 +4809,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 190,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 333,
           "module": "crates/core/src/traps/altar.rs"
         },
@@ -4979,7 +4863,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 965,
+          "line": 966,
           "module": "crates/core/src/generation/terrain.rs"
         }
       ],
@@ -5172,11 +5056,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 191,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 333,
           "module": "crates/core/src/traps/altar.rs"
         },
@@ -5361,11 +5240,6 @@
           "kind": "explicit_object_match_arm",
           "line": 306,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 192,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -5400,7 +5274,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 81,
+          "line": 82,
           "module": "crates/core/src/generation/terrain.rs"
         }
       ],
@@ -5419,7 +5293,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 104,
+          "line": 106,
           "module": "crates/core/src/generation/population.rs"
         },
         {
@@ -5485,7 +5359,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 106,
+          "line": 108,
           "module": "crates/core/src/generation/population.rs"
         },
         {
@@ -5551,7 +5425,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 84,
+          "line": 85,
           "module": "crates/core/src/generation/terrain.rs"
         }
       ],
@@ -5632,13 +5506,8 @@
       "category": "gameplay",
       "handlers": [
         {
-          "kind": "explicit_object_match_arm",
-          "line": 193,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
           "kind": "generic_item_body_registration",
-          "line": 50,
+          "line": 51,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -5675,7 +5544,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 107,
+          "line": 109,
           "module": "crates/core/src/generation/population.rs"
         },
         {
@@ -5730,7 +5599,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2420,
+          "line": 2126,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -5862,11 +5731,6 @@
           "kind": "explicit_object_match_arm",
           "line": 1912,
           "module": "crates/core/src/enemies.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 194,
-          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -6017,7 +5881,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 1079,
+          "line": 1031,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -6037,12 +5901,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 609,
+          "line": 610,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1062,
+          "line": 1058,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
@@ -6208,14 +6072,8 @@
     },
     {
       "category": "behavior",
-      "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 195,
-          "module": "crates/core/src/items/explosives.rs"
-        }
-      ],
-      "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
+      "handlers": [],
+      "note": "Source parent/group; requires inherited behavior coverage in concrete descendants.",
       "object": "oItem",
       "parity_verified": false,
       "source_events": [
@@ -6227,7 +6085,7 @@
       ],
       "source_id": 451,
       "source_path": "Objects/Basis/oItem.xml",
-      "status": "partial_handler_present"
+      "status": "source_abstraction"
     },
     {
       "category": "gameplay",
@@ -6270,22 +6128,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 105,
+          "line": 107,
           "module": "crates/core/src/generation/population.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 196,
+          "line": 543,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 837,
-          "module": "crates/core/src/items/explosives.rs"
+          "line": 364,
+          "module": "crates/core/src/items.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 48,
+          "line": 49,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -6370,11 +6228,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 197,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 701,
           "module": "crates/core/src/world_events.rs"
         }
@@ -6439,11 +6292,6 @@
           "kind": "explicit_object_match_arm",
           "line": 133,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 198,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6491,11 +6339,6 @@
           "kind": "explicit_object_match_arm",
           "line": 314,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 199,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6598,11 +6441,6 @@
           "kind": "explicit_object_match_arm",
           "line": 310,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 200,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6625,7 +6463,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 106,
+          "line": 108,
           "module": "crates/core/src/generation/population.rs"
         },
         {
@@ -6634,13 +6472,8 @@
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "line": 201,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
           "kind": "generic_item_body_registration",
-          "line": 77,
+          "line": 78,
           "module": "crates/core/src/items.rs"
         },
         {
@@ -6765,11 +6598,6 @@
           "kind": "instance_event_family_registration",
           "line": 382,
           "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "manually_reviewed_shared_behavior",
-          "line": 2208,
-          "module": "crates/app/src/scene.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6789,11 +6617,6 @@
           "kind": "explicit_object_match_arm",
           "line": 23,
           "module": "crates/core/src/items/buried_create.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 202,
-          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -6817,7 +6640,7 @@
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 52,
+          "line": 53,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -6843,11 +6666,6 @@
           "kind": "instance_event_family_registration",
           "line": 383,
           "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "manually_reviewed_shared_behavior",
-          "line": 2208,
-          "module": "crates/app/src/scene.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6867,11 +6685,6 @@
           "kind": "explicit_object_match_arm",
           "line": 23,
           "module": "crates/core/src/items/buried_create.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 203,
-          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -6895,7 +6708,7 @@
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 53,
+          "line": 54,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -7314,7 +7127,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 421,
+          "line": 431,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -7353,7 +7166,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 421,
+          "line": 431,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -7453,7 +7266,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 106,
+          "line": 108,
           "module": "crates/core/src/generation/population.rs"
         },
         {
@@ -7462,13 +7275,8 @@
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "line": 204,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
           "kind": "generic_item_body_registration",
-          "line": 76,
+          "line": 77,
           "module": "crates/core/src/items.rs"
         },
         {
@@ -7504,27 +7312,27 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 574,
+          "line": 575,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 925,
+          "line": 926,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1484,
+          "line": 1398,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1701,
+          "line": 1615,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2424,
+          "line": 2130,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -7579,11 +7387,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 205,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 78,
           "module": "crates/core/src/items/weapons.rs"
         },
@@ -7594,12 +7397,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1149,
+          "line": 1151,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 70,
+          "line": 71,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -7629,12 +7432,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1535,
+          "line": 1516,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1379,
+          "line": 1360,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -7769,11 +7572,6 @@
           "kind": "explicit_object_match_arm",
           "line": 1677,
           "module": "crates/core/src/enemies.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 206,
-          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -7918,11 +7716,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 207,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 332,
           "module": "crates/core/src/traps/altar.rs"
         },
@@ -8004,11 +7797,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 208,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 76,
           "module": "crates/core/src/items/weapons.rs"
         },
@@ -8019,12 +7807,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1150,
+          "line": 1152,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 71,
+          "line": 72,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -8043,13 +7831,8 @@
       "category": "visual",
       "handlers": [
         {
-          "kind": "explicit_object_match_arm",
-          "line": 209,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
           "kind": "generic_item_body_registration",
-          "line": 72,
+          "line": 73,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -8078,17 +7861,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1535,
+          "line": 1516,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1647,
+          "line": 1628,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1382,
+          "line": 1363,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -8124,12 +7907,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1535,
+          "line": 1516,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1380,
+          "line": 1361,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -8394,11 +8177,6 @@
           "kind": "explicit_object_match_arm",
           "line": 136,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 210,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8556,11 +8334,6 @@
           "kind": "explicit_object_match_arm",
           "line": 1900,
           "module": "crates/core/src/enemies.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 211,
-          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -8723,7 +8496,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 421,
+          "line": 431,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -8765,7 +8538,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 421,
+          "line": 431,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -9172,7 +8945,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 421,
+          "line": 431,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -9189,7 +8962,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 421,
+          "line": 431,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -9268,11 +9041,6 @@
           "kind": "explicit_object_match_arm",
           "line": 311,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 212,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -9415,11 +9183,6 @@
           "kind": "explicit_object_match_arm",
           "line": 131,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 213,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -9477,13 +9240,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 108,
+          "line": 110,
           "module": "crates/core/src/generation/population.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 214,
-          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -9560,22 +9318,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 215,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 77,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1146,
+          "line": 1148,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 66,
+          "line": 67,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -9926,22 +9679,22 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1478,
+          "line": 1459,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1593,
+          "line": 1574,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1648,
+          "line": 1629,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1377,
+          "line": 1358,
           "module": "crates/core/src/items/weapons.rs"
         }
       ],
@@ -9965,7 +9718,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2425,
+          "line": 2131,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -10095,17 +9848,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 104,
+          "line": 106,
           "module": "crates/core/src/generation/population.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "line": 216,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
           "kind": "generic_item_body_registration",
-          "line": 46,
+          "line": 47,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -10158,27 +9906,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 37,
+          "line": 43,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 670,
+          "line": 376,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1061,
+          "line": 767,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 634,
+          "line": 340,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 61,
+          "line": 62,
           "module": "crates/core/src/items.rs"
         },
         {
@@ -10217,13 +9965,8 @@
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "line": 217,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
           "kind": "generic_item_body_registration",
-          "line": 63,
+          "line": 64,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -10242,22 +9985,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 56,
+          "line": 62,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 671,
+          "line": 377,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1062,
+          "line": 768,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 636,
+          "line": 342,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -10319,11 +10062,6 @@
           "kind": "explicit_object_match_arm",
           "line": 291,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 218,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -10358,32 +10096,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 28,
+          "line": 34,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 219,
+          "line": 375,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 669,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1051,
+          "line": 757,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 632,
+          "line": 338,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 62,
+          "line": 63,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -10403,12 +10136,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 37,
+          "line": 43,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 635,
+          "line": 341,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -10591,7 +10324,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 104,
+          "line": 106,
           "module": "crates/core/src/generation/population.rs"
         },
         {
@@ -10669,7 +10402,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2420,
+          "line": 2126,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -10767,7 +10500,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 104,
+          "line": 106,
           "module": "crates/core/src/generation/population.rs"
         },
         {
@@ -10892,22 +10625,17 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 220,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 260,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1148,
+          "line": 1150,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 68,
+          "line": 69,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -11047,11 +10775,6 @@
           "kind": "explicit_object_match_arm",
           "line": 1141,
           "module": "crates/core/src/generation/tiles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 221,
-          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -11214,7 +10937,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 106,
+          "line": 108,
           "module": "crates/core/src/generation/population.rs"
         },
         {
@@ -11244,22 +10967,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 222,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 75,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1147,
+          "line": 1149,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 67,
+          "line": 68,
           "module": "crates/core/src/items.rs"
         },
         {
@@ -11294,12 +11012,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1648,
+          "line": 1629,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1383,
+          "line": 1364,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -11329,12 +11047,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1648,
+          "line": 1629,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1384,
+          "line": 1365,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -11376,7 +11094,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 421,
+          "line": 431,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -11393,7 +11111,7 @@
       "handlers": [
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 421,
+          "line": 431,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -11440,7 +11158,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2420,
+          "line": 2126,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -11481,11 +11199,6 @@
           "kind": "explicit_object_match_arm",
           "line": 1897,
           "module": "crates/core/src/enemies.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 223,
-          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -11531,17 +11244,17 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 224,
+          "line": 543,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 837,
-          "module": "crates/core/src/items/explosives.rs"
+          "line": 364,
+          "module": "crates/core/src/items.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 47,
+          "line": 48,
           "module": "crates/core/src/items.rs"
         },
         {
@@ -11583,17 +11296,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1535,
+          "line": 1516,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1648,
+          "line": 1629,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1381,
+          "line": 1362,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -11715,7 +11428,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2422,
+          "line": 2128,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -11756,7 +11469,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2422,
+          "line": 2128,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -11895,11 +11608,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 225,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 333,
           "module": "crates/core/src/traps/altar.rs"
         },
@@ -11956,7 +11664,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2422,
+          "line": 2128,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -12074,7 +11782,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2421,
+          "line": 2127,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -12183,11 +11891,6 @@
           "kind": "explicit_object_match_arm",
           "line": 312,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 226,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12254,11 +11957,6 @@
           "kind": "explicit_object_match_arm",
           "line": 1894,
           "module": "crates/core/src/enemies.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 227,
-          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -12374,11 +12072,6 @@
           "kind": "explicit_object_match_arm",
           "line": 136,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 228,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12504,11 +12197,6 @@
           "kind": "explicit_object_match_arm",
           "line": 313,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 229,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12687,8 +12375,18 @@
       "category": "gameplay",
       "handlers": [
         {
+          "kind": "explicit_object_match_arm",
+          "line": 227,
+          "module": "crates/core/src/items.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 354,
+          "module": "crates/core/src/items.rs"
+        },
+        {
           "kind": "instance_event_family_registration",
-          "line": 216,
+          "line": 206,
           "module": "crates/core/src/items.rs"
         },
         {
@@ -12744,11 +12442,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 230,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 17,
           "module": "crates/core/src/items/utility.rs"
         },
@@ -12769,7 +12462,7 @@
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 73,
+          "line": 74,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -12846,27 +12539,27 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 369,
+          "line": 370,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 586,
+          "line": 587,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1055,
+          "line": 1051,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1495,
+          "line": 1409,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2424,
+          "line": 2130,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -13019,11 +12712,6 @@
           "kind": "instance_event_family_registration",
           "line": 384,
           "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "manually_reviewed_shared_behavior",
-          "line": 2210,
-          "module": "crates/app/src/scene.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13187,11 +12875,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 231,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 334,
           "module": "crates/core/src/traps/altar.rs"
         },
@@ -13268,7 +12951,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2421,
+          "line": 2127,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -13333,7 +13016,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2419,
+          "line": 2125,
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -13455,7 +13138,7 @@
         },
         {
           "kind": "generic_entity_sprite_renderer",
-          "line": 421,
+          "line": 431,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -13564,11 +13247,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 232,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 725,
           "module": "crates/core/src/world_events.rs"
         }
@@ -13674,11 +13352,6 @@
           "kind": "explicit_object_match_arm",
           "line": 307,
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 233,
-          "module": "crates/core/src/items/explosives.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13758,11 +13431,6 @@
           "kind": "explicit_object_match_arm",
           "line": 1899,
           "module": "crates/core/src/enemies.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 234,
-          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -14023,22 +13691,22 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1510,
+          "line": 1491,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1607,
+          "line": 1588,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1639,
+          "line": 1620,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 1378,
+          "line": 1359,
           "module": "crates/core/src/items/weapons.rs"
         }
       ],
@@ -14102,17 +13770,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 235,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1151,
+          "line": 1153,
           "module": "crates/core/src/items/weapons.rs"
         },
         {
           "kind": "generic_item_body_registration",
-          "line": 69,
+          "line": 70,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -14171,7 +13834,7 @@
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 216,
+          "line": 206,
           "module": "crates/core/src/items.rs"
         },
         {
@@ -14181,7 +13844,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 364,
+          "line": 346,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -14211,7 +13874,7 @@
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 216,
+          "line": 206,
           "module": "crates/core/src/items.rs"
         },
         {
@@ -14221,7 +13884,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 138,
+          "line": 139,
           "module": "crates/core/src/items.rs"
         }
       ],
@@ -14504,7 +14167,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 2425,
+          "line": 2131,
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -14724,11 +14387,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 236,
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "line": 331,
           "module": "crates/core/src/traps/altar.rs"
         },
@@ -14821,11 +14479,6 @@
           "kind": "explicit_object_match_arm",
           "line": 1150,
           "module": "crates/core/src/generation/tiles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 237,
-          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",

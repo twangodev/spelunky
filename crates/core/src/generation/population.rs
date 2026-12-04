@@ -3,6 +3,8 @@
 //! Entity coordinates preserve GameMaker instance origins; entrance/exit
 //! coordinates remain tile centers. Temple preserves eager GM8 Boolean
 //! operands; statement-level else-if probability chains remain conditional.
+use super::blocks::{Block, BlockReplacement};
+use super::receivers::{self, Activity, Instance as FamilyInstance, Receiver, Selection};
 use crate::model::{Area, Rect, Rng, Vec2, World};
 use std::collections::BTreeSet;
 
@@ -159,13 +161,7 @@ fn source_point_family(world: &World, point: Vec2, family: &str) -> bool {
     if family == "oSolid" {
         return world.solid_point_active(point, crate::CollisionPrecision::BoundingBox, None);
     }
-    world.tiles_point_active(point, family)
-        || world.entities.iter().any(|entity| {
-            entity.alive
-                && entity.engine_active
-                && crate::catalog::is_a(&entity.object, family)
-                && entity.mask_contains(point, crate::CollisionPrecision::BoundingBox)
-        })
+    world.point_family_active(point, family)
 }
 
 fn source_rectangle_family(world: &World, rectangle: Rect, family: &str) -> bool {
@@ -231,12 +227,6 @@ fn source_family_distance(world: &World, bounds: Rect, family: &str) -> f64 {
         .fold(1_000_000.0, f64::min)
 }
 
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum FamilyInstance {
-    Tile(usize),
-    Entity(u64),
-}
-
 #[derive(Clone)]
 struct PopulationSupport {
     instance: FamilyInstance,
@@ -251,37 +241,41 @@ fn population_supports(world: &World, source_classic: bool) -> Vec<PopulationSup
     if source_classic {
         return family_instances(world, "oSolid")
             .into_iter()
-            .filter_map(|(_, instance, origin)| {
-                let (object, bounds) = match instance {
-                    FamilyInstance::Tile(index) => {
-                        let tile = world.tiles.get(index)?;
-                        (
-                            tile.object.clone(),
-                            world
-                                .tile_collision_mask(
-                                    (index % world.width) as i32,
-                                    (index / world.width) as i32,
-                                )
-                                .point_bounds(),
-                        )
-                    }
-                    FamilyInstance::Entity(id) => {
-                        let entity = world.entity(id)?;
-                        (
-                            entity.object.clone(),
-                            entity.collision_mask().point_bounds(),
-                        )
-                    }
-                };
-                Some(PopulationSupport {
-                    instance,
-                    x: (origin.x / 16.0).floor() as i32,
-                    y: (origin.y / 16.0).floor() as i32,
-                    origin,
-                    bounds,
-                    object,
-                })
-            })
+            .filter_map(
+                |Receiver {
+                     instance, origin, ..
+                 }| {
+                    let (object, bounds) = match instance {
+                        FamilyInstance::Tile(index) => {
+                            let tile = world.tiles.get(index)?;
+                            (
+                                tile.object.clone(),
+                                world
+                                    .tile_collision_mask(
+                                        (index % world.width) as i32,
+                                        (index / world.width) as i32,
+                                    )
+                                    .point_bounds(),
+                            )
+                        }
+                        FamilyInstance::Entity(id) => {
+                            let entity = world.entity(id)?;
+                            (
+                                entity.object.clone(),
+                                entity.collision_mask().point_bounds(),
+                            )
+                        }
+                    };
+                    Some(PopulationSupport {
+                        instance,
+                        x: (origin.x / 16.0).floor() as i32,
+                        y: (origin.y / 16.0).floor() as i32,
+                        origin,
+                        bounds,
+                        object,
+                    })
+                },
+            )
             .collect();
     }
 
@@ -412,47 +406,14 @@ fn retire_temple_receiver(world: &mut World, rng: &mut Rng, receiver: &TempleRec
     crate::items::explosives::destroy_temple_support_clean(world, rng, &receiver.source);
 }
 
-fn family_instances(world: &World, family: &str) -> Vec<(u64, FamilyInstance, Vec2)> {
-    let mut instances: Vec<_> = world
-        .tiles
-        .iter()
-        .enumerate()
-        .filter(|(_, tile)| crate::catalog::is_a(&tile.object, family))
-        .map(|(index, tile)| {
-            (
-                tile.creation_serial,
-                FamilyInstance::Tile(index),
-                Vec2::new(
-                    (index % world.width) as f64 * 16.0,
-                    (index / world.width) as f64 * 16.0,
-                ),
-            )
-        })
-        .chain(
-            world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && crate::catalog::is_a(&entity.object, family))
-                .map(|entity| {
-                    (
-                        entity.creation_serial,
-                        FamilyInstance::Entity(entity.id),
-                        entity.pos,
-                    )
-                }),
-        )
-        .collect();
-    // Source generation's with-family arrays append at instance creation.
-    // Merge the port's two storage forms by that order; this does not establish
-    // equivalence of earlier authored births or post-Draw rebuilt arrays.
-    instances.sort_by_key(|(serial, _, _)| *serial);
-    instances
+fn family_instances(world: &World, family: &str) -> Vec<Receiver> {
+    receivers::collect(world, Selection::Family(family), Activity::All)
 }
 
 fn family_origins(world: &World, family: &str) -> Vec<Vec2> {
     family_instances(world, family)
         .into_iter()
-        .map(|(_, _, position)| position)
+        .map(|receiver| receiver.origin)
         .collect()
 }
 
@@ -494,16 +455,20 @@ fn source_udjat_key(world: &mut World, rng: &mut Rng) -> bool {
 
     let treasures: Vec<_> = family_instances(world, "oTreasure")
         .into_iter()
-        .filter_map(|(_, instance, origin)| match instance {
-            FamilyInstance::Entity(id) => {
-                let object = world.entity(id)?.object.clone();
-                Some((id, origin, object))
-            }
-            // Classic's oTreasure descendants are all object instances, not
-            // terrain tiles. Keep the source `with` order from the shared
-            // family helper while excluding the port's unrelated tile form.
-            FamilyInstance::Tile(_) => None,
-        })
+        .filter_map(
+            |Receiver {
+                 instance, origin, ..
+             }| match instance {
+                FamilyInstance::Entity(id) => {
+                    let object = world.entity(id)?.object.clone();
+                    Some((id, origin, object))
+                }
+                // Classic's oTreasure descendants are all object instances, not
+                // terrain tiles. Keep the source `with` order from the shared
+                // family helper while excluding the port's unrelated tile form.
+                FamilyInstance::Tile(_) => None,
+            },
+        )
         .collect();
 
     let created = 'search: {
@@ -573,23 +538,14 @@ fn protect_gold_door_support(world: &mut World, instance: FamilyInstance) {
 // Its Grave/item births do not grow, destroy, or activate the Lush family,
 // so captured identities with live checks preserve this bounded with-body.
 fn cemetery_prepass(world: &mut World, rng: &mut Rng, context: super::GenerationContext) {
-    for (serial, instance, origin) in family_instances(world, "oLush") {
-        let live = match instance {
-            FamilyInstance::Tile(index) => world.tiles.get(index).is_some_and(|tile| {
-                tile.creation_serial == serial
-                    && tile.engine_active
-                    && crate::catalog::is_a(&tile.object, "oLush")
-            }),
-            FamilyInstance::Entity(id) => world.entity(id).is_some_and(|entity| {
-                entity.alive
-                    && entity.engine_active
-                    && entity.creation_serial == serial
-                    && crate::catalog::is_a(&entity.object, "oLush")
-            }),
-        };
-        if !live {
+    let lush = Selection::Family("oLush");
+    for receiver in receivers::collect(world, lush, Activity::All) {
+        if !receiver.is_live(world, lush, Activity::Active) {
             continue;
         }
+        let Receiver {
+            instance, origin, ..
+        } = receiver;
         let above = Vec2::new(origin.x, origin.y - 16.0);
         let clear = !source_point_family(world, above, "oSolid")
             && !source_point_family(world, above, "oEntrance")
@@ -1039,7 +995,12 @@ fn temple_population(
     let receivers = family_instances(world, "oSolid");
     let entrance = family_origins(world, "oEntrance").into_iter().next();
     let start = source_room(Vec2::new(world.entrance.x - 8.0, world.entrance.y - 8.0));
-    for (serial, instance, origin) in receivers {
+    for Receiver {
+        serial,
+        instance,
+        origin,
+    } in receivers
+    {
         let Some(receiver) = temple_receiver(world, serial, instance, origin) else {
             continue;
         };
@@ -1113,11 +1074,20 @@ fn temple_population(
                         && !source_point_family(world, high, "oSolid");
                 if !plugs_lava {
                     if source_point_family(world, above, "oSolid") {
-                        let nearest = family_instances(world, "oSolid")
-                            .into_iter()
-                            .min_by(|a, b| a.2.distance(above).total_cmp(&b.2.distance(above)));
-                        if let Some((serial, instance, position)) = nearest
-                            && let Some(other) = temple_receiver(world, serial, instance, position)
+                        let nearest =
+                            family_instances(world, "oSolid")
+                                .into_iter()
+                                .min_by(|a, b| {
+                                    a.origin
+                                        .distance(above)
+                                        .total_cmp(&b.origin.distance(above))
+                                });
+                        if let Some(Receiver {
+                            serial,
+                            instance,
+                            origin,
+                        }) = nearest
+                            && let Some(other) = temple_receiver(world, serial, instance, origin)
                         {
                             retire_temple_receiver(world, rng, &other);
                         }
@@ -1785,17 +1755,14 @@ fn populate_internal(
     if world.area == Area::Temple && world.level == 14 && !made_gold {
         // The second `with oSolid` is a fresh pass after enemy/treasure
         // generation. It includes moving blocks and has no shop exclusion.
-        if let Some((_, support, origin)) =
-            family_instances(world, "oSolid")
-                .into_iter()
-                .find(|(_, _, origin)| {
-                    origin.y > 32.0
-                        && !source_point_family(
-                            world,
-                            Vec2::new(origin.x, origin.y - 16.0),
-                            "oSolid",
-                        )
-                })
+        if let Some(Receiver {
+            instance, origin, ..
+        }) = family_instances(world, "oSolid")
+            .into_iter()
+            .find(|Receiver { origin, .. }| {
+                origin.y > 32.0
+                    && !source_point_family(world, Vec2::new(origin.x, origin.y - 16.0), "oSolid")
+            })
         {
             crate::creation::spawn_generated_entity(
                 world,
@@ -1805,7 +1772,7 @@ fn populate_internal(
             );
             // Source :491 protects exactly the selected instance, even when
             // multiple solids occupy the same origin.
-            protect_gold_door_support(world, support);
+            protect_gold_door_support(world, instance);
         }
     }
     if matches!(world.area, Area::Mines | Area::Temple) {
@@ -1935,128 +1902,20 @@ fn spear(
         }
     }
 }
-struct ArrowReceiver {
-    serial: u64,
-    instance: FamilyInstance,
-    metadata: Option<u64>,
-    source: crate::Entity,
-}
-
-fn arrow_receiver(
-    world: &World,
-    serial: u64,
-    instance: FamilyInstance,
-    origin: Vec2,
-) -> Option<ArrowReceiver> {
-    let (source, metadata) = match instance {
-        FamilyInstance::Tile(index) => {
-            let tile = world.tiles.get(index)?;
-            if tile.creation_serial != serial || tile.object != "oBlock" {
-                return None;
-            }
-            let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
-            let metadata = world.entities.iter().find(|entity| {
-                entity.alive && entity.object == "oTerrainMetadata" && entity.pos == center
-            });
-            let mut source = crate::Entity::new(0, "oBlock", origin);
-            source.creation_serial = serial;
-            if let Some(metadata) = metadata {
-                source.data = metadata.data.clone();
-                source.text = metadata.text.clone();
-            }
-            (source, metadata.map(|entity| entity.id))
-        }
-        FamilyInstance::Entity(id) => {
-            let source = world.entity(id)?;
-            if source.creation_serial != serial || source.object != "oBlock" {
-                return None;
-            }
-            (source.clone(), None)
-        }
-    };
-    Some(ArrowReceiver {
-        serial,
-        instance,
-        metadata,
-        source,
-    })
-}
-
-fn clean_arrow_receiver(world: &mut World, receiver: &mut ArrowReceiver) {
-    receiver.source.data.insert("cleanDeath".into(), 1.0);
-    match receiver.instance {
-        FamilyInstance::Tile(_) => {
-            let id = *receiver.metadata.get_or_insert_with(|| {
-                world.spawn(
-                    "oTerrainMetadata",
-                    Vec2::new(receiver.source.pos.x + 8.0, receiver.source.pos.y + 8.0),
-                )
-            });
-            if let Some(metadata) = world.entity_mut(id) {
-                metadata.data.insert("cleanDeath".into(), 1.0);
-            }
-        }
-        FamilyInstance::Entity(id) => {
-            if let Some(entity) = world.entity_mut(id) {
-                entity.data.insert("cleanDeath".into(), 1.0);
-            }
-        }
-    }
-}
-
-fn retire_arrow_receiver(world: &mut World, rng: &mut Rng, receiver: &ArrowReceiver) -> bool {
-    // Trap Create precedes this call. Recheck identity, never retire by origin:
-    // a coincident Block or the freshly created Trap is a different receiver.
-    let current = match receiver.instance {
-        FamilyInstance::Tile(index) => world
-            .tiles
-            .get(index)
-            .is_some_and(|tile| tile.creation_serial == receiver.serial && tile.object == "oBlock"),
-        FamilyInstance::Entity(id) => world.entity(id).is_some_and(|entity| {
-            entity.creation_serial == receiver.serial && entity.object == "oBlock"
-        }),
-    };
-    if !current {
-        return false;
-    }
-    // instance_destroy runs the own Destroy callback before marking the
-    // original receiver destroyed. These stock births do not replace it.
-    let city = world.name == "City of Gold";
-    crate::items::explosives::destroy_generated_block_own(world, rng, &receiver.source, city);
-    match receiver.instance {
-        FamilyInstance::Tile(index) => {
-            let dirty = world.fluid_dirty;
-            world.set_tile(index % world.width, index / world.width, "");
-            // oBlock owns a non-inheriting Destroy event: no checkWater write.
-            world.fluid_dirty = dirty;
-            if let Some(id) = receiver.metadata {
-                if let Some(metadata) = world.entity_mut(id) {
-                    metadata.alive = false;
-                }
-            }
-        }
-        FamilyInstance::Entity(id) => {
-            if let Some(entity) = world.entity_mut(id) {
-                entity.alive = false;
-            }
-        }
-    }
-    true
-}
-
 fn arrows(world: &mut World, rng: &mut Rng, _supports: &[(i32, i32)]) {
     // Source with(oBlock) is a fresh family pass, including stored instances.
     // No Block descendants, family births, activation or array rebuild occur
     // in these callbacks. Existing generation creation-order limits remain.
     let receivers = family_instances(world, "oBlock");
     let entrance = family_origins(world, "oEntrance").into_iter().next();
-    for (serial, instance, origin) in receivers {
-        let Some(mut receiver) = arrow_receiver(world, serial, instance, origin) else {
+    for receiver in receivers {
+        let origin = receiver.origin;
+        let Some(mut old_block) = Block::capture(world, receiver) else {
             continue;
         };
         if world.area == Area::Temple {
             // Source :500 precedes even the outer shop condition.
-            clean_arrow_receiver(world, &mut receiver);
+            old_block.mark_clean(world);
         }
         // Same literal isInShop as the Temple primary pass. Preserve its
         // None-context fallback; the campaign path is keeper-independent.
@@ -2098,7 +1957,7 @@ fn arrows(world: &mut World, rng: &mut Rng, _supports: &[(i32, i32)]) {
         if let Some(trap) = world.entity_mut(trap) {
             trap.solid = true;
         }
-        retire_arrow_receiver(world, rng, &receiver);
+        old_block.retire(world, rng, BlockReplacement::ArrowTrap);
     }
 }
 

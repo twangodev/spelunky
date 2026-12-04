@@ -13,6 +13,8 @@ mod canopy;
 mod init_cleanup;
 #[path = "generation/population.rs"]
 mod population;
+#[path = "generation/receivers.rs"]
+mod receivers;
 #[path = "generation/selectors.rs"]
 mod selectors;
 #[cfg(test)]
