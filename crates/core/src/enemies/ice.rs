@@ -1184,16 +1184,15 @@ pub(super) fn player_hurt(game: &mut Game) {
             continue;
         };
         let (id, pos) = (target.id, target.pos);
-        if object == "oLaser" {
-            let had_life = game.player.health > 0.0;
-            if had_life {
-                game.player.lose_health(damage);
-                game.events.push(GameEvent::Damage { amount: damage });
-                if game.player.health <= 0.0 && crate::statistics::is_real_level(game) {
-                    game.lifetime_stats.enemy_death(cause);
-                }
+        if game.player.health > 0.0 {
+            game.player.lose_health(damage);
+            game.events.push(GameEvent::Damage { amount: damage });
+            if game.player.health <= 0.0 && crate::statistics::is_real_level(game) {
+                game.lifetime_stats.enemy_death(cause);
             }
-            game.player.vel = Vec2::new(if pos.x < game.player.pos.x { 2.0 } else { -2.0 }, -4.0);
+        }
+        game.player.vel = Vec2::new(if pos.x < game.player.pos.x { 2.0 } else { -2.0 }, -4.0);
+        if object == "oLaser" {
             crate::player::script_player_blood(game, 3);
             crate::world_events::spawn_effect(game, "oLaserExplode", pos);
             if let Some(target) = game
@@ -1204,24 +1203,10 @@ pub(super) fn player_hurt(game: &mut Game) {
             {
                 target.alive = false;
             }
-            game.sound("sndHurt", game.player.pos);
-            game.player.stun = stun;
-            crate::player::enter_stunned(game);
-        } else {
-            // PsychicWave has no source blood call; retain its independent path.
-            let had_life = game.player.health > 0.0;
-            if had_life {
-                game.player.lose_health(damage);
-                game.events.push(GameEvent::Damage { amount: damage });
-                if game.player.health <= 0.0 && crate::statistics::is_real_level(game) {
-                    game.lifetime_stats.enemy_death(cause);
-                }
-            }
-            game.player.vel = Vec2::new(if pos.x < game.player.pos.x { 2.0 } else { -2.0 }, -4.0);
-            game.sound("sndHurt", game.player.pos);
-            game.player.stun = stun;
-            crate::player::enter_stunned(game);
         }
+        game.sound("sndHurt", game.player.pos);
+        game.player.stun = stun;
+        crate::player::enter_stunned(game);
     }
 }
 
