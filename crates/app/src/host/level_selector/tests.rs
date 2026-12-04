@@ -169,8 +169,6 @@ fn custom_selector_mouse_page_then_enter_loads_the_clicked_source_record() {
     assert_eq!(app.screen, Screen::Playing);
     assert!(
         app.game
-            .as_ref()
-            .unwrap()
             .world
             .entities
             .iter()
@@ -244,10 +242,7 @@ fn custom_selector_return_keeps_the_name_but_restarts_at_source_page_one() {
     assert_eq!(app.level_selector.filename, second);
     app.menu_key(KeyCode::Enter, None, false);
     assert_eq!(app.screen, Screen::Playing);
-    assert_eq!(
-        app.game.as_ref().unwrap().world.name,
-        runtime_custom_level_name(second)
-    );
+    assert_eq!(app.game.world.name, runtime_custom_level_name(second));
 }
 
 #[test]
@@ -274,10 +269,7 @@ fn custom_selector_load_button_uses_name_field_while_import_or_back_is_highlight
         app.pointer_press();
         app.pointer_release();
         assert_eq!(app.screen, Screen::Playing);
-        assert_eq!(
-            app.game.as_ref().unwrap().world.name,
-            runtime_custom_level_name(name)
-        );
+        assert_eq!(app.game.world.name, runtime_custom_level_name(name));
     }
 }
 
@@ -390,7 +382,7 @@ fn source_title_f3_opens_custom_levels_and_clears_stale_custom_context() {
     title.flags.insert("custom_level:prior.lvl".into());
     title.flags.insert("editor_test".into());
     title.flags.insert("source_load_level_menu".into());
-    app.game = Some(title);
+    app.game = title;
     app.screen = Screen::Playing;
     app.level_selector.filename = "prior.lvl".into();
 
@@ -398,7 +390,7 @@ fn source_title_f3_opens_custom_levels_and_clears_stale_custom_context() {
 
     assert_eq!(app.screen, Screen::Custom);
     assert!(app.level_selector.filename.is_empty());
-    let game = app.game.as_ref().unwrap();
+    let game = &app.game;
     assert_eq!(game.world.name, "rTitle");
     assert_eq!(game.world.level, 0);
     assert!(!game.flags.contains("custom"));

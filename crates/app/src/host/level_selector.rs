@@ -265,9 +265,7 @@ impl App {
         self.level_selector.filename.clear();
         self.source_message = None;
         self.drawn_source_message = None;
-        if let Some(game) = &mut self.game {
-            mark_source_custom_level_entry(game);
-        }
+        mark_source_custom_level_entry(&mut self.game);
         self.screen(Screen::Custom);
     }
 
@@ -376,14 +374,11 @@ impl App {
                 return;
             }
         };
-        if let Some(game) = &self.game {
-            self.editor.set_source_rng(game.rng.clone());
-            self.editor.set_source_context(editor_preview_context(game));
-        }
+        self.editor.set_source_rng(self.game.rng.clone());
+        self.editor
+            .set_source_context(editor_preview_context(&self.game));
         let result = self.editor.load_catalog_key(name, &contents);
-        if let Some(game) = &mut self.game {
-            game.rng = self.editor.source_rng().clone();
-        }
+        self.game.rng = self.editor.source_rng().clone();
         match result {
             Ok(()) => self.screen(Screen::Editor),
             Err(error) => self.toast(error),
@@ -399,11 +394,7 @@ impl App {
     }
 
     fn return_from_custom_selector(&mut self) {
-        if self
-            .game
-            .as_mut()
-            .is_some_and(prepare_source_selector_return)
-        {
+        if prepare_source_selector_return(&mut self.game) {
             self.open_hub(spelunky_core::hub::HubKind::Title);
         } else {
             self.screen(Screen::Title);
@@ -431,7 +422,7 @@ impl App {
         };
         match spelunky_core::level::Level::parse(&contents) {
             Ok(level) => {
-                let tunnel_session = self.game.as_ref().map(tunnel_session_state);
+                let tunnel_session = Some(tunnel_session_state(&self.game));
                 let mut game = new_custom_game(
                     wall_seed(),
                     self.store.data.settings.rules,
@@ -440,7 +431,7 @@ impl App {
                 );
                 hydrate_run_with_session(&mut game, &self.store.data, tunnel_session);
                 load_custom_catalog(&mut game, &level, name, "");
-                self.game = Some(game);
+                self.game = game;
                 self.show_new_run();
             }
             Err(error) => self.toast(error),

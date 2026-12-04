@@ -241,7 +241,7 @@ struct App {
     sfx_preload_was_ready: bool,
     scene_buffers: scene::SceneBuffers,
     profiler: Profiler,
-    game: Option<Game>,
+    game: Game,
     screen: Screen,
     pause_summary: Vec<String>,
     settings_return: Screen,
@@ -496,7 +496,7 @@ impl App {
         game.set_graphics_high(store.data.settings.graphics_high);
         hydrate_run(&mut game, &store.data);
         spelunky_core::opening::begin_intro(&mut game);
-        let editor = fresh_editor_for_game(Some(&game));
+        let editor = fresh_editor_for_game(&game);
         Self {
             proxy,
             window: None,
@@ -516,7 +516,7 @@ impl App {
             sfx_preload_was_ready,
             scene_buffers: scene::SceneBuffers::default(),
             profiler: Profiler::default(),
-            game: Some(game),
+            game,
             screen: Screen::Playing,
             pause_summary: Vec::new(),
             settings_return: Screen::Title,
@@ -608,13 +608,11 @@ impl App {
         self.credits_keyboard_skip = false;
         self.pause_input.clear_start();
         self.timing.reset(self.now());
-        reset_gameplay_input(&mut self.input, self.game.as_mut(), preserve_levels);
+        reset_gameplay_input(&mut self.input, Some(&mut self.game), preserve_levels);
         self.cancel_pointer_gestures();
     }
     fn reset_room_timing(&mut self) {
-        if let Some(game) = &mut self.game {
-            resume_room_music(game);
-        }
+        resume_room_music(&mut self.game);
         self.credits_keyboard_skip = false;
         self.pause_input.controller.clear();
         self.timing.reset(self.now());
@@ -653,42 +651,33 @@ impl App {
             self.editor_test_previous_level.clear();
         }
         self.pause_input.screen_changing(previous_screen, screen);
-        reactivate_instances_after_pause(previous_screen, screen, self.game.as_mut());
+        reactivate_instances_after_pause(previous_screen, screen, Some(&mut self.game));
         let entering_settings = screen == Screen::Settings && self.screen != Screen::Settings;
         if screen == Screen::Custom && previous_screen != Screen::Custom {
             self.refresh_custom_level_catalog();
             self.level_selector.reset_navigation();
         }
         if screen == Screen::Pause {
-            self.pause_summary = self
-                .game
-                .as_ref()
-                .map(|game| {
-                    source_pause_summary(
-                        game,
-                        self.input.controller_enabled(),
-                        &self.custom_level_catalog,
-                    )
-                })
-                .unwrap_or_default();
+            self.pause_summary = source_pause_summary(
+                &self.game,
+                self.input.controller_enabled(),
+                &self.custom_level_catalog,
+            );
         } else {
             self.pause_summary.clear();
         }
         if screen == Screen::Editor && self.screen != Screen::Editor {
-            if let Some(game) = &self.game {
-                self.editor.set_source_rng(game.rng.clone());
-                self.editor.set_source_context(editor_preview_context(game));
-            }
+            self.editor.set_source_rng(self.game.rng.clone());
+            self.editor
+                .set_source_context(editor_preview_context(&self.game));
             if self.editor_play {
                 self.editor.return_from_playtest();
             }
-            if let Some(game) = &mut self.game {
-                game.rng = self.editor.source_rng().clone();
-            }
+            self.game.rng = self.editor.source_rng().clone();
             self.editor
                 .set_palette_progress(editor_palette_progress_for_game(
                     &self.store.data.unlocks,
-                    self.game.as_ref(),
+                    Some(&self.game),
                 ));
         }
         self.screen = screen;
@@ -720,17 +709,15 @@ impl App {
     /// document. Its preview still shares the game's source RNG stream.
     fn enter_fresh_editor(&mut self) {
         self.refresh_custom_level_catalog();
-        self.editor = fresh_editor_for_game(self.game.as_ref());
+        self.editor = fresh_editor_for_game(&self.game);
         self.editor.begin_open_level_name(String::new());
         self.editor_play = false;
         self.editor_test_previous_level.clear();
         self.source_message = None;
         self.drawn_source_message = None;
-        if let Some(game) = &mut self.game {
-            game.flags.remove("editor_test");
-            game.flags.remove("source_load_level_menu");
-            game.flags.insert("source_music_stopped".into());
-        }
+        self.game.flags.remove("editor_test");
+        self.game.flags.remove("source_load_level_menu");
+        self.game.flags.insert("source_music_stopped".into());
         self.screen(Screen::Editor);
     }
     fn refresh_custom_level_catalog(&mut self) {
@@ -781,9 +768,7 @@ impl App {
         }
         match control {
             SourceHostControl::Suicide => {
-                if let Some(game) = &mut self.game {
-                    apply_source_suicide(game);
-                }
+                apply_source_suicide(&mut self.game);
                 self.screen(Screen::Playing);
                 self.audio.stop_all_music();
             }
@@ -816,17 +801,13 @@ impl App {
         );
     }
     fn snapshot_lifetime_stats(&mut self) {
-        if let Some(game) = &self.game {
-            capture_lifetime_stats(game, &mut self.store.data);
-        }
+        capture_lifetime_stats(&self.game, &mut self.store.data);
     }
     fn capture_source_records(&mut self) -> bool {
-        self.game.as_mut().is_some_and(|game| {
-            let scores_changed = commit_source_highscore_update(game, &mut self.store.data);
-            let challenges_changed =
-                capture_challenge_records(game, &mut self.store.data.challenge_records);
-            scores_changed || challenges_changed
-        })
+        let scores_changed = commit_source_highscore_update(&mut self.game, &mut self.store.data);
+        let challenges_changed =
+            capture_challenge_records(&self.game, &mut self.store.data.challenge_records);
+        scores_changed || challenges_changed
     }
     fn shutdown(&mut self, event_loop: &ActiveEventLoop) {
         self.exit_requested = true;
@@ -837,7 +818,7 @@ impl App {
         event_loop.exit();
     }
     fn persist_exit_state(&mut self) {
-        snapshot_exit_stats(self.game.as_ref(), &mut self.store.data);
+        snapshot_exit_stats(Some(&self.game), &mut self.store.data);
         let _ = self.store.save();
         #[cfg(not(target_arch = "wasm32"))]
         if self.store.may_write_classic_stats_report() {
@@ -869,9 +850,7 @@ impl App {
                 window.set_fullscreen(fullscreen_attribute(settings.fullscreen));
             }
         }
-        if let Some(game) = &mut self.game {
-            game.set_graphics_high(graphics_high);
-        }
+        self.game.set_graphics_high(graphics_high);
         if let Err(error) = self.store.save() {
             self.toast(error);
         }
@@ -898,12 +877,10 @@ impl App {
         }
     }
     fn flush_source_music(&mut self) {
-        if let Some(game) = &mut self.game {
-            consume_source_music(&mut self.audio, &mut self.source_music, game);
-        }
+        consume_source_music(&mut self.audio, &mut self.source_music, &mut self.game);
     }
     fn start_campaign(&mut self, entry: CampaignEntry) {
-        let tunnel_session = self.game.as_ref().map(tunnel_session_state);
+        let tunnel_session = Some(tunnel_session_state(&self.game));
         self.flush_source_music();
         // Classic's xSTART shortcut exits stop every music resource before
         // the destination room starts its own track. The host's title menu
@@ -942,7 +919,7 @@ impl App {
             game.player.ropes = 2.0;
             self.input.apply_tutorial_sign_labels(&mut game);
         }
-        self.game = Some(game);
+        self.game = game;
         self.show_new_run();
     }
     fn show_new_run(&mut self) {
@@ -954,19 +931,11 @@ impl App {
         self.snapshot_lifetime_stats();
         self.source_message = None;
         self.drawn_source_message = None;
-        if let Some(game) = &mut self.game {
-            game.start_from_hub(tutorial, level);
-            if tutorial {
-                self.input.apply_tutorial_sign_labels(game);
-            }
-            donation_ui::hydrate(game, &self.store.data.tunnel_remaining);
-        } else {
-            self.start_campaign(if tutorial {
-                CampaignEntry::Tutorial
-            } else {
-                CampaignEntry::Adventure
-            });
+        self.game.start_from_hub(tutorial, level);
+        if tutorial {
+            self.input.apply_tutorial_sign_labels(&mut self.game);
         }
+        donation_ui::hydrate(&mut self.game, &self.store.data.tunnel_remaining);
         self.show_new_run();
     }
     fn open_hub(&mut self, kind: spelunky_core::hub::HubKind) {
@@ -978,55 +947,45 @@ impl App {
                 self.toast(error);
             }
         }
-        if self.game.is_none() {
-            self.start_campaign(CampaignEntry::Adventure);
+        let game = &mut self.game;
+        resume_room_music(game);
+        game.flags.extend(
+            self.store
+                .data
+                .unlocks
+                .iter()
+                .filter(|flag| persistent_flag(flag))
+                .cloned(),
+        );
+        game.load_hub(kind);
+        for (key, value) in &self.store.data.challenge_records {
+            game.data.insert(format!("best_{key}"), f64::from(*value));
         }
-        if let Some(game) = &mut self.game {
-            resume_room_music(game);
-            game.flags.extend(
-                self.store
-                    .data
-                    .unlocks
-                    .iter()
-                    .filter(|flag| persistent_flag(flag))
-                    .cloned(),
-            );
-            game.load_hub(kind);
-            for (key, value) in &self.store.data.challenge_records {
-                game.data.insert(format!("best_{key}"), f64::from(*value));
-            }
-            let records = &self.store.data.records;
-            let highscores = highscores_with_records(self.store.data.source_highscores, records);
-            let wins = records.iter().filter(|record| record.won).count();
-            for (key, value) in [
-                ("best_money", f64::from(highscores.money)),
-                ("best_time", best_record_time(records).unwrap_or(0) as f64),
-                ("best_kills", f64::from(highscores.kills)),
-                ("best_saves", f64::from(highscores.saves)),
-                ("total_plays", records.len() as f64),
-                ("total_deaths", (records.len() - wins) as f64),
-                ("total_wins", wins as f64),
-            ] {
-                game.data.insert(key.into(), value);
-            }
+        let records = &self.store.data.records;
+        let highscores = highscores_with_records(self.store.data.source_highscores, records);
+        let wins = records.iter().filter(|record| record.won).count();
+        for (key, value) in [
+            ("best_money", f64::from(highscores.money)),
+            ("best_time", best_record_time(records).unwrap_or(0) as f64),
+            ("best_kills", f64::from(highscores.kills)),
+            ("best_saves", f64::from(highscores.saves)),
+            ("total_plays", records.len() as f64),
+            ("total_deaths", (records.len() - wins) as f64),
+            ("total_wins", wins as f64),
+        ] {
+            game.data.insert(key.into(), value);
         }
         self.show_new_run();
     }
     fn is_hub(&self) -> bool {
-        self.game
-            .as_ref()
-            .is_some_and(|game| game.flags.contains("hub"))
+        self.game.flags.contains("hub")
     }
     fn is_custom(&self) -> bool {
-        self.game
-            .as_ref()
-            .is_some_and(|game| game.flags.contains("custom"))
+        self.game.flags.contains("custom")
     }
     fn return_from_challenge(&mut self) {
         let changed = self.capture_source_records();
-        if let Some(game) = &mut self.game {
-            prepare_challenge_scores(game);
-        }
+        prepare_challenge_scores(&mut self.game);
         if changed {
             if let Err(error) = self.store.save() {
                 self.toast(error);
@@ -1052,19 +1011,17 @@ impl App {
             return;
         }
         if self.screen == Screen::Cheats {
-            if let Some(game) = &mut self.game {
-                if self.cheat_ui.key(key, game) {
-                    self.screen(self.cheats_return);
-                }
+            if self.cheat_ui.key(key, &mut self.game) {
+                self.screen(self.cheats_return);
             }
             return;
         }
         if key == KeyCode::F6
             && !gameplay_binding
             && matches!(self.screen, Screen::Playing | Screen::Pause)
-            && self.game.as_ref().is_some_and(|g| {
-                g.state == RunState::Playing && g.opening.is_none() && g.ending.is_none()
-            })
+            && self.game.state == RunState::Playing
+            && self.game.opening.is_none()
+            && self.game.ending.is_none()
         {
             if !self.pause_input.queue_cheats(self.screen) {
                 self.open_cheats();
@@ -1084,7 +1041,7 @@ impl App {
             self.fullscreen();
             return;
         }
-        let control = source_host_control(self.screen, self.game.as_ref(), key);
+        let control = source_host_control(self.screen, Some(&self.game), key);
         if let Some(control) = control {
             self.dispatch_source_host_control(control);
             return;
@@ -1097,9 +1054,8 @@ impl App {
             }
             Screen::Pause => self.paused_keyboard_event(key),
             Screen::Playing => {
-                if let Some(game) = &self.game
-                    && let Some(context) = source_start_context(game)
-                {
+                let game = &self.game;
+                if let Some(context) = source_start_context(game) {
                     self.cinematic_action |= match context {
                         SourceStartContext::Intro => source_start_key(key, true),
                         SourceStartContext::GameOver => source_start_key(key, false),
@@ -1115,7 +1071,7 @@ impl App {
                     return;
                 }
                 if source_keyboard_pause_requested(
-                    self.game.as_ref(),
+                    Some(game),
                     key,
                     &self.store.data.settings.bindings,
                 ) {
@@ -1243,9 +1199,10 @@ impl App {
                             let first_time = self.store.data.first_time;
                             self.start_campaign(CampaignEntry::for_title_adventure(first_time));
                             if first_time {
-                                if let Some(game) = &mut self.game {
-                                    consume_title_start_onboarding(game, &mut self.store.data);
-                                }
+                                consume_title_start_onboarding(
+                                    &mut self.game,
+                                    &mut self.store.data,
+                                );
                             }
                         }
                         Some(TitleMenuConfirm::Tutorial) => {
@@ -1276,7 +1233,7 @@ impl App {
             },
             Screen::Records => self.screen(Screen::Stats),
             Screen::Pause => {
-                match pause_menu_action(self.selection, self.editor_play, self.game.as_mut()) {
+                match pause_menu_action(self.selection, self.editor_play, Some(&mut self.game)) {
                     PauseMenuAction::Resume => self.screen(Screen::Playing),
                     PauseMenuAction::Settings => {
                         self.settings_return = Screen::Pause;
@@ -1292,7 +1249,7 @@ impl App {
                     if self.editor_play {
                         self.screen(Screen::Editor)
                     } else if self.is_hub() {
-                        let kind = self.game.as_ref().map(retry_hub).unwrap();
+                        let kind = retry_hub(&self.game);
                         self.open_hub(kind);
                     } else if self.is_custom() {
                         self.screen(Screen::Custom)
@@ -1339,11 +1296,9 @@ impl App {
         );
         match action {
             Some(SettingsAudioAction::PreviewCave) => {
-                if let Some(game) = &mut self.game {
-                    // Source playMusic(musCave, true) checks global.music and
-                    // resource idleness before starting the looping track.
-                    spelunky_core::music::play(game, "musCave", true);
-                }
+                // Source playMusic(musCave, true) checks global.music and
+                // resource idleness before starting the looping track.
+                spelunky_core::music::play(&mut self.game, "musCave", true);
                 self.flush_source_music();
             }
             Some(SettingsAudioAction::StopAllMusic) => self.audio.stop_all_music(),
@@ -1374,7 +1329,7 @@ impl App {
         self.toast("DROP stats.txt ON THIS WINDOW TO IMPORT");
     }
     fn import_classic_stats(&mut self, report: &str) {
-        match apply_classic_stats_import(&mut self.store.data, self.game.as_mut(), report) {
+        match apply_classic_stats_import(&mut self.store.data, Some(&mut self.game), report) {
             Ok(()) => match self.store.save() {
                 Ok(()) => self.toast("IMPORTED CLASSIC LIFETIME STATS"),
                 Err(error) => self.toast(error),
@@ -1397,10 +1352,8 @@ impl App {
     fn import_level(&mut self, name: String, contents: String) {
         let name = level_name(&name);
         let mut imported_editor = self.editor.clone();
-        if let Some(game) = &self.game {
-            imported_editor.set_source_rng(game.rng.clone());
-            imported_editor.set_source_context(editor_preview_context(game));
-        }
+        imported_editor.set_source_rng(self.game.rng.clone());
+        imported_editor.set_source_context(editor_preview_context(&self.game));
         if let Err(error) = imported_editor.load_catalog_key(&name, &contents) {
             self.toast(format!("INVALID LEVEL: {error}"));
             return;
@@ -1413,9 +1366,7 @@ impl App {
             return;
         }
         self.editor = imported_editor;
-        if let Some(game) = &mut self.game {
-            game.rng = self.editor.source_rng().clone();
-        }
+        self.game.rng = self.editor.source_rng().clone();
         #[cfg(not(target_arch = "wasm32"))]
         self.native_custom_level_paths.remove(&name);
         self.unreadable_custom_levels.remove(&name);
@@ -1486,10 +1437,8 @@ impl App {
     }
     fn editor_command(&mut self, command: EditorCommand) {
         if self.screen == Screen::Editor {
-            if let Some(game) = &mut self.game {
-                game.rng = self.editor.source_rng().clone();
-                apply_editor_water_check(game, self.editor.source_check_water());
-            }
+            self.game.rng = self.editor.source_rng().clone();
+            apply_editor_water_check(&mut self.game, self.editor.source_check_water());
             for sound in self.editor.take_source_sounds() {
                 self.audio.play(sound, 0.0);
             }
@@ -1519,18 +1468,7 @@ impl App {
             }
             EditorCommand::Back => {
                 self.flush_source_music();
-                if self.game.is_none() {
-                    let mut game = Game::shell_with_music(
-                        wall_seed(),
-                        self.store.data.settings.rules,
-                        self.source_music.session_state(),
-                    );
-                    hydrate_run(&mut game, &self.store.data);
-                    self.game = Some(game);
-                }
-                if let Some(game) = &mut self.game {
-                    prepare_editor_return(game);
-                }
+                prepare_editor_return(&mut self.game);
                 self.editor_play = false;
                 self.editor_test_previous_level.clear();
                 self.recorded = false;
@@ -1582,7 +1520,7 @@ impl App {
             EditorCommand::Play(test) => {
                 let editor_level_name = runtime_level_name(self.editor.level_name());
                 let previous_editor_level = self.editor_test_previous_level.clone();
-                let tunnel_session = self.game.as_ref().map(tunnel_session_state);
+                let tunnel_session = Some(tunnel_session_state(&self.game));
                 self.flush_source_music();
                 self.snapshot_lifetime_stats();
                 self.source_message = None;
@@ -1607,7 +1545,7 @@ impl App {
                 self.editor_test_previous_level = editor_level_name.to_ascii_uppercase();
                 apply_editor_water_check(&mut game, self.editor.source_check_water());
                 game.flags.insert("editor_test".into());
-                self.game = Some(game);
+                self.game = game;
                 self.editor_play = true;
                 self.recorded = false;
                 self.screen(Screen::Playing)
@@ -1616,9 +1554,7 @@ impl App {
     }
     fn finish_record(&mut self) {
         self.snapshot_lifetime_stats();
-        let Some(game) = self.game.as_ref() else {
-            return;
-        };
+        let game = &mut self.game;
         if self.recorded || game.flags.contains("cheats_used") {
             return;
         }
@@ -1635,8 +1571,7 @@ impl App {
             self.store.data.source_highscores,
         );
         commit_campaign_source_highscores(&mut self.store.data, &record);
-        self.game.as_mut().unwrap().flags.extend(improvements);
-        let game = self.game.as_ref().unwrap();
+        game.flags.extend(improvements);
         self.store
             .data
             .tunnel_remaining
@@ -1666,7 +1601,7 @@ impl App {
     }
     fn finish_cinematic(&mut self) -> bool {
         use spelunky_core::ending::{EndingKind, EndingStage};
-        let Some(ending) = self.game.as_ref().and_then(|game| game.ending.as_ref()) else {
+        let Some(ending) = &self.game.ending else {
             return false;
         };
         if ending.stage != EndingStage::Complete {
@@ -1691,16 +1626,10 @@ impl App {
             }
             EndingKind::Transition => self.transition(),
             EndingKind::HubPortal => {
-                if self
-                    .game
-                    .as_ref()
-                    .is_some_and(|game| game.state == RunState::Transition)
-                {
+                if self.game.state == RunState::Transition {
                     self.transition();
                 } else {
-                    if let Some(game) = &mut self.game {
-                        game.ending = None;
-                    }
+                    self.game.ending = None;
                     self.reset_room_timing();
                 }
             }
@@ -1708,18 +1637,12 @@ impl App {
         true
     }
     fn open_run_results(&mut self) {
-        if let Some(game) = &mut self.game {
-            game.flags.insert("reset_run_on_hub".into());
-        }
+        self.game.flags.insert("reset_run_on_hub".into());
         self.open_hub(spelunky_core::hub::HubKind::Scores);
     }
     fn finish_game_over(&mut self) -> bool {
         use spelunky_core::progression::GameOverDestination;
-        let destination = self
-            .game
-            .as_ref()
-            .and_then(|game| game.game_over.destination);
-        let Some(destination) = destination else {
+        let Some(destination) = self.game.game_over.destination else {
             return false;
         };
         self.snapshot_lifetime_stats();
@@ -1753,12 +1676,8 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         let mut native_resolution_failed = false;
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(key) = self
-            .game
-            .as_ref()
-            .filter(|game| game.flags.contains("custom"))
-            .and_then(custom_level_target)
-            .map(str::to_owned)
+        if self.is_custom()
+            && let Some(key) = custom_level_target(&self.game).map(str::to_owned)
         {
             if let Err(error) = refresh_native_custom_target(
                 std::path::Path::new("levels"),
@@ -1771,9 +1690,7 @@ impl App {
                 self.toast(error);
             }
         }
-        let Some(game) = &mut self.game else {
-            return;
-        };
+        let game = &mut self.game;
         consume_onboarding(game, &mut self.store.data);
         if let Some(destination) = game
             .flags
@@ -1838,10 +1755,8 @@ impl App {
     }
     fn continue_transition(&mut self) {
         self.donation = None;
-        if let Some(game) = &mut self.game {
-            game.next_level();
-            resume_room_music(game);
-        }
+        self.game.next_level();
+        resume_room_music(&mut self.game);
         self.screen(Screen::Playing);
     }
     fn shortcuts(&self) -> Vec<u32> {
@@ -1850,9 +1765,8 @@ impl App {
         SHORTCUTS
             .into_iter()
             .filter_map(|(level, flag)| {
-                (level == 5
-                    || shortcut_unlocked(&self.store.data.unlocks, self.game.as_ref(), flag))
-                .then_some(level)
+                (level == 5 || shortcut_unlocked(&self.store.data.unlocks, Some(&self.game), flag))
+                    .then_some(level)
             })
             .collect()
     }
@@ -1863,10 +1777,8 @@ impl App {
         self.flush_source_music();
         if !matches!(self.screen, Screen::Playing | Screen::Finished) {
             let pressed = self.input.take_music_pressed();
-            if pressed && source_music_input_active(self.screen, self.game.as_ref()) {
-                if let Some(game) = &mut self.game {
-                    spelunky_core::music::key_pressed(game);
-                }
+            if pressed && source_music_input_active(self.screen, Some(&self.game)) {
+                spelunky_core::music::key_pressed(&mut self.game);
             }
         }
         if self.exit_requested {
@@ -1934,16 +1846,14 @@ impl App {
                 }
                 continue;
             }
-            if self.screen == Screen::Playing
-                && self.game.as_ref().and_then(source_start_context).is_some()
-            {
+            if self.screen == Screen::Playing && source_start_context(&self.game).is_some() {
                 // Attack already travels through InputFrame; only Start
                 // maps to checkStartPressed in the source screen here.
                 self.cinematic_action |= button == UiButton::Pause;
                 continue;
             }
             if self.screen == Screen::Playing
-                && source_controller_pause_requested(self.game.as_ref(), button)
+                && source_controller_pause_requested(Some(&self.game), button)
             {
                 // The fixed source-tick snapshot handles Start after the
                 // render-rate menu edge has been removed from this path.
@@ -2038,8 +1948,8 @@ impl App {
                     self.continue_transition();
                     break;
                 }
-                if let (Some(ui), Some(game)) = (&mut self.donation, &mut self.game) {
-                    let paid = ui.tick(game, &input);
+                if let Some(ui) = &mut self.donation {
+                    let paid = ui.tick(&mut self.game, &input);
                     if paid > 0 {
                         replace_host_toast(
                             &mut self.message,
@@ -2061,7 +1971,7 @@ impl App {
                 self.screen,
                 self.focused,
                 self.occluded,
-                self.game.as_ref(),
+                Some(&self.game),
                 sfx_preload_ready,
             )
         {
@@ -2082,66 +1992,62 @@ impl App {
                 }
                 apply_cinematic_start(&mut input, &mut self.cinematic_action);
                 apply_credits_keyboard_skip(&mut input, &mut self.credits_keyboard_skip);
-                let mut source_score_changed = false;
                 let viewport = self.viewport();
-                if let Some(game) = &mut self.game {
-                    let mut begin_message = self.source_message.clone();
-                    game.down_to_run = self.store.data.settings.down_to_run;
-                    configure_simulation_view(game, Screen::Playing, viewport);
-                    consume_source_music(&mut self.audio, &mut self.source_music, game);
-                    self.cheat_ui.cheats.apply(game);
-                    game.step(&input);
-                    self.cheat_ui.cheats.apply(game);
-                    #[cfg(target_arch = "wasm32")]
-                    self.browser_diagnostics.publish_source_step(game);
-                    consume_source_music(&mut self.audio, &mut self.source_music, game);
-                    self.timing.mark_history_ready();
-                    for event in &game.events {
-                        match event {
-                            GameEvent::SoundStop { name } => self.audio.stop_sound(name),
-                            GameEvent::SoundPan { name, pan } => {
-                                self.audio.set_sound_pan(name, *pan)
-                            }
-                            GameEvent::Sound { name, pos } => {
-                                self.audio.play(name, source_sound_pan(*pos))
-                            }
-                            GameEvent::SoundIfIdle { name, pos } => {
-                                self.audio.play_if_idle(name, source_sound_pan(*pos))
-                            }
-                            GameEvent::Message(message) => {
-                                // Bare events are host notices, never source
-                                // assignments inferred from an unrelated timer.
-                                replace_host_toast(
-                                    &mut self.message,
-                                    &mut self.message_until,
-                                    &mut self.message_simulated,
-                                    message,
-                                    now + 5.,
-                                );
-                            }
-                            GameEvent::Dialogue(message) => {
-                                replace_source_dialogue(
-                                    &mut self.message,
-                                    &mut self.message_until,
-                                    &mut self.message_simulated,
-                                    &mut self.source_message,
-                                    message,
-                                );
-                            }
-                            GameEvent::ClearSourceDialogue => {
-                                clear_source_dialogue_on_transition(
-                                    &mut self.source_message,
-                                    &mut self.drawn_source_message,
-                                );
-                                begin_message = None;
-                            }
-                            _ => {}
+                let game = &mut self.game;
+                let mut begin_message = self.source_message.clone();
+                game.down_to_run = self.store.data.settings.down_to_run;
+                configure_simulation_view(game, Screen::Playing, viewport);
+                consume_source_music(&mut self.audio, &mut self.source_music, game);
+                self.cheat_ui.cheats.apply(game);
+                game.step(&input);
+                self.cheat_ui.cheats.apply(game);
+                #[cfg(target_arch = "wasm32")]
+                self.browser_diagnostics.publish_source_step(game);
+                consume_source_music(&mut self.audio, &mut self.source_music, game);
+                self.timing.mark_history_ready();
+                for event in &game.events {
+                    match event {
+                        GameEvent::SoundStop { name } => self.audio.stop_sound(name),
+                        GameEvent::SoundPan { name, pan } => self.audio.set_sound_pan(name, *pan),
+                        GameEvent::Sound { name, pos } => {
+                            self.audio.play(name, source_sound_pan(*pos))
                         }
+                        GameEvent::SoundIfIdle { name, pos } => {
+                            self.audio.play_if_idle(name, source_sound_pan(*pos))
+                        }
+                        GameEvent::Message(message) => {
+                            // Bare events are host notices, never source
+                            // assignments inferred from an unrelated timer.
+                            replace_host_toast(
+                                &mut self.message,
+                                &mut self.message_until,
+                                &mut self.message_simulated,
+                                message,
+                                now + 5.,
+                            );
+                        }
+                        GameEvent::Dialogue(message) => {
+                            replace_source_dialogue(
+                                &mut self.message,
+                                &mut self.message_until,
+                                &mut self.message_simulated,
+                                &mut self.source_message,
+                                message,
+                            );
+                        }
+                        GameEvent::ClearSourceDialogue => {
+                            clear_source_dialogue_on_transition(
+                                &mut self.source_message,
+                                &mut self.drawn_source_message,
+                            );
+                            begin_message = None;
+                        }
+                        _ => {}
                     }
-                    self.drawn_source_message = begin_source_message(game, begin_message.as_ref());
-                    source_score_changed =
-                        commit_source_highscore_update(game, &mut self.store.data);
                 }
+                self.drawn_source_message = begin_source_message(game, begin_message.as_ref());
+                let source_score_changed =
+                    commit_source_highscore_update(game, &mut self.store.data);
                 if source_score_changed {
                     if let Err(error) = self.store.save() {
                         self.toast(error);
@@ -2153,22 +2059,22 @@ impl App {
                 if self.finish_game_over() {
                     break;
                 }
-                let state = self.game.as_ref().map(|g| g.state);
-                if state == Some(RunState::Transition)
-                    || self.game.as_ref().is_some_and(|game| {
-                        game.flags
-                            .iter()
-                            .any(|flag| flag.starts_with("hub_destination:"))
-                    })
+                let state = self.game.state;
+                if state == RunState::Transition
+                    || self
+                        .game
+                        .flags
+                        .iter()
+                        .any(|flag| flag.starts_with("hub_destination:"))
                 {
                     self.transition();
                     break;
                 }
-                if state == Some(RunState::Dead) {
+                if state == RunState::Dead {
                     // Source writes highscores on the lethal frame, before
                     // corpse/world simulation advances the room clock again.
                     self.finish_record();
-                } else if state == Some(RunState::Won) {
+                } else if state == RunState::Won {
                     self.finish_record();
                     self.open_hub(spelunky_core::hub::HubKind::Scores);
                     break;
@@ -2180,7 +2086,7 @@ impl App {
                 self.screen,
                 self.focused,
                 self.occluded,
-                self.game.as_ref(),
+                Some(&self.game),
                 sfx_preload_ready,
             )
         {
@@ -2189,65 +2095,56 @@ impl App {
                 .advance_with_presentation_cap(host_frame, self.store.data.settings.frame_cap);
             let viewport = self.viewport();
             for _ in 0..frame.ticks {
-                if let Some(game) = &mut self.game {
-                    game.down_to_run = self.store.data.settings.down_to_run;
-                    configure_simulation_view(game, Screen::Finished, viewport);
-                    let input = self.input.take_tick();
-                    consume_source_music(&mut self.audio, &mut self.source_music, game);
-                    game.step(&spelunky_core::InputFrame {
-                        music_pressed: input.music_pressed,
-                        ..Default::default()
-                    });
-                    consume_source_music(&mut self.audio, &mut self.source_music, game);
-                    self.timing.mark_history_ready();
-                    for event in &game.events {
-                        match event {
-                            GameEvent::SoundStop { name } => self.audio.stop_sound(name),
-                            GameEvent::SoundPan { name, pan } => {
-                                self.audio.set_sound_pan(name, *pan)
-                            }
-                            GameEvent::Sound { name, pos } => {
-                                self.audio.play(name, source_sound_pan(*pos))
-                            }
-                            GameEvent::SoundIfIdle { name, pos } => {
-                                self.audio.play_if_idle(name, source_sound_pan(*pos))
-                            }
-                            _ => {}
+                let game = &mut self.game;
+                game.down_to_run = self.store.data.settings.down_to_run;
+                configure_simulation_view(game, Screen::Finished, viewport);
+                let input = self.input.take_tick();
+                consume_source_music(&mut self.audio, &mut self.source_music, game);
+                game.step(&spelunky_core::InputFrame {
+                    music_pressed: input.music_pressed,
+                    ..Default::default()
+                });
+                consume_source_music(&mut self.audio, &mut self.source_music, game);
+                self.timing.mark_history_ready();
+                for event in &game.events {
+                    match event {
+                        GameEvent::SoundStop { name } => self.audio.stop_sound(name),
+                        GameEvent::SoundPan { name, pan } => self.audio.set_sound_pan(name, *pan),
+                        GameEvent::Sound { name, pos } => {
+                            self.audio.play(name, source_sound_pan(*pos))
                         }
+                        GameEvent::SoundIfIdle { name, pos } => {
+                            self.audio.play_if_idle(name, source_sound_pan(*pos))
+                        }
+                        _ => {}
                     }
                 }
             }
         }
-        if let Some(game) = &mut self.game {
-            consume_onboarding(game, &mut self.store.data);
-        }
-        let highscores_reset = self
-            .game
-            .as_mut()
-            .is_some_and(|game| consume_highscores_reset(game, &mut self.store.data));
+        consume_onboarding(&mut self.game, &mut self.store.data);
+        let highscores_reset = consume_highscores_reset(&mut self.game, &mut self.store.data);
         if highscores_reset {
             if let Err(error) = self.store.save() {
                 self.toast(error);
             }
         }
         self.snapshot_lifetime_stats();
-        if let Some(game) = &self.game {
-            let previous = self.store.data.unlocks.clone();
-            let previous_challenges = self.store.data.challenge_records.clone();
-            capture_challenge_records(game, &mut self.store.data.challenge_records);
-            if game.flags.contains("hub") {
-                self.store
-                    .data
-                    .unlocks
-                    .retain(|flag| !flag.starts_with("character_"));
-            }
-            capture_live_persistent_unlocks(game, &mut self.store.data);
-            if self.store.data.unlocks != previous
-                || self.store.data.challenge_records != previous_challenges
-            {
-                if let Err(error) = self.store.save() {
-                    self.toast(error)
-                }
+        let game = &self.game;
+        let previous = self.store.data.unlocks.clone();
+        let previous_challenges = self.store.data.challenge_records.clone();
+        capture_challenge_records(game, &mut self.store.data.challenge_records);
+        if game.flags.contains("hub") {
+            self.store
+                .data
+                .unlocks
+                .retain(|flag| !flag.starts_with("character_"));
+        }
+        capture_live_persistent_unlocks(game, &mut self.store.data);
+        if self.store.data.unlocks != previous
+            || self.store.data.challenge_records != previous_challenges
+        {
+            if let Err(error) = self.store.save() {
+                self.toast(error)
             }
         }
         // Only actual source producers authorize a new play/stop. Presentation
@@ -2265,16 +2162,14 @@ impl App {
             self.screen,
             Screen::Playing | Screen::Pause | Screen::Cheats | Screen::Finished | Screen::Donation
         ) {
-            if let Some(game) = &self.game {
-                scene::game_scene_in_view_into(
-                    game,
-                    alpha,
-                    self.store.data.settings.pixel_snap,
-                    atlas,
-                    viewport,
-                    buffers,
-                );
-            }
+            scene::game_scene_in_view_into(
+                &self.game,
+                alpha,
+                self.store.data.settings.pixel_snap,
+                atlas,
+                viewport,
+                buffers,
+            );
         } else {
             rect(
                 &mut buffers.quads,
@@ -2288,11 +2183,11 @@ impl App {
         let ui_start = quads.len();
         match self.screen {
             Screen::Playing => {
-                if let Some(game) = self.game.as_ref().filter(|game| {
-                    game.state == RunState::Dead
-                        || (game.flags.contains("hub_moon")
-                            && game.data.get("timer").copied().unwrap_or(0.0) < 0.0)
-                }) {
+                let game = &self.game;
+                if game.state == RunState::Dead
+                    || (game.flags.contains("hub_moon")
+                        && game.data.get("timer").copied().unwrap_or(0.0) < 0.0)
+                {
                     let hint = source_game_over_hint_for_input(game, self.editor_play, &self.input);
                     scene::game_over_overlay(quads, atlas, game, &hint);
                 }
@@ -2308,7 +2203,8 @@ impl App {
                         ..Default::default()
                     });
                 }
-                if let (Some(ui), Some(game)) = (&self.donation, &self.game) {
+                if let Some(ui) = &self.donation {
+                    let game = &self.game;
                     text(
                         quads,
                         atlas,
@@ -2463,7 +2359,7 @@ impl App {
             }
             Screen::Finished => {
                 self.panel(quads);
-                let won = self.game.as_ref().is_some_and(|g| g.state == RunState::Won);
+                let won = self.game.state == RunState::Won;
                 text(
                     quads,
                     atlas,
@@ -2477,22 +2373,21 @@ impl App {
                     1.5,
                     GOLD,
                 );
-                if let Some(game) = &self.game {
-                    text(
-                        quads,
-                        atlas,
-                        &format!(
-                            "${}  LEVEL {}  {:.1}S",
-                            game.player.money,
-                            game.world.level,
-                            (source_elapsed_ms(game) / 1000) as f64
-                        ),
-                        66.,
-                        79.,
-                        1.,
-                        WHITE,
-                    );
-                }
+                let game = &self.game;
+                text(
+                    quads,
+                    atlas,
+                    &format!(
+                        "${}  LEVEL {}  {:.1}S",
+                        game.player.money,
+                        game.world.level,
+                        (source_elapsed_ms(game) / 1000) as f64
+                    ),
+                    66.,
+                    79.,
+                    1.,
+                    WHITE,
+                );
                 let choices = if self.editor_play {
                     ["RETURN TO EDITOR", "TITLE"]
                 } else if self.is_hub() {
@@ -2670,11 +2565,11 @@ impl App {
             matches!(
                 self.screen,
                 Screen::Playing | Screen::Pause | Screen::Finished | Screen::Donation
-            ) && self.game.as_ref().is_some_and(|game| {
-                game.data
-                    .get("message_timer")
-                    .is_some_and(|timer| *timer > 0.)
-            })
+            ) && self
+                .game
+                .data
+                .get("message_timer")
+                .is_some_and(|timer| *timer > 0.)
         } else {
             self.now() < self.message_until
         };
@@ -2688,9 +2583,7 @@ impl App {
                 atlas,
                 &message.first.replace("{PAY}", &pay),
                 &message.second.replace("{PAY}", &pay),
-                self.game
-                    .as_ref()
-                    .is_some_and(|game| game.flags.contains("tutorial")),
+                self.game.flags.contains("tutorial"),
             );
         }
         if !source_visible
@@ -3204,12 +3097,8 @@ fn editor_preview_context(game: &Game) -> spelunky_core::editor::preview::Previe
     }
 }
 
-fn fresh_editor_for_game(game: Option<&Game>) -> EditorUi {
-    let context = game.map(editor_preview_context).unwrap_or_default();
-    let rng = game
-        .map(|game| game.rng.clone())
-        .unwrap_or_else(|| spelunky_core::Rng::new_canonical(0));
-    EditorUi::with_source_rng(context, rng)
+fn fresh_editor_for_game(game: &Game) -> EditorUi {
+    EditorUi::with_source_rng(editor_preview_context(game), game.rng.clone())
 }
 
 fn shortcut_unlocked(
@@ -3333,16 +3222,12 @@ fn session_exit_action(is_browser: bool) -> SessionExitAction {
     }
 }
 fn finish_title_credits(
-    game: &mut Option<Game>,
+    game: &mut Game,
     data: &mut crate::storage::SaveData,
     exit_requested: &mut bool,
 ) {
-    if let Some(game) = game.as_ref() {
-        capture_lifetime_stats(game, data);
-    }
-    if let Some(game) = game.as_mut() {
-        game.flags.remove("app_exit_requested");
-    }
+    capture_lifetime_stats(game, data);
+    game.flags.remove("app_exit_requested");
     *exit_requested = true;
 }
 fn snapshot_exit_stats(game: Option<&Game>, data: &mut crate::storage::SaveData) -> bool {

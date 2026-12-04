@@ -549,7 +549,7 @@ impl App {
                 std::mem::take(&mut self.pause_input.start_requested),
                 controller,
             );
-            if let Some(control) = source_paused_control(self.game.as_ref(), &source_input, start) {
+            if let Some(control) = source_paused_control(Some(&self.game), &source_input, start) {
                 // Any source pause-control branch consumes the parallel
                 // port-menu edge, including Bomb when its suicide guard
                 // blocks the actual action.
@@ -559,7 +559,7 @@ impl App {
                     SourcePausedControl::Blocked => {}
                     SourcePausedControl::Suicide => {
                         self.pause_input.resumed_input = Some(tick_input);
-                        let stop_music = self.game.as_mut().is_some_and(apply_source_pause_suicide);
+                        let stop_music = apply_source_pause_suicide(&mut self.game);
                         self.screen(Screen::Playing);
                         if stop_music {
                             self.audio.stop_all_music();
@@ -600,7 +600,7 @@ impl App {
                     break;
                 }
                 self.flush_source_music();
-                if let Some(control) = source_host_control(self.screen, self.game.as_ref(), key) {
+                if let Some(control) = source_host_control(self.screen, Some(&self.game), key) {
                     let resumes_source_tick = control == SourceHostControl::Suicide;
                     if resumes_source_tick {
                         self.pause_input.resumed_input = Some(tick_input);

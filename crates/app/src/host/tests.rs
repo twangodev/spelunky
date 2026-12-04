@@ -127,13 +127,13 @@ fn normal_host_transition_loads_level_two_after_natural_seed_zero_exit() {
     // on its next fixed update and runs App::transition itself. No test
     // call bypasses the host callback to generate the next level.
     let mut app = App::new_for_test(Store::fresh_for_test());
-    app.game = Some(game);
+    app.game = game;
     app.screen = Screen::Playing;
     app.epoch = Instant::now() - Duration::from_millis(40);
     app.timing.reset(0.0);
     app.update();
 
-    let game = app.game.as_ref().unwrap();
+    let game = &app.game;
     assert_eq!(game.state, RunState::Playing);
     assert_eq!(game.world.level, 2);
     assert_eq!(game.world.area, Area::Mines);
@@ -254,13 +254,11 @@ fn title_credits_completion_exits_without_reopening_the_title_menu() {
     game.state = RunState::Ending;
     game.flags.insert("app_exit_requested".into());
     game.lifetime_stats.increment(LifetimeCounter::TotalChests);
-    let mut game = Some(game);
     let mut exit_requested = false;
 
     finish_title_credits(&mut game, &mut save, &mut exit_requested);
 
     assert!(exit_requested);
-    let game = game.expect("the terminal source game remains available for exit persistence");
     assert_eq!(game.state, RunState::Ending);
     assert!(!game.flags.contains("app_exit_requested"));
     assert_eq!(save.lifetime_stats.total_chests, 1);
@@ -2453,7 +2451,7 @@ fn fresh_title_editor_entry_discards_the_old_draft_and_preserves_game_rng() {
     previous.load("previous.lvl", &authored.to_text()).unwrap();
     assert_eq!(previous.level_name(), "previous.lvl");
 
-    let mut fresh = fresh_editor_for_game(Some(&game));
+    let mut fresh = fresh_editor_for_game(&game);
     assert_eq!(fresh.level_name(), "custom.lvl");
     assert_eq!(fresh.source_rng().algorithm(), expected_rng.algorithm());
     assert_eq!(fresh.source_rng().state_bits(), expected_rng.state_bits());
@@ -5864,7 +5862,7 @@ fn editor_retest_uses_classic_previous_level_until_a_new_editor_session() {
     }
 
     fn finish_test_exit(app: &mut App) {
-        app.game.as_mut().unwrap().state = RunState::Transition;
+        app.game.state = RunState::Transition;
         app.transition();
         assert_eq!(app.screen, Screen::Editor);
     }
@@ -5883,28 +5881,25 @@ fn editor_retest_uses_classic_previous_level_until_a_new_editor_session() {
     app.editor.load("room.lvl", &source).unwrap();
 
     test_level(&mut app);
-    assert_eq!(app.game.as_ref().unwrap().player.pos, Vec2::new(40.0, 40.0));
+    assert_eq!(app.game.player.pos, Vec2::new(40.0, 40.0));
     finish_test_exit(&mut app);
     assert_eq!(app.editor_test_previous_level, "ROOM");
 
     test_level(&mut app);
-    assert_eq!(
-        app.game.as_ref().unwrap().player.pos,
-        Vec2::new(184.0, 40.0)
-    );
+    assert_eq!(app.game.player.pos, Vec2::new(184.0, 40.0));
     finish_test_exit(&mut app);
     assert_eq!(app.editor_test_previous_level, "ROOM");
 
     // Acknowledging death clears Classic's global before the editor room
     // is reopened, so the next F5 starts from a blank-link entrance again.
     test_level(&mut app);
-    app.game.as_mut().unwrap().state = RunState::Transition;
-    app.game.as_mut().unwrap().game_over.destination =
+    app.game.state = RunState::Transition;
+    app.game.game_over.destination =
         Some(spelunky_core::progression::GameOverDestination::Editor);
     assert!(app.finish_game_over());
     assert!(app.editor_test_previous_level.is_empty());
     test_level(&mut app);
-    assert_eq!(app.game.as_ref().unwrap().player.pos, Vec2::new(40.0, 40.0));
+    assert_eq!(app.game.player.pos, Vec2::new(40.0, 40.0));
     finish_test_exit(&mut app);
 
     // Opening another editor from the title resets Classic's global and
@@ -5913,7 +5908,7 @@ fn editor_retest_uses_classic_previous_level_until_a_new_editor_session() {
     assert!(app.editor_test_previous_level.is_empty());
     app.editor.load("room.lvl", &source).unwrap();
     test_level(&mut app);
-    assert_eq!(app.game.as_ref().unwrap().player.pos, Vec2::new(40.0, 40.0));
+    assert_eq!(app.game.player.pos, Vec2::new(40.0, 40.0));
 }
 
 #[test]
@@ -6195,9 +6190,9 @@ fn native_transition_does_not_use_import_when_target_lookup_fails() {
         let mut game = Game::new(42, spelunky_core::RulesPreset::Classic);
         load_custom(&mut game, &level, "first.lvl", "");
         game.flags.insert("custom_level:next".into());
-        app.game = Some(game);
+        app.game = game;
         app.transition();
-        assert_eq!(app.game.as_ref().unwrap().state, RunState::Ending);
+        assert_eq!(app.game.state, RunState::Ending);
         assert!(app.custom_level_catalog.contains_key("next"));
         return;
     }

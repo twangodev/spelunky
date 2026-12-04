@@ -48,7 +48,7 @@ impl App {
         }
         let mut snapshot = test_snapshot(
             self.screen,
-            self.game.as_ref(),
+            Some(&self.game),
             alpha,
             self.store.data.settings.pixel_snap,
         );
@@ -58,14 +58,14 @@ impl App {
         snapshot["renderSequence"] = self.browser_diagnostics.render_sequence.into();
         apply_viewport_snapshot(
             &mut snapshot,
-            self.game.as_ref(),
+            Some(&self.game),
             self.viewport(),
             self.store.data.settings.pixel_snap,
         );
         snapshot["sourceMessage"] = self.drawn_source_message.as_ref().map(|message| {
             serde_json::json!({
                 "first": message.first, "second": message.second,
-                "timer": self.game.as_ref().and_then(|game| game.presentation().data.get("source_message_begin_timer")).copied().unwrap_or(0.),
+                "timer": self.game.presentation().data.get("source_message_begin_timer").copied().unwrap_or(0.),
             })
         }).unwrap_or(serde_json::Value::Null);
         if let Ok(value) = js_sys::JSON::parse(&snapshot.to_string()) {
