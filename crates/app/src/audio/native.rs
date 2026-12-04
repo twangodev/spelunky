@@ -2,10 +2,10 @@
 
 use super::{
     assets::{AssetKind, AudioAsset, asset, effect_assets},
-    mix::{PlaybackMix, VolumeScope, advance_fade, fade_step, pan},
+    mix::{PlaybackMix, VolumeScope, pan},
 };
 use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink, Source};
-use std::{collections::HashMap, io::Cursor, sync::Arc, time::Instant};
+use std::{collections::HashMap, io::Cursor, sync::Arc};
 
 mod stereo;
 use stereo::{PanGains, PanSource};
@@ -14,8 +14,6 @@ struct Track {
     name: &'static str,
     sink: Sink,
     pan: Arc<PanGains>,
-    gain: f32,
-    target: f32,
 }
 struct Effect {
     asset: &'static AudioAsset,
@@ -46,10 +44,8 @@ pub struct Audio {
     stream: Option<OutputStream>,
     effects: Vec<Effect>,
     tracks: Vec<Track>,
-    current: Option<&'static str>,
     pub(super) mix: PlaybackMix,
     paused: bool,
-    last_update: Instant,
 }
 impl Default for Audio {
     fn default() -> Self {
@@ -71,10 +67,8 @@ impl Audio {
             stream,
             effects: Vec::new(),
             tracks: Vec::new(),
-            current: None,
             mix: PlaybackMix::default(),
             paused: false,
-            last_update: Instant::now(),
         }
     }
     /// Stop active playback and release the native output device.
@@ -174,9 +168,6 @@ impl Audio {
                 true
             }
         });
-        if self.current == Some(name) {
-            self.current = None;
-        }
     }
     /// Stop the named loaded resource across both playback paths.
     pub fn stop_sound(&mut self, name: &str) {
@@ -217,7 +208,6 @@ impl Audio {
             }
         }
     }
-    /// An actual source producer, distinct from presentation polling.
     pub fn source_music(&mut self, name: &str, looping: bool, if_idle: bool) {
         let Some(mixer) = self.stream.as_ref().map(|stream| stream.mixer().clone()) else {
             return;
@@ -251,42 +241,6 @@ impl Audio {
         {
             return;
         }
-        if self.current == Some(name) {
-            self.current = None;
-        }
-        self.music_with_mixer_policy(mixer, name, looping, false);
-    }
-    /// Empty name fades out. Repeating a selection never restarts a completed one-shot.
-    pub fn music(&mut self, name: &str, looping: bool) {
-        if name.is_empty() {
-            self.current = None;
-            for track in &mut self.tracks {
-                track.target = 0.0;
-            }
-            return;
-        }
-        let Some(mixer) = self.stream.as_ref().map(|stream| stream.mixer().clone()) else {
-            return;
-        };
-        self.music_with_mixer(&mixer, name, looping);
-    }
-    fn music_with_mixer(&mut self, mixer: &rodio::mixer::Mixer, name: &str, looping: bool) {
-        self.music_with_mixer_policy(mixer, name, looping, true);
-    }
-    fn music_with_mixer_policy(
-        &mut self,
-        mixer: &rodio::mixer::Mixer,
-        name: &str,
-        looping: bool,
-        fade_in: bool,
-    ) {
-        let Some(asset) = asset(name) else {
-            return;
-        };
-        let name = asset.name;
-        if self.current == Some(name) {
-            return;
-        }
         if looping {
             // Vorbis can expose an initial empty span. Source::repeat_infinite
             // buffers that span as EOF; the decoder loop reads through it
@@ -299,59 +253,31 @@ impl Audio {
             else {
                 return;
             };
-            self.start_music_source_policy(mixer, name, source, fade_in);
-        } else {
-            let Ok(source) = Decoder::try_from(Cursor::new(asset.bytes)) else {
-                return;
-            };
-            self.start_music_source_policy(mixer, name, source, fade_in);
+            self.start_music_source(mixer, name, source);
+        } else if let Ok(source) = Decoder::try_from(Cursor::new(asset.bytes)) {
+            self.start_music_source(mixer, name, source);
         }
     }
     fn start_music_source<S>(&mut self, mixer: &rodio::mixer::Mixer, name: &'static str, source: S)
     where
         S: Source<Item = f32> + Send + 'static,
     {
-        self.start_music_source_policy(mixer, name, source, true);
-    }
-    fn start_music_source_policy<S>(
-        &mut self,
-        mixer: &rodio::mixer::Mixer,
-        name: &'static str,
-        source: S,
-        fade_in: bool,
-    ) where
-        S: Source<Item = f32> + Send + 'static,
-    {
-        if fade_in {
-            for track in &mut self.tracks {
-                track.target = 0.0;
-            }
-        }
         // Rapid transitions should not accumulate an unbounded number of decoders.
         while self.tracks.len() >= 3 {
             self.tracks.remove(0).sink.stop();
         }
         let sink = Sink::connect_new(mixer);
         sink.set_speed(self.mix.playback_rate(name));
-        let gain = if fade_in { 0.0 } else { 1.0 };
-        sink.set_volume(gain * self.mix.music_gain());
+        sink.set_volume(self.mix.music_gain());
         let position = self.mix.position(name, 0.0);
         let pan = PanGains::new(position);
         sink.append(PanSource::new(source, pan.clone()));
         if self.paused {
             sink.pause();
         }
-        self.tracks.push(Track {
-            name,
-            sink,
-            pan,
-            gain,
-            target: 1.0,
-        });
-        self.current = Some(name);
+        self.tracks.push(Track { name, sink, pan });
     }
     pub fn stop_music(&mut self) {
-        self.current = None;
         for track in self.tracks.drain(..) {
             track.sink.stop();
         }
@@ -360,7 +286,7 @@ impl Audio {
         if scope.includes_tracks() {
             let gain = self.mix.music_gain();
             for track in &self.tracks {
-                track.sink.set_volume(track.gain * gain);
+                track.sink.set_volume(gain);
             }
         }
         for effect in &self.effects {
@@ -371,7 +297,6 @@ impl Audio {
     }
     pub fn pause(&mut self, paused: bool) {
         self.paused = paused;
-        self.last_update = Instant::now();
         for sink in self
             .tracks
             .iter()
@@ -386,25 +311,7 @@ impl Audio {
         }
     }
     pub fn update(&mut self) {
-        let now = Instant::now();
-        let delta = now.duration_since(self.last_update).as_secs_f64();
-        self.last_update = now;
         self.effects.retain(|effect| !effect.sink.empty());
-        if self.paused {
-            return;
-        }
-        let step = fade_step(delta);
-        for track in &mut self.tracks {
-            track.gain = advance_fade(track.gain, track.target, step);
-            track.sink.set_volume(track.gain * self.mix.music_gain());
-        }
-        self.tracks.retain(|track| {
-            let keep = track.target > 0.0 || track.gain > 0.0;
-            if !keep {
-                track.sink.stop();
-            }
-            keep
-        });
     }
 }
 

@@ -1,5 +1,6 @@
 use super::*;
 use crate::audio::mix::{music_gain, source_volume_gain};
+use spelunky_core::SourceMusicCommand;
 
 #[test]
 fn native_effect_samples_are_predecoded_and_music_stays_streamed() {
@@ -19,10 +20,8 @@ fn headless_audio() -> Audio {
         stream: None,
         effects: Vec::new(),
         tracks: Vec::new(),
-        current: None,
         mix: PlaybackMix::default(),
         paused: false,
-        last_update: Instant::now(),
     }
 }
 
@@ -85,11 +84,7 @@ fn native_pan_source_applies_live_directsound_gains() {
 fn named_resource_replay_idle_gate_pan_and_stop_share_music_and_effect_lanes() {
     let (mixer, _output) = rodio::mixer::mixer(2, 44_100);
     let mut audio = headless_audio();
-    audio.start_music_source(
-        &mixer,
-        "title",
-        rodio::buffer::SamplesBuffer::new(2, 44_100, vec![0.25; 256]).repeat_infinite(),
-    );
+    audio.source_music_with_mixer(&mixer, "musTitle", true, true);
     audio.set_sound_pan("musTitle", -1.0);
     assert!((audio.tracks[0].pan.get(0) - 1.0).abs() < 1e-7);
     assert!((audio.tracks[0].pan.get(1) - 0.00001).abs() < 1e-8);
@@ -148,8 +143,6 @@ fn music_mute_keeps_playback_and_effects_running_and_full_pause_is_separate() {
         "cave",
         rodio::buffer::SamplesBuffer::new(1, 44_100, vec![0.25; 2048]),
     );
-    audio.tracks[0].gain = 1.0;
-    audio.tracks[0].sink.set_volume(music_gain(0.2, false));
     audio.effects.push(finite_effect(&effects_mixer, "cave"));
     audio.effects.push(infinite_effect(&effects_mixer, "flame"));
     audio.set_volumes(0.2, 0.8);
@@ -256,21 +249,19 @@ fn literal_title_oneshot_uses_music_volume_frequency_and_resource_idle_gate() {
 }
 
 #[test]
-fn source_music_starts_at_configured_gain_without_fading_existing_tracks() {
+fn source_music_starts_at_configured_gain_and_keeps_other_tracks_playing() {
     let (mixer, _output) = rodio::mixer::mixer(2, 44_100);
     let mut audio = headless_audio();
     audio.set_volumes(0.4, 0.8);
-    audio.music_with_mixer(&mixer, "title", true);
-    audio.tracks[0].gain = 1.0;
-    audio.tracks[0].sink.set_volume(music_gain(0.4, false));
+    audio.source_music_with_mixer(&mixer, "musTitle", true, true);
 
-    audio.source_music_with_mixer(&mixer, "cave", true, true);
+    audio.source_music_with_mixer(&mixer, "musCave", true, true);
+    audio.update();
 
     assert_eq!(audio.tracks.len(), 2);
-    assert_eq!(audio.tracks[0].target, 1.0);
-    assert_eq!(audio.tracks[1].gain, 1.0);
-    assert_eq!(audio.tracks[1].target, 1.0);
-    assert_eq!(audio.tracks[1].sink.volume(), music_gain(0.4, false));
+    for track in &audio.tracks {
+        assert_eq!(track.sink.volume(), music_gain(0.4, false));
+    }
 }
 
 #[test]
@@ -354,7 +345,6 @@ fn named_stop_cancels_all_matching_effects_and_preserves_other_lanes() {
             "title",
             rodio::buffer::SamplesBuffer::new(1, 44_100, vec![0.25; 1024]).repeat_infinite(),
         );
-        audio.tracks[0].sink.set_volume(1.0);
         assert!(selected_output.by_ref().take(2048).any(|v| v > 0.0));
         audio.pause(paused);
         audio.stop_sound("global.sndBowPull");
@@ -363,7 +353,7 @@ fn named_stop_cancels_all_matching_effects_and_preserves_other_lanes() {
         assert_eq!(audio.effects.len(), 1);
         assert_eq!(audio.effects[0].asset.name, "flame");
         assert_eq!(audio.tracks.len(), 1);
-        assert_eq!(audio.current, Some("title"));
+        assert_eq!(audio.tracks[0].name, "title");
         assert_eq!(audio.paused, paused);
         assert_eq!(
             (audio.mix.music_volume, audio.mix.effects_volume),
@@ -409,89 +399,52 @@ fn persistent_named_pan_overrides_camera_for_later_alias_plays() {
 }
 
 #[test]
-fn frequency_targets_named_music_and_survives_later_starts_and_polling() {
+fn frequency_targets_named_music_and_survives_later_source_requests() {
     let (mixer, _output) = rodio::mixer::mixer(2, 44_100);
     let mut audio = headless_audio();
-    audio.effects.push(infinite_effect(&mixer, "cave"));
-    audio.set_music_frequency("global.musCave", 22_050);
-    for name in ["title", "cave", "cave"] {
-        audio.start_music_source(
-            &mixer,
-            name,
-            rodio::buffer::SamplesBuffer::new(2, 44_100, vec![0.25; 1024]).repeat_infinite(),
-        );
-    }
+    audio.effects.push(infinite_effect(&mixer, "flame"));
+    audio.set_source_music_frequency("global.musCave", 22_050);
+    audio.source_music_with_mixer(&mixer, "musTitle", true, true);
+    audio.source_music_with_mixer(&mixer, "musCave", true, true);
     assert_eq!(audio.tracks[0].sink.speed(), 1.0);
     assert_eq!(audio.tracks[1].sink.speed(), 0.5);
-    assert_eq!(audio.tracks[2].sink.speed(), 0.5);
-    audio.set_music_frequency("CAVE.ogg", 11_025);
+    audio.set_source_music_frequency("CAVE.ogg", 11_025);
     assert_eq!(audio.tracks[0].sink.speed(), 1.0);
     assert_eq!(audio.tracks[1].sink.speed(), 0.25);
-    assert_eq!(audio.tracks[2].sink.speed(), 0.25);
     assert_eq!(audio.effects[0].sink.speed(), 1.0);
-    audio.music_with_mixer(&mixer, "musCave", true);
-    assert_eq!(audio.tracks.len(), 3);
-    assert_eq!(audio.tracks[2].sink.speed(), 0.25);
-    audio.set_music_frequency("musCave", 0);
-    assert_eq!(audio.tracks[2].sink.speed(), 0.25);
-    audio.set_music_frequency("missing", 22_050);
+    audio.source_music_with_mixer(&mixer, "musCave", true, true);
+    assert_eq!(audio.tracks.len(), 2);
+    audio.set_source_music_frequency("musCave", 0);
+    assert_eq!(audio.tracks[1].sink.speed(), 0.25);
+    audio.set_source_music_frequency("missing", 22_050);
     assert_eq!(audio.mix.music_frequencies.len(), 1);
-    audio.set_music_frequency("musCave", 44_100);
+
+    audio.stop_sound("musCave");
+    audio.source_music_with_mixer(&mixer, "musCave", true, true);
+    assert_eq!(audio.tracks[1].sink.speed(), 0.25);
+    audio.set_source_music_frequency("musCave", 44_100);
     assert_eq!(audio.tracks[1].sink.speed(), 1.0);
-    assert_eq!(audio.tracks[2].sink.speed(), 1.0);
 }
 
 #[test]
-fn explicit_stop_ends_all_mixer_tracks_without_fading_or_stopping_effects() {
+fn explicit_stop_ends_mixer_tracks_immediately_and_preserves_effects() {
     for paused in [false, true] {
         let (mixer, mut output) = rodio::mixer::mixer(1, 44_100);
-        let tracks = [1.0, 0.0]
-            .into_iter()
-            .map(|target| {
-                let sink = Sink::connect_new(&mixer);
-                sink.append(
-                    rodio::buffer::SamplesBuffer::new(1, 44_100, vec![0.25; 1024])
-                        .repeat_infinite(),
-                );
-                Track {
-                    name: "title",
-                    sink,
-                    pan: PanGains::new(0.0),
-                    gain: 1.0,
-                    target,
-                }
-            })
-            .collect();
         let (effects_mixer, mut effects_output) = rodio::mixer::mixer(2, 44_100);
-        let effect = Sink::connect_new(&effects_mixer);
-        effect.append(
-            rodio::buffer::SamplesBuffer::new(2, 44_100, vec![0.1; 1024]).repeat_infinite(),
-        );
-        let mut audio = Audio {
-            stream: None, // No host audio device is required for this test.
-            effects: vec![Effect {
-                asset: asset("flame").unwrap(),
-                sink: effect,
-                pan: PanGains::new(0.0),
-            }],
-            tracks,
-            current: Some("title"),
-            mix: {
-                let mut mix = PlaybackMix::default();
-                mix.set_volumes(0.4, 0.7);
-                mix
-            },
-            paused: false,
-            last_update: Instant::now(),
-        };
-        assert!(output.by_ref().take(512).any(|sample| sample > 0.0));
-        audio.music("", true);
-        assert_eq!(audio.tracks.len(), 2);
+        let mut audio = headless_audio();
+        audio.set_volumes(0.4, 0.7);
+        for name in ["title", "cave"] {
+            audio.start_music_source(
+                &mixer,
+                name,
+                rodio::buffer::SamplesBuffer::new(1, 44_100, vec![0.25; 1024]).repeat_infinite(),
+            );
+        }
+        audio.effects.push(infinite_effect(&effects_mixer, "flame"));
         assert!(output.by_ref().take(512).any(|sample| sample > 0.0));
         audio.pause(paused);
         audio.stop_music();
         assert!(audio.tracks.is_empty());
-        assert_eq!(audio.current, None);
         assert_eq!(audio.paused, paused);
         assert_eq!(
             (audio.mix.music_volume, audio.mix.effects_volume),
@@ -501,8 +454,7 @@ fn explicit_stop_ends_all_mixer_tracks_without_fading_or_stopping_effects() {
         audio.stop_music(); // Idempotent even after an already silent boundary.
         audio.pause(false);
         audio.update();
-        // Rodio applies stop controls on its next audio processing
-        // block. Both infinite sources must end, with no 350 ms fade.
+        // Rodio applies stop controls on its next audio processing block.
         assert!(output.by_ref().take(2048).count() < 2048);
         assert!(
             effects_output
@@ -519,10 +471,21 @@ fn natural_victory_plays_once_while_loop_requests_continue_and_stop_can_rearm() 
     for _ in 0..50 {
         game.step(&spelunky_core::InputFrame::default());
     }
-    let ending = game.ending.as_ref().unwrap();
-    assert_eq!(ending.music, "musVictory");
-    assert!(!ending.music_looping);
-    let bytes = asset(&ending.music).unwrap().bytes;
+    let commands = game.source_music.take_commands();
+    let victory_requests: Vec<_> = commands
+        .iter()
+        .filter_map(|command| match command {
+            SourceMusicCommand::Play {
+                name,
+                looping,
+                if_idle,
+            } if name == "musVictory" => Some((name.as_str(), *looping, *if_idle)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(victory_requests, [("musVictory", false, true)]);
+    let (name, victory_loops, if_idle) = victory_requests[0];
+    let bytes = asset(name).unwrap().bytes;
     let decoded = Decoder::try_from(Cursor::new(bytes)).unwrap();
     let channels = usize::from(decoded.channels());
     let sample_rate = decoded.sample_rate() as usize;
@@ -530,22 +493,10 @@ fn natural_victory_plays_once_while_loop_requests_continue_and_stop_can_rearm() 
     // headless mixer's stereo 44100Hz format. No wall clock sleep.
     let frames = decoded.count() / channels;
     let budget = usize::try_from(frames as u64 * 88_200 / sample_rate as u64 + 16_384).unwrap();
-    for looping in [ending.music_looping, true] {
+    for looping in [victory_loops, true] {
         let (mixer, mut output) = rodio::mixer::mixer(2, 44_100);
-        let mut audio = Audio {
-            stream: None,
-            effects: Vec::new(),
-            tracks: Vec::new(),
-            current: None,
-            mix: PlaybackMix::default(),
-            paused: false,
-            last_update: Instant::now(),
-        };
-        audio.music_with_mixer(&mixer, &ending.music, looping);
-        // Bypass only wall-clock crossfade progression in this
-        // headless fixture; the actual decoder, queue and mixer run.
-        audio.tracks[0].gain = 1.0;
-        audio.tracks[0].sink.set_volume(audio.mix.music_volume);
+        let mut audio = headless_audio();
+        audio.source_music_with_mixer(&mixer, name, looping, if_idle);
         let (consumed, audible) = output
             .by_ref()
             .take(budget)
@@ -567,22 +518,19 @@ fn natural_victory_plays_once_while_loop_requests_continue_and_stop_can_rearm() 
             // silence; clip completion does not imply mixer EOF.
             assert!(output.by_ref().take(4096).all(|sample| sample == 0.0));
         }
-        // Host polling must not replay a completed one-shot.
+        // An update without a new source request leaves the one-shot silent.
         audio.update();
-        audio.music_with_mixer(&mixer, &ending.music, looping);
         assert_eq!(audio.tracks.len(), 1);
         if !looping {
             assert!(audio.tracks[0].sink.empty());
             assert!(output.by_ref().take(4096).all(|sample| sample == 0.0));
+            audio.source_music_with_mixer(&mixer, name, victory_loops, if_idle);
+            assert_eq!(audio.tracks.len(), 2, "a new source event rearms the clip");
         }
-        // Explicit cancellation clears the latch, so the same
-        // one-shot can start on a later source request.
         audio.stop_music();
         assert!(output.by_ref().take(2048).count() < 2048);
-        audio.music_with_mixer(&mixer, &ending.music, false);
+        audio.source_music_with_mixer(&mixer, name, victory_loops, if_idle);
         assert_eq!(audio.tracks.len(), 1);
-        audio.tracks[0].gain = 1.0;
-        audio.tracks[0].sink.set_volume(audio.mix.music_volume);
         // Match CPAL's fixed sample pump: a pending stereo source
         // can return None for one channel-alignment sample.
         let audible = (0..budget).fold(false, |audible, _| {
@@ -598,15 +546,7 @@ fn natural_victory_plays_once_while_loop_requests_continue_and_stop_can_rearm() 
 #[test]
 fn idle_gate_uses_clip_completion_and_normal_replay_restarts_the_resource() {
     let (mixer, mut output) = rodio::mixer::mixer(2, 44_100);
-    let mut audio = Audio {
-        stream: None,
-        effects: Vec::new(),
-        tracks: Vec::new(),
-        current: None,
-        mix: PlaybackMix::default(),
-        paused: false,
-        last_update: Instant::now(),
-    };
+    let mut audio = headless_audio();
     audio.play_with_mixer(&mixer, "sndFlame", 0.0, true);
     assert_eq!(audio.effects.len(), 1);
     for alias in ["flame", "FLAME.wav", "global.sndFlame", "sndFlame"] {
