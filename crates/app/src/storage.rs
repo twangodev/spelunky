@@ -501,11 +501,16 @@ impl Store {
     }
 
     fn persistence_json(&self) -> Result<String, String> {
-        let mut persisted = self.data.clone();
+        if !self.data.first_time {
+            return self.data.to_json();
+        }
         // Classic's first-run state lasts only for the process that initializes
-        // the reset highscore sentinels. Every save describes a later process.
-        persisted.first_time = false;
-        persisted.to_json()
+        // the reset highscore sentinels.
+        SaveData {
+            first_time: false,
+            ..self.data.clone()
+        }
+        .to_json()
     }
 
     /// Adds a completed run without mixing Classic and Assisted rule identities.
