@@ -1,7 +1,7 @@
 //! Original sprite coordinates and origins, exported without resampling.
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use spelunky_core::{animation::sprite_frame_index, atlas_metadata::AtlasMetadata};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AtlasFrame {
@@ -12,51 +12,20 @@ pub struct AtlasFrame {
     pub bounds: [i32; 4],
 }
 
-#[derive(Deserialize)]
-struct Frame {
-    x: u32,
-    y: u32,
-    w: u32,
-    h: u32,
-    bounds: Option<[i32; 4]>,
-}
-
-#[derive(Deserialize)]
-struct Resource {
-    origin: [i32; 2],
-    bounds: Option<[i32; 4]>,
-    frames: Vec<Frame>,
-}
-
-#[derive(Deserialize)]
-struct Manifest {
-    version: u32,
-    width: u32,
-    height: u32,
-    sprites: BTreeMap<String, Resource>,
-    backgrounds: BTreeMap<String, Resource>,
-}
-
 pub struct Atlas {
     pub width: u32,
     pub height: u32,
     pixels: Vec<u8>,
-    resources: BTreeMap<String, Vec<AtlasFrame>>,
+    resources: BTreeMap<&'static str, Vec<AtlasFrame>>,
 }
 
 impl Atlas {
     pub fn load() -> Result<Self, String> {
-        Self::decode(
-            include_bytes!("../../../assets/atlas.json"),
-            include_bytes!("../../../assets/atlas.png"),
-        )
-    }
-
-    fn decode(json: &[u8], png: &[u8]) -> Result<Self, String> {
-        let manifest: Manifest = serde_json::from_slice(json).map_err(|error| error.to_string())?;
+        let manifest = AtlasMetadata::bundled().map_err(|error| error.to_string())?;
         if manifest.version != 1 || manifest.width == 0 || manifest.height == 0 {
             return Err("Unsupported or empty sprite atlas".into());
         }
+        let png = include_bytes!("../../../assets/atlas.png");
         let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
             .map_err(|error| error.to_string())?
             .into_rgba8();
@@ -64,12 +33,12 @@ impl Atlas {
             return Err("Sprite atlas image and manifest dimensions differ".into());
         }
         let mut resources = BTreeMap::new();
-        for (name, resource) in manifest.sprites.into_iter().chain(manifest.backgrounds) {
+        for (name, resource) in manifest.resources() {
             if resource.frames.is_empty() {
                 return Err(format!("Sprite {name} has no frames"));
             }
             let mut frames = Vec::with_capacity(resource.frames.len());
-            for frame in resource.frames {
+            for frame in &resource.frames {
                 if frame.w == 0
                     || frame.h == 0
                     || frame
@@ -117,11 +86,7 @@ impl Atlas {
     /// GameMaker floors fractional image indices and wraps them by frame count.
     pub fn sprite(&self, name: &str, frame: f64) -> Option<AtlasFrame> {
         let frames = self.resources.get(name)?;
-        let index = if frame.is_finite() {
-            frame.floor().rem_euclid(frames.len() as f64) as usize
-        } else {
-            0
-        };
+        let index = sprite_frame_index(frame, frames.len()).unwrap_or(0);
         frames.get(index).copied()
     }
 

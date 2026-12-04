@@ -5,7 +5,10 @@
 
 mod source_real;
 
-use crate::{CollisionPrecision, Rect, Vec2};
+use crate::{
+    CollisionPrecision, Rect, Vec2,
+    atlas_metadata::{AtlasFrameMetadata, AtlasMetadata, AtlasResource},
+};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::OnceLock;
@@ -211,39 +214,14 @@ pub fn group_bounds(group: &str) -> Option<Rect> {
         .copied()
 }
 
-#[derive(Deserialize)]
-struct SpriteFrames {
-    frames: Vec<FrameBounds>,
-    mask: SpriteMask,
-}
-
-#[derive(Deserialize)]
-struct FrameBounds {
-    w: u32,
-    h: u32,
-    bounds: Option<[i32; 4]>,
-    mask_offset: Option<usize>,
-    mask_stride: Option<usize>,
-    mask_width: Option<usize>,
-    mask_height: Option<usize>,
-}
-
-#[derive(Deserialize)]
-struct SpriteMask {
-    separate: bool,
-    shape: String,
-}
-
-fn sprite_frames() -> &'static BTreeMap<String, SpriteFrames> {
-    #[derive(Deserialize)]
-    struct Atlas {
-        sprites: BTreeMap<String, SpriteFrames>,
-    }
-    static FRAMES: OnceLock<BTreeMap<String, SpriteFrames>> = OnceLock::new();
+fn sprite_frames() -> &'static BTreeMap<String, AtlasResource> {
+    static FRAMES: OnceLock<&BTreeMap<String, AtlasResource>> = OnceLock::new();
     FRAMES.get_or_init(|| {
-        serde_json::from_str::<Atlas>(include_str!("../../../assets/atlas.json"))
-            .expect("bundled Classic frame metadata must be valid")
-            .sprites
+        let atlas = AtlasMetadata::bundled().expect("bundled Classic frame metadata must be valid");
+        for sprite in atlas.sprites.values() {
+            sprite.sprite_mask();
+        }
+        &atlas.sprites
     })
 }
 
@@ -280,7 +258,7 @@ pub struct CollisionMask {
     bounds: Rect,
     /// Source sprite envelope, independent of the selected mask frame.
     event_bounds: Option<[i32; 4]>,
-    frame: Option<&'static FrameBounds>,
+    frame: Option<&'static AtlasFrameMetadata>,
     precise: bool,
     rectangle: bool,
     rectangle_bounds: Option<[i32; 4]>,
@@ -313,20 +291,16 @@ pub(crate) fn instance_mask_with_source_angle(
 ) -> CollisionMask {
     let sprite = mask_sprite(object_mask(object), current_sprite);
     let frames = sprite_frames().get(sprite);
-    let frame = frames.and_then(|frames| {
-        (!frames.frames.is_empty() && animation.is_finite()).then(|| {
-            let index = animation.floor().rem_euclid(frames.frames.len() as f64) as usize;
-            &frames.frames[index]
-        })
-    });
+    let frame = frames.and_then(|frames| frames.frame(animation));
+    let mask = frames.map(AtlasResource::sprite_mask);
     CollisionMask {
         bounds: instance_sprite_bounds(object, current_sprite, pos, animation, scale, angle),
         event_bounds: sprite_def(sprite).map(|sprite| sprite.bounds),
         frame,
-        precise: frames.is_some_and(|frames| frames.mask.shape == "PRECISE"),
-        rectangle: frames.is_some_and(|frames| frames.mask.shape == "RECTANGLE"),
-        rectangle_bounds: frames.and_then(|frames| {
-            if frames.mask.separate {
+        precise: mask.is_some_and(|mask| mask.shape == "PRECISE"),
+        rectangle: mask.is_some_and(|mask| mask.shape == "RECTANGLE"),
+        rectangle_bounds: mask.and_then(|mask| {
+            if mask.separate {
                 frame.and_then(|frame| frame.bounds)
             } else {
                 sprite_def(sprite).map(|sprite| sprite.bounds)
@@ -1268,11 +1242,10 @@ fn transformed_sprite_bounds(
     };
     let mut bounds = Some(sprite.bounds);
     if let Some(frames) = sprite_frames().get(name)
-        && frames.mask.separate
-        && !frames.frames.is_empty()
+        && frames.sprite_mask().separate
+        && let Some(frame) = frames.frame(animation)
     {
-        let frame = animation.floor().rem_euclid(frames.frames.len() as f64) as usize;
-        bounds = frames.frames[frame].bounds;
+        bounds = frame.bounds;
     }
     let Some([left, top, right, bottom]) = bounds else {
         return empty;
@@ -3210,7 +3183,7 @@ mod tests {
         let mut precise_sprites = 0;
         let mut precise_frames = 0;
         for sprite in sprite_frames().values() {
-            if sprite.mask.shape != "PRECISE" {
+            if sprite.sprite_mask().shape != "PRECISE" {
                 continue;
             }
             precise_sprites += 1;

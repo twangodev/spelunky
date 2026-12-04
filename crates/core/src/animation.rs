@@ -18,6 +18,12 @@ pub fn assign(sprite: &mut String, _image_index: &mut f64, next: &str) {
     }
 }
 
+/// Select an original sprite frame without changing the scripted image index.
+pub fn sprite_frame_index(subimage: f64, frame_count: usize) -> Option<usize> {
+    (subimage.is_finite() && frame_count > 0)
+        .then(|| subimage.floor().rem_euclid(frame_count as f64) as usize)
+}
+
 /// Advance an activated instance once at endframe. Returns whether the caller
 /// should dispatch Animation End. The canonical runner subtracts the frame
 /// count once before the callback; it does not reduce the index modulo the
