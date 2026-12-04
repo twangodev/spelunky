@@ -1926,7 +1926,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1243,
+          "line": 1213,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
@@ -3241,7 +3241,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1254,
+          "line": 1224,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
@@ -7267,7 +7267,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1244,
+          "line": 1214,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
@@ -12464,7 +12464,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1255,
+          "line": 1225,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {

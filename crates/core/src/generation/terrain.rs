@@ -935,45 +935,6 @@ fn setup_source_sides(
     )
 }
 
-fn setup_source_fringe(
-    world: &mut World,
-    rng: &mut Rng,
-    family: &str,
-    origin: Vec2,
-    sides: (bool, bool, bool, bool),
-) {
-    // Keep the original upper-fringe selector and its conditional second
-    // draw, but use the active source Solid query for Lush's lower fringe.
-    let upper_only = if family == "oLush" {
-        (sides.0, true, sides.2, sides.3)
-    } else {
-        sides
-    };
-    setup_fringe(world, rng, family, origin, upper_only);
-    if family == "oLush"
-        && !sides.1
-        && !source_point_family(world, Vec2::new(origin.x, origin.y + 16.), "oSolid")
-    {
-        let offset = if rng.chance(1, 12) {
-            Some(48.)
-        } else if rng.chance(1, 12) {
-            Some(64.)
-        } else {
-            None
-        };
-        if let Some(offset) = offset {
-            decoration(
-                world,
-                "bgCaveTop2",
-                Vec2::new(origin.x, origin.y + 16.),
-                offset,
-                16.,
-                3.,
-            );
-        }
-    }
-}
-
 fn setup_source_parents(
     world: &mut World,
     rng: &mut Rng,
@@ -1019,7 +980,14 @@ fn setup_source_parents(
             }
             entity.data.insert("terrain_setup_initialized".into(), 1.);
             if graphics_high {
-                setup_source_fringe(world, rng, family, origin, sides);
+                setup_fringe(
+                    world,
+                    rng,
+                    family,
+                    origin,
+                    sides,
+                    crate::GenerationRevision::SourceClassicV2,
+                );
             }
             if family == "oIce" && !sides.1 && rng.chance(1, 20) {
                 let below = Vec2::new(origin.x, origin.y + 16.);
@@ -1087,6 +1055,7 @@ pub(super) fn setup_generated_with_revision(
                         &object,
                         Vec2::new(x as f64 * 16.0, y as f64 * 16.0),
                         sides,
+                        revision,
                     );
                 }
                 if object == "oIce" && !sides.1 && rng.chance(1, 20) {
@@ -1236,6 +1205,7 @@ fn setup_fringe(
     object: &str,
     origin: Vec2,
     sides: (bool, bool, bool, bool),
+    revision: crate::GenerationRevision,
 ) {
     let (up, down, _, _) = sides;
     if !up {
@@ -1274,27 +1244,27 @@ fn setup_fringe(
             );
         }
     }
-    if object == "oLush"
-        && !down
-        && !world.solid_point_except(Vec2::new(origin.x, origin.y + 16.0), 0)
-    {
-        let source_x = if rng.chance(1, 12) {
-            Some(48.0)
-        } else if rng.chance(1, 12) {
-            Some(64.0)
-        } else {
-            None
-        };
-        if let Some(source_x) = source_x {
-            decoration(
-                world,
-                "bgCaveTop2",
-                Vec2::new(origin.x, origin.y + 16.0),
-                source_x,
-                16.0,
-                3.0,
-            );
-        }
+    if object != "oLush" || down {
+        return;
+    }
+    let below = Vec2::new(origin.x, origin.y + 16.0);
+    let occupied = if revision == crate::GenerationRevision::SourceClassicV2 {
+        source_point_family(world, below, "oSolid")
+    } else {
+        world.solid_point_except(below, 0)
+    };
+    if occupied {
+        return;
+    }
+    let source_x = if rng.chance(1, 12) {
+        Some(48.0)
+    } else if rng.chance(1, 12) {
+        Some(64.0)
+    } else {
+        None
+    };
+    if let Some(source_x) = source_x {
+        decoration(world, "bgCaveTop2", below, source_x, 16.0, 3.0);
     }
 }
 
@@ -1338,7 +1308,14 @@ fn setup_fake_temple(
         let left = connected(Vec2::new(origin.x - 16.0, origin.y));
         let right = connected(Vec2::new(origin.x + 16.0, origin.y));
         if city && graphics_high {
-            setup_fringe(world, rng, "oTemple", origin, (up, down, left, right));
+            setup_fringe(
+                world,
+                rng,
+                "oTemple",
+                origin,
+                (up, down, left, right),
+                revision,
+            );
         }
         let sprite = edge_sprite("oTemple", city, (up, down, left, right));
         let entity = world.entity_mut(id).unwrap();
