@@ -1881,22 +1881,22 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 44,
+          "line": 45,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 490,
+          "line": 491,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 906,
+          "line": 928,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1206,
+          "line": 1228,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
@@ -2354,7 +2354,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 487,
+          "line": 488,
           "module": "crates/core/src/generation/terrain.rs"
         }
       ],
@@ -3201,17 +3201,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 46,
+          "line": 47,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 502,
+          "line": 503,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1217,
+          "line": 1239,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
@@ -4728,7 +4728,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 839,
+          "line": 861,
           "module": "crates/core/src/generation/terrain.rs"
         }
       ],
@@ -5134,7 +5134,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 113,
+          "line": 114,
           "module": "crates/core/src/generation/terrain.rs"
         }
       ],
@@ -5245,7 +5245,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 116,
+          "line": 117,
           "module": "crates/core/src/generation/terrain.rs"
         }
       ],
@@ -5681,7 +5681,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 531,
+          "line": 532,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
@@ -7082,17 +7082,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 45,
+          "line": 46,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 496,
+          "line": 497,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1207,
+          "line": 1229,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
@@ -12174,17 +12174,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 508,
+          "line": 509,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 907,
+          "line": 929,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1218,
+          "line": 1240,
           "module": "crates/core/src/generation/terrain.rs"
         },
         {

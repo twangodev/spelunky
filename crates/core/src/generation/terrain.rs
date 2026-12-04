@@ -6,6 +6,7 @@
 use super::receivers::{self, Activity, Instance, Selection};
 use super::source_point_family;
 use crate::model::{Entity, Rng, Vec2, World};
+use std::collections::HashMap;
 
 // scrGenerateItem(x, y, 2) selects these items in source switch order.
 const UNDERGROUND: [(&str, f64, f64); 19] = [
@@ -653,12 +654,24 @@ fn with_custom_create_prefix<T>(
     creation_serial: u64,
     create: impl FnOnce(&mut World) -> T,
 ) -> T {
-    let future_entities: Vec<_> = world
-        .entities
-        .iter()
-        .filter(|entity| entity.creation_serial > creation_serial)
-        .map(|entity| (entity.id, entity.engine_active))
-        .collect();
+    struct FutureEntityActivity {
+        restore_active: bool,
+        suspended: bool,
+    }
+
+    let mut future_entities = HashMap::new();
+    for entity in &world.entities {
+        if entity.creation_serial > creation_serial {
+            // The last future slot for an ID determines its restored value.
+            future_entities.insert(
+                entity.id,
+                FutureEntityActivity {
+                    restore_active: entity.engine_active,
+                    suspended: false,
+                },
+            );
+        }
+    }
     let future_tiles: Vec<_> = world
         .tiles
         .iter()
@@ -667,9 +680,16 @@ fn with_custom_create_prefix<T>(
         .map(|(index, tile)| (index, tile.engine_active))
         .collect();
 
-    for (id, _) in &future_entities {
-        if let Some(entity) = world.entities.iter_mut().find(|entity| entity.id == *id) {
-            entity.engine_active = false;
+    // Both passes select the first stored slot for each ID, including dead
+    // slots and slots before the cutoff. Create can change the storage order.
+    if !future_entities.is_empty() {
+        for entity in &mut world.entities {
+            if let Some(activity) = future_entities.get_mut(&entity.id)
+                && !activity.suspended
+            {
+                entity.engine_active = false;
+                activity.suspended = true;
+            }
         }
     }
     for (index, _) in &future_tiles {
@@ -678,9 +698,11 @@ fn with_custom_create_prefix<T>(
 
     let result = create(world);
 
-    for (id, active) in future_entities {
-        if let Some(entity) = world.entities.iter_mut().find(|entity| entity.id == id) {
-            entity.engine_active = active;
+    if !future_entities.is_empty() {
+        for entity in &mut world.entities {
+            if let Some(activity) = future_entities.remove(&entity.id) {
+                entity.engine_active = activity.restore_active;
+            }
         }
     }
     for (index, active) in future_tiles {
