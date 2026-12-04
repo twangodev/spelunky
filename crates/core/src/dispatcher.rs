@@ -1,7 +1,7 @@
 //! Source resource dispatch and independent engine activation membership.
 use crate::{DeathStatsSnapshot, Entity, Game, InputFrame, Rect, Tile, Vec2, catalog};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 mod automatic_collision;
 mod collision_events;
@@ -23,7 +23,7 @@ pub(crate) fn collision_owner(this: &str, other: &str) -> Option<&'static str> {
     collision_events::owner(this, other)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Instance {
     Player,
     Entity(u64),
@@ -552,30 +552,61 @@ fn advance_one(game: &mut Game, i: Instance) {
         Instance::Terrain(_) => crate::traps::animation_end(game, i),
     }
 }
-fn depth(game: &Game, i: Instance) -> f64 {
-    match i {
-        Instance::Player => game
-            .player
-            .data
-            .get("depth")
-            .copied()
-            .unwrap_or_else(|| catalog::object("oPlayer1").map_or(0.0, |o| o.depth as f64)),
-        Instance::Entity(id) => game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.id == id)
-            .and_then(|e| e.data.get("depth").copied())
-            .unwrap_or_else(|| catalog::object(i.object(game)).map_or(0.0, |o| o.depth as f64)),
-        Instance::Terrain(_) => catalog::object(i.object(game)).map_or(0.0, |o| o.depth as f64),
-    }
-}
 fn sort_draw_order(game: &mut Game) {
+    fn record_first_depth(
+        depths: &mut HashMap<Instance, Option<f64>>,
+        instance: Instance,
+        resolve: impl FnOnce() -> f64,
+    ) {
+        if let Some(depth) = depths.get_mut(&instance) {
+            depth.get_or_insert_with(resolve);
+        }
+    }
+
     // Classic sorts the global active list in place before Draw. Object event
     // arrays remain independent until an activation change rebuilds them from
     // this newly sorted global order.
+    if game.dispatcher.active_order.len() < 2 {
+        return;
+    }
     let mut order = std::mem::take(&mut game.dispatcher.active_order);
-    order.sort_by(|a, b| depth(game, *b).total_cmp(&depth(game, *a)));
+    let default_depth = |object: &str| catalog::object(object).map_or(0.0, |o| f64::from(o.depth));
+    let mut depths: HashMap<_, _> = order.iter().map(|&instance| (instance, None)).collect();
+    // The first physical World entry owns the override even when it is dead.
+    for entity in &game.world.entities {
+        record_first_depth(&mut depths, Instance::Entity(entity.id), || {
+            let override_depth = entity.data.get("depth").copied();
+            override_depth.unwrap_or_else(|| default_depth(&entity.object))
+        });
+    }
+    // Hidden entities supply catalog defaults and hidden tiles precede World tiles.
+    for entity in &game.dispatcher.hidden_entities {
+        record_first_depth(&mut depths, Instance::Entity(entity.id), || {
+            default_depth(&entity.object)
+        });
+    }
+    for (index, tile) in &game.dispatcher.hidden_tiles {
+        record_first_depth(&mut depths, Instance::Terrain(*index), || {
+            default_depth(&tile.object)
+        });
+    }
+    for (&instance, depth) in &mut depths {
+        depth.get_or_insert_with(|| match instance {
+            Instance::Player => game
+                .player
+                .data
+                .get("depth")
+                .copied()
+                .unwrap_or_else(|| default_depth("oPlayer1")),
+            Instance::Terrain(index) => {
+                let object = game.world.tiles.get(index).map_or("", |tile| &tile.object);
+                default_depth(object)
+            }
+            Instance::Entity(_) => default_depth(""),
+        });
+    }
+    let depth = |instance: &Instance| depths[instance].expect("resolved draw depth");
+    order.sort_by(|a, b| depth(b).total_cmp(&depth(a)));
     game.dispatcher.active_order = order;
 }
 
