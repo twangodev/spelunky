@@ -172,30 +172,23 @@ impl EditorState {
         let mut next = self.level.clone();
         next.set_tile(x, y, tile)?;
         // Keep door/sign records attached to their cells when row-major order changes.
-        let previous = self.level.get_tile(x, y).unwrap_or('0');
-        for door in [true, false] {
-            if matches_record(previous, door) != matches_record(tile, door) {
-                remap_records(&self.level, &mut next, door);
-            }
-        }
-        if fresh {
-            // scrCreateTile creates a new door/sign, whose Create clears its text.
-            if let Some(index) = record_index(&next, x, y, true) {
-                materialize_records(&mut next, true);
-                next.exit_targets[index].clear();
-            } else if let Some(index) = record_index(&next, x, y, false) {
-                materialize_records(&mut next, false);
-                next.signs[index].clear();
+        let previous = self.level.get_tile(x, y).and_then(RecordKind::for_tile);
+        let record = RecordKind::for_tile(tile);
+        if previous != record {
+            for kind in previous.into_iter().chain(record) {
+                kind.remap(&self.level, &mut next);
             }
         }
         let mut previews = self.previews.clone();
-        if let Some(id) = previews.create_tile(tile, x, y) {
-            if !fresh {
-                if let Some(index) = record_index(&next, x, y, true) {
-                    previews.instance_mut(id).unwrap().text = next.exit_target(index).to_owned();
-                } else if let Some(index) = record_index(&next, x, y, false) {
-                    previews.instance_mut(id).unwrap().text = next.sign_message(index).to_owned();
-                }
+        let preview = previews.create_tile(tile, x, y);
+        if let Some(kind) = record
+            && let Some(index) = kind.index(&next, x, y)
+        {
+            if fresh {
+                // scrCreateTile creates a new door/sign, whose Create clears its text.
+                kind.record_mut(&mut next, index).clear();
+            } else if let Some(id) = preview {
+                previews.instance_mut(id).unwrap().text = kind.text(&next, index).to_owned();
             }
         }
         self.commit(next, previews, self.raw_starting_inventory.clone());
@@ -208,8 +201,8 @@ impl EditorState {
     pub fn erase(&mut self, x: usize, y: usize) -> Result<(), String> {
         let mut next = self.level.clone();
         next.set_tile(x, y, '0')?;
-        for door in [true, false] {
-            remap_records(&self.level, &mut next, door);
+        for kind in [RecordKind::Door, RecordKind::Sign] {
+            kind.remap(&self.level, &mut next);
         }
         let mut previews = self.previews.clone();
         previews.erase(x, y);
@@ -218,39 +211,39 @@ impl EditorState {
     }
 
     pub fn set_exit_target(&mut self, x: usize, y: usize, target: String) -> Result<(), String> {
-        if target.contains(['\r', '\n']) {
-            return Err("Door target must be a single line".into());
-        }
-        let index =
-            record_index(&self.level, x, y, true).ok_or("Cell is not an entrance or exit")?;
-        if self.level.exit_target(index) == target {
-            return Ok(());
-        }
-        let mut next = self.level.clone();
-        materialize_records(&mut next, true);
-        next.exit_targets[index] = target.clone();
-        let mut previews = self.previews.clone();
-        if let Some(id) = door_at(&previews, x, y) {
-            previews.instance_mut(id).unwrap().text = target;
-        }
-        self.commit(next, previews, self.raw_starting_inventory.clone());
-        Ok(())
+        self.set_record_text(RecordKind::Door, x, y, target)
     }
 
     pub fn set_sign(&mut self, x: usize, y: usize, message: String) -> Result<(), String> {
-        if message.contains(['\r', '\n']) {
-            return Err("Sign message must be a single line".into());
+        self.set_record_text(RecordKind::Sign, x, y, message)
+    }
+
+    fn set_record_text(
+        &mut self,
+        kind: RecordKind,
+        x: usize,
+        y: usize,
+        text: String,
+    ) -> Result<(), String> {
+        let (multiline, wrong_tile) = match kind {
+            RecordKind::Door => (
+                "Door target must be a single line",
+                "Cell is not an entrance or exit",
+            ),
+            RecordKind::Sign => ("Sign message must be a single line", "Cell is not a sign"),
+        };
+        if text.contains(['\r', '\n']) {
+            return Err(multiline.into());
         }
-        let index = record_index(&self.level, x, y, false).ok_or("Cell is not a sign")?;
-        if self.level.sign_message(index) == message {
+        let index = kind.index(&self.level, x, y).ok_or(wrong_tile)?;
+        if kind.text(&self.level, index) == text {
             return Ok(());
         }
         let mut next = self.level.clone();
-        materialize_records(&mut next, false);
-        next.signs[index] = message.clone();
+        *kind.record_mut(&mut next, index) = text.clone();
         let mut previews = self.previews.clone();
-        if let Some(id) = previews.at_point(anchor(x, y), "oMsgSign") {
-            previews.instance_mut(id).unwrap().text = message;
+        if let Some(id) = kind.preview_at(&previews, x, y) {
+            previews.instance_mut(id).unwrap().text = text;
         }
         self.commit(next, previews, self.raw_starting_inventory.clone());
         Ok(())
@@ -318,50 +311,38 @@ impl EditorState {
             .previews
             .instance(id)
             .ok_or("Preview no longer exists")?;
-        if !instance.is_door() && !instance.is_sign() {
+        let kind = if instance.is_door() {
+            RecordKind::Door
+        } else if instance.is_sign() {
+            RecordKind::Sign
+        } else {
             return Err("Preview is not a sign or door".into());
-        }
+        };
         let (x, y) = instance.cell();
-        let door = instance.is_door();
         let mut next = self.level.clone();
-        if let Some(index) = record_index(&next, x, y, door) {
-            materialize_records(&mut next, door);
-            if door {
-                next.exit_targets[index] = text.clone();
-            } else {
-                next.signs[index] = text.clone();
-            }
+        if let Some(index) = kind.index(&next, x, y) {
+            *kind.record_mut(&mut next, index) = text.clone();
         }
         let mut previews = self.previews.clone();
         previews.instance_mut(id).unwrap().text = text;
         self.commit(next, previews, self.raw_starting_inventory.clone());
         Ok(())
     }
-    /// scrTestLevel/save gather text only from surviving preview instances,
-    /// independently of levelArray. Classic does not write unmatched records.
+    /// Classic writes text only for door and sign cells with a surviving preview.
     pub fn document(&self) -> Level {
         let mut next = self.level.clone();
-        for door in [true, false] {
-            let mut records = Vec::new();
-            for y in 0..LEVEL_HEIGHT {
-                for x in 0..LEVEL_WIDTH {
-                    if !matches_record(self.level.get_tile(x, y).unwrap_or('0'), door) {
-                        continue;
-                    }
-                    let id = if door {
-                        door_at(&self.previews, x, y)
-                    } else {
-                        self.previews.at_point(anchor(x, y), "oMsgSign")
-                    };
-                    if let Some(instance) = id.and_then(|id| self.previews.instance(id)) {
-                        records.push(instance.text.clone());
-                    }
+        next.exit_targets = Vec::new();
+        next.signs = Vec::new();
+        for y in 0..LEVEL_HEIGHT {
+            for x in 0..LEVEL_WIDTH {
+                let Some(kind) = self.level.get_tile(x, y).and_then(RecordKind::for_tile) else {
+                    continue;
+                };
+                if let Some(id) = kind.preview_at(&self.previews, x, y)
+                    && let Some(instance) = self.previews.instance(id)
+                {
+                    kind.records_mut(&mut next).push(instance.text.clone());
                 }
-            }
-            if door {
-                next.exit_targets = records;
-            } else {
-                next.signs = records;
             }
         }
         next
@@ -395,11 +376,6 @@ impl EditorState {
 
 fn anchor(x: usize, y: usize) -> Vec2 {
     Vec2::new(16.0 + x as f64 * 16.0, 16.0 + y as f64 * 16.0)
-}
-fn door_at(previews: &PreviewRoom, x: usize, y: usize) -> Option<u64> {
-    previews
-        .at_point(anchor(x, y), "oExit")
-        .or_else(|| previews.at_point(anchor(x, y), "oEntrance"))
 }
 fn build_previews(level: &Level, context: PreviewContext, rng: crate::Rng) -> PreviewRoom {
     let mut previews = PreviewRoom::with_rng(context, rng);
@@ -435,90 +411,97 @@ fn build_previews(level: &Level, context: PreviewContext, rng: crate::Rng) -> Pr
     previews
 }
 
-fn matches_record(tile: char, door: bool) -> bool {
-    if door {
-        matches!(tile, '@' | 'X')
-    } else {
-        tile == 'I'
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RecordKind {
+    Door,
+    Sign,
 }
-fn record_index(level: &Level, x: usize, y: usize, door: bool) -> Option<usize> {
-    if x >= LEVEL_WIDTH || y >= LEVEL_HEIGHT || !matches_record(level.get_tile(x, y)?, door) {
-        return None;
-    }
-    let index = y * LEVEL_WIDTH + x;
-    Some(
-        level
-            .tiles
-            .iter()
-            .take(index)
-            .filter(|tile| matches_record(**tile, door))
-            .count(),
-    )
-}
-fn materialize_records(level: &mut Level, door: bool) {
-    let count = level
-        .tiles
-        .iter()
-        .take(LEVEL_WIDTH * LEVEL_HEIGHT)
-        .filter(|tile| matches_record(**tile, door))
-        .count();
-    let stored = if door {
-        level.exit_targets.len()
-    } else {
-        level.signs.len()
-    };
-    let records = (0..count.max(stored))
-        .map(|index| {
-            if door {
-                level.exit_target(index)
-            } else {
-                level.sign_message(index)
-            }
-            .to_owned()
-        })
-        .collect();
-    if door {
-        level.exit_targets = records;
-    } else {
-        level.signs = records;
-    }
-}
-fn remap_records(old: &Level, next: &mut Level, door: bool) {
-    let mut records = Vec::new();
-    for y in 0..LEVEL_HEIGHT {
-        for x in 0..LEVEL_WIDTH {
-            if next
-                .get_tile(x, y)
-                .is_some_and(|tile| matches_record(tile, door))
-            {
-                let text = record_index(old, x, y, door)
-                    .map(|index| {
-                        if door {
-                            old.exit_target(index)
-                        } else {
-                            old.sign_message(index)
-                        }
-                    })
-                    .unwrap_or("");
-                records.push(text.to_owned());
-            }
+
+impl RecordKind {
+    fn for_tile(tile: char) -> Option<Self> {
+        match tile {
+            '@' | 'X' => Some(Self::Door),
+            'I' => Some(Self::Sign),
+            _ => None,
         }
     }
-    // Extra imported records are ignored by Classic's loader, but belong to
-    // the custom file and must survive editing existing cells.
-    let old_count = old
-        .tiles
-        .iter()
-        .take(LEVEL_WIDTH * LEVEL_HEIGHT)
-        .filter(|tile| matches_record(**tile, door))
-        .count();
-    let old_records = if door { &old.exit_targets } else { &old.signs };
-    records.extend(old_records.iter().skip(old_count).cloned());
-    if door {
-        next.exit_targets = records;
-    } else {
-        next.signs = records;
+
+    fn matches(self, tile: char) -> bool {
+        Self::for_tile(tile) == Some(self)
+    }
+
+    fn records(self, level: &Level) -> &[String] {
+        match self {
+            Self::Door => &level.exit_targets,
+            Self::Sign => &level.signs,
+        }
+    }
+
+    fn records_mut(self, level: &mut Level) -> &mut Vec<String> {
+        match self {
+            Self::Door => &mut level.exit_targets,
+            Self::Sign => &mut level.signs,
+        }
+    }
+
+    fn text(self, level: &Level, index: usize) -> &str {
+        match self {
+            Self::Door => level.exit_target(index),
+            Self::Sign => level.sign_message(index),
+        }
+    }
+
+    fn index(self, level: &Level, x: usize, y: usize) -> Option<usize> {
+        self.matches(level.get_tile(x, y)?).then(|| {
+            let cell = y * LEVEL_WIDTH + x;
+            level.tiles[..cell]
+                .iter()
+                .filter(|&&tile| self.matches(tile))
+                .count()
+        })
+    }
+
+    fn record_mut(self, level: &mut Level, index: usize) -> &mut String {
+        let cell_count = level
+            .tiles
+            .iter()
+            .take(LEVEL_WIDTH * LEVEL_HEIGHT)
+            .filter(|&&tile| self.matches(tile))
+            .count();
+        let records = self.records_mut(level);
+        if records.len() < cell_count {
+            records.resize(cell_count, records.last().cloned().unwrap_or_default());
+        }
+        &mut records[index]
+    }
+
+    fn preview_at(self, previews: &PreviewRoom, x: usize, y: usize) -> Option<u64> {
+        let point = anchor(x, y);
+        match self {
+            Self::Door => previews
+                .at_point(point, "oExit")
+                .or_else(|| previews.at_point(point, "oEntrance")),
+            Self::Sign => previews.at_point(point, "oMsgSign"),
+        }
+    }
+
+    fn remap(self, old: &Level, next: &mut Level) {
+        let mut records = Vec::new();
+        let mut old_index = 0;
+        for cell in 0..LEVEL_WIDTH * LEVEL_HEIGHT {
+            let had_record = old.tiles.get(cell).is_some_and(|&tile| self.matches(tile));
+            if next.tiles.get(cell).is_some_and(|&tile| self.matches(tile)) {
+                records.push(if had_record {
+                    self.text(old, old_index).to_owned()
+                } else {
+                    String::new()
+                });
+            }
+            old_index += usize::from(had_record);
+        }
+        // Extra imported records belong to the custom file even without cells.
+        records.extend(self.records(old).iter().skip(old_index).cloned());
+        *self.records_mut(next) = records;
     }
 }
 
