@@ -28,35 +28,106 @@ export function lexicalShadow(text: string, hideLiterals = true): string {
  }
  return chars.join('');
 }
-export function productionText(text: string): [string, [number, number][]] {
- const shadow = lexicalShadow(text); const ranges: [number, number][] = [];
+type TextRange = [start: number, end: number];
+
+function bracedBlockEnd(syntax: string, opening: number, error: string): number {
+ let end = opening + 1;
+ let depth = 1;
+ while (end < syntax.length && depth) {
+  if (syntax[end] === '{') depth++;
+  else if (syntax[end] === '}') depth--;
+  end++;
+ }
+ assert.equal(depth, 0, error);
+ return end;
+}
+
+function cfgTestRanges(shadow: string): TextRange[] {
+ const ranges: TextRange[] = [];
  for (const match of shadow.matchAll(/#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/g)) {
   if (ranges.length && match.index! < ranges.at(-1)![1]) continue;
   let i = match.index! + match[0].length;
-  while (true) { while (i < text.length && /\s/.test(shadow[i])) i++; if (!shadow.startsWith('#[', i)) break; const end = shadow.indexOf(']', i); assert(end >= 0); i = end + 1; }
+  while (true) { while (i < shadow.length && /\s/.test(shadow[i])) i++; if (!shadow.startsWith('#[', i)) break; const end = shadow.indexOf(']', i); assert(end >= 0); i = end + 1; }
   const delimiter = /[;{]/.exec(shadow.slice(i)); assert(delimiter, 'cfg(test) item has no boundary'); i += delimiter.index;
-  let end = i + 1;
-  if (shadow[i] !== ';') { let depth = 1; while (end < text.length && depth) { if (shadow[end] === '{') depth++; else if (shadow[end] === '}') depth--; end++; } assert.equal(depth, 0, 'Unbalanced cfg(test) item'); }
+  const end = shadow[i] === ';' ? i + 1 : bracedBlockEnd(shadow, i, 'Unbalanced cfg(test) item');
   ranges.push([match.index!, end]);
  }
- for (const [start, end] of ranges.toReversed()) text = text.slice(0, start) + blank(text.slice(start, end)) + text.slice(end);
+ return ranges;
+}
+
+function maskRanges(text: string, ranges: TextRange[]): string {
+ for (const [start, end] of ranges.toReversed()) {
+  text = text.slice(0, start) + blank(text.slice(start, end)) + text.slice(end);
+ }
+ return text;
+}
+
+export function productionText(text: string): [string, TextRange[]] {
+ const ranges = cfgTestRanges(lexicalShadow(text));
+ text = maskRanges(text, ranges);
  return [text, ranges];
 }
+
+type RustSource = {
+ original: string;
+ testRanges: TextRange[];
+ code: string;
+ syntax: string;
+};
+
+function rustSource(input: string | RustSource): RustSource {
+ if (typeof input !== 'string') return input;
+
+ const syntax = lexicalShadow(input);
+ const testRanges = cfgTestRanges(syntax);
+ return {
+  original: input,
+  testRanges,
+  code: maskRanges(lexicalShadow(input, false), testRanges),
+  syntax: maskRanges(syntax, testRanges),
+ };
+}
+
 const escapeRegex = (name: string) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const definitions = (shadow: string, name: string) => [...shadow.matchAll(new RegExp('^[ \\t]*(?:pub(?:\\([^)]*\\))?\\s+)?fn\\s+' + escapeRegex(name) + '\\s*(?:<[^;{]*?>\\s*)?\\(', 'gm'))];
 const lineAt = (text: string, offset: number) => text.slice(0, offset).split('\n').length;
-export function functionLine(text: string, name: string): number { const shadow = lexicalShadow(productionText(text)[0]); const matches = definitions(shadow, name); assert.equal(matches.length, 1, `Expected one production definition of ${name}`); return lineAt(shadow, matches[0].index!); }
-export function functionBody(text: string, name: string): [number, string] | null {
- const production = productionText(text)[0], shadow = lexicalShadow(production), matches = definitions(shadow, name);
- if (!matches.length) return null; assert.equal(matches.length, 1, `Expected one production definition of ${name}`);
- const start = matches[0].index!, opening = shadow.indexOf('{', start + matches[0][0].length); assert(opening >= 0);
- let end = opening + 1, depth = 1; while (end < shadow.length && depth) { if (shadow[end] === '{') depth++; else if (shadow[end] === '}') depth--; end++; }
- assert.equal(depth, 0, `Unbalanced function ${name}`); return [start, lexicalShadow(production.slice(start, end), false)];
+
+function functionDefinition(syntax: string, name: string): RegExpMatchArray | undefined {
+ const matches = definitions(syntax, name);
+ if (matches.length === 0) return undefined;
+ assert.equal(matches.length, 1, `Expected one production definition of ${name}`);
+ return matches[0];
 }
-export function registeredObjects(text: string, name: string): [string, number][] {
+
+export function functionLine(input: string | RustSource, name: string): number {
+ const { syntax } = rustSource(input);
+ const definition = functionDefinition(syntax, name);
+ assert(definition, `Expected one production definition of ${name}`);
+ return lineAt(syntax, definition.index!);
+}
+
+function functionRange(syntax: string, name: string): TextRange | null {
+ const definition = functionDefinition(syntax, name);
+ if (!definition) return null;
+ const start = definition.index!;
+ const opening = syntax.indexOf('{', start + definition[0].length);
+ assert(opening >= 0);
+ return [start, bracedBlockEnd(syntax, opening, `Unbalanced function ${name}`)];
+}
+
+export function functionBody(input: string | RustSource, name: string): [number, string] | null {
+ const { code, syntax } = rustSource(input);
+ const range = functionRange(syntax, name);
+ return range && [range[0], code.slice(...range)];
+}
+export function registeredObjects(input: string | RustSource, name: string): [string, number][] {
  // Positive matches! eligibility patterns only, never negation/body/guard strings.
- const body = functionBody(text, name); if (!body) return [];
- const [start, code] = body, shadow = lexicalShadow(code), result: [string, number][] = [], guardRanges: [number, number][] = [];
+ const source = rustSource(input);
+ const range = functionRange(source.syntax, name);
+ if (!range) return [];
+ const [start] = range;
+ const code = source.code.slice(...range), shadow = source.syntax.slice(...range);
+ const result: [string, number][] = [], guardRanges: TextRange[] = [];
  for (const match of shadow.matchAll(/\bmatches\s*!\s*\(/g)) {
   if (guardRanges.some(([first,last]) => first <= match.index! && match.index! < last)) continue;
   const prefix = /[!\s(]*$/.exec(shadow.slice(0, match.index!))![0], negated = prefix.includes('!');
@@ -69,13 +140,13 @@ export function registeredObjects(text: string, name: string): [string, number][
   if (negated) continue;
   const pattern = code.slice(comma + 1, patternEnd);
   if (!/^\s*"o[A-Za-z0-9]+"(?:\s*\|\s*"o[A-Za-z0-9]+")*\s*,?\s*$/.test(pattern)) continue;
-  for (const literal of pattern.matchAll(/"(o[A-Za-z0-9]+)"/g)) result.push([literal[1],lineAt(text,start + comma + 1 + literal.index!)]);
+  for (const literal of pattern.matchAll(/"(o[A-Za-z0-9]+)"/g)) result.push([literal[1],lineAt(source.original,start + comma + 1 + literal.index!)]);
  }
  return result;
 }
-export function objectMatchArms(text: string): [string, number][] {
+export function objectMatchArms(input: string | RustSource): [string, number][] {
  // Parse simple object-string patterns; guards/bodies/metadata are not behavior evidence.
- const production = productionText(text)[0], code = lexicalShadow(production,false), shadow = lexicalShadow(production);
+ const { original, code, syntax: shadow } = rustSource(input);
  const result: [string,number][] = [], guardRanges: [number,number][] = [];
  for (const match of shadow.matchAll(/\bmatch\b/g)) {
   if (guardRanges.some(([start,end]) => start <= match.index! && match.index! < end)) continue;
@@ -88,7 +159,7 @@ export function objectMatchArms(text: string): [string, number][] {
     const candidate=code.slice(start,i), candidateShadow=shadow.slice(start,i), guard=/\bif\b/.exec(candidateShadow);
     if (guard) guardRanges.push([start+guard.index,i]);
     const pattern=guard ? candidate.slice(0,guard.index) : candidate;
-    if (/^\s*"o[A-Za-z0-9]+"(?:\s*\|\s*"o[A-Za-z0-9]+")*\s*$/.test(pattern)) for (const literal of pattern.matchAll(/"(o[A-Za-z0-9]+)"/g)) result.push([literal[1],lineAt(text,start+literal.index!)]);
+    if (/^\s*"o[A-Za-z0-9]+"(?:\s*\|\s*"o[A-Za-z0-9]+")*\s*$/.test(pattern)) for (const literal of pattern.matchAll(/"(o[A-Za-z0-9]+)"/g)) result.push([literal[1],lineAt(original,start+literal.index!)]);
     afterArrow=true;i+=2;continue;
    }
    if (char==='{') braces++;
@@ -106,8 +177,25 @@ export function objectMatchArms(text: string): [string, number][] {
  const unique = new Map(result.map(([name,line]) => [JSON.stringify([name,line]),[name,line] as [string,number]]));
  return [...unique.values()].sort((a,b) => a[1]-b[1] || (a[0]<b[0] ? -1 : a[0]>b[0] ? 1 : 0));
 }
-function inheritedRubbleLine(text: string): number | null { const code = lexicalShadow(productionText(text)[0], false), match = /_\s+if\s+catalog::is_a\([^,\n]+,\s*"oRubblePiece"\)/.exec(code); return match ? lineAt(code, match.index) : null; }
-export function withoutFunctionDispatch(text: string, name: string): string { const body = functionBody(text, name); if (!body) return text; const [start, code] = body; return text.slice(0, start) + blank(text.slice(start, start + code.length)) + text.slice(start + code.length); }
+function inheritedRubbleLine(input: string | RustSource): number | null {
+ const { code } = rustSource(input);
+ const match = /_\s+if\s+catalog::is_a\([^,\n]+,\s*"oRubblePiece"\)/.exec(code);
+ return match ? lineAt(code, match.index) : null;
+}
+
+export function withoutFunctionDispatch(text: string, name: string): string {
+ return withoutDispatch(rustSource(text), name).original;
+}
+
+function withoutDispatch(source: RustSource, name: string): RustSource {
+ const range = functionRange(source.syntax, name);
+ return range ? {
+  ...source,
+  original: maskRanges(source.original, [range]),
+  code: maskRanges(source.code, [range]),
+  syntax: maskRanges(source.syntax, [range]),
+ } : source;
+}
 
 if (import.meta.main) {
 // Keep scanner cases not covered by the dedicated parser controls.
@@ -125,10 +213,21 @@ assert(!labelDispatch.includes('"oLabelOnly"') && labelDispatch.match(/"oDual"/g
 
 function walk(path: string): string[] { return readdirSync(path, {withFileTypes:true}).flatMap(entry => { const child = join(path, entry.name); return entry.isDirectory() ? walk(child) : entry.isSymbolicLink() && statSync(child).isDirectory() ? [] : [child]; }).sort(); }
 const pathCompare = (a: string, b: string) => { const aa = a.split(sep), bb = b.split(sep); for (let i = 0; i < Math.min(aa.length, bb.length); i++) if (aa[i] !== bb[i]) return aa[i] < bb[i] ? -1 : 1; return aa.length - bb.length; };
-const sources = new Map(walk(join(root, 'crates/core/src')).filter(p => p.endsWith('.rs')).sort(pathCompare).map(p => [p, readFileSync(p, 'utf8')]));
+const sources = new Map<string, RustSource>();
+function readSource(path: string): RustSource {
+ let source = sources.get(path);
+ if (!source) {
+  source = rustSource(readFileSync(path, 'utf8'));
+  sources.set(path, source);
+ }
+ return source;
+}
+for (const path of walk(join(root, 'crates/core/src')).filter(p => p.endsWith('.rs')).sort(pathCompare)) {
+ readSource(path);
+}
 const excluded = new Set<string>();
-for (const [p, source] of sources) for (const [start, end] of productionText(source)[1]) {
- const item = source.slice(start, end), module = /\bmod\s+(\w+)\s*;/.exec(item); if (!module) continue;
+for (const [p, source] of sources) for (const [start, end] of source.testRanges) {
+ const item = source.original.slice(start, end), module = /\bmod\s+(\w+)\s*;/.exec(item); if (!module) continue;
  const path = /#\[path\s*=\s*"([^"]+)"\]/.exec(item);
  if (path) excluded.add(resolve(dirname(p), path[1]));
  else { const base = ['mod.rs','lib.rs','main.rs'].includes(basename(p)) ? dirname(p) : join(dirname(p), basename(p, extname(p))); excluded.add(resolve(base, module[1] + '.rs')); excluded.add(resolve(base, module[1], 'mod.rs')); }
@@ -150,41 +249,33 @@ const handlers = new Map<string, Handler[]>();
 const add = (name: string, handler: Handler) => { if (!handlers.has(name)) handlers.set(name, []); handlers.get(name)!.push(handler); };
 for (const [p, source] of sources) {
  if (excluded.has(resolve(p))) continue;
- const text = lexicalShadow(productionText(source)[0], false), portablePath = p.split(sep).join('/');
- const dispatchText = p === join(root, 'crates/core/src/items/inventory.rs')
-  ? withoutFunctionDispatch(text, 'source_type_for_object')
-  : text;
- for (const [name,line] of objectMatchArms(dispatchText)) add(name, { module:relative(root,p).split(sep).join('/'), line, kind:'explicit_object_match_arm' });
+ const module = relative(root, p).split(sep).join('/');
+ const dispatch = module === 'crates/core/src/items/inventory.rs'
+  ? withoutDispatch(source, 'source_type_for_object')
+  : source;
+ for (const [name,line] of objectMatchArms(dispatch)) add(name, { module, line, kind:'explicit_object_match_arm' });
  const registrations: [string, string][] = [];
- if (portablePath.includes('/enemies/')) registrations.push(['matches','enemy_dispatch_registration']);
+ if (module.includes('/enemies/')) registrations.push(['matches','enemy_dispatch_registration']);
  if (basename(p) === 'enemies.rs') registrations.push(['actor_group','enemy_dispatch_registration']);
- if (['items.rs','traps.rs','world_events.rs'].includes(basename(p)) || portablePath.includes('/items/') || portablePath.includes('/traps/')) registrations.push(['handles','instance_event_family_registration']);
+ if (['items.rs','traps.rs','world_events.rs'].includes(basename(p)) || module.includes('/items/') || module.includes('/traps/')) registrations.push(['handles','instance_event_family_registration']);
  if (basename(p) === 'items.rs') registrations.push(['is_item','generic_item_body_registration']);
  if (basename(p) === 'traps.rs') registrations.push(['is_hazard','hazard_dispatch_registration']);
- for (const [fn, kind] of registrations) for (const [name, line] of registeredObjects(text, fn)) add(name, { module: relative(root, p).split(sep).join('/'), line, kind });
+ for (const [fn, kind] of registrations) for (const [name, line] of registeredObjects(source, fn)) add(name, { module, line, kind });
 }
 const { reviewedBehaviors, reviewedCallbacks } = await import('./lib/coverage_targets.ts');
-const reviewedSource = new Map<string, string>();
-function sourceText(module: string): string {
- let text = reviewedSource.get(module);
- if (text === undefined) {
-  text = productionText(readFileSync(join(root, module), 'utf8'))[0];
-  reviewedSource.set(module, text);
- }
- return text;
-}
 
 for (const { module, objects, target } of reviewedBehaviors) {
- const text = sourceText(module);
+ const source = readSource(join(root, module));
+ const text = maskRanges(source.original, source.testRanges);
  for (const name of objects) {
   let line: number;
   if (target && 'functions' in target) {
    const symbol = target.functions.find(candidate => {
-    const body = functionBody(text, candidate);
+    const body = functionBody(source, candidate);
     return body !== null && (!target.requireObjectLiteral || body[1].includes('"' + name + '"'));
    });
    assert(symbol, 'No reviewed behavior function in ' + module + ': ' + target.functions.join(', '));
-   line = functionLine(text, symbol);
+   line = functionLine(source, symbol);
   } else {
    const offset = text.indexOf('"' + (target?.literal ?? name) + '"');
    if (offset === -1) continue;
@@ -195,7 +286,7 @@ for (const { module, objects, target } of reviewedBehaviors) {
 }
 
 for (const { module, symbol, objects, kind } of reviewedCallbacks) {
- const line = functionLine(sourceText(module), symbol);
+ const line = functionLine(readSource(join(root, module)), symbol);
  for (const name of objects) add(name, { module, line, kind });
 }
 
@@ -203,9 +294,9 @@ const objects = new Map<string, any>(index.objects.map((o: any) => [o.name, o]))
 function isa(name: string, parent: string): boolean { for (let i = 0; i < 453; i++) { if (name === parent) return true; if (!objects.has(name)) return false; name = objects.get(name).parent; } return false; }
 const abstract = new Set('oBackdrop oCharacter oDetritus oDrawnSprite oEnemy oForeground oFrill oItem oLadder oMenu oMoveableSolid oMovingSolid oPlatform oRubblePiece oSolid oTreasure oWater'.split(' '));
 const rootHost = new Set('oCredits1 oCredits2 oCursObj oEnd oEnd2 oEnd3 oEndCustom oGame oGamepad oGlobals oHighscores oIntro oJoyConfig oKeyConfig oLevelEditor oLoadLevel oMusic oRoom oScreen oTitle oTransition'.split(' '));
-const rubbleModule = 'crates/core/src/world_events.rs', rubbleLine = inheritedRubbleLine(sources.get(join(root, rubbleModule))!);
+const rubbleModule = 'crates/core/src/world_events.rs', rubbleLine = inheritedRubbleLine(readSource(join(root, rubbleModule)));
 if (rubbleLine) for (const name of objects.keys()) if (isa(name, 'oRubblePiece')) add(name, { module:rubbleModule, line:rubbleLine, kind:'inherited_rubble_family_handler' });
-const records: any[] = [], terrainAdapterLine = functionLine(sources.get(join(root, 'crates/core/src/catalog.rs'))!, 'is_solid');
+const records: any[] = [], terrainAdapterLine = functionLine(readSource(join(root, 'crates/core/src/catalog.rs')), 'is_solid');
 for (const o of [...index.objects].sort((a: any,b: any) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
  const n = o.name, path = o.path; let ev = handlers.get(n) ?? [], category = 'gameplay';
  if (path.includes('/Init/') || path.includes('/Level Editor/') || path.includes('/Other/Title/') || rootHost.has(n)) category = 'ui';
@@ -216,7 +307,7 @@ for (const o of [...index.objects].sort((a: any,b: any) => a.name < b.name ? -1 
  else if (['oBlack','oBlackBG','oBlackFadeUp','oCaveBG','oCaveBG2','oCaveBGEntrance','oCaveUp','oLeaves','oLeavesTile','oSplash','oSprite','oYellHelp','oDamselKiss','oMattockHead'].includes(n)) category = 'visual';
  else if (n.startsWith('oMenu') || ['oPageDown','oPageUp','oWalDamsel'].includes(n) || n.startsWith('oPDummy')) category = 'ui';
  else if (path.includes('/Basis/') || ['oSprite','oBricks'].includes(n)) category = 'behavior';
- if (n === 'oPlayer1') ev = [['crates/core/src/player.rs','tick','player_tick_replacement'],['crates/core/src/dispatcher.rs','player_step','source_player_phase_adapter']].map(([module,fn,kind]) => ({module,line:functionLine(sources.get(join(root,module))!,fn),kind}));
+ if (n === 'oPlayer1') ev = [['crates/core/src/player.rs','tick','player_tick_replacement'],['crates/core/src/dispatcher.rs','player_step','source_player_phase_adapter']].map(([module,fn,kind]) => ({module,line:functionLine(readSource(join(root,module)),fn),kind}));
  let status: string, reason: string;
  if (ev.length) { status = 'partial_handler_present'; reason = 'Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.'; }
  else if (abstract.has(n)) { status = 'source_abstraction'; reason = 'Source parent/group; requires inherited behavior coverage in concrete descendants.'; }
@@ -233,7 +324,18 @@ const result = {schema_version:1,reference:'Official Classic 1.1, 453 original o
 function sortedJson(value: any): any { if (Array.isArray(value)) return value.map(sortedJson); if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(key => [key, sortedJson(value[key])])); return value; }
 const encoded = JSON.stringify(sortedJson(result), null, 2).replace(/[\u007f-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4,'0')) + '\n';
 assert.equal(records.length, 453); assert.equal(new Set(records.map(r => r.object)).size, records.length); assert.equal(new Set(records.map(r => r.source_id)).size, records.length);
-for (const record of records) for (const handler of record.handlers) { const module = join(root, handler.module); assert(existsSync(module) && statSync(module).isFile(), JSON.stringify(handler)); const lines = readFileSync(module,'utf8').split(/\r\n|[\n\r\v\f\x1c-\x1e\u0085\u2028\u2029]/); if (lines.at(-1) === '') lines.pop(); assert(handler.line > 0 && handler.line <= lines.length, JSON.stringify(handler)); }
+const lineCounts = new Map<string, number>();
+for (const record of records) for (const handler of record.handlers) {
+ let lineCount = lineCounts.get(handler.module);
+ if (lineCount === undefined) {
+  const path = join(root, handler.module);
+  assert(statSync(path).isFile(), JSON.stringify(handler));
+  const lines = readSource(path).original.split(/\r\n|[\n\r\v\f\x1c-\x1e\u0085\u2028\u2029]/);
+  lineCount = lines.length - Number(lines.at(-1) === '');
+  lineCounts.set(handler.module, lineCount);
+ }
+ assert(handler.line > 0 && handler.line <= lineCount, JSON.stringify(handler));
+}
 if (check) { if (!existsSync(output) || readFileSync(output,'utf8') !== encoded) { console.error('Coverage inventory is stale; run bun tools/audit_coverage.ts and review the changes.'); process.exitCode = 1; } else console.log('Coverage inventory matches source: 453 unique source objects; handler anchors valid.'); }
 else { writeFileSync(output, encoded); console.log(result.counts); }
 
