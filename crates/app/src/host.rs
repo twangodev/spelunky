@@ -994,55 +994,17 @@ impl App {
             for (key, value) in &self.store.data.challenge_records {
                 game.data.insert(format!("best_{key}"), f64::from(*value));
             }
-            let records: Vec<_> = self.store.data.records.iter().collect();
-            let source_highscores = profile_source_highscores(&self.store.data);
+            let records = &self.store.data.records;
+            let highscores = highscores_with_records(self.store.data.source_highscores, records);
+            let wins = records.iter().filter(|record| record.won).count();
             for (key, value) in [
-                (
-                    "best_money",
-                    f64::from(
-                        source_highscores
-                            .money
-                            .max(records.iter().map(|record| record.score).max().unwrap_or(0)),
-                    ),
-                ),
-                (
-                    "best_time",
-                    records
-                        .iter()
-                        .filter(|record| record.won && record.fastest_eligible)
-                        .map(|record| record.elapsed_seconds())
-                        .min()
-                        .unwrap_or(0) as f64,
-                ),
-                (
-                    "best_kills",
-                    f64::from(
-                        source_highscores
-                            .kills
-                            .max(records.iter().map(|record| record.kills).max().unwrap_or(0)),
-                    ),
-                ),
-                (
-                    "best_saves",
-                    f64::from(
-                        source_highscores.saves.max(
-                            records
-                                .iter()
-                                .map(|record| record.rescues)
-                                .max()
-                                .unwrap_or(0),
-                        ),
-                    ),
-                ),
+                ("best_money", f64::from(highscores.money)),
+                ("best_time", best_record_time(records).unwrap_or(0) as f64),
+                ("best_kills", f64::from(highscores.kills)),
+                ("best_saves", f64::from(highscores.saves)),
                 ("total_plays", records.len() as f64),
-                (
-                    "total_deaths",
-                    records.iter().filter(|record| !record.won).count() as f64,
-                ),
-                (
-                    "total_wins",
-                    records.iter().filter(|record| record.won).count() as f64,
-                ),
+                ("total_deaths", (records.len() - wins) as f64),
+                ("total_wins", wins as f64),
             ] {
                 game.data.insert(key.into(), value);
             }
@@ -1700,9 +1662,11 @@ impl App {
         if self.editor_play {
             return;
         }
-        let highscore_baseline = profile_source_highscores(&self.store.data);
-        let improvements =
-            record_improvements(&record, &self.store.data.records, highscore_baseline);
+        let improvements = record_improvements(
+            &record,
+            &self.store.data.records,
+            self.store.data.source_highscores,
+        );
         commit_campaign_source_highscores(&mut self.store.data, &record);
         self.game.as_mut().unwrap().flags.extend(improvements);
         let game = self.game.as_ref().unwrap();
@@ -1841,16 +1805,7 @@ impl App {
             .game
             .as_ref()
             .filter(|game| game.flags.contains("custom"))
-            .and_then(|game| {
-                game.flags
-                    .iter()
-                    .find_map(|flag| flag.strip_prefix("custom_level:"))
-                    .or_else(|| {
-                        game.flags
-                            .iter()
-                            .find_map(|flag| flag.strip_prefix("default_next_custom:"))
-                    })
-            })
+            .and_then(custom_level_target)
             .map(str::to_owned)
         {
             if let Err(error) = refresh_native_custom_target(
@@ -3510,75 +3465,55 @@ fn consume_highscores_reset(game: &mut Game, data: &mut crate::storage::SaveData
     game.data.remove("tunnel3_remaining");
     true
 }
-fn profile_source_highscores(data: &crate::storage::SaveData) -> crate::storage::SourceHighscores {
-    let mut highscores = data.source_highscores;
-    for record in &data.records {
+fn highscores_with_records(
+    mut highscores: crate::storage::SourceHighscores,
+    records: &[Record],
+) -> crate::storage::SourceHighscores {
+    for record in records {
         highscores.include(record.score, record.kills, record.rescues);
     }
     highscores
+}
+fn best_record_time(records: &[Record]) -> Option<u64> {
+    records
+        .iter()
+        .filter(|record| record.won && record.fastest_eligible)
+        .map(Record::elapsed_seconds)
+        .min()
 }
 fn commit_campaign_source_highscores(data: &mut crate::storage::SaveData, record: &Record) {
     data.source_highscores
         .include(record.score, record.kills, record.rescues);
 }
 fn refresh_profile_score_unlocks(data: &mut crate::storage::SaveData) -> bool {
-    let highscores = profile_source_highscores(data);
-    let best_time = data
-        .records
-        .iter()
-        .filter(|record| record.won && record.fastest_eligible)
-        .map(Record::elapsed_seconds)
-        .min()
-        .map(|seconds| seconds as f64);
-    let previous = data.unlocks.clone();
+    let highscores = highscores_with_records(data.source_highscores, &data.records);
+    let best_time = best_record_time(&data.records).map(|seconds| seconds as f64);
+    let previous_count = data.unlocks.len();
     data.unlocks.extend(spelunky_core::hub::record_unlocks(
         highscores.money,
         best_time,
         highscores.kills,
         highscores.saves,
     ));
-    data.unlocks != previous
+    data.unlocks.len() != previous_count
 }
 fn record_improvements(
     record: &Record,
     records: &[Record],
     source_highscores: crate::storage::SourceHighscores,
 ) -> std::collections::BTreeSet<String> {
-    let previous: Vec<_> = records.iter().collect();
+    let previous = highscores_with_records(source_highscores, records);
     let mut flags = std::collections::BTreeSet::new();
     for (name, current, best) in [
-        (
-            "new_money",
-            record.score,
-            source_highscores
-                .money
-                .max(previous.iter().map(|old| old.score).max().unwrap_or(0)),
-        ),
-        (
-            "new_kills",
-            record.kills,
-            source_highscores
-                .kills
-                .max(previous.iter().map(|old| old.kills).max().unwrap_or(0)),
-        ),
-        (
-            "new_saves",
-            record.rescues,
-            source_highscores
-                .saves
-                .max(previous.iter().map(|old| old.rescues).max().unwrap_or(0)),
-        ),
+        ("new_money", record.score, previous.money),
+        ("new_kills", record.kills, previous.kills),
+        ("new_saves", record.rescues, previous.saves),
     ] {
         if current > best {
             flags.insert(name.into());
         }
     }
-    let best_time = previous
-        .iter()
-        .filter(|old| old.won && old.fastest_eligible)
-        .map(|old| old.elapsed_seconds())
-        .min()
-        .unwrap_or(0);
+    let best_time = best_record_time(records).unwrap_or(0);
     if record.won
         && record.fastest_eligible
         && (best_time == 0 || record.elapsed_seconds() < best_time)
@@ -3882,12 +3817,6 @@ fn prepare_challenge_scores(game: &mut Game) {
     game.flags.insert(format!("scores_start:{start}"));
 }
 
-fn runtime_level(level: &spelunky_core::level::Level) -> spelunky_core::level::Level {
-    // Keep raw `leadsTo` text: Classic compares it case-sensitively with
-    // `global.prevCustomLevel` when choosing the return entrance. Resolve the
-    // destination through the canonical catalog key only after that lookup.
-    level.clone()
-}
 /// Start custom play from a clean engine state; Classic loads the authored
 /// room directly and never generates a campaign room first.
 fn new_custom_game(
@@ -3900,9 +3829,11 @@ fn new_custom_game(
     game.set_graphics_high(graphics_high);
     game
 }
+#[cfg(test)]
 fn load_custom(game: &mut Game, level: &spelunky_core::level::Level, name: &str, previous: &str) {
-    game.load_custom(&runtime_level(level), &runtime_level_name(name), previous);
-    set_custom_previous_level(game, &runtime_level_name(name).to_ascii_uppercase());
+    let name = runtime_level_name(name);
+    game.load_custom(level, &name, previous);
+    set_custom_previous_level(game, &name.to_ascii_uppercase());
 }
 fn load_custom_catalog(
     game: &mut Game,
@@ -3910,38 +3841,22 @@ fn load_custom_catalog(
     name: &str,
     previous: &str,
 ) {
-    game.load_custom(
-        &runtime_level(level),
-        &runtime_custom_level_name(name),
-        previous,
-    );
+    let name = runtime_custom_level_name(name);
+    game.load_custom(level, &name, previous);
     // The Classic level selector uppercases the selected filename stem. Keep
     // an embedded `.lvl` in names such as `room.lvl` (`room.lvl.lvl` on disk),
     // because linked rooms compare this value verbatim when selecting the
     // return entrance.
-    set_custom_previous_level(game, &runtime_custom_level_name(name).to_ascii_uppercase());
+    set_custom_previous_level(game, &name.to_ascii_uppercase());
 }
+#[cfg(test)]
 fn continue_custom(
     game: &mut Game,
     level: &spelunky_core::level::Level,
     name: &str,
     previous: &str,
 ) {
-    game.continue_custom(&runtime_level(level), &runtime_level_name(name), previous);
-    set_custom_previous_level(game, name);
-}
-fn continue_custom_target(
-    game: &mut Game,
-    level: &spelunky_core::level::Level,
-    name: &str,
-    previous: &str,
-) {
-    game.continue_custom(
-        &runtime_level(level),
-        &runtime_custom_level_name(name),
-        previous,
-    );
-    // Linked loads use the authored target's original spelling verbatim.
+    game.continue_custom(level, &runtime_level_name(name), previous);
     set_custom_previous_level(game, name);
 }
 fn set_custom_previous_level(game: &mut Game, name: &str) {
@@ -3998,6 +3913,11 @@ enum CustomExit {
     Continued,
     Invalid { target: String, reason: String },
 }
+fn custom_level_target(game: &Game) -> Option<&str> {
+    ["custom_level:", "default_next_custom:"]
+        .into_iter()
+        .find_map(|prefix| game.flags.iter().find_map(|flag| flag.strip_prefix(prefix)))
+}
 fn custom_exit(
     game: &mut Game,
     levels: &std::collections::BTreeMap<String, String>,
@@ -4008,23 +3928,13 @@ fn custom_exit(
     if editor_play {
         return CustomExit::Editor;
     }
-    let target = game
-        .flags
-        .iter()
-        .find_map(|flag| flag.strip_prefix("custom_level:"))
-        .or_else(|| {
-            game.flags
-                .iter()
-                .find_map(|flag| flag.strip_prefix("default_next_custom:"))
-        })
-        .unwrap_or("")
-        .to_owned();
-    if target.is_empty() || !crate::editor_io::valid_level_target_path(&target) {
-        game.finish_custom_transition();
-        spelunky_core::ending::begin_custom(game);
-        return CustomExit::Finished;
-    }
-    let Some(source) = custom_level_source(levels, &target) else {
+    let target = custom_level_target(game).unwrap_or_default();
+    let source = if target.is_empty() || !crate::editor_io::valid_level_target_path(target) {
+        None
+    } else {
+        custom_level_source(levels, target)
+    };
+    let Some(source) = source else {
         // Source scrLoadLevel treats a missing continuation as the end of an
         // active adventure. Initial imports still report missing/invalid files.
         game.finish_custom_transition();
@@ -4033,8 +3943,14 @@ fn custom_exit(
     };
     let level = match spelunky_core::level::Level::parse_for_linked_load(source) {
         Ok(level) => level,
-        Err(reason) => return CustomExit::Invalid { target, reason },
+        Err(reason) => {
+            return CustomExit::Invalid {
+                target: target.into(),
+                reason,
+            };
+        }
     };
+    let target = target.to_owned();
     let previous = game
         .flags
         .iter()
@@ -4047,7 +3963,9 @@ fn custom_exit(
                 .map(|ending| ending.completed_name.clone())
         })
         .unwrap_or_else(|| game.world.name.clone());
-    continue_custom_target(game, &level, &target, &previous);
+    game.continue_custom(&level, &runtime_custom_level_name(&target), &previous);
+    // Linked loads retain the authored spelling for return entrances.
+    set_custom_previous_level(game, &target);
     CustomExit::Continued
 }
 fn capture_challenge_records(
@@ -4087,7 +4005,7 @@ fn commit_source_highscore_update(game: &mut Game, data: &mut crate::storage::Sa
         return false;
     }
 
-    let previous = profile_source_highscores(data);
+    let previous = highscores_with_records(data.source_highscores, &data.records);
     let lethal_stats = (game.state == RunState::Dead)
         .then_some(game.death_stats_snapshot)
         .flatten();
@@ -4121,14 +4039,14 @@ fn commit_source_highscore_update(game: &mut Game, data: &mut crate::storage::Sa
     data.tunnel_remaining.extend(tunnel_progress(game));
     changed |= data.tunnel_remaining != old_tunnels;
 
-    let old_unlocks = data.unlocks.clone();
+    let old_unlock_count = data.unlocks.len();
     data.unlocks.extend(
         game.flags
             .iter()
             .filter(|flag| flag.starts_with("shortcut_"))
             .cloned(),
     );
-    changed |= data.unlocks != old_unlocks;
+    changed |= data.unlocks.len() != old_unlock_count;
 
     for (key, value) in [
         ("best_money", previous.money.max(money)),
@@ -4149,14 +4067,14 @@ fn capture_live_persistent_unlocks(game: &Game, data: &mut crate::storage::SaveD
     if game.flags.contains("cheats_used") {
         return false;
     }
-    let previous = data.unlocks.clone();
+    let previous_count = data.unlocks.len();
     data.unlocks.extend(
         game.flags
             .iter()
             .filter(|flag| persistent_flag(flag) && !flag.starts_with("shortcut_"))
             .cloned(),
     );
-    data.unlocks != previous
+    data.unlocks.len() != previous_count
 }
 fn truncate(value: &str, max: usize) -> String {
     value.chars().take(max).collect()
