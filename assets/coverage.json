@@ -97,8 +97,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 686,
-          "module": "crates/core/src/world_events.rs"
+          "line": 252,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -212,8 +212,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 689,
-          "module": "crates/core/src/world_events.rs"
+          "line": 253,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -234,8 +234,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 823,
-          "module": "crates/core/src/world_events.rs"
+          "line": 253,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -308,8 +308,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 659,
-          "module": "crates/core/src/world_events.rs"
+          "line": 246,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -541,8 +541,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 792,
-          "module": "crates/core/src/world_events.rs"
+          "line": 288,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -589,8 +589,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 792,
-          "module": "crates/core/src/world_events.rs"
+          "line": 288,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -637,8 +637,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 791,
-          "module": "crates/core/src/world_events.rs"
+          "line": 287,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -680,8 +680,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 791,
-          "module": "crates/core/src/world_events.rs"
+          "line": 287,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -722,8 +722,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 791,
-          "module": "crates/core/src/world_events.rs"
+          "line": 287,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -765,8 +765,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 792,
-          "module": "crates/core/src/world_events.rs"
+          "line": 288,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -832,8 +832,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 455,
-          "module": "crates/core/src/world_events.rs"
+          "line": 40,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -866,8 +866,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 853,
-          "module": "crates/core/src/world_events.rs"
+          "line": 309,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "manually_reviewed_shared_behavior",
@@ -916,8 +916,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 853,
-          "module": "crates/core/src/world_events.rs"
+          "line": 309,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "manually_reviewed_shared_behavior",
@@ -1236,17 +1236,17 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 485,
-          "module": "crates/core/src/world_events.rs"
+          "line": 70,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1425,
+          "line": 311,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 417,
+          "line": 142,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -1277,8 +1277,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 644,
-          "module": "crates/core/src/world_events.rs"
+          "line": 217,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -1368,27 +1368,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 439,
-          "module": "crates/core/src/world_events.rs"
+          "line": 260,
+          "module": "crates/core/src/world_events/particles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 491,
-          "module": "crates/core/src/world_events.rs"
+          "line": 24,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1401,
-          "module": "crates/core/src/world_events.rs"
+          "line": 76,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2403,
+          "line": 287,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 394,
+          "line": 119,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -1411,32 +1411,32 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 435,
+          "line": 26,
+          "module": "crates/core/src/world_events/particles.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 45,
+          "module": "crates/core/src/world_events/particles.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 20,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 305,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1252,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1419,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1489,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 2199,
+          "line": 377,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 401,
+          "line": 126,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -1457,22 +1457,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 436,
+          "line": 21,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 305,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1419,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1489,
+          "line": 377,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 402,
+          "line": 127,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -1705,22 +1705,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 439,
+          "line": 24,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 287,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1401,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1492,
+          "line": 380,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 395,
+          "line": 120,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -1741,17 +1741,17 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 884,
-          "module": "crates/core/src/world_events.rs"
+          "line": 340,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1422,
+          "line": 308,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 412,
+          "line": 137,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -2019,32 +2019,32 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 437,
+          "line": 27,
+          "module": "crates/core/src/world_events/particles.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 45,
+          "module": "crates/core/src/world_events/particles.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 22,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 305,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1253,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1419,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1489,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 2199,
+          "line": 377,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 403,
+          "line": 128,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -2125,32 +2125,32 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 433,
+          "line": 45,
+          "module": "crates/core/src/world_events/particles.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 18,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 79,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 306,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 504,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1420,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1490,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 2199,
+          "line": 378,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 405,
+          "line": 130,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -2226,17 +2226,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 463,
-          "module": "crates/core/src/world_events.rs"
+          "line": 48,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1277,
+          "line": 163,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 381,
+          "line": 106,
           "module": "crates/core/src/world_events.rs"
         },
         {
@@ -2496,8 +2496,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 835,
-          "module": "crates/core/src/world_events.rs"
+          "line": 294,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -2536,8 +2536,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 432,
-          "module": "crates/core/src/world_events.rs"
+          "line": 17,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -2612,8 +2612,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 795,
-          "module": "crates/core/src/world_events.rs"
+          "line": 289,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "manually_reviewed_shared_behavior",
@@ -2657,8 +2657,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 795,
-          "module": "crates/core/src/world_events.rs"
+          "line": 289,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "manually_reviewed_shared_behavior",
@@ -2788,13 +2788,13 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 743,
-          "module": "crates/core/src/world_events.rs"
+          "line": 271,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 879,
-          "module": "crates/core/src/world_events.rs"
+          "line": 335,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -2923,13 +2923,13 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 746,
-          "module": "crates/core/src/world_events.rs"
+          "line": 272,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 879,
-          "module": "crates/core/src/world_events.rs"
+          "line": 335,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3321,8 +3321,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 888,
-          "module": "crates/core/src/world_events.rs"
+          "line": 344,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3564,12 +3564,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 1401,
+          "line": 287,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 396,
+          "line": 121,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -3604,18 +3604,18 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 740,
-          "module": "crates/core/src/world_events.rs"
+          "line": 270,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 854,
-          "module": "crates/core/src/world_events.rs"
+          "line": 310,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 944,
-          "module": "crates/core/src/world_events.rs"
+          "line": 400,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3756,12 +3756,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 653,
-          "module": "crates/core/src/world_events.rs"
+          "line": 244,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "inherited_rubble_family_handler",
-          "line": 842,
+          "line": 321,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -3817,18 +3817,18 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 767,
-          "module": "crates/core/src/world_events.rs"
+          "line": 279,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 864,
-          "module": "crates/core/src/world_events.rs"
+          "line": 320,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 938,
-          "module": "crates/core/src/world_events.rs"
+          "line": 394,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3877,18 +3877,18 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 782,
-          "module": "crates/core/src/world_events.rs"
+          "line": 284,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 854,
-          "module": "crates/core/src/world_events.rs"
+          "line": 310,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 939,
-          "module": "crates/core/src/world_events.rs"
+          "line": 395,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -4155,17 +4155,17 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 1350,
+          "line": 236,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1612,
+          "line": 452,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 377,
+          "line": 102,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -4247,22 +4247,22 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 884,
+          "line": 340,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 308,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1422,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1494,
+          "line": 382,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 413,
+          "line": 138,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -4343,8 +4343,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 692,
-          "module": "crates/core/src/world_events.rs"
+          "line": 254,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -4469,32 +4469,32 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 439,
+          "line": 261,
+          "module": "crates/core/src/world_events/particles.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 24,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 77,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 288,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 499,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1402,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1631,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 2411,
+          "line": 471,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 397,
+          "line": 122,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -4517,22 +4517,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 433,
+          "line": 18,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 306,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1420,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1490,
+          "line": 378,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 408,
+          "line": 133,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -4608,13 +4608,13 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 680,
-          "module": "crates/core/src/world_events.rs"
+          "line": 250,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 918,
-          "module": "crates/core/src/world_events.rs"
+          "line": 374,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -4654,32 +4654,32 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 433,
+          "line": 45,
+          "module": "crates/core/src/world_events/particles.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 18,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 79,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 306,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 504,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1420,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1490,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 2199,
+          "line": 378,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 406,
+          "line": 131,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -4739,8 +4739,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 459,
-          "module": "crates/core/src/world_events.rs"
+          "line": 44,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -4814,8 +4814,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 695,
-          "module": "crates/core/src/world_events.rs"
+          "line": 255,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -4853,12 +4853,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 1393,
+          "line": 279,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 393,
+          "line": 118,
           "module": "crates/core/src/world_events.rs"
         },
         {
@@ -5061,8 +5061,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 698,
-          "module": "crates/core/src/world_events.rs"
+          "line": 256,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -5131,8 +5131,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 826,
-          "module": "crates/core/src/world_events.rs"
+          "line": 256,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -5313,18 +5313,18 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 737,
-          "module": "crates/core/src/world_events.rs"
+          "line": 269,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 854,
-          "module": "crates/core/src/world_events.rs"
+          "line": 310,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 936,
-          "module": "crates/core/src/world_events.rs"
+          "line": 392,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -5379,18 +5379,18 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 764,
-          "module": "crates/core/src/world_events.rs"
+          "line": 278,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 859,
-          "module": "crates/core/src/world_events.rs"
+          "line": 315,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 937,
-          "module": "crates/core/src/world_events.rs"
+          "line": 393,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -5459,18 +5459,18 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 779,
-          "module": "crates/core/src/world_events.rs"
+          "line": 283,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 864,
-          "module": "crates/core/src/world_events.rs"
+          "line": 320,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 934,
-          "module": "crates/core/src/world_events.rs"
+          "line": 390,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -5569,18 +5569,18 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 776,
-          "module": "crates/core/src/world_events.rs"
+          "line": 282,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 854,
-          "module": "crates/core/src/world_events.rs"
+          "line": 310,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 935,
-          "module": "crates/core/src/world_events.rs"
+          "line": 391,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -5604,17 +5604,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 471,
-          "module": "crates/core/src/world_events.rs"
+          "line": 56,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1363,
+          "line": 249,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 378,
+          "line": 103,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -5635,8 +5635,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 467,
-          "module": "crates/core/src/world_events.rs"
+          "line": 52,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -5739,8 +5739,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 832,
-          "module": "crates/core/src/world_events.rs"
+          "line": 267,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -5818,17 +5818,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 485,
-          "module": "crates/core/src/world_events.rs"
+          "line": 70,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1425,
+          "line": 311,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 418,
+          "line": 143,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -5871,12 +5871,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 435,
-          "module": "crates/core/src/world_events.rs"
+          "line": 20,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 385,
+          "line": 110,
           "module": "crates/core/src/world_events.rs"
         },
         {
@@ -5967,17 +5967,17 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 1255,
-          "module": "crates/core/src/world_events.rs"
+          "line": 29,
+          "module": "crates/core/src/world_events/particles.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1392,
+          "line": 278,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 392,
+          "line": 117,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -6092,22 +6092,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 436,
-          "module": "crates/core/src/world_events.rs"
+          "line": 21,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 486,
-          "module": "crates/core/src/world_events.rs"
+          "line": 71,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1425,
+          "line": 311,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 419,
+          "line": 144,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -6228,8 +6228,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 701,
-          "module": "crates/core/src/world_events.rs"
+          "line": 257,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6478,13 +6478,13 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 749,
-          "module": "crates/core/src/world_events.rs"
+          "line": 273,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 873,
-          "module": "crates/core/src/world_events.rs"
+          "line": 329,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6591,12 +6591,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 435,
-          "module": "crates/core/src/world_events.rs"
+          "line": 20,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 382,
+          "line": 107,
           "module": "crates/core/src/world_events.rs"
         },
         {
@@ -6664,12 +6664,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 435,
-          "module": "crates/core/src/world_events.rs"
+          "line": 20,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 383,
+          "line": 108,
           "module": "crates/core/src/world_events.rs"
         },
         {
@@ -6802,27 +6802,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 436,
+          "line": 28,
+          "module": "crates/core/src/world_events/particles.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 21,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 306,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1254,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1420,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1490,
+          "line": 378,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 407,
+          "line": 132,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -6842,22 +6842,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 436,
+          "line": 21,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 307,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1421,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1491,
+          "line": 379,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 410,
+          "line": 135,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -6892,22 +6892,22 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 440,
-          "module": "crates/core/src/world_events.rs"
+          "line": 25,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 641,
-          "module": "crates/core/src/world_events.rs"
+          "line": 242,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1415,
+          "line": 301,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 398,
+          "line": 123,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -6928,22 +6928,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 434,
-          "module": "crates/core/src/world_events.rs"
+          "line": 19,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 650,
-          "module": "crates/core/src/world_events.rs"
+          "line": 243,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1491,
+          "line": 379,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "inherited_rubble_family_handler",
-          "line": 842,
+          "line": 321,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -6963,8 +6963,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 467,
-          "module": "crates/core/src/world_events.rs"
+          "line": 52,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -7030,22 +7030,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 437,
-          "module": "crates/core/src/world_events.rs"
+          "line": 22,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 505,
-          "module": "crates/core/src/world_events.rs"
+          "line": 80,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 656,
-          "module": "crates/core/src/world_events.rs"
+          "line": 245,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "inherited_rubble_family_handler",
-          "line": 842,
+          "line": 321,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -7064,12 +7064,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 1383,
+          "line": 269,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 387,
+          "line": 112,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -7090,8 +7090,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 808,
-          "module": "crates/core/src/world_events.rs"
+          "line": 291,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -7291,13 +7291,13 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 677,
-          "module": "crates/core/src/world_events.rs"
+          "line": 249,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 917,
-          "module": "crates/core/src/world_events.rs"
+          "line": 373,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -7452,8 +7452,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 758,
-          "module": "crates/core/src/world_events.rs"
+          "line": 276,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -7520,8 +7520,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 2411,
-          "module": "crates/core/src/world_events.rs"
+          "line": 261,
+          "module": "crates/core/src/world_events/particles.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -7585,8 +7585,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 683,
-          "module": "crates/core/src/world_events.rs"
+          "line": 251,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -7731,8 +7731,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 704,
-          "module": "crates/core/src/world_events.rs"
+          "line": 258,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -7886,8 +7886,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 761,
-          "module": "crates/core/src/world_events.rs"
+          "line": 277,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -7927,8 +7927,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 761,
-          "module": "crates/core/src/world_events.rs"
+          "line": 277,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -7965,8 +7965,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 817,
-          "module": "crates/core/src/world_events.rs"
+          "line": 257,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8352,8 +8352,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 707,
-          "module": "crates/core/src/world_events.rs"
+          "line": 259,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8470,17 +8470,17 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 814,
-          "module": "crates/core/src/world_events.rs"
+          "line": 293,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1635,
+          "line": 475,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 376,
+          "line": 101,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -8643,8 +8643,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 645,
-          "module": "crates/core/src/world_events.rs"
+          "line": 221,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "manually_reviewed_shared_behavior",
@@ -9068,17 +9068,17 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 509,
-          "module": "crates/core/src/world_events.rs"
+          "line": 84,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1422,
+          "line": 308,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 414,
+          "line": 139,
           "module": "crates/core/src/world_events.rs"
         },
         {
@@ -9103,22 +9103,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 1423,
+          "line": 309,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1493,
+          "line": 381,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1636,
+          "line": 476,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 415,
+          "line": 140,
           "module": "crates/core/src/world_events.rs"
         },
         {
@@ -9255,8 +9255,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 710,
-          "module": "crates/core/src/world_events.rs"
+          "line": 260,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -9470,27 +9470,27 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 433,
+          "line": 40,
+          "module": "crates/core/src/world_events/particles.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 18,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 305,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1419,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1489,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 2194,
+          "line": 377,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 399,
+          "line": 124,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -9557,22 +9557,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 440,
+          "line": 25,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 277,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1391,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1491,
+          "line": 379,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 391,
+          "line": 116,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -9593,27 +9593,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 437,
+          "line": 22,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 277,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1391,
+          "line": 379,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1491,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1630,
+          "line": 470,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 390,
+          "line": 115,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -9941,8 +9941,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 665,
-          "module": "crates/core/src/world_events.rs"
+          "line": 248,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -10156,8 +10156,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 798,
-          "module": "crates/core/src/world_events.rs"
+          "line": 248,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -10175,12 +10175,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 650,
-          "module": "crates/core/src/world_events.rs"
+          "line": 243,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "inherited_rubble_family_handler",
-          "line": 842,
+          "line": 321,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -10197,17 +10197,17 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 480,
-          "module": "crates/core/src/world_events.rs"
+          "line": 65,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1426,
+          "line": 314,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 420,
+          "line": 145,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -10228,7 +10228,7 @@
       "handlers": [
         {
           "kind": "inherited_rubble_family_handler",
-          "line": 842,
+          "line": 321,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -10247,7 +10247,7 @@
       "handlers": [
         {
           "kind": "inherited_rubble_family_handler",
-          "line": 842,
+          "line": 321,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -10267,12 +10267,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 650,
-          "module": "crates/core/src/world_events.rs"
+          "line": 243,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "inherited_rubble_family_handler",
-          "line": 842,
+          "line": 321,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -10304,18 +10304,18 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 773,
-          "module": "crates/core/src/world_events.rs"
+          "line": 281,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 864,
-          "module": "crates/core/src/world_events.rs"
+          "line": 320,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 942,
-          "module": "crates/core/src/world_events.rs"
+          "line": 398,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -10364,18 +10364,18 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 788,
-          "module": "crates/core/src/world_events.rs"
+          "line": 286,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 854,
-          "module": "crates/core/src/world_events.rs"
+          "line": 310,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 943,
-          "module": "crates/core/src/world_events.rs"
+          "line": 399,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -10422,8 +10422,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 801,
-          "module": "crates/core/src/world_events.rs"
+          "line": 238,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -10448,8 +10448,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 801,
-          "module": "crates/core/src/world_events.rs"
+          "line": 238,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -10480,18 +10480,18 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 770,
-          "module": "crates/core/src/world_events.rs"
+          "line": 280,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 864,
-          "module": "crates/core/src/world_events.rs"
+          "line": 320,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 940,
-          "module": "crates/core/src/world_events.rs"
+          "line": 396,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -10540,18 +10540,18 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 785,
-          "module": "crates/core/src/world_events.rs"
+          "line": 285,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 854,
-          "module": "crates/core/src/world_events.rs"
+          "line": 310,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 941,
-          "module": "crates/core/src/world_events.rs"
+          "line": 397,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -10793,8 +10793,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 668,
-          "module": "crates/core/src/world_events.rs"
+          "line": 229,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -10900,8 +10900,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 668,
-          "module": "crates/core/src/world_events.rs"
+          "line": 229,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -10992,13 +10992,13 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 752,
-          "module": "crates/core/src/world_events.rs"
+          "line": 274,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 869,
-          "module": "crates/core/src/world_events.rs"
+          "line": 325,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -11217,8 +11217,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 713,
-          "module": "crates/core/src/world_events.rs"
+          "line": 261,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -11269,13 +11269,13 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 662,
-          "module": "crates/core/src/world_events.rs"
+          "line": 247,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 899,
-          "module": "crates/core/src/world_events.rs"
+          "line": 355,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -11321,8 +11321,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 758,
-          "module": "crates/core/src/world_events.rs"
+          "line": 276,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -11402,22 +11402,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 433,
-          "module": "crates/core/src/world_events.rs"
+          "line": 18,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 485,
-          "module": "crates/core/src/world_events.rs"
+          "line": 70,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1425,
+          "line": 311,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 416,
+          "line": 141,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -11537,32 +11537,32 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 433,
+          "line": 44,
+          "module": "crates/core/src/world_events/particles.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 18,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 78,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 305,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 503,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1419,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1489,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 2198,
+          "line": 377,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 400,
+          "line": 125,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -11623,8 +11623,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 716,
-          "module": "crates/core/src/world_events.rs"
+          "line": 262,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -11975,8 +11975,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 719,
-          "module": "crates/core/src/world_events.rs"
+          "line": 263,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12140,22 +12140,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 438,
+          "line": 23,
+          "module": "crates/core/src/world_events/source_create.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 305,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1419,
-          "module": "crates/core/src/world_events.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1489,
+          "line": 377,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 404,
+          "line": 129,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -12523,8 +12523,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 791,
-          "module": "crates/core/src/world_events.rs"
+          "line": 287,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12574,7 +12574,7 @@
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 380,
+          "line": 105,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -12599,12 +12599,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1362,
+          "line": 248,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 379,
+          "line": 104,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -12715,12 +12715,12 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 435,
-          "module": "crates/core/src/world_events.rs"
+          "line": 20,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 384,
+          "line": 109,
           "module": "crates/core/src/world_events.rs"
         },
         {
@@ -12895,8 +12895,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 722,
-          "module": "crates/core/src/world_events.rs"
+          "line": 264,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -12919,8 +12919,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 829,
-          "module": "crates/core/src/world_events.rs"
+          "line": 264,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13036,17 +13036,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 805,
-          "module": "crates/core/src/world_events.rs"
+          "line": 290,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1379,
+          "line": 265,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 389,
+          "line": 114,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -13077,12 +13077,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1383,
+          "line": 269,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 388,
+          "line": 113,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -13103,8 +13103,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 811,
-          "module": "crates/core/src/world_events.rs"
+          "line": 292,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "manually_reviewed_shared_behavior",
@@ -13128,8 +13128,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 805,
-          "module": "crates/core/src/world_events.rs"
+          "line": 290,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13262,8 +13262,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 725,
-          "module": "crates/core/src/world_events.rs"
+          "line": 265,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13454,8 +13454,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 728,
-          "module": "crates/core/src/world_events.rs"
+          "line": 266,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13589,8 +13589,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 646,
-          "module": "crates/core/src/world_events.rs"
+          "line": 225,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13618,8 +13618,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 646,
-          "module": "crates/core/src/world_events.rs"
+          "line": 225,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13664,17 +13664,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1403,
+          "line": 289,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1563,
+          "line": 451,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 411,
+          "line": 136,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -13854,8 +13854,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 755,
-          "module": "crates/core/src/world_events.rs"
+          "line": 275,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "manually_reviewed_shared_behavior",
@@ -13894,8 +13894,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 755,
-          "module": "crates/core/src/world_events.rs"
+          "line": 275,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "manually_reviewed_shared_behavior",
@@ -14202,17 +14202,17 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 490,
-          "module": "crates/core/src/world_events.rs"
+          "line": 75,
+          "module": "crates/core/src/world_events/source_create.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1424,
+          "line": 310,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 386,
+          "line": 111,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -14272,17 +14272,17 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 1420,
+          "line": 306,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1490,
+          "line": 378,
           "module": "crates/core/src/world_events.rs"
         },
         {
           "kind": "instance_event_family_registration",
-          "line": 409,
+          "line": 134,
           "module": "crates/core/src/world_events.rs"
         }
       ],
@@ -14407,8 +14407,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 731,
-          "module": "crates/core/src/world_events.rs"
+          "line": 267,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -14502,8 +14502,8 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 734,
-          "module": "crates/core/src/world_events.rs"
+          "line": 268,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -14526,8 +14526,8 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 820,
-          "module": "crates/core/src/world_events.rs"
+          "line": 268,
+          "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",

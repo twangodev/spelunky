@@ -1,10 +1,21 @@
 //! Source lighting queries share one ordered scan of the visible room.
 use super::mask_distance;
-use crate::{Game, Rect, Vec2, catalog};
+use crate::{Entity, Game, Rect, Vec2, catalog};
 use std::{
     collections::{BTreeMap, HashMap},
     sync::OnceLock,
 };
+
+pub(super) fn initialize_emitter(e: &mut Entity) {
+    let torch = e.object == "oTikiTorch";
+    e.data
+        .insert("light_radius".into(), if torch { 32.0 } else { 96.0 });
+    e.data.insert("light_offset_x".into(), 8.0);
+    e.data.insert("light_offset_y".into(), 8.0);
+    if e.object == "oLampRed" {
+        e.data.insert("red_light_range".into(), 96.0);
+    }
+}
 
 const FAMILIES: [&str; 13] = [
     "oExplosion",
