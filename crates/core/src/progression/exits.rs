@@ -4,6 +4,7 @@ use super::acknowledge_game_over;
 use crate::{
     collision_queries::player_door_contact,
     game::set_transition_carry,
+    items::collectibles::pay_pending_collection,
     model::{Area, Game, GameEvent, InputFrame, RunState, Vec2},
 };
 
@@ -308,8 +309,7 @@ fn retire_held_item(game: &mut Game, id: u64) {
 fn advance_from_ordinary_exit(game: &mut Game) {
     // Player Step pays pending collection at the ordinary exit. Animation End
     // handles collection that occurs later.
-    let collect = game.data.remove("collect").unwrap_or(0.).max(0.) as u32;
-    game.player.money = game.player.money.saturating_add(collect);
+    let collect = pay_pending_collection(game);
     *game.data.entry("xmoney".into()).or_default() += f64::from(collect);
     let wanted_for_theft = game.data.get_mut("thiefLevel").is_some_and(|thief| {
         *thief = (*thief - 1.).max(0.);

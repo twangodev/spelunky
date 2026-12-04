@@ -1512,7 +1512,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 267,
+          "line": 268,
           "module": "crates/core/src/progression/exits.rs"
         }
       ],
@@ -3036,7 +3036,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 258,
+          "line": 259,
           "module": "crates/core/src/progression/exits.rs"
         }
       ],
@@ -3142,12 +3142,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 257,
+          "line": 258,
           "module": "crates/core/src/progression/exits.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 259,
+          "line": 260,
           "module": "crates/core/src/progression/exits.rs"
         },
         {
@@ -4100,7 +4100,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 43,
+          "line": 44,
           "module": "crates/core/src/progression/exits.rs"
         }
       ],
@@ -5342,7 +5342,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 258,
+          "line": 259,
           "module": "crates/core/src/progression/exits.rs"
         }
       ],
@@ -9721,7 +9721,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 276,
+          "line": 277,
           "module": "crates/core/src/progression/exits.rs"
         },
         {
@@ -9916,7 +9916,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 276,
+          "line": 277,
           "module": "crates/core/src/progression/exits.rs"
         }
       ],
@@ -13636,7 +13636,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 180,
+          "line": 181,
           "module": "crates/core/src/progression/exits.rs"
         }
       ],
@@ -13658,7 +13658,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 193,
+          "line": 194,
           "module": "crates/core/src/progression/exits.rs"
         }
       ],

@@ -371,6 +371,13 @@ pub fn grant(game: &mut Game, id: u64) -> bool {
     true
 }
 
+/// Pay the pending collection and return the amount before the player's money cap.
+pub(crate) fn pay_pending_collection(game: &mut Game) -> u32 {
+    let collect = game.data.remove("collect").unwrap_or(0.).max(0.) as u32;
+    game.player.money = game.player.money.saturating_add(collect);
+    collect
+}
+
 /// Source oPlayer1 collection/countup block. Automatic collisions run later.
 pub fn player_step(game: &mut Game) {
     for entity in &mut game.world.entities {

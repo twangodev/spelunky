@@ -1,5 +1,8 @@
 //! Source ending and inter-level cinematic controllers.
-use crate::model::{Game, InputFrame, RunState, Vec2};
+use crate::{
+    items::collectibles::pay_pending_collection,
+    model::{Game, InputFrame, RunState, Vec2},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -253,8 +256,7 @@ pub(crate) fn player_animation_end(game: &mut Game) {
         game.ending = Some(s);
         return;
     }
-    let collect = game.data.remove("collect").unwrap_or(0.).max(0.) as u32;
-    game.player.money = game.player.money.saturating_add(collect);
+    pay_pending_collection(game);
     game.player.held = None;
     // Classic writes global.cleanSolids at the end of every Player Animation
     // End exit branch. Keep it before portal completion, which may return for
