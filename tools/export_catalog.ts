@@ -30,15 +30,17 @@ export function exportCatalog(source: string, atlasPath: string) {
     };
   }
   if (!Object.keys(objects).length) throw new Error(`No objects in ${source}`);
+  const validatedAncestry = new Set<string>();
   for (const [name, object] of Object.entries(objects)) {
     const seen = new Set<string>();
     let current = name;
-    while (current) {
+    while (current && !validatedAncestry.has(current)) {
       if (seen.has(current)) throw new Error(`Inheritance cycle at ${name}: ${current}`);
       seen.add(current);
       if (!Object.hasOwn(objects, current)) throw new Error(`Unknown parent ${current} for ${name}`);
       current = objects[current].parent;
     }
+    for (const ancestor of seen) validatedAncestry.add(ancestor);
     for (const field of ["sprite", "mask"] as const) {
       if (object[field] && !Object.hasOwn(atlas.sprites, object[field])) throw new Error(`Unknown ${field} ${object[field]} for ${name}`);
     }
