@@ -932,6 +932,7 @@ impl InputState {
         }
     }
 
+    #[cfg(test)]
     pub fn take_tick(&mut self) -> InputFrame {
         let frame = self.frame;
         self.frame.clear_edges();

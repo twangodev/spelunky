@@ -83,12 +83,12 @@ fn natural_door_exit_allows_pause_and_resume_before_animation_end() {
         // Actual shared host gate blocks Game.step on Pause. Sampling the
         // frozen presentation does not advance the exit frame or game RNG.
         for frame in 1..=120 {
-            assert!(!render_clock_running(Screen::Pause, true, false, &game));
+            assert!(!render_clock_running(Screen::Pause, true, false));
             let _ = timing.render_alpha(f64::from(frame) / 240., false);
         }
         assert_eq!(game.state_hash(), before);
         assert_eq!(game.player.animation, image);
-        assert!(render_clock_running(Screen::Playing, true, false, &game));
+        assert!(render_clock_running(Screen::Playing, true, false));
         for _ in 0..60 {
             game.step(&InputFrame::default());
             if game.ending.as_ref().unwrap().stage != EndingStage::Exit {

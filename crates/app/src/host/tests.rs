@@ -601,7 +601,7 @@ fn browser_lifecycle_suspension_clears_control_without_blur_or_modifier_release(
 }
 
 #[test]
-fn host_input_audit_attack_binding_reaches_title_and_finished_confirm() {
+fn host_input_audit_attack_binding_reaches_title_confirm() {
     for (binding, key, label) in [
         ("unsupported", KeyCode::KeyX, "X"),
         ("unsupported, KeyJ", KeyCode::KeyJ, "J"),
@@ -620,14 +620,13 @@ fn host_input_audit_attack_binding_reaches_title_and_finished_confirm() {
         let active = binding != "";
         assert_eq!(input.take_tick().attack_pressed, active);
         let expected = if active { KeyCode::Enter } else { key };
-        assert_eq!(source_confirm_key(Screen::Finished, &input, key), expected);
         assert_eq!(source_confirm_key(Screen::Title, &input, key), expected);
         assert_eq!(source_confirm_key(Screen::Pause, &input, key), key);
     }
 }
 
 #[test]
-fn title_and_finished_attack_bindings_precede_f4_and_f7_host_shortcuts() {
+fn title_attack_bindings_precede_f4_and_f7_host_shortcuts() {
     use super::{
         Screen, TitleMenuAction, menu_confirm_requested, source_confirm_key,
         source_menu_attack_binding, title_menu_action,
@@ -638,19 +637,15 @@ fn title_and_finished_attack_bindings_precede_f4_and_f7_host_shortcuts() {
     let mut input = InputState::default();
     input.set_bindings(&bindings);
 
-    for screen in [Screen::Title, Screen::Finished] {
-        for key in [KeyCode::F4, KeyCode::F7] {
-            assert!(source_menu_attack_binding(screen, &input, key));
-            let mapped = source_confirm_key(screen, &input, key);
-            assert_eq!(mapped, KeyCode::Enter);
-            assert!(menu_confirm_requested(screen, mapped));
-            if screen == Screen::Title {
-                assert_eq!(
-                    title_menu_action(key, mapped, 2),
-                    Some(TitleMenuAction::ConfirmSelection(2))
-                );
-            }
-        }
+    for key in [KeyCode::F4, KeyCode::F7] {
+        assert!(source_menu_attack_binding(Screen::Title, &input, key));
+        let mapped = source_confirm_key(Screen::Title, &input, key);
+        assert_eq!(mapped, KeyCode::Enter);
+        assert!(menu_confirm_requested(Screen::Title, mapped));
+        assert_eq!(
+            title_menu_action(key, mapped, 2),
+            Some(TitleMenuAction::ConfirmSelection(2))
+        );
     }
     assert!(!source_menu_attack_binding(
         Screen::Settings,
@@ -722,31 +717,6 @@ fn title_menu_confirmation_matches_classic_enter_attack_and_start_routes() {
         controller_menu_key(Screen::Title, UiButton::Cancel, false),
         None,
         "Classic has no controller Cancel/East title activation"
-    );
-}
-
-#[test]
-fn finished_menu_confirmation_matches_classic_end_screen_inputs() {
-    let mut input = InputState::default();
-    input.set_bindings(&crate::storage::Settings::default().bindings);
-    for jump_key in [KeyCode::KeyZ, KeyCode::Space] {
-        let mapped = source_confirm_key(Screen::Finished, &input, jump_key);
-        assert_eq!(mapped, jump_key);
-        assert!(
-            !menu_confirm_requested(Screen::Finished, mapped),
-            "gameplay key {jump_key:?} is not a Classic end-screen confirm"
-        );
-    }
-
-    assert!(menu_confirm_requested(Screen::Finished, KeyCode::Enter));
-    let attack = source_confirm_key(Screen::Finished, &input, KeyCode::KeyX);
-    assert_eq!(attack, KeyCode::Enter);
-    assert!(menu_confirm_requested(Screen::Finished, attack));
-    assert!(menu_escape_routes_back(Screen::Finished));
-    assert_eq!(
-        controller_menu_key(Screen::Finished, UiButton::Pause, false),
-        Some(KeyCode::Enter),
-        "controller Start is a source end-screen activation"
     );
 }
 
@@ -3071,7 +3041,7 @@ fn render_alpha_preserves_reset_history_and_rejects_invalid_sample_times() {
 }
 
 #[test]
-fn render_alpha_gates_match_playing_and_finished_dead_only() {
+fn render_alpha_runs_only_during_visible_play() {
     let mut game = camera_follow_fixture();
     let mut timing = HostTiming::default();
     timing.reset(10.);
@@ -3083,28 +3053,24 @@ fn render_alpha_gates_match_playing_and_finished_dead_only() {
         Screen::Title,
         Screen::Pause,
         Screen::Settings,
+        Screen::Cheats,
         Screen::Editor,
         Screen::Custom,
         Screen::Shortcuts,
         Screen::Records,
+        Screen::Stats,
         Screen::About,
         Screen::Donation,
-        Screen::Finished,
     ] {
-        let running = render_clock_running(screen, true, false, &game);
+        let running = render_clock_running(screen, true, false);
         assert!(!running, "{screen:?}");
         assert_eq!(timing.render_alpha(now + 0.008, running), timing.alpha());
     }
-    assert!(render_clock_running(Screen::Playing, true, false, &game));
-    assert!(!render_clock_running(Screen::Playing, false, false, &game));
-    assert!(!render_clock_running(Screen::Playing, true, true, &game));
-    game.state = RunState::Ending;
-    assert!(!render_clock_running(Screen::Finished, true, false, &game));
-    game.state = RunState::Dead;
-    assert!(render_clock_running(Screen::Finished, true, false, &game));
-    assert!(!render_clock_running(Screen::Finished, false, false, &game));
-    assert!(!render_clock_running(Screen::Finished, true, true, &game));
+    assert!(render_clock_running(Screen::Playing, true, false));
+    assert!(!render_clock_running(Screen::Playing, false, false));
+    assert!(!render_clock_running(Screen::Playing, true, true));
     // A source teleport/discontinuity retains the existing scene snap.
+    game.state = RunState::Dead;
     game.flags.insert("render_discontinuity".into());
     game.player.previous_pos.x = game.player.pos.x - 4.;
     let atlas = Atlas::load().unwrap();
@@ -3152,13 +3118,11 @@ fn sfx_warmup_freezes_the_initial_intro_without_replaying_time_or_input() {
         SourceControllerBeginStep::default(),
         "SFX warmup must discard queued controller screen edges"
     );
-    let game = camera_follow_fixture();
     assert!(!simulation_clock_running(
         Screen::Playing,
         true,
         false,
-        &game,
-        false,
+        false
     ));
     assert_eq!(input.take_tick(), spelunky_core::InputFrame::default());
     assert_eq!(
@@ -3184,13 +3148,7 @@ fn sfx_warmup_freezes_the_initial_intro_without_replaying_time_or_input() {
         "the ready-edge frame must not count the interval spent waiting for decode"
     );
     assert!(preload_was_ready);
-    assert!(simulation_clock_running(
-        Screen::Playing,
-        true,
-        false,
-        &game,
-        true,
-    ));
+    assert!(simulation_clock_running(Screen::Playing, true, false, true));
     let one_tick_after_ready = timing.begin_frame(
         ready_after_a_full_tick.sampled_at + 1.0 / f64::from(spelunky_core::TICK_RATE) + 0.001,
     );
@@ -3223,26 +3181,6 @@ fn sfx_warmup_does_not_stop_settings_editor_or_donation_ticks() {
     );
     assert_eq!(timing.generation_for_test(), generation);
     assert_ne!(input.take_tick(), spelunky_core::InputFrame::default());
-}
-
-#[test]
-fn sfx_warmup_gates_dead_run_simulation_until_terminal() {
-    let mut game = camera_follow_fixture();
-    game.state = RunState::Dead;
-    assert!(!simulation_clock_running(
-        Screen::Finished,
-        true,
-        false,
-        &game,
-        false,
-    ));
-    assert!(simulation_clock_running(
-        Screen::Finished,
-        true,
-        false,
-        &game,
-        true,
-    ));
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -6508,25 +6446,40 @@ fn challenge_score_is_captured_before_scores_room_clears_run_counters() {
     assert_eq!(records["mini2"], 12);
 }
 #[test]
-fn challenge_return_preserves_retry_and_source_scores_spawn() {
+fn challenge_death_returns_to_its_scores_door() {
     use spelunky_core::hub::HubKind;
+
     for (kind, expected) in [
         (HubKind::Sun, spelunky_core::Vec2::new(40., 56.)),
         (HubKind::Moon, spelunky_core::Vec2::new(72., 88.)),
         (HubKind::Stars, spelunky_core::Vec2::new(40., 120.)),
     ] {
-        let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
-        game.load_hub(kind);
-        assert_eq!(retry_hub(&game), kind);
-        game.state = RunState::Dead;
-        prepare_challenge_scores(&mut game);
-        game.load_hub(HubKind::Scores);
-        assert_eq!(game.player.pos, expected, "{kind:?}");
-        assert_eq!(retry_hub(&game), HubKind::Scores);
+        let mut app = App::new_for_test(Store::fresh_for_test());
+        app.game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+        app.store
+            .data
+            .unlocks
+            .extend(["unlock_sun", "unlock_moon", "unlock_stars"].map(str::to_owned));
+        app.open_hub(kind);
+        app.game.player.health = 0.0;
+        app.game.step(&InputFrame::default());
+        assert_eq!(app.game.state, RunState::Dead, "{kind:?}");
+        assert_eq!(app.screen, Screen::Playing);
+
+        let attack = InputFrame {
+            attack_pressed: true,
+            ..Default::default()
+        };
+        app.game.step(&attack);
+        assert!(!app.finish_game_over());
+        app.game.step(&InputFrame::default());
+        app.game.step(&attack);
+        assert!(app.finish_game_over());
+        assert_eq!(app.screen, Screen::Playing);
+        assert_eq!(app.game.state, RunState::Playing);
+        assert!(app.game.flags.contains("hub_scores"));
+        assert_eq!(app.game.player.pos, expected, "{kind:?}");
     }
-    let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
-    game.load_hub(HubKind::Title);
-    assert_eq!(retry_hub(&game), HubKind::Title);
 }
 
 #[test]
@@ -6643,8 +6596,8 @@ fn campaign_win_record_waits_for_bonus_and_credits_completion() {
         });
         if game.ending.as_ref().unwrap().stage != spelunky_core::ending::EndingStage::Exit {
             assert_eq!(
-                source_elapsed_ms(&game),
-                *clock.get_or_insert(source_elapsed_ms(&game)),
+                game.source_elapsed_ms(),
+                *clock.get_or_insert(game.source_elapsed_ms()),
                 "Cinematics freeze the run clock"
             );
         }
@@ -6801,18 +6754,10 @@ fn viewport_tick_boundary(
 ) -> Vec<spelunky_core::InputFrame> {
     let frame = timing.begin_frame(now);
     let mut admitted = Vec::new();
-    if render_clock_running(screen, focused, occluded, game) {
+    if render_clock_running(screen, focused, occluded) {
         for _ in 0..timing.advance(frame).ticks {
-            configure_simulation_view(game, screen, view);
-            let input = input.take_tick();
-            let input = if screen == Screen::Finished {
-                spelunky_core::InputFrame {
-                    music_pressed: input.music_pressed,
-                    ..Default::default()
-                }
-            } else {
-                input
-            };
+            configure_simulation_view(game, view);
+            let (input, _, _) = input.take_source_tick_phased();
             game.step(&input);
             admitted.push(input);
         }
@@ -6868,7 +6813,7 @@ fn viewport_resize_applies_gameplay_extent_on_ticks_and_preserves_short_keyboard
     );
     assert_eq!(admitted.len(), 1);
     assert!(admitted[0].jump_pressed && admitted[0].jump_released && !admitted[0].jump);
-    configure_simulation_view(&mut expected, Screen::Playing, view);
+    configure_simulation_view(&mut expected, view);
     expected.step(&admitted[0]);
     assert_eq!(game.state_hash(), expected.state_hash());
     assert_eq!(game.tick, 1);
@@ -6886,7 +6831,7 @@ fn viewport_resize_applies_gameplay_extent_on_ticks_and_preserves_short_keyboard
     );
     assert_eq!(following.len(), 1);
     assert!(!following[0].jump_pressed && !following[0].jump_released);
-    configure_simulation_view(&mut expected, Screen::Playing, view);
+    configure_simulation_view(&mut expected, view);
     expected.step(&following[0]);
     assert_eq!(game.state_hash(), expected.state_hash());
     assert_eq!(game.rng.clone().next_u64(), expected.rng.clone().next_u64());
@@ -6959,42 +6904,54 @@ fn viewport_resize_during_pause_focus_or_occlusion_waits_for_resume_and_dead_tic
     assert_eq!(game.simulation_view_rect().w, f64::from(view.width));
     assert_eq!(game.simulation_view_rect().h, f64::from(view.height));
     assert_eq!(game.tick, 1);
-    // The Finished branch advances only the Dead world and deliberately
-    // masks gameplay actions, while its activation region follows the view.
-    game.state = RunState::Dead;
+    // The lethal Step leaves the room playing so another admitted tick can
+    // apply the resized view and deliver Attack to the source reveal.
     game.player.health = 0.0;
-    let mut expected = game.clone();
-    input.key(KeyCode::KeyB, true, false);
-    let admitted = viewport_tick_boundary(
+    let lethal = viewport_tick_boundary(
         &mut timing,
         &mut input,
         &mut game,
-        Screen::Finished,
+        Screen::Playing,
         true,
         false,
         3.08,
         view,
     );
+    assert_eq!(lethal.len(), 1);
+    assert_eq!(game.state, RunState::Dead);
+    let mut expected = game.clone();
+    let dead_view = Viewport::from_surface(3440, 1440);
+    input.key(KeyCode::KeyX, true, false);
+    let admitted = viewport_tick_boundary(
+        &mut timing,
+        &mut input,
+        &mut game,
+        Screen::Playing,
+        true,
+        false,
+        3.12,
+        dead_view,
+    );
     assert_eq!(admitted.len(), 1);
-    assert_eq!(admitted[0], spelunky_core::InputFrame::default());
-    configure_simulation_view(&mut expected, Screen::Finished, view);
-    expected.step(&spelunky_core::InputFrame::default());
+    assert!(admitted[0].attack_pressed);
+    assert_eq!(game.game_over.draw_status, 3);
+    assert!(game.game_over.destination.is_none());
+    configure_simulation_view(&mut expected, dead_view);
+    expected.step(&admitted[0]);
     assert_eq!(game.state_hash(), expected.state_hash());
-    assert_eq!(game.tick, 2);
-    assert_eq!(game.simulation_view_rect().w, f64::from(view.width));
-    assert_eq!(game.simulation_view_rect().h, f64::from(view.height));
+    assert_eq!(game.tick, 3);
+    assert_eq!(game.simulation_view_rect().w, f64::from(dead_view.width));
+    assert_eq!(game.simulation_view_rect().h, f64::from(dead_view.height));
 }
 
 #[test]
-fn expanded_finished_view_advances_actors_visible_only_in_the_extra_region() {
+fn expanded_view_during_game_over_advances_actors_in_the_extra_region() {
     let level = spelunky_core::level::Level::parse(include_str!(
         "../../tests/fixtures/adaptive-gameplay/ultrawide-snake.LVL"
     ))
     .unwrap();
     let mut game = Game::shell(5, spelunky_core::RulesPreset::Classic);
-    game.load_custom(&level, "finished-viewport-activation", "");
-    game.state = RunState::Dead;
-    game.player.health = 0.0;
+    game.load_custom(&level, "game-over-viewport-activation", "");
     let snake_id = game
         .world
         .entities
@@ -7002,6 +6959,9 @@ fn expanded_finished_view_advances_actors_visible_only_in_the_extra_region() {
         .find(|entity| entity.object == "oSnake")
         .expect("authored offscreen Snake")
         .id;
+    game.player.health = 0.0;
+    game.step(&InputFrame::default());
+    assert_eq!(game.state, RunState::Dead);
     let initial = game
         .world
         .entities
@@ -7018,7 +6978,7 @@ fn expanded_finished_view_advances_actors_visible_only_in_the_extra_region() {
         &mut timing,
         &mut input,
         &mut game,
-        Screen::Finished,
+        Screen::Playing,
         true,
         false,
         0.04,
@@ -7034,7 +6994,7 @@ fn expanded_finished_view_advances_actors_visible_only_in_the_extra_region() {
         .iter()
         .chain(game.dispatcher.hidden_entities())
         .find(|entity| entity.id == snake_id)
-        .expect("Snake retained across its Finished tick");
+        .expect("Snake retained across the game-over tick");
     assert!(
         snake.engine_active,
         "visible actors still receive source Steps"
@@ -7106,7 +7066,7 @@ fn expanded_gameplay_view_advances_actors_visible_only_in_the_extra_region() {
         );
         assert_eq!(admitted.len(), 1);
         assert_eq!(admitted[0], spelunky_core::InputFrame::default());
-        configure_simulation_view(&mut expanded_reference, Screen::Playing, view);
+        configure_simulation_view(&mut expanded_reference, view);
         expanded_reference.step(&spelunky_core::InputFrame::default());
         assert_eq!(game.state_hash(), expanded_reference.state_hash());
         assert_eq!(

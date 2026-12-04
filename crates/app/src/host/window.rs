@@ -443,7 +443,6 @@ impl App {
                 self.screen,
                 self.focused,
                 self.occluded,
-                &self.game,
                 self.audio.sfx_preload_ready(),
             ),
         );

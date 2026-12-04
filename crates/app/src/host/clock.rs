@@ -1,6 +1,6 @@
 use super::{App, Screen, pause::SourceControllerStep};
 use crate::{input::InputState, timing::FixedClock, viewport::Viewport};
-use spelunky_core::{Game, RunState};
+use spelunky_core::Game;
 
 /// Presentation history becomes usable only after a tick in the current room.
 /// A frame sampled before a menu action must not advance a newly resumed game.
@@ -137,39 +137,24 @@ impl HostTiming {
     }
 }
 
-pub(super) fn render_clock_running(
-    screen: Screen,
-    focused: bool,
-    occluded: bool,
-    game: &Game,
-) -> bool {
-    focused && !occluded && screen_ticks_world(screen, game)
-}
-
-fn screen_ticks_world(screen: Screen, game: &Game) -> bool {
-    screen == Screen::Playing || (screen == Screen::Finished && game.state == RunState::Dead)
+pub(super) fn render_clock_running(screen: Screen, focused: bool, occluded: bool) -> bool {
+    focused && !occluded && screen == Screen::Playing
 }
 
 pub(super) fn simulation_clock_running(
     screen: Screen,
     focused: bool,
     occluded: bool,
-    game: &Game,
     sfx_preload_ready: bool,
 ) -> bool {
-    sfx_preload_ready && render_clock_running(screen, focused, occluded, game)
+    sfx_preload_ready && render_clock_running(screen, focused, occluded)
 }
 
 /// Keep simulation activation aligned with the currently rendered world view.
 /// Classic still advances at its fixed source tick rate; this only controls
 /// which actors are in the viewport's active region on each admitted tick.
-pub(super) fn configure_simulation_view(game: &mut Game, screen: Screen, viewport: Viewport) {
-    let (width, height) = if screen_ticks_world(screen, game) {
-        (f64::from(viewport.width), f64::from(viewport.height))
-    } else {
-        (spelunky_core::VIEW_WIDTH, spelunky_core::VIEW_HEIGHT)
-    };
-    game.set_simulation_view_extent(width, height)
+pub(super) fn configure_simulation_view(game: &mut Game, viewport: Viewport) {
+    game.set_simulation_view_extent(f64::from(viewport.width), f64::from(viewport.height))
         .expect("simulation view is a valid source-logical extent");
 }
 
@@ -191,8 +176,7 @@ pub(super) fn apply_sfx_startup_gate(
     input: &mut InputState,
     source_controller_step: &mut SourceControllerStep,
 ) {
-    let gameplay_screen = matches!(screen, Screen::Playing | Screen::Finished);
-    if gameplay_screen {
+    if screen == Screen::Playing {
         // Retire elapsed time during SFX warm-up and the frame sampled just
         // before the final decode. Discard input only while still loading.
         if !sfx_preload_ready {
