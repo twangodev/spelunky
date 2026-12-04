@@ -27,10 +27,9 @@ export const reviewedBehaviors: ReviewedBehavior[] = [
   { module: 'crates/core/src/traps.rs', objects: ['oGiantTikiHead'], target: { functions: ['alarm'] } },
   { module: 'crates/core/src/hub/challenges/moon.rs', objects: ['oBatTarget', 'oBasket', 'oTarget', 'oRim', 'oRimDeflect'] },
   { module: 'crates/core/src/items/weapons.rs', objects: ['oShotgunBlastLeft', 'oShotgunBlastRight'] },
-  { module: 'crates/core/src/player.rs', objects: ['oPlayer1'] },
-  { module: 'crates/core/src/player.rs', objects: ['oParachute', 'oParaUsed'], target: { literal: 'Parachute' } },
-  { module: 'crates/core/src/player.rs', objects: ['oCape'], target: { literal: 'Cape' } },
-  { module: 'crates/core/src/player.rs', objects: ['oTreeBranchTile'], target: { literal: 'oPlatform' } },
+  { module: 'crates/core/src/player/injury.rs', objects: ['oParachute', 'oParaUsed'], target: { literal: 'Parachute' } },
+  { module: 'crates/core/src/player/injury.rs', objects: ['oCape'], target: { literal: 'Cape' } },
+  { module: 'crates/core/src/player/probes.rs', objects: ['oTreeBranchTile'], target: { literal: 'oPlatform' } },
   {
     module: 'crates/core/src/items/explosives.rs',
     objects: ['oAlienShip', 'oAlienShipFloor'],

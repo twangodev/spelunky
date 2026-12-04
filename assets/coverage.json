@@ -2246,8 +2246,8 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 1021,
-          "module": "crates/core/src/player.rs"
+          "line": 20,
+          "module": "crates/core/src/player/injury.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -9108,8 +9108,8 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 512,
-          "module": "crates/core/src/player.rs"
+          "line": 163,
+          "module": "crates/core/src/player/injury.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -9148,8 +9148,8 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 512,
-          "module": "crates/core/src/player.rs"
+          "line": 163,
+          "module": "crates/core/src/player/injury.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -9417,7 +9417,7 @@
       "handlers": [
         {
           "kind": "player_tick_replacement",
-          "line": 1010,
+          "line": 110,
           "module": "crates/core/src/player.rs"
         },
         {
@@ -13143,8 +13143,8 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 798,
-          "module": "crates/core/src/player.rs"
+          "line": 73,
+          "module": "crates/core/src/player/probes.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
