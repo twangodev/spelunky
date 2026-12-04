@@ -55,18 +55,18 @@ pub(super) fn read_classic_settings_from_dirs(
     let settings_file = first_file(directories, "settings.cfg")?;
     let keys_file = first_file(directories, "keys.cfg")?;
     let gamepad_file = first_file(directories, "gamepad.cfg")?;
-    apply_classic_settings_files(
+    Ok(apply_classic_settings_files(
         settings_file.as_deref(),
         keys_file.as_deref(),
         gamepad_file.as_deref(),
-    )
+    ))
 }
 
 pub(super) fn apply_classic_settings_files(
     settings_file: Option<&str>,
     keys_file: Option<&str>,
     gamepad_file: Option<&str>,
-) -> Result<Option<Settings>, String> {
+) -> Option<Settings> {
     let mut settings = Settings::default();
     let mut imported = false;
     if let Some(contents) = settings_file {
@@ -78,7 +78,7 @@ pub(super) fn apply_classic_settings_files(
     if let Some(contents) = gamepad_file {
         imported |= import_classic_gamepad_cfg(&mut settings, contents);
     }
-    Ok(imported.then_some(settings))
+    imported.then_some(settings)
 }
 
 fn config_line(contents: &str, index: usize) -> Option<&str> {

@@ -873,7 +873,6 @@ mod tests {
                 "../../../references/original/game/gamepad.cfg"
             )),
         )
-        .unwrap()
         .unwrap();
 
         assert!(!settings.fullscreen);
@@ -920,9 +919,8 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn classic_gamepad_config_imports_signed_trigger_axis_bindings() {
-        let settings = apply_classic_settings_files(None, None, Some("-1\n-2\n0\n-3\n-1\n-2\n"))
-            .unwrap()
-            .unwrap();
+        let settings =
+            apply_classic_settings_files(None, None, Some("-1\n-2\n0\n-3\n-1\n-2\n")).unwrap();
 
         assert_eq!(settings.controller_bindings["jump"], "LeftTriggerAxis");
         assert_eq!(settings.controller_bindings["attack"], "RightTriggerAxis");
@@ -935,9 +933,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn classic_gamepad_zero_stays_unbound_through_save_and_gameplay_dispatch() {
-        let settings = apply_classic_settings_files(None, None, Some("0\n"))
-            .unwrap()
-            .unwrap();
+        let settings = apply_classic_settings_files(None, None, Some("0\n")).unwrap();
         assert_eq!(settings.controller_bindings["jump"], "Unbound");
 
         let mut data = SaveData::default();
@@ -961,18 +957,13 @@ mod tests {
     #[test]
     fn classic_config_missing_defaults_and_malformed_values_are_safe() {
         let defaults = Settings::default();
-        assert!(
-            apply_classic_settings_files(None, None, None)
-                .unwrap()
-                .is_none()
-        );
+        assert!(apply_classic_settings_files(None, None, None).is_none());
         assert!(
             apply_classic_settings_files(
                 Some("bad\n\nnope\n?\n3\nNaN\nInfinity\n"),
                 Some("not a key\n999999\n-1\n38.5\n"),
                 Some("-3\n21\n-4\n"),
             )
-            .unwrap()
             .is_none()
         );
 
@@ -981,7 +972,6 @@ mod tests {
             Some("38\nnope\n0\n38.5\n90\n"),
             Some("2\n999\n3.0\n0\n"),
         )
-        .unwrap()
         .unwrap();
         assert!(partial.fullscreen, "malformed fullscreen keeps its default");
         assert!(!partial.graphics_high);
