@@ -462,66 +462,6 @@ pub(crate) fn read_native_level_contents(path: &std::path::Path) -> Result<Strin
     Ok(spelunky_core::level::decode_classic_level_file_bytes(&bytes).into_owned())
 }
 
-#[cfg(all(not(target_arch = "wasm32"), test))]
-#[derive(Debug, Default)]
-pub(crate) struct NativeLevelCatalog {
-    pub levels: std::collections::BTreeMap<String, String>,
-    /// Paths that Classic can enumerate, but the host could not read. They are
-    /// retained for the selector so failure occurs when the user selects them.
-    pub unreadable: std::collections::BTreeSet<String>,
-    pub warnings: Vec<String>,
-}
-
-#[cfg(all(not(target_arch = "wasm32"), test))]
-pub(crate) fn load_native_level_directory(
-    directory: &std::path::Path,
-) -> Result<NativeLevelCatalog, String> {
-    load_native_level_directory_with(directory, &|path| std::fs::read(path))
-}
-
-#[cfg(all(not(target_arch = "wasm32"), test))]
-fn load_native_level_directory_with(
-    directory: &std::path::Path,
-    read_file: &impl Fn(&std::path::Path) -> std::io::Result<Vec<u8>>,
-) -> Result<NativeLevelCatalog, String> {
-    let mut files = BTreeMap::new();
-    let mut catalog = NativeLevelCatalog::default();
-    visit_native_level_files(directory, directory, &mut |name, path| {
-        let contents = match read_file(&path) {
-            Ok(bytes) => {
-                Ok(spelunky_core::level::decode_classic_level_file_bytes(&bytes).into_owned())
-            }
-            Err(error) => {
-                catalog
-                    .warnings
-                    .push(format!("Cannot read {}: {error}", path.display()));
-                Err(())
-            }
-        };
-        files.insert(name, contents);
-    })?;
-    let mut normalized = std::collections::BTreeMap::new();
-    for (name, contents) in files {
-        let key = canonical_level_path_key(&name);
-        if key.is_empty() {
-            continue;
-        }
-        let exact_name = name.strip_suffix(".lvl") == Some(key.as_str());
-        insert_catalog_entry(&mut normalized, key, exact_name, contents);
-    }
-    for (key, contents) in normalized {
-        match contents {
-            Ok(contents) => {
-                catalog.levels.insert(key, contents);
-            }
-            Err(()) => {
-                catalog.unreadable.insert(key);
-            }
-        }
-    }
-    Ok(catalog)
-}
-
 fn export_name(name: &str) -> Result<String, String> {
     let basename = name.rsplit(['/', '\\']).next().unwrap_or("");
     let stem = level_stem(basename).unwrap_or(basename);
@@ -559,6 +499,10 @@ mod tests {
             std::fs::create_dir(root.join("Sub")).unwrap();
             std::fs::write(root.join("Sub/Next.lvl"), "upper").unwrap();
         }
+        std::fs::write(root.join("sub/next.lvl"), "lower").unwrap();
+        std::fs::write(root.join("next.lvl"), "root").unwrap();
+        std::fs::write(root.join("sub/next.lvl.lvl"), "double").unwrap();
+        let catalog = index_native_level_directory(&root).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -566,13 +510,11 @@ mod tests {
             std::fs::set_permissions(root.join("unrelated"), std::fs::Permissions::from_mode(0))
                 .unwrap();
         }
-        std::fs::write(root.join("sub/next.lvl"), "lower").unwrap();
-        std::fs::write(root.join("next.lvl"), "root").unwrap();
-        std::fs::write(root.join("sub/next.lvl.lvl"), "double").unwrap();
-        assert_eq!(
-            resolve_native_level_target(&root, "SUB/NEXT").unwrap(),
-            Some(root.join("sub/next.lvl"))
-        );
+        let target = resolve_native_level_target(&root, "SUB/NEXT")
+            .unwrap()
+            .unwrap();
+        assert_eq!(target, catalog.paths["sub/next"]);
+        assert_eq!(target, root.join("sub/next.lvl"));
         assert_eq!(
             resolve_native_level_target(&root, "sub/next.lvl").unwrap(),
             Some(root.join("sub/next.lvl.lvl"))
@@ -674,21 +616,25 @@ mod tests {
         std::fs::create_dir(directory.join("sub")).unwrap();
         std::fs::write(directory.join("sub/Room.LVL"), "nested room").unwrap();
 
-        assert_eq!(
-            load_native_level_directory(&directory).unwrap().levels,
-            std::collections::BTreeMap::from([
-                ("!hidden".into(), "hidden".into()),
-                ("foo".into(), "ordinary foo".into()),
-                ("foo.lvl".into(), "double extension foo".into()),
-                ("rooma".into(), "first".into()),
-                ("second".into(), "second".into()),
-                ("sub/room".into(), "nested room".into()),
-            ])
-        );
+        let catalog = index_native_level_directory(&directory).unwrap();
+        let expected = [
+            ("!hidden", "!hidden.lvl", "hidden"),
+            ("foo", "foo.lvl", "ordinary foo"),
+            ("foo.lvl", "foo.lvl.lvl", "double extension foo"),
+            ("rooma", "RoomA.LVL", "first"),
+            ("second", "second.lvl", "second"),
+            ("sub/room", "sub/Room.LVL", "nested room"),
+        ];
+        assert_eq!(catalog.paths.len(), expected.len());
+        for (key, filename, text) in expected {
+            let path = &catalog.paths[key];
+            assert_eq!(*path, directory.join(filename));
+            assert_eq!(read_native_level_contents(path).unwrap(), text);
+        }
         assert!(
-            load_native_level_directory(&root.join("missing"))
+            index_native_level_directory(&root.join("missing"))
                 .unwrap()
-                .levels
+                .paths
                 .is_empty()
         );
         std::fs::remove_dir_all(root).unwrap();
@@ -772,7 +718,7 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn native_catalog_retains_legacy_text_and_unreadable_level_names() {
+    fn native_catalog_indexes_names_and_reports_read_errors_only_on_open() {
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -784,7 +730,17 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("valid.lvl"), "readable level").unwrap();
         std::fs::write(root.join("legacy.lvl"), [0xff, 0xfe]).unwrap();
-        std::fs::write(root.join("unreadable.lvl"), "unreadable").unwrap();
+        let unavailable = root.join("unavailable.lvl");
+        std::fs::write(&unavailable, "canonical file").unwrap();
+        let alias = root.join("UNAVAILABLE.LVL");
+        if !alias.exists() {
+            std::fs::write(alias, "older case alias").unwrap();
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&unavailable, std::fs::Permissions::from_mode(0)).unwrap();
+        }
         let mut large_level = spelunky_core::level::Level::default().to_text();
         large_level.push('\n');
         large_level.push_str(&"ignored".repeat(600_000));
@@ -800,31 +756,35 @@ mod tests {
         windows_1252.splice(offset..offset + accented_e.len(), [0xc9]);
         std::fs::write(root.join("cafe.lvl"), windows_1252).unwrap();
 
-        let catalog = load_native_level_directory_with(&root, &|path| {
-            if path
-                .file_name()
-                .is_some_and(|name| name == "unreadable.lvl")
-            {
-                Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
-            } else {
-                std::fs::read(path)
-            }
-        })
-        .unwrap();
+        let catalog = index_native_level_directory(&root).unwrap();
+        assert_eq!(
+            catalog.paths.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["cafe", "large", "legacy", "unavailable", "valid"]
+        );
+        let authored_text = authored.to_text();
+        for (key, text) in [
+            ("cafe", authored_text.as_str()),
+            ("legacy", "ÿþ"),
+            ("large", large_level.as_str()),
+            ("valid", "readable level"),
+        ] {
+            assert_eq!(
+                read_native_level_contents(&catalog.paths[key]).unwrap(),
+                text
+            );
+        }
 
-        assert_eq!(catalog.levels.get("cafe"), Some(&authored.to_text()));
-        assert_eq!(catalog.levels.get("legacy"), Some(&"ÿþ".to_owned()));
-        assert_eq!(
-            catalog.levels.get("valid"),
-            Some(&"readable level".to_owned())
-        );
-        assert_eq!(catalog.levels.get("large"), Some(&large_level));
-        assert_eq!(
-            catalog.unreadable,
-            std::collections::BTreeSet::from(["unreadable".into()])
-        );
-        assert_eq!(catalog.warnings.len(), 1);
-        assert!(catalog.warnings[0].contains("unreadable.lvl"));
+        let selected = &catalog.paths["unavailable"];
+        assert_eq!(*selected, unavailable);
+        let error = match read_native_level_contents(selected) {
+            Err(error) => error,
+            Ok(_) => {
+                // If this process can read the file anyway, remove it after indexing.
+                std::fs::remove_file(&unavailable).unwrap();
+                read_native_level_contents(selected).unwrap_err()
+            }
+        };
+        assert!(error.starts_with(&format!("Cannot read {}:", unavailable.display())));
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -875,21 +835,25 @@ mod tests {
 
         assert!(directory.join("sub/room.lvl").is_file());
         assert!(directory.join("level+bonus.lvl").is_file());
-        assert!(directory.join("mixed.lvl").is_file());
-        assert!(!directory.join("MiXeD.LvL").exists());
 
-        assert_eq!(
-            load_native_level_directory(&directory).unwrap().levels,
-            std::collections::BTreeMap::from([
-                ("ambiguous".into(), ambiguous_text),
-                ("bonus.lvl".into(), "double extension".into()),
-                ("cafe".into(), accented_text),
-                ("level+bonus".into(), "plus room".into()),
-                ("mixed".into(), "lowercase filename".into()),
-                ("room".into(), "edited room".into()),
-                ("sub/room".into(), "nested room".into()),
-            ])
-        );
+        let catalog = index_native_level_directory(&directory).unwrap();
+        assert_eq!(catalog.paths["mixed"], directory.join("mixed.lvl"));
+        let expected = [
+            ("ambiguous", ambiguous_text.as_str()),
+            ("bonus.lvl", "double extension"),
+            ("cafe", accented_text.as_str()),
+            ("level+bonus", "plus room"),
+            ("mixed", "lowercase filename"),
+            ("room", "edited room"),
+            ("sub/room", "nested room"),
+        ];
+        assert_eq!(catalog.paths.len(), expected.len());
+        for (key, text) in expected {
+            assert_eq!(
+                read_native_level_contents(&catalog.paths[key]).unwrap(),
+                text
+            );
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -914,8 +878,9 @@ mod tests {
         save_native_level_at_path(selected, "edited room").unwrap();
 
         assert_eq!(std::fs::read_to_string(&original).unwrap(), "edited room");
-        assert!(!root.join("rooma.lvl").exists());
-        assert_eq!(index_native_level_directory(&root).unwrap().paths.len(), 1);
+        let catalog = index_native_level_directory(&root).unwrap();
+        assert_eq!(catalog.paths.len(), 1);
+        assert_eq!(catalog.paths[&key], original);
         std::fs::remove_dir_all(root).unwrap();
     }
 
