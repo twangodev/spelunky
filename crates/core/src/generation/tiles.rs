@@ -1244,11 +1244,7 @@ fn altar(w: &mut World, r: &mut Rng, p: Vec2, sacrifice: bool) {
 // World tiles currently carry names only. Invisible overlays preserve source per-instance properties.
 pub(super) fn terrain_property(w: &mut World, x: usize, y: usize, key: &str, value: f64) -> u64 {
     let p = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
-    let existing = w
-        .entities
-        .iter()
-        .find(|e| e.alive && e.object == "oTerrainMetadata" && e.pos == p)
-        .map(|e| e.id);
+    let existing = super::terrain::metadata_at_center(w, p).map(|e| e.id);
     let id = existing.unwrap_or_else(|| {
         let id = w.spawn("oTerrainMetadata", p);
         w.entity_mut(id).unwrap().sprite.clear();

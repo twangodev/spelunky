@@ -35,7 +35,7 @@ pub(super) enum Activity {
 }
 
 impl Activity {
-    fn includes(self, active: bool) -> bool {
+    pub(super) fn includes(self, active: bool) -> bool {
         matches!(self, Self::All) || active
     }
 }

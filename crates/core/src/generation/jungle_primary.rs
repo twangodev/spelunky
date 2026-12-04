@@ -27,39 +27,12 @@ fn receiver(
     serial: u64,
     instance: FamilyInstance,
     origin: Vec2,
-) -> Option<TempleReceiver> {
-    let active = match instance {
-        FamilyInstance::Tile(index) => world.tiles.get(index)?.engine_active,
-        FamilyInstance::Entity(id) => world.entity(id)?.engine_active,
-    };
-    if !active {
-        return None;
-    }
-    let mut receiver = temple_receiver(world, serial, instance, origin)?;
-    // Temple's helper prepares a clean Destroy; this live frame has not run it.
-    let clean = match instance {
-        FamilyInstance::Tile(_) => world
-            .entities
-            .iter()
-            .find(|e| {
-                e.alive
-                    && e.object == "oTerrainMetadata"
-                    && e.pos == Vec2::new(origin.x + 8.0, origin.y + 8.0)
-            })
-            .map_or(0.0, |e| e.value("cleanDeath")),
-        FamilyInstance::Entity(id) => world.entity(id)?.value("cleanDeath"),
-    };
-    receiver.source.data.insert("cleanDeath".into(), clean);
+) -> Option<SolidReceiver> {
+    let mut receiver = solid_receiver(world, serial, instance, origin, Activity::Active)?;
+    receiver.source.data.entry("cleanDeath".into()).or_default();
     Some(receiver)
 }
-fn same(a: FamilyInstance, b: FamilyInstance) -> bool {
-    match (a, b) {
-        (FamilyInstance::Tile(a), FamilyInstance::Tile(b)) => a == b,
-        (FamilyInstance::Entity(a), FamilyInstance::Entity(b)) => a == b,
-        _ => false,
-    }
-}
-fn live_solid(world: &World) -> impl Iterator<Item = TempleReceiver> + '_ {
+fn live_solid(world: &World) -> impl Iterator<Item = SolidReceiver> + '_ {
     family_instances(world, "oSolid").into_iter().filter_map(
         |Receiver {
              serial,
@@ -82,77 +55,25 @@ fn point(world: &World, position: Vec2, family: &str) -> bool {
             && e.mask_contains(position, crate::CollisionPrecision::BoundingBox)
     })
 }
-fn rectangle(world: &World, query: Rect, family: &str, ignore: Option<FamilyInstance>) -> bool {
-    // Inclusive raw query endpoints versus the target's integer point bbox,
-    // as independently reviewed in the rectangle caller increment.
-    let intersects = |target: Rect| {
-        target.is_valid()
-            && query.is_valid()
-            && target.x + target.w > query.x
-            && target.x <= query.x + query.w - 1.0
-            && target.y + target.h > query.y
-            && target.y <= query.y + query.h - 1.0
-    };
-    world.tiles.iter().enumerate().any(|(index, tile)| {
-        tile.engine_active
-            && !ignore.is_some_and(|ignored| same(ignored, FamilyInstance::Tile(index)))
-            && crate::catalog::is_a(&tile.object, family)
-            && intersects(
-                world
-                    .tile_collision_mask((index % world.width) as i32, (index / world.width) as i32)
-                    .point_bounds(),
-            )
-    }) || world.entities.iter().any(|e| {
-        e.alive
-            && e.engine_active
-            && !ignore.is_some_and(|ignored| same(ignored, FamilyInstance::Entity(e.id)))
-            && crate::catalog::is_a(&e.object, family)
-            && intersects(e.collision_mask().point_bounds())
-    })
-}
-fn place_solid(world: &World, source: &TempleReceiver, position: Vec2) -> Option<TempleReceiver> {
+fn place_solid(world: &World, source: &SolidReceiver, position: Vec2) -> Option<SolidReceiver> {
     let mut translated = source.source.clone();
     translated.pos = position;
     let mask = translated.collision_mask();
     live_solid(world).find(|target| {
-        !same(source.instance, target.instance)
-            && mask.intersects_mask(&target.source.collision_mask())
+        source.instance != target.instance && mask.intersects_mask(&target.source.collision_mask())
     })
 }
 fn in_shop(path: &[[u8; 4]; 5], position: Vec2) -> bool {
     let (x, y) = source_room(position);
     matches!(path[y as usize][x as usize], 4 | 5)
 }
-fn write(world: &mut World, instance: FamilyInstance, key: &str, value: f64) {
-    cemetery_receiver_value(world, instance, key, value);
-}
-fn retire(world: &mut World, rng: &mut Rng, receiver: &TempleReceiver, spectacles: bool) {
-    write(world, receiver.instance, "cleanDeath", 1.0);
+fn retire(world: &mut World, rng: &mut Rng, receiver: &SolidReceiver, spectacles: bool) {
+    set_receiver_data(world, receiver.instance, "cleanDeath", 1.0);
     let mut source = receiver.source.clone();
     source.data.insert("cleanDeath".into(), 1.0);
     // Source Destroy executes synchronously while its receiver is still live.
     crate::items::explosives::destroy_source_jungle_support_clean(world, rng, &source, spectacles);
-    let callback_dirty = world.fluid_dirty;
-    match receiver.instance {
-        FamilyInstance::Tile(index) => {
-            world.set_tile(index % world.width, index / world.width, "");
-            let center = Vec2::new(receiver.origin.x + 8.0, receiver.origin.y + 8.0);
-            for metadata in world
-                .entities
-                .iter_mut()
-                .filter(|e| e.alive && e.object == "oTerrainMetadata" && e.pos == center)
-            {
-                metadata.alive = false;
-            }
-        }
-        FamilyInstance::Entity(id) => {
-            if let Some(entity) = world.entity_mut(id) {
-                entity.data.insert("cleanDeath".into(), 1.0);
-                entity.alive = false;
-            }
-        }
-    }
-    world.fluid_dirty = callback_dirty;
+    remove_clean_support(world, receiver);
 }
 fn spawn(world: &mut World, rng: &mut Rng, object: &str, position: Vec2, spectacles: bool) -> u64 {
     crate::creation::spawn_generated_jungle_child(world, rng, object, position, spectacles)
@@ -225,7 +146,7 @@ pub(super) fn populate(
         {
             let upper = place_solid(world, &receiver, above)
                 .expect("source instance_place requires a translated Solid receiver");
-            write(world, instance, "obj", upper.source.id as f64);
+            set_receiver_data(world, instance, "obj", upper.source.id as f64);
             #[cfg(test)]
             let trace_before = before_bg.map(|before_bg| {
                 (
@@ -244,7 +165,7 @@ pub(super) fn populate(
                 && roll <= 1
             {
                 spawn(world, rng, "oXMarket", above, spectacles);
-                write(world, instance, "invincible", 1.0);
+                set_receiver_data(world, instance, "invincible", 1.0);
                 campaign.made_market_entrance = true;
             } else {
                 campaign.market_chance -= 1;
@@ -275,13 +196,13 @@ pub(super) fn populate(
         } else if receiver.kind != "Tree"
             && receiver.kind != "Altar"
             && origin.y != 0.0
-            && !rectangle(
+            && !source_rectangle_family_except(
                 world,
                 Rect::new(origin.x, origin.y - 32.0, 16.0, 32.0),
                 "oSolid",
                 Some(instance),
             )
-            && !rectangle(
+            && !source_rectangle_family_except(
                 world,
                 Rect::new(origin.x, origin.y - 16.0, 16.0, 16.0),
                 "oEnemy",
@@ -430,13 +351,13 @@ pub(super) fn populate(
             if origin.y > 32.0 && point(world, above, "oSolid") {
                 let upper = place_solid(world, &receiver, above)
                     .expect("source forced instance_place translated Solid target");
-                write(world, instance, "obj", upper.source.id as f64);
+                set_receiver_data(world, instance, "obj", upper.source.id as f64);
                 if upper.kind != "Tree"
                     && receiver.kind != "Altar"
                     && upper.source.value("invincible") == 0.0
                 {
                     spawn(world, rng, "oXMarket", above, spectacles);
-                    write(world, instance, "invincible", 1.0);
+                    set_receiver_data(world, instance, "invincible", 1.0);
                     campaign.made_market_entrance = true;
                 }
             }

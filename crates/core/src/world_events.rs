@@ -572,11 +572,7 @@ pub fn tick(game: &mut Game, _input: &InputFrame) {
 }
 
 fn point_family(game: &Game, point: Vec2, family: &str) -> bool {
-    world_point_family(&game.world, point, family)
-}
-
-fn world_point_family(world: &crate::World, point: Vec2, family: &str) -> bool {
-    world.point_family_active(point, family)
+    game.world.point_family_active(point, family)
 }
 
 fn ice_bottom(game: &mut Game, e: &mut Entity) {

@@ -4,7 +4,7 @@ use crate::{Entity, Game, Vec2, catalog};
 use super::{
     point_family,
     source_create::{initialize_source_motion_fields, source_uses_make_active},
-    spawn_runtime_object, world_point_family,
+    spawn_runtime_object,
 };
 
 /// Create callbacks requiring the game's RNG or event queue.
@@ -44,18 +44,12 @@ pub(super) fn effect(game: &mut Game, e: &mut Entity) {
         "oBloodSpark" | "oBubble" | "oBurn" | "oFlareSpark" => e.pos.y += e.vel.y,
         _ => {}
     }
-    if (e.object == "oBubble" && !bubble_water_point(&game.world, e.pos))
+    if (e.object == "oBubble" && !point_family(game, e.pos, "oWater"))
         || (matches!(e.object.as_str(), "oBurn" | "oFlareSpark")
             && point_family(game, e.pos, "oSolid"))
     {
         e.alive = false;
     }
-}
-
-/// Bubble Step uses collision_point(..., oWater, 0, 0): active cached
-/// bounding boxes, including fractional origins rounded by the engine.
-fn bubble_water_point(world: &crate::World, point: Vec2) -> bool {
-    world_point_family(world, point, "oWater")
 }
 
 pub(super) fn collect_effect(e: &mut Entity) {

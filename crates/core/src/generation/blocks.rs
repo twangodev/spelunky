@@ -37,11 +37,8 @@ impl Block {
     fn capture_live(world: &World, receiver: Receiver, origin: Vec2) -> Self {
         let (source, metadata_id) = match receiver.instance {
             Instance::Tile(_) => {
-                let metadata = world.entities.iter().find(|entity| {
-                    entity.alive
-                        && entity.object == "oTerrainMetadata"
-                        && entity.pos == Vec2::new(origin.x + 8.0, origin.y + 8.0)
-                });
+                let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
+                let metadata = super::terrain::metadata_at_center(world, center);
                 let mut source = Entity::new(0, "oBlock", origin);
                 source.creation_serial = receiver.serial;
                 if let Some(metadata) = metadata {

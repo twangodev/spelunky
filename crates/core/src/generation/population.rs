@@ -5,6 +5,7 @@
 //! operands; statement-level else-if probability chains remain conditional.
 use super::blocks::{Block, BlockReplacement};
 use super::receivers::{self, Activity, Instance as FamilyInstance, Receiver, Selection};
+use super::source_point_family;
 use crate::model::{Area, Rect, Rng, Vec2, World};
 use std::collections::BTreeSet;
 
@@ -157,13 +158,6 @@ struct TreasureState {
     cemetery: bool,
 }
 
-fn source_point_family(world: &World, point: Vec2, family: &str) -> bool {
-    if family == "oSolid" {
-        return world.solid_point_active(point, crate::CollisionPrecision::BoundingBox, None);
-    }
-    world.point_family_active(point, family)
-}
-
 fn source_rectangle_family(world: &World, rectangle: Rect, family: &str) -> bool {
     source_rectangle_family_except(world, rectangle, family, None)
 }
@@ -309,7 +303,7 @@ fn source_sprite(world: &World, support: &PopulationSupport) -> Option<String> {
     }
 }
 
-struct TempleReceiver {
+struct SolidReceiver {
     instance: FamilyInstance,
     origin: Vec2,
     bounds: Rect,
@@ -317,22 +311,24 @@ struct TempleReceiver {
     source: crate::model::Entity,
 }
 
-fn temple_receiver(
+fn solid_receiver(
     world: &World,
     serial: u64,
     instance: FamilyInstance,
     origin: Vec2,
-) -> Option<TempleReceiver> {
-    let (mut source, bounds) = match instance {
+    activity: Activity,
+) -> Option<SolidReceiver> {
+    let (source, bounds) = match instance {
         FamilyInstance::Tile(index) => {
             let tile = world.tiles.get(index)?;
-            if tile.creation_serial != serial || !crate::catalog::is_a(&tile.object, "oSolid") {
+            if tile.creation_serial != serial
+                || !activity.includes(tile.engine_active)
+                || !crate::catalog::is_a(&tile.object, "oSolid")
+            {
                 return None;
             }
             let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
-            let metadata = world.entities.iter().find(|entity| {
-                entity.alive && entity.object == "oTerrainMetadata" && entity.pos == center
-            });
+            let metadata = super::terrain::metadata_at_center(world, center);
             let mut source = crate::model::Entity::new(0, &tile.object, origin);
             source.creation_serial = serial;
             if let Some(metadata) = metadata {
@@ -352,7 +348,10 @@ fn temple_receiver(
         }
         FamilyInstance::Entity(id) => {
             let entity = world.entity(id)?;
-            if entity.creation_serial != serial || !crate::catalog::is_a(&entity.object, "oSolid") {
+            if entity.creation_serial != serial
+                || !activity.includes(entity.engine_active)
+                || !crate::catalog::is_a(&entity.object, "oSolid")
+            {
                 return None;
             }
             (entity.clone(), entity.collision_mask().point_bounds())
@@ -371,8 +370,7 @@ fn temple_receiver(
         };
         label.into()
     });
-    source.data.insert("cleanDeath".into(), 1.0);
-    Some(TempleReceiver {
+    Some(SolidReceiver {
         instance,
         origin,
         bounds,
@@ -381,7 +379,18 @@ fn temple_receiver(
     })
 }
 
-fn retire_temple_receiver(world: &mut World, rng: &mut Rng, receiver: &TempleReceiver) {
+fn temple_receiver(
+    world: &World,
+    serial: u64,
+    instance: FamilyInstance,
+    origin: Vec2,
+) -> Option<SolidReceiver> {
+    let mut receiver = solid_receiver(world, serial, instance, origin, Activity::All)?;
+    receiver.source.data.insert("cleanDeath".into(), 1.0);
+    Some(receiver)
+}
+
+fn remove_clean_support(world: &mut World, receiver: &SolidReceiver) {
     // set_tile marks any removal dirty; source overriding Destroy events do
     // not all inherit oSolid. Let the audited callback select checkWater.
     let was_dirty = world.fluid_dirty;
@@ -403,6 +412,10 @@ fn retire_temple_receiver(world: &mut World, rng: &mut Rng, receiver: &TempleRec
         }
     }
     world.fluid_dirty = was_dirty;
+}
+
+fn retire_temple_receiver(world: &mut World, rng: &mut Rng, receiver: &SolidReceiver) {
+    remove_clean_support(world, receiver);
     crate::items::explosives::destroy_temple_support_clean(world, rng, &receiver.source);
 }
 
@@ -515,25 +528,6 @@ fn source_udjat_key(world: &mut World, rng: &mut Rng) -> bool {
     created
 }
 
-fn protect_gold_door_support(world: &mut World, instance: FamilyInstance) {
-    match instance {
-        FamilyInstance::Entity(id) => {
-            if let Some(support) = world.entity_mut(id) {
-                support.data.insert("invincible".into(), 1.0);
-            }
-        }
-        FamilyInstance::Tile(index) => {
-            super::tiles::terrain_property(
-                world,
-                index % world.width,
-                index / world.width,
-                "invincible",
-                1.0,
-            );
-        }
-    }
-}
-
 // scrEntityGen:174–208 is a complete Lush pass before the Solid pass.
 // Its Grave/item births do not grow, destroy, or activate the Lush family,
 // so captured identities with live checks preserve this bounded with-body.
@@ -556,7 +550,7 @@ fn cemetery_prepass(world: &mut World, rng: &mut Rng, context: super::Generation
             continue;
         }
         let grave = crate::creation::spawn_generated_entity(world, rng, "oGrave", above);
-        cemetery_receiver_value(world, instance, "obj", grave as f64);
+        set_receiver_data(world, instance, "obj", grave as f64);
         // global.ashGrave was reset false, but :195 writes *receiver-local*
         // ashGrave. No later receiver is suppressed by an earlier Ash grave.
         if rng.range(40) == 0 {
@@ -571,8 +565,8 @@ fn cemetery_prepass(world: &mut World, rng: &mut Rng, context: super::Generation
             let child = world.entity_mut(shotgun).unwrap();
             child.data.insert("cost".into(), 0.0);
             child.data.insert("forSale".into(), 0.0);
-            cemetery_receiver_value(world, instance, "obj", shotgun as f64);
-            cemetery_receiver_value(world, instance, "ashGrave", 1.0);
+            set_receiver_data(world, instance, "obj", shotgun as f64);
+            set_receiver_data(world, instance, "ashGrave", 1.0);
         } else {
             let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
             if !source_point_family(world, center, "oTreasure") {
@@ -601,7 +595,7 @@ fn cemetery_prepass(world: &mut World, rng: &mut Rng, context: super::Generation
     }
 }
 
-fn cemetery_receiver_value(world: &mut World, instance: FamilyInstance, key: &str, value: f64) {
+fn set_receiver_data(world: &mut World, instance: FamilyInstance, key: &str, value: f64) {
     match instance {
         FamilyInstance::Tile(index) => {
             super::tiles::terrain_property(
@@ -1042,7 +1036,7 @@ fn temple_population(
             };
             if gold_roll {
                 spawn_at(world, rng, "oGoldDoor", above);
-                protect_gold_door_support(world, receiver.instance);
+                set_receiver_data(world, receiver.instance, "invincible", 1.0);
                 made_gold = true;
             } else {
                 if source_classic {
@@ -1114,12 +1108,7 @@ fn temple_population(
             (origin.y / 16.0) as i32,
             PopulationPhase::Enemies,
         );
-        if origin.y < world.height as f64 * 16.0 - 64.0
-            && !source_point_family(world, Vec2::new(origin.x, origin.y + 16.0), "oSolid")
-            && !source_point_family(world, Vec2::new(origin.x, origin.y + 32.0), "oSolid")
-            && !source_point_family(world, Vec2::new(origin.x, origin.y + 16.0), "oWater")
-            && !source_point_family(world, Vec2::new(origin.x, origin.y + 32.0), "oWater")
-        {
+        if source_ceiling_gap(world, origin) {
             let scarab_roll = rng.chance(1, 40);
             if world.dark && scarab_roll {
                 spawn_at(world, rng, "oScarab", Vec2::new(origin.x, origin.y + 16.0));
@@ -1179,6 +1168,16 @@ fn temple_population(
         }
     }
     made_gold
+}
+
+fn source_ceiling_gap(world: &World, origin: Vec2) -> bool {
+    let below = Vec2::new(origin.x, origin.y + 16.0);
+    let lower = Vec2::new(origin.x, origin.y + 32.0);
+    origin.y < world.height as f64 * 16.0 - 64.0
+        && !source_point_family(world, below, "oSolid")
+        && !source_point_family(world, lower, "oSolid")
+        && !source_point_family(world, below, "oWater")
+        && !source_point_family(world, lower, "oWater")
 }
 
 fn mines_floor_clear(world: &World, source_classic: bool, floor: bool, x: i32, y: i32) -> bool {
@@ -1392,11 +1391,7 @@ fn populate_internal(
             !solid(world, x, y - 1)
         };
         let ceiling = if source_classic {
-            origin.y < world.height as f64 * 16.0 - 64.0
-                && !source_point_family(world, Vec2::new(origin.x, origin.y + 16.0), "oSolid")
-                && !source_point_family(world, Vec2::new(origin.x, origin.y + 32.0), "oSolid")
-                && !source_point_family(world, Vec2::new(origin.x, origin.y + 16.0), "oWater")
-                && !source_point_family(world, Vec2::new(origin.x, origin.y + 32.0), "oWater")
+            source_ceiling_gap(world, origin)
         } else {
             y < world.height as i32 - 4
                 && !solid(world, x, y + 1)
@@ -1772,7 +1767,7 @@ fn populate_internal(
             );
             // Source :491 protects exactly the selected instance, even when
             // multiple solids occupy the same origin.
-            protect_gold_door_support(world, instance);
+            set_receiver_data(world, instance, "invincible", 1.0);
         }
     }
     if matches!(world.area, Area::Mines | Area::Temple) {
@@ -1799,22 +1794,16 @@ fn source_udjat_chest_position(world: &World) -> Option<Vec2> {
     let exit = source_active_family_origins(world, "oExit")
         .into_iter()
         .next()?;
-    let left_probe = Vec2::new(exit.x - 8.0, exit.y);
-    if !source_point_family(world, left_probe, "oSolid")
-        && !source_point_family(world, Vec2::new(exit.x - 8.0, exit.y + 15.0), "oTreasure")
-        && !source_point_family(world, Vec2::new(exit.x - 8.0, exit.y + 8.0), "oChest")
-        && !source_point_family(world, Vec2::new(exit.x - 8.0, exit.y + 8.0), "oSpikes")
-    {
-        return Some(Vec2::new(exit.x - 8.0, exit.y + 8.0));
-    }
-
-    let right_probe = Vec2::new(exit.x + 8.0, exit.y);
-    if !source_point_family(world, right_probe, "oSolid")
-        && !source_point_family(world, Vec2::new(exit.x + 8.0, exit.y + 15.0), "oTreasure")
-        && !source_point_family(world, Vec2::new(exit.x + 8.0, exit.y + 8.0), "oChest")
-        && !source_point_family(world, Vec2::new(exit.x + 8.0, exit.y + 8.0), "oSpikes")
-    {
-        return Some(Vec2::new(exit.x + 24.0, exit.y + 8.0));
+    for (probe_dx, chest_dx) in [(-8.0, -8.0), (8.0, 24.0)] {
+        let x = exit.x + probe_dx;
+        let item_origin = Vec2::new(x, exit.y + 8.0);
+        if !source_point_family(world, Vec2::new(x, exit.y), "oSolid")
+            && !source_point_family(world, Vec2::new(x, exit.y + 15.0), "oTreasure")
+            && !source_point_family(world, item_origin, "oChest")
+            && !source_point_family(world, item_origin, "oSpikes")
+        {
+            return Some(Vec2::new(exit.x + chest_dx, item_origin.y));
+        }
     }
 
     Some(Vec2::new(exit.x + 8.0, exit.y + 8.0))

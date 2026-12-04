@@ -71,10 +71,7 @@ fn sprite(world: &World, cell: Cell) -> &str {
         Cell::Tile(index) => {
             let p = origin(world, cell);
             let center = Vec2::new(p.x + 8.0, p.y + 8.0);
-            world
-                .entities
-                .iter()
-                .find(|e| e.alive && e.object == "oTerrainMetadata" && e.pos == center)
+            super::terrain::metadata_at_center(world, center)
                 .and_then(|e| e.text.get("terrain_sprite"))
                 .map(String::as_str)
                 .unwrap_or_else(|| catalog::sprite(&world.tiles[index].object).unwrap_or(""))
@@ -89,10 +86,7 @@ fn set_sprite(world: &mut World, cell: Cell, sprite: &str) {
         Cell::Tile(_) => {
             let p = origin(world, cell);
             let center = Vec2::new(p.x + 8.0, p.y + 8.0);
-            let id = world
-                .entities
-                .iter()
-                .find(|e| e.alive && e.object == "oTerrainMetadata" && e.pos == center)
+            let id = super::terrain::metadata_at_center(world, center)
                 .map(|e| e.id)
                 .unwrap_or_else(|| world.spawn("oTerrainMetadata", center));
             let metadata = world.entity_mut(id).unwrap();

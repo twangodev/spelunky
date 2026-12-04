@@ -1,7 +1,7 @@
 //! Tree terrain metadata and the Tree, Leaves and Branch callbacks.
 use crate::{Entity, Game, Vec2};
 
-use super::{point_family, spawn_runtime_object, world_point_family};
+use super::{point_family, spawn_runtime_object};
 
 pub(super) fn register_raw_trees(game: &mut Game) {
     // Generated/imported producers register these at Create time. A stable
@@ -139,7 +139,7 @@ pub(crate) fn initialize_leaves(world: &mut crate::World, id: u64, cemetery: boo
     }
     let left = Vec2::new(e.pos.x - 16.0, e.pos.y);
     let right_sprite =
-        world_point_family(world, left, "oTree") || world_point_family(world, left, "oLeaves");
+        world.point_family_active(left, "oTree") || world.point_family_active(left, "oLeaves");
     let sprite = match (cemetery, right_sprite) {
         (false, false) => "sLeaves",
         (false, true) => "sLeavesRight",

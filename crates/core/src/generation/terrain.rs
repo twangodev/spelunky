@@ -4,6 +4,7 @@
 //! Custom destructible terrain Create children are live during loading;
 //! generated legacy descriptors retain deferred adapters where the source does.
 use super::receivers::{self, Activity, Instance, Selection};
+use super::source_point_family;
 use crate::model::{Entity, Rng, Vec2, World};
 
 const UNDERGROUND: [(&str, f64, f64); 19] = [
@@ -27,6 +28,13 @@ const UNDERGROUND: [(&str, f64, f64); 19] = [
     ("oParaPickup", 0.0, 0.0),
     ("oRopePile", 0.0, 0.0),
 ];
+
+pub(super) fn metadata_at_center(world: &World, center: Vec2) -> Option<&Entity> {
+    world
+        .entities
+        .iter()
+        .find(|entity| entity.alive && entity.object == "oTerrainMetadata" && entity.pos == center)
+}
 
 pub(super) fn metadata(world: &mut World, x: usize, y: usize) -> u64 {
     let p = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
@@ -1025,50 +1033,36 @@ pub(super) fn setup_state_id(world: &mut World, instance: Instance) -> u64 {
     }
 }
 
-fn setup_source_point(world: &World, point: Vec2, family: &str) -> bool {
-    if family == "oSolid" {
-        return world.solid_point_active(point, crate::CollisionPrecision::BoundingBox, None);
-    }
-    world.point_family_active(point, family)
-}
-
 fn setup_source_sides(
     world: &World,
     origin: Vec2,
     family: &str,
     bottom: f64,
 ) -> (bool, bool, bool, bool) {
-    let point = |dx: f64, dy: f64, group: &str| {
-        setup_source_point(world, Vec2::new(origin.x + dx, origin.y + dy), group)
+    let adjoining_family = match family {
+        "oBrick" => Some("oHardBlock"),
+        "oTemple" => Some("oTempleFake"),
+        _ => None,
     };
-    match family {
-        "oBrick" => (
-            origin.y == 0. || point(0., -16., family) || point(0., -16., "oHardBlock"),
-            origin.y >= bottom || point(0., 16., family) || point(0., 16., "oHardBlock"),
-            point(-16., 0., family) || point(-16., 0., "oHardBlock"),
-            point(16., 0., family) || point(16., 0., "oHardBlock"),
-        ),
-        "oTemple" => (
-            // Literal source asymmetry: Temple probes Fake BELOW for up.
-            origin.y == 0. || point(0., -16., family) || point(0., 16., "oTempleFake"),
-            origin.y >= bottom || point(0., 16., family) || point(0., 16., "oTempleFake"),
-            point(-16., 0., family) || point(-16., 0., "oTempleFake"),
-            point(16., 0., family) || point(16., 0., "oTempleFake"),
-        ),
-        "oIce" => (
-            // Ice has neither y==0 nor argument0 hard-boundary override.
-            point(0., -16., family),
-            point(0., 16., family),
-            point(-16., 0., family),
-            point(16., 0., family),
-        ),
-        _ => (
-            origin.y == 0. || point(0., -16., family),
-            origin.y >= bottom || point(0., 16., family),
-            point(-16., 0., family),
-            point(16., 0., family),
-        ),
-    }
+    let neighbor = |dx, dy, adjoining_dy| {
+        source_point_family(world, Vec2::new(origin.x + dx, origin.y + dy), family)
+            || adjoining_family.is_some_and(|adjoining| {
+                source_point_family(
+                    world,
+                    Vec2::new(origin.x + dx, origin.y + adjoining_dy),
+                    adjoining,
+                )
+            })
+    };
+    let has_vertical_boundaries = family != "oIce";
+    // Temple checks Fake below when deciding whether the upper edge joins.
+    let adjoining_above = if family == "oTemple" { 16.0 } else { -16.0 };
+    (
+        (has_vertical_boundaries && origin.y == 0.0) || neighbor(0.0, -16.0, adjoining_above),
+        (has_vertical_boundaries && origin.y >= bottom) || neighbor(0.0, 16.0, 16.0),
+        neighbor(-16.0, 0.0, 0.0),
+        neighbor(16.0, 0.0, 0.0),
+    )
 }
 
 fn setup_source_fringe(
@@ -1088,7 +1082,7 @@ fn setup_source_fringe(
     setup_fringe(world, rng, family, origin, upper_only);
     if family == "oLush"
         && !sides.1
-        && !setup_source_point(world, Vec2::new(origin.x, origin.y + 16.), "oSolid")
+        && !source_point_family(world, Vec2::new(origin.x, origin.y + 16.), "oSolid")
     {
         let offset = if rng.chance(1, 12) {
             Some(48.)
@@ -1159,7 +1153,7 @@ fn setup_source_parents(
             }
             if family == "oIce" && !sides.1 && rng.chance(1, 20) {
                 let below = Vec2::new(origin.x, origin.y + 16.);
-                if !setup_source_point(world, below, "oSolid") {
+                if !source_point_family(world, below, "oSolid") {
                     let child = world.spawn("oIceBottom", below);
                     let entity = world.entity_mut(child).unwrap();
                     crate::world_events::initialize_source_drawn_sprite_create(entity);
