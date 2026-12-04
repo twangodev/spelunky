@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, ops::Range};
+use std::ops::Range;
 
 use winit::keyboard::KeyCode;
 
@@ -35,15 +35,16 @@ const CUSTOM_LOAD_BUTTON_TEXT_Y: f32 = 29.0;
 
 pub(super) fn visible_custom_level_names<'a>(
     names: impl Iterator<Item = &'a String>,
-) -> Vec<String> {
-    names
+) -> Vec<&'a str> {
+    let mut visible: Vec<_> = names
         .filter(|name| {
             !name.starts_with('!') && crate::editor_io::relative_level_filename(name).is_ok()
         })
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
+        .map(String::as_str)
+        .collect();
+    visible.sort_unstable();
+    visible.dedup();
+    visible
 }
 
 fn source_custom_level_path_key(name: &str) -> Option<String> {
@@ -99,8 +100,8 @@ impl LevelSelector {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum LevelRow {
-    Level(usize),
+enum LevelRow<Level = usize> {
+    Level(Level),
     Import,
     Back,
 }
@@ -119,6 +120,14 @@ impl LevelRow {
             Self::Level(index) => index,
             Self::Import => level_count,
             Self::Back => level_count + 1,
+        }
+    }
+
+    fn select(self, names: &[&str]) -> LevelRow<String> {
+        match self {
+            Self::Level(index) => LevelRow::Level(names[index].to_owned()),
+            Self::Import => LevelRow::Import,
+            Self::Back => LevelRow::Back,
         }
     }
 }
@@ -212,7 +221,7 @@ impl App {
         self.screen(Screen::Custom);
     }
 
-    fn selectable_level_names(&self) -> Vec<String> {
+    fn selectable_level_names(&self) -> Vec<&str> {
         visible_custom_level_names(self.custom_level_sources().names())
     }
 
@@ -239,7 +248,8 @@ impl App {
             KeyCode::Enter => {
                 let names = self.selectable_level_names();
                 if let Some(index) = self.level_selector.highlighted_row {
-                    self.activate_custom_row(LevelRow::from_index(index, names.len()), &names);
+                    let row = LevelRow::from_index(index, names.len()).select(&names);
+                    self.activate_custom_row(row);
                 }
             }
             KeyCode::NumpadEnter => {}
@@ -278,20 +288,21 @@ impl App {
                 self.level_selector.highlighted_row = None;
             }
             Some(SelectorPointerAction::Row(LevelRow::Level(index))) => {
-                self.level_selector.filename.clone_from(&names[index]);
+                self.level_selector.filename = names[index].to_owned();
                 self.level_selector.highlighted_row = Some(index);
             }
             Some(SelectorPointerAction::Row(row)) => {
+                let row = row.select(&names);
                 self.level_selector.highlighted_row = None;
-                self.activate_custom_row(row, &names);
+                self.activate_custom_row(row);
             }
             None => {}
         }
     }
 
-    fn activate_custom_row(&mut self, row: LevelRow, names: &[String]) {
+    fn activate_custom_row(&mut self, row: LevelRow<String>) {
         match row {
-            LevelRow::Level(index) => self.play_custom(&names[index]),
+            LevelRow::Level(name) => self.play_custom(&name),
             LevelRow::Import => self.import_dialog(),
             LevelRow::Back => self.return_from_custom_selector(),
         }
@@ -316,14 +327,15 @@ impl App {
             .level_selector
             .highlighted_row
             .and_then(|index| names.get(index))
+            .map(|name| (*name).to_owned())
         else {
             return;
         };
-        if !self.allow_selector_read(name) {
+        if !self.allow_selector_read(&name) {
             return;
         }
         let contents = match read_custom_level_contents(
-            name,
+            &name,
             &self.store.data.custom_levels,
             #[cfg(not(target_arch = "wasm32"))]
             &mut self.native_levels,
@@ -337,7 +349,7 @@ impl App {
         self.editor.set_source_rng(self.game.rng.clone());
         self.editor
             .set_source_context(editor_preview_context(&self.game));
-        let result = self.editor.load_catalog_key(name, contents);
+        let result = self.editor.load_catalog_key(&name, contents);
         self.game.rng = self.editor.source_rng().clone();
         match result {
             Ok(()) => self.screen(Screen::Editor),

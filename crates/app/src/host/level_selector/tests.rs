@@ -220,7 +220,7 @@ fn custom_selector_return_keeps_the_name_but_restarts_at_source_page_one() {
     let second_index = app
         .selectable_level_names()
         .iter()
-        .position(|name| name == second)
+        .position(|&name| name == second)
         .unwrap();
     assert_eq!(app.level_selector.page, 0);
     assert_eq!(app.level_selector.highlighted_row, None);
