@@ -8,6 +8,7 @@ use crate::{
 mod campaign;
 mod input_history;
 mod rooms;
+pub(crate) mod run_globals;
 mod view;
 
 #[cfg(test)]

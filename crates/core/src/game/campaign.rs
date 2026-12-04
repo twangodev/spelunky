@@ -7,6 +7,7 @@ use crate::{
 
 #[cfg(test)]
 use super::CAMPAIGN_ROOM_CREATE_HEALTH;
+use super::run_globals;
 
 pub(super) fn campaign_level_type(level: u32) -> u32 {
     match level {
@@ -152,116 +153,38 @@ impl Game {
         self.player.ropes = if tunnel { 0.0 } else { 4.0 };
         self.player.money = 0;
         self.player.equipment.clear();
-        for flag in [
-            "ghost_exists",
+        for flag in run_globals::RESET_FLAGS.iter().copied().chain([
             "ghostExists",
-            "ghost_warning",
             "gameStart",
             "entityGen",
             "drawHUD",
             "check_water",
             "checkWater",
-            "wanted",
-            "murderer",
-            "shopkeepers_angry",
-            "made_udjat_eye",
             "madeUdjatEye",
-            "genUdjatEye",
-            "made_market_entrance",
             "madeMarketEntrance",
-            "genMarketEntrance",
-            "marketEntrance",
-            "made_black_market",
             "madeBlackMarket",
-            "genBlackMarket",
-            "made_moai",
             "madeMoai",
-            "made_gold_entrance",
             "madeGoldEntrance",
-            "genGoldEntrance",
-            "goldEntrance",
-            "city_of_gold",
-            "cityOfGold",
-            "damsel_rescued",
-            "sacrificed_damsel",
-            "udjat_blink",
-        ] {
+        ]) {
             self.flags.remove(flag);
         }
         self.flags
             .retain(|flag| !flag.starts_with("carry:") && !flag.starts_with("title_start:"));
         self.flags.insert("title_start:0".into());
         self.flags.insert("no_dark_level".into());
-        for key in [
-            "collect",
-            "collectCounter",
+        for key in run_globals::reset_counters().chain([
             "shake",
             "shakeToggle",
             "yviewPrev",
             "xview",
             "yview",
             "waterCounter",
-            "crapsPoint",
-            "bloodLevel",
-            "thiefLevel",
-            "favor",
-            "kaliGift",
-            "kaliPunish",
             "exitX",
             "exitY",
-            "arrows",
-            "time",
-            "kills",
-            "damsels",
-            "gold",
-            "goldbar",
-            "goldbars",
-            "nuggets",
-            "rubies",
-            "bigrubies",
-            "sapphires",
-            "bigsapphires",
-            "emeralds",
-            "bigemeralds",
-            "diamonds",
-            "scarabs",
-            "idols",
-            "skulls",
-            "xdamsels",
-            "xmoney",
-            "xtime",
-            "bats",
-            "snakes",
-            "spiders",
-            "skeletons",
-            "frogs",
-            "firefrogs",
-            "piranhas",
-            "mantraps",
-            "yetis",
-            "aliens",
-            "ufos",
-            "cavemen",
-            "hawkmen",
-            "monkeys",
-            "zombies",
-            "vampires",
-            "deadfish",
-            "alienbosses",
-            "giantspiders",
-            "yetikings",
-            "megamouths",
-            "tomblords",
-            "shopkeepers",
-            "damselsKilled",
             "levelType",
-            "collect_counter",
             "shake_toggle",
             "water_counter",
-            "kali_gift",
-            "kali_punish",
-            "pending_damsel_kisses",
-        ] {
+        ]) {
             self.data.insert(key.into(), 0.);
         }
         for (key, value) in [

@@ -6,7 +6,7 @@ mod challenges;
 mod portals;
 mod scores;
 
-use crate::{Game, GenerationRevision, InputFrame, Vec2};
+use crate::{Game, GenerationRevision, InputFrame, Vec2, game::run_globals};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -165,110 +165,30 @@ fn reset_run_on_entry(game: &mut Game, kind: HubKind) {
         game.player.money = 0;
         game.player.equipment.clear();
         game.flags.insert("no_dark_level".into());
-        game.flags.retain(|flag| {
-            !matches!(
-                flag.as_str(),
-                "wanted"
-                    | "murderer"
-                    | "shopkeepers_angry"
-                    | "damsel_rescued"
-                    | "sacrificed_damsel"
-                    | "made_udjat_eye"
-                    | "made_moai"
-                    | "made_market_entrance"
-                    | "made_black_market"
-                    | "made_gold_entrance"
-                    | "genUdjatEye"
-                    | "genMarketEntrance"
-                    | "genGoldEntrance"
-                    | "marketEntrance"
-                    | "goldEntrance"
-                    | "ghost_exists"
-                    | "ghost_warning"
-                    | "udjat_blink"
-                    | "olmec_dead"
-                    | "boss_door_open"
-                    | "won"
-                    | "black_market"
-                    | "genBlackMarket"
-                    | "blackMarket"
-                    | "city_of_gold"
-                    | "cityOfGold"
-                    | "snake_pit"
-                    | "snakePit"
-                    | "cemetery"
-                    | "cemetary"
-                    | "lake"
-                    | "dark"
-                    | "darkLevel"
-                    | "yeti_lair"
-                    | "yetiLair"
-                    | "alien_ship"
-                    | "alienCraft"
-                    | "sacrifice_pit"
-                    | "sacrificePit"
-            ) && !flag.starts_with("carry:")
-        });
-        for key in [
-            "kills",
-            "damsels",
-            "collect",
-            "collect_counter",
-            "collectCounter",
-            "gold",
-            "goldbar",
-            "goldbars",
-            "nuggets",
-            "rubies",
-            "bigrubies",
-            "sapphires",
-            "bigsapphires",
-            "emeralds",
-            "bigemeralds",
-            "diamonds",
-            "scarabs",
-            "idols",
-            "skulls",
-            "xmoney",
-            "xdamsels",
-            "crapsPoint",
-            "bats",
-            "snakes",
-            "spiders",
-            "skeletons",
-            "frogs",
-            "firefrogs",
-            "piranhas",
-            "mantraps",
-            "yetis",
-            "aliens",
-            "ufos",
-            "cavemen",
-            "hawkmen",
-            "monkeys",
-            "zombies",
-            "vampires",
-            "deadfish",
-            "alienbosses",
-            "giantspiders",
-            "yetikings",
-            "megamouths",
-            "tomblords",
-            "shopkeepers",
-            "damselsKilled",
-            "favor",
-            "kaliGift",
-            "kaliPunish",
-            "kali_gift",
-            "kali_punish",
-            "arrows",
-            "darkness",
-            "bloodLevel",
-            "thiefLevel",
-            "pending_damsel_kisses",
-            "time",
-            "xtime",
-        ] {
+        for flag in run_globals::RESET_FLAGS.iter().copied().chain([
+            "olmec_dead",
+            "boss_door_open",
+            "won",
+            "black_market",
+            "blackMarket",
+            "snake_pit",
+            "snakePit",
+            "cemetery",
+            "cemetary",
+            "lake",
+            "dark",
+            "darkLevel",
+            "yeti_lair",
+            "yetiLair",
+            "alien_ship",
+            "alienCraft",
+            "sacrifice_pit",
+            "sacrificePit",
+        ]) {
+            game.flags.remove(flag);
+        }
+        game.flags.retain(|flag| !flag.starts_with("carry:"));
+        for key in run_globals::reset_counters().chain(["darkness"]) {
             game.data.remove(key);
         }
         if reset_dead_run {

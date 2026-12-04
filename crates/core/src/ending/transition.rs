@@ -88,49 +88,7 @@ pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &Inpu
         };
     }
 }
-const LOOT: &[(&str, &str)] = &[
-    ("gold", "sGoldChunk"),
-    ("emeralds", "sEmerald"),
-    ("sapphires", "sSapphire"),
-    ("rubies", "sRuby"),
-    ("nuggets", "sGoldNugget"),
-    ("goldbar", "sGoldBarDraw"),
-    ("goldbars", "sGoldBarsDraw"),
-    ("bigemeralds", "sEmeraldBig"),
-    ("bigsapphires", "sSapphireBig"),
-    ("bigrubies", "sRubyBig"),
-    ("diamonds", "sDiamond"),
-    ("xdamsels", "sDamselLeft"),
-    ("scarabs", "sScarabDisp"),
-    ("idols", "sGoldIdolIco"),
-    ("skulls", "sCrystalSkullIco"),
-];
-const KILLS: &[(&str, &str)] = &[
-    ("bats", "sBatLeft"),
-    ("snakes", "sSnakeLeft"),
-    ("spiders", "sSpider"),
-    ("deadfish", "sDeadFishLeftIco"),
-    ("piranhas", "sPiranhaLeftIco"),
-    ("skeletons", "sSkeletonLeft"),
-    ("zombies", "sZombieLeft"),
-    ("vampires", "sVampireLeft"),
-    ("frogs", "sFrogLeft"),
-    ("firefrogs", "sFireFrogLeft"),
-    ("monkeys", "sMonkeyLeft"),
-    ("mantraps", "sManTrapLeft"),
-    ("yetis", "sYetiLeft"),
-    ("ufos", "sUFO"),
-    ("aliens", "sAlien"),
-    ("alienbosses", "sAlienBossDisp"),
-    ("cavemen", "sCavemanLeft"),
-    ("hawkmen", "sHawkLeft"),
-    ("giantspiders", "sGiantSpiderDisp"),
-    ("megamouths", "sMegaMouth"),
-    ("yetikings", "sYetiKingDisp"),
-    ("tomblords", "sTombLordDisp"),
-    ("damselsKilled", "sDamselLeftIco"),
-    ("shopkeepers", "sShopLeftIco"),
-];
+
 fn consume_icon(game: &mut Game, categories: &[(&str, &str)]) -> Option<String> {
     for &(key, sprite) in categories {
         if let Some(count) = game.data.get_mut(key).filter(|n| **n > 0.) {
@@ -169,7 +127,7 @@ fn transition_icon(game: &mut Game, s: &mut EndingState) {
     }
     let mut icon = None;
     if s.draw_loot >= 0 {
-        icon = consume_icon(game, LOOT);
+        icon = consume_icon(game, crate::game::run_globals::TALLY_LOOT);
         if icon.is_some() {
             s.is_loot = true;
         } else {
@@ -177,7 +135,7 @@ fn transition_icon(game: &mut Game, s: &mut EndingState) {
                 s.draw_loot = 1;
                 s.draw_pos = Vec2::new(96., 91.);
             }
-            icon = consume_icon(game, KILLS);
+            icon = consume_icon(game, crate::game::run_globals::TALLY_KILLS);
             if icon.is_some() {
                 s.is_kills = true;
             } else {
