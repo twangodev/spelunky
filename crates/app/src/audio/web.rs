@@ -14,7 +14,7 @@ use spelunky_core::audio_policy::{
 };
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, HashSet, VecDeque, hash_map::Entry},
     rc::Rc,
 };
 use wasm_bindgen::JsCast;
@@ -30,33 +30,17 @@ fn browser_now_ms() -> f64 {
         .map_or_else(js_sys::Date::now, |performance| performance.now())
 }
 
-struct Cache<Buffer = AudioBuffer> {
-    buffers: HashMap<&'static str, Buffer>,
-    pending: HashSet<&'static str>,
-    failed: HashSet<&'static str>,
-    shutdown: bool,
+enum DecodeState {
+    Pending,
+    Ready(AudioBuffer),
+    Failed,
 }
-impl<Buffer> Default for Cache<Buffer> {
-    fn default() -> Self {
-        Self {
-            buffers: HashMap::new(),
-            pending: HashSet::new(),
-            failed: HashSet::new(),
-            shutdown: false,
-        }
-    }
-}
-impl<Buffer> Cache<Buffer> {
-    fn shutdown(&mut self) {
-        self.shutdown = true;
-        self.pending.clear();
-        self.failed.clear();
-        self.buffers.clear();
-    }
 
-    fn finish_decode(&mut self, name: &'static str) -> bool {
-        self.pending.remove(name);
-        !self.shutdown
+type DecodeCache = HashMap<&'static str, DecodeState>;
+
+fn finish_decode(cache: &mut DecodeCache, name: &'static str, buffer: Option<AudioBuffer>) {
+    if let Some(state @ DecodeState::Pending) = cache.get_mut(name) {
+        *state = buffer.map_or(DecodeState::Failed, DecodeState::Ready);
     }
 }
 struct Effect {
@@ -74,7 +58,7 @@ struct Track {
 }
 pub struct Audio {
     context: Option<AudioContext>,
-    cache: Rc<RefCell<Cache>>,
+    cache: Rc<RefCell<DecodeCache>>,
     music_urls: HashMap<&'static str, String>,
     sfx_preload_required: bool,
     queued: VecDeque<QueuedEffect>,
@@ -130,7 +114,10 @@ impl Audio {
         }
         let cache = self.cache.borrow();
         effect_preload_ready(self.sfx_preload_required, self.context.is_some(), |name| {
-            cache.buffers.contains_key(name) || cache.failed.contains(name)
+            matches!(
+                cache.get(name),
+                Some(DecodeState::Ready(_) | DecodeState::Failed)
+            )
         })
     }
     fn preload_effects(&self) {
@@ -232,38 +219,24 @@ impl Audio {
             return;
         };
         let mut cache = self.cache.borrow_mut();
-        if cache.buffers.contains_key(name)
-            || cache.pending.contains(name)
-            || cache.failed.contains(name)
-        {
+        let Entry::Vacant(entry) = cache.entry(name) else {
             return;
-        }
+        };
         let Some((_, bytes)) = asset(name) else {
             return;
         };
         let array = js_sys::Uint8Array::from(bytes);
         let Ok(promise) = context.decode_audio_data(&array.buffer()) else {
-            cache.failed.insert(name);
+            entry.insert(DecodeState::Failed);
             return;
         };
-        cache.pending.insert(name);
+        entry.insert(DecodeState::Pending);
         let cache = self.cache.clone();
         spawn_local(async move {
             let result = JsFuture::from(promise)
                 .await
                 .and_then(|value| value.dyn_into::<AudioBuffer>());
-            let mut cache = cache.borrow_mut();
-            if !cache.finish_decode(name) {
-                return;
-            }
-            match result {
-                Ok(buffer) => {
-                    cache.buffers.insert(name, buffer);
-                }
-                Err(_) => {
-                    cache.failed.insert(name);
-                }
-            }
+            finish_decode(&mut cache.borrow_mut(), name, result.ok());
         });
     }
     fn music_object_url(&mut self, name: &'static str) -> Option<String> {
@@ -307,7 +280,7 @@ impl Audio {
         let requested_at_ms = browser_now_ms();
         let buffer_ready = if needs_pcm_decode(name) {
             self.decode(name);
-            self.cache.borrow().buffers.contains_key(name)
+            matches!(self.cache.borrow().get(name), Some(DecodeState::Ready(_)))
         } else {
             true
         };
@@ -462,10 +435,7 @@ impl Audio {
         for effect in self.effects.drain(..) {
             effect.voice.mute_and_stop();
         }
-        {
-            let mut cache = self.cache.borrow_mut();
-            cache.shutdown();
-        }
+        self.cache.borrow_mut().clear();
         for (_, url) in self.music_urls.drain() {
             let _ = Url::revoke_object_url(&url);
         }
@@ -532,9 +502,12 @@ impl Audio {
             self.create_streamed_source(name, false, rate)
         } else {
             let now = context.current_time();
-            let buffer = self.cache.borrow().buffers.get(name).cloned();
-            buffer
-                .and_then(|buffer| PlaybackSource::buffered(&context, &buffer, now, offset_seconds))
+            match self.cache.borrow().get(name) {
+                Some(DecodeState::Ready(buffer)) => {
+                    PlaybackSource::buffered(&context, buffer, now, offset_seconds)
+                }
+                _ => None,
+            }
         };
         let Some(source) = source else {
             return;
@@ -655,33 +628,30 @@ impl Audio {
         // advance queued SFX with the browser's monotonic wall clock.
         let now_ms = browser_now_ms();
         for _ in 0..count {
-            if let Some(queued) = self.queued.pop_front() {
-                let QueuedEffect {
-                    name,
-                    position,
-                    requested_at_ms,
-                } = queued;
-                if !needs_pcm_decode(name) || self.cache.borrow().buffers.contains_key(name) {
-                    let offset_seconds = if is_music_resource(name) {
-                        0.0
-                    } else {
-                        let duration = self
-                            .cache
-                            .borrow()
-                            .buffers
-                            .get(name)
-                            .map_or(0.0, |buffer| buffer.duration());
-                        let Some(offset) = pending_effect_offset(duration, requested_at_ms, now_ms)
-                        else {
-                            continue;
-                        };
-                        offset
-                    };
-                    self.start_effect(name, position, offset_seconds);
-                } else if !self.cache.borrow().failed.contains(name) {
-                    self.decode(name);
-                    self.queued.push_back(queued);
+            let Some(queued) = self.queued.pop_front() else {
+                break;
+            };
+            let QueuedEffect {
+                name,
+                position,
+                requested_at_ms,
+            } = queued;
+            if is_music_resource(name) {
+                self.start_effect(name, position, 0.0);
+                continue;
+            }
+            let duration = match self.cache.borrow().get(name) {
+                Some(DecodeState::Ready(buffer)) => Some(buffer.duration()),
+                Some(DecodeState::Failed) => continue,
+                Some(DecodeState::Pending) | None => None,
+            };
+            if let Some(duration) = duration {
+                if let Some(offset) = pending_effect_offset(duration, requested_at_ms, now_ms) {
+                    self.start_effect(name, position, offset);
                 }
+            } else {
+                self.decode(name);
+                self.queued.push_back(queued);
             }
         }
     }

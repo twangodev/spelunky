@@ -23,27 +23,22 @@ fn pending_audio() -> Audio {
 
 #[test]
 fn shutdown_discards_queued_audio_and_rejects_late_decode_completion() {
-    let mut cache = Cache::<u8>::default();
-    cache.buffers.insert("jump", 1);
-    cache.pending.insert("jump");
-    cache.failed.insert("flame");
-    cache.shutdown();
-
-    assert!(cache.pending.is_empty());
-    assert!(cache.failed.is_empty());
-    assert!(cache.buffers.is_empty());
-    assert!(
-        !cache.finish_decode("jump"),
-        "a decode finishing after shutdown cannot repopulate the cache"
-    );
-
     let mut audio = pending_audio();
     audio.play("sndJump", 0.0);
     audio.music("musTitle", true);
+    let cache = Rc::clone(&audio.cache);
+    cache.borrow_mut().insert("jump", DecodeState::Pending);
+    cache.borrow_mut().insert("flame", DecodeState::Failed);
     assert!(!audio.queued.is_empty());
     assert!(audio.requested_music.is_some());
 
     audio.shutdown();
+    assert!(cache.borrow().is_empty());
+    finish_decode(&mut cache.borrow_mut(), "jump", None);
+    assert!(
+        cache.borrow().is_empty(),
+        "a decode finishing after shutdown cannot repopulate the cache"
+    );
     assert!(audio.queued.is_empty());
     assert!(audio.effects.is_empty());
     assert!(audio.tracks.is_empty());
