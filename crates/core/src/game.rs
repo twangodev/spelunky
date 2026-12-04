@@ -11,7 +11,7 @@ mod rooms;
 pub(crate) mod run_globals;
 mod view;
 
-pub(crate) use rooms::set_transition_carry;
+pub(crate) use rooms::{clear_level_layout_flags, set_transition_carry};
 
 #[cfg(test)]
 use crate::*;

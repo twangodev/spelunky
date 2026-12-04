@@ -8,7 +8,7 @@ mod scores;
 
 use crate::{
     Game, GenerationRevision, InputFrame, Vec2,
-    game::{run_globals, set_transition_carry},
+    game::{clear_level_layout_flags, run_globals, set_transition_carry},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -233,28 +233,15 @@ fn reset_run_on_entry(game: &mut Game, kind: HubKind) {
         game.player.money = 0;
         game.player.equipment.clear();
         game.flags.insert("no_dark_level".into());
-        for flag in run_globals::RESET_FLAGS.iter().copied().chain([
-            "olmec_dead",
-            "boss_door_open",
-            "won",
-            "black_market",
-            "blackMarket",
-            "snake_pit",
-            "snakePit",
-            "cemetery",
-            "cemetary",
-            "lake",
-            "dark",
-            "darkLevel",
-            "yeti_lair",
-            "yetiLair",
-            "alien_ship",
-            "alienCraft",
-            "sacrifice_pit",
-            "sacrificePit",
-        ]) {
+        for flag in
+            run_globals::RESET_FLAGS
+                .iter()
+                .copied()
+                .chain(["olmec_dead", "boss_door_open", "won"])
+        {
             game.flags.remove(flag);
         }
+        clear_level_layout_flags(&mut game.flags);
         set_transition_carry(&mut game.flags, None);
         for key in run_globals::reset_counters().chain(["darkness"]) {
             game.data.remove(key);

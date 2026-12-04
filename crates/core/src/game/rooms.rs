@@ -34,6 +34,18 @@ pub(super) const SOURCE_CUSTOM_ROOM_LAYOUT_FLAGS: [&str; 10] = [
     "blackMarket",
 ];
 
+pub(crate) fn clear_level_layout_flags(flags: &mut BTreeSet<String>) {
+    for flag in SOURCE_CUSTOM_ROOM_LAYOUT_FLAGS.into_iter().chain([
+        "cemetery",
+        "cemetary",
+        "lake",
+        "dark",
+        "darkLevel",
+    ]) {
+        flags.remove(flag);
+    }
+}
+
 impl Game {
     pub fn load_custom(&mut self, level: &level::Level, name: &str, previous: &str) {
         let starting_inventory = [

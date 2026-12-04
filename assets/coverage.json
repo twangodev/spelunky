@@ -4110,7 +4110,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 147,
+          "line": 159,
           "module": "crates/core/src/game/rooms.rs"
         }
       ],
@@ -6403,7 +6403,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 451,
+          "line": 432,
           "module": "crates/core/src/game/campaign.rs"
         },
         {
@@ -7211,7 +7211,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 457,
+          "line": 438,
           "module": "crates/core/src/game/campaign.rs"
         },
         {
@@ -8146,7 +8146,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 460,
+          "line": 441,
           "module": "crates/core/src/game/campaign.rs"
         },
         {
@@ -13873,7 +13873,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 463,
+          "line": 444,
           "module": "crates/core/src/game/campaign.rs"
         },
         {

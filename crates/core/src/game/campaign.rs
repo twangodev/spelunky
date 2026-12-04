@@ -7,7 +7,7 @@ use crate::{
 
 #[cfg(test)]
 use super::CAMPAIGN_ROOM_CREATE_HEALTH;
-use super::{rooms::is_transition_carry_flag, run_globals};
+use super::{clear_level_layout_flags, rooms::is_transition_carry_flag, run_globals};
 
 pub(super) fn campaign_level_type(level: u32) -> u32 {
     match level {
@@ -403,30 +403,11 @@ impl Game {
             self.events.push(GameEvent::Won);
             return;
         }
-        self.flags.retain(|f| {
-            !matches!(
-                f.as_str(),
-                "black_market"
-                    | "blackMarket"
-                    | "snake_pit"
-                    | "snakePit"
-                    | "cemetery"
-                    | "cemetary"
-                    | "lake"
-                    | "dark"
-                    | "darkLevel"
-                    | "yeti_lair"
-                    | "yetiLair"
-                    | "alien_ship"
-                    | "alienCraft"
-                    | "sacrifice_pit"
-                    | "sacrificePit"
-            )
-        });
         // Classic resets the per-room special layout globals at the start of
         // scrLevelGen, before it selects the next room. Clear their previous
         // room values before passing flags into generation so they cannot
         // force the same special layout to repeat.
+        clear_level_layout_flags(&mut self.flags);
         if self.generation_revision == GenerationRevision::SourceClassicV2 {
             // oTransition Draw updates noDarkLevel from the completed room's
             // elapsed seconds before the player can confirm into the next
