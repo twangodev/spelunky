@@ -3,6 +3,15 @@ use crate::Game;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 
+const REPORT_TITLE: &str = "|  SPELUNKY EXTENDED STATS  |";
+const REPORT_BORDER: &str = "+---------------------------+";
+const LEVEL_DEATHS_HEADING: &str = "LEVEL        DEATHS";
+const ENEMY_DEATHS_HEADING: &str = "ENEMY        DEATHS";
+const MISC_DEATHS_HEADING: &str = "MISC         DEATHS";
+const ENEMY_KILLS_HEADING: &str = "ENEMY        KILLS";
+const TABLE_DIVIDER: &str = "------------+------------";
+const MONKEY_KILL_ROW: usize = EnemyKill::FireFrog as usize;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LifetimeStats {
@@ -164,14 +173,11 @@ impl LifetimeStats {
             .fold(self.total_monkey_kills, |sum, n| sum.saturating_add(*n))
     }
 
-    /// Parse the fixed-order text report written by Classic's scrWriteStats.
-    ///
-    /// The source reader treats each table row's position as its identity,
-    /// because rows with a zero count are printed as `???`. We preserve that
-    /// behavior and validate the report's headings, row counts, and integers.
+    /// Parse Classic's fixed-order report. Row position identifies the counter
+    /// because Classic prints `???` as the label when a count is zero.
     pub fn from_classic_report(report: &str) -> Result<Self, String> {
         let lines: Vec<_> = report.lines().collect();
-        if lines.get(1).map(|line| line.trim()) != Some("|  SPELUNKY EXTENDED STATS  |") {
+        if lines.get(1).map(|line| line.trim()) != Some(REPORT_TITLE) {
             return Err("Not a Classic extended stats report".into());
         }
 
@@ -190,27 +196,21 @@ impl LifetimeStats {
             dice_games_played: parse_source_scalar(&lines, "DICE GAMES PLAYED:")?,
             dice_games_won: parse_source_scalar(&lines, "DICE GAMES WON:")?,
             dice_games_lost: parse_source_scalar(&lines, "DICE GAMES LOST:")?,
+            level_deaths: parse_source_table(&lines, LEVEL_DEATHS_HEADING)?,
+            enemy_deaths: parse_source_table(&lines, ENEMY_DEATHS_HEADING)?,
+            misc_deaths: parse_source_table(&lines, MISC_DEATHS_HEADING)?,
             ..Self::default()
         };
-        stats.level_deaths = parse_source_table(&lines, "LEVEL        DEATHS", 16)?
-            .try_into()
-            .map_err(|_| "Classic level-death table has the wrong size")?;
-        stats.enemy_deaths = parse_source_table(&lines, "ENEMY        DEATHS", 24)?
-            .try_into()
-            .map_err(|_| "Classic enemy-death table has the wrong size")?;
-        stats.misc_deaths = parse_source_table(&lines, "MISC         DEATHS", 12)?
-            .try_into()
-            .map_err(|_| "Classic miscellaneous-death table has the wrong size")?;
-        let kills = parse_source_table(&lines, "ENEMY        KILLS", 23)?;
-        stats.enemy_kills[..9].copy_from_slice(&kills[..9]);
-        stats.total_monkey_kills = kills[9];
-        stats.enemy_kills[9..].copy_from_slice(&kills[10..]);
+        let kills: [u64; 23] = parse_source_table(&lines, ENEMY_KILLS_HEADING)?;
+        stats.enemy_kills[..MONKEY_KILL_ROW].copy_from_slice(&kills[..MONKEY_KILL_ROW]);
+        stats.total_monkey_kills = kills[MONKEY_KILL_ROW];
+        stats.enemy_kills[MONKEY_KILL_ROW..].copy_from_slice(&kills[MONKEY_KILL_ROW + 1..]);
         Ok(stats)
     }
 
     /// Recreate the readable `stats.txt` report produced by scrWriteStats.
     pub fn to_classic_report(&self) -> String {
-        const ENEMIES: [&str; 24] = [
+        const ENEMY_DEATH_LABELS: [&str; 24] = [
             " BAT        | ",
             " SNAKE      | ",
             " SPIDER     | ",
@@ -236,7 +236,7 @@ impl LifetimeStats {
             " OLMEC      | ",
             " GHOST      | ",
         ];
-        const MISC: [&str; 12] = [
+        const MISC_DEATH_LABELS: [&str; 12] = [
             " ROCK       | ",
             " EXPLOSION  | ",
             " CRUSHED    | ",
@@ -250,37 +250,8 @@ impl LifetimeStats {
             " PIT        | ",
             " LAVA       | ",
         ];
-        const KILLERS: [&str; 22] = [
-            " BAT        | ",
-            " SNAKE      | ",
-            " SPIDER     | ",
-            " G. SPIDER  | ",
-            " CAVEMAN    | ",
-            " SKELETON   | ",
-            " ZOMBIE     | ",
-            " VAMPIRE    | ",
-            " FROG       | ",
-            " FIRE FROG  | ",
-            " MANTRAP    | ",
-            " PIRANHA    | ",
-            " MEGAMOUTH  | ",
-            " YETI       | ",
-            " YETI KING  | ",
-            " ALIEN      | ",
-            " UFO        | ",
-            " ALIEN BOSS | ",
-            " HAWKMAN    | ",
-            " SHOPKEEPER | ",
-            " TOMB LORD  | ",
-            " OLMEC      | ",
-        ];
-
         let mut report = String::new();
-        report.push_str(
-            "+---------------------------+\n\
-             |  SPELUNKY EXTENDED STATS  |\n\
-             +---------------------------+\n\n",
-        );
+        let _ = writeln!(report, "{REPORT_BORDER}\n{REPORT_TITLE}\n{REPORT_BORDER}\n");
         for (label, value) in [
             ("CRATES OPENED:      ", self.total_crates),
             ("CHESTS OPENED:      ", self.total_chests),
@@ -310,43 +281,42 @@ impl LifetimeStats {
         }
         report.push('\n');
 
-        report.push_str("LEVEL        DEATHS\n------------+------------\n");
+        let _ = writeln!(report, "{LEVEL_DEATHS_HEADING}\n{TABLE_DIVIDER}");
         for (index, value) in self.level_deaths.iter().enumerate() {
             let _ = writeln!(report, " {:<11}| {value}", index + 1);
         }
-        report.push_str("------------+------------\n");
         let level_deaths = self
             .level_deaths
             .iter()
             .fold(0_u64, |sum, n| sum.saturating_add(*n));
-        let _ = writeln!(report, " TOTAL      | {level_deaths}\n");
+        let _ = writeln!(report, "{TABLE_DIVIDER}\n TOTAL      | {level_deaths}\n");
 
         write_classic_table(
             &mut report,
-            "ENEMY        DEATHS",
-            &ENEMIES,
+            ENEMY_DEATHS_HEADING,
+            &ENEMY_DEATH_LABELS,
             &self.enemy_deaths,
         );
-        write_classic_table(&mut report, "MISC         DEATHS", &MISC, &self.misc_deaths);
+        write_classic_table(
+            &mut report,
+            MISC_DEATHS_HEADING,
+            &MISC_DEATH_LABELS,
+            &self.misc_deaths,
+        );
 
-        report.push_str("ENEMY        KILLS\n------------+------------\n");
-        let mut total_kills = 0_u64;
-        for (index, (label, value)) in KILLERS.iter().zip(self.enemy_kills.iter()).enumerate() {
-            let label = if *value == 0 { " ???        | " } else { label };
-            let _ = writeln!(report, "{label}{value}");
-            total_kills = total_kills.saturating_add(*value);
-            if index == 8 {
-                let monkey_label = if self.total_monkey_kills == 0 {
-                    " ???        | "
-                } else {
-                    " MONKEY     | "
-                };
-                let _ = writeln!(report, "{monkey_label}{}", self.total_monkey_kills);
-                total_kills = total_kills.saturating_add(self.total_monkey_kills);
+        let _ = writeln!(report, "{ENEMY_KILLS_HEADING}\n{TABLE_DIVIDER}");
+        let kill_labels = ENEMY_DEATH_LABELS[..EnemyDeath::MagmaMan as usize]
+            .iter()
+            .copied()
+            .chain([ENEMY_DEATH_LABELS[EnemyDeath::Olmec as usize]]);
+        for (index, (label, &value)) in kill_labels.zip(&self.enemy_kills).enumerate() {
+            if index == MONKEY_KILL_ROW {
+                write_classic_count(&mut report, " MONKEY     | ", self.total_monkey_kills);
             }
+            write_classic_count(&mut report, label, value);
         }
-        report.push_str("------------+------------\n");
-        let _ = writeln!(report, " TOTAL      | {total_kills}");
+        let total_kills = self.total_enemy_kills();
+        let _ = writeln!(report, "{TABLE_DIVIDER}\n TOTAL      | {total_kills}");
         report
     }
 }
@@ -359,25 +329,26 @@ fn parse_source_scalar(lines: &[&str], label: &str) -> Result<u64, String> {
     parse_source_count(line[label.len()..].trim(), label)
 }
 
-fn parse_source_table(lines: &[&str], heading: &str, count: usize) -> Result<Vec<u64>, String> {
+fn parse_source_table<const N: usize>(lines: &[&str], heading: &str) -> Result<[u64; N], String> {
     let heading_index = lines
         .iter()
         .position(|line| *line == heading)
         .ok_or_else(|| format!("Classic stats report is missing {heading} table"))?;
-    if lines.get(heading_index + 1) != Some(&"------------+------------") {
+    if lines.get(heading_index + 1) != Some(&TABLE_DIVIDER) {
         return Err(format!("Classic {heading} table has an invalid divider"));
     }
-    (0..count)
-        .map(|index| {
-            let line = lines
-                .get(heading_index + 2 + index)
-                .ok_or_else(|| format!("Classic {heading} table is truncated"))?;
-            let (_, value) = line
-                .split_once('|')
-                .ok_or_else(|| format!("Classic {heading} row {} is invalid", index + 1))?;
-            parse_source_count(value.trim(), heading)
-        })
-        .collect()
+    let rows = &lines[heading_index + 2..];
+    let mut counts = [0; N];
+    for (index, count) in counts.iter_mut().enumerate() {
+        let line = rows
+            .get(index)
+            .ok_or_else(|| format!("Classic {heading} table is truncated"))?;
+        let (_, value) = line
+            .split_once('|')
+            .ok_or_else(|| format!("Classic {heading} row {} is invalid", index + 1))?;
+        *count = parse_source_count(value.trim(), heading)?;
+    }
+    Ok(counts)
 }
 
 fn parse_source_count(value: &str, label: &str) -> Result<u64, String> {
@@ -392,12 +363,16 @@ fn write_classic_table<const N: usize>(
     labels: &[&str; N],
     counts: &[u64; N],
 ) {
-    let _ = writeln!(report, "{heading}\n------------+------------");
-    for (label, value) in labels.iter().zip(counts) {
-        let label = if *value == 0 { " ???        | " } else { label };
-        let _ = writeln!(report, "{label}{value}");
+    let _ = writeln!(report, "{heading}\n{TABLE_DIVIDER}");
+    for (&label, &value) in labels.iter().zip(counts) {
+        write_classic_count(report, label, value);
     }
     report.push('\n');
+}
+
+fn write_classic_count(report: &mut String, label: &str, value: u64) {
+    let label = if value == 0 { " ???        | " } else { label };
+    let _ = writeln!(report, "{label}{value}");
 }
 
 /// Source isRealLevel is a room-resource check. World.name is user-facing in
