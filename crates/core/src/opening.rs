@@ -1,5 +1,5 @@
 //! Original narrated introduction and first title entrance, at source 30 Hz.
-use crate::{Game, InputFrame, Vec2, items};
+use crate::{Game, InputFrame, Vec2, characters, items};
 use serde::{Deserialize, Serialize};
 
 mod intro;
@@ -174,21 +174,19 @@ fn actor_step(game: &mut Game, state: &mut OpeningState) {
     let Some(id) = state.dummy else {
         return;
     };
-    let Some(index) = game
-        .world
-        .entities
-        .iter()
-        .position(|e| e.id == id && e.alive)
-    else {
+    let Some(e) = game.world.entity_mut(id) else {
         return;
     };
-    let mut e = game.world.entities[index].clone();
     e.pos.y += e.vel.y;
     match state.kind {
-        OpeningKind::Title => title::step_dummy(game, state, &mut e),
-        OpeningKind::Intro => intro::step_dummy(state, &mut e),
+        OpeningKind::Title => {
+            if let Some(pos) = title::step_dummy(state, e) {
+                let character = characters::selected(game);
+                title::land_player(&mut game.player, pos, character);
+            }
+        }
+        OpeningKind::Intro => intro::step_dummy(state, e),
     }
-    game.world.entities[index] = e;
 }
 
 /// Exclusive authored-room controller while there is no source player instance.

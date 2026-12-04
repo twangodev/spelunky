@@ -1,4 +1,4 @@
-use crate::{Game, PlayerState, Vec2, hub, model::Entity};
+use crate::{Entity, Game, Player, PlayerState, Vec2, characters::Character, hub};
 
 use super::{OpeningKind, OpeningState, hide_player, spawn_dummy};
 
@@ -53,7 +53,7 @@ pub(super) fn alarm(game: &mut Game, state: &mut OpeningState, index: usize) {
     }
 }
 
-pub(super) fn step_dummy(game: &mut Game, state: &mut OpeningState, e: &mut Entity) {
+pub(super) fn step_dummy(state: &mut OpeningState, e: &mut Entity) -> Option<Vec2> {
     e.pos.x += e.vel.x;
     if e.pos.y >= 160. {
         e.set_sprite("sFallLeft");
@@ -69,22 +69,23 @@ pub(super) fn step_dummy(game: &mut Game, state: &mut OpeningState, e: &mut Enti
         e.pos.y = 184.;
         e.alive = false;
         state.player_present = true;
-        game.player.pos = e.pos;
-        game.player.previous_pos = e.pos;
-        game.player.vel = Vec2::default();
-        game.player.facing = -1;
-        game.player.state = PlayerState::Falling;
-        game.player.data.remove("hidden");
-        game.player.data.insert("active".into(), 1.);
-        game.player.animation = 0.;
-        game.player
-            .set_sprite(match crate::characters::selected(game) {
-                crate::characters::Character::Explorer => "sStandLeft",
-                crate::characters::Character::Damsel => "sDamselLeft",
-                crate::characters::Character::TunnelMan => "sTunnelLeft",
-            });
-        game.player.data.insert("depth".into(), 50.);
+        Some(e.pos)
+    } else {
+        None
     }
+}
+
+pub(super) fn land_player(player: &mut Player, pos: Vec2, character: Character) {
+    player.pos = pos;
+    player.previous_pos = pos;
+    player.vel = Vec2::default();
+    player.facing = -1;
+    player.state = PlayerState::Falling;
+    player.data.remove("hidden");
+    player.data.insert("active".into(), 1.);
+    player.animation = 0.;
+    player.set_sprite(character.idle_sprite());
+    player.data.insert("depth".into(), 50.);
 }
 
 pub(super) fn update_darkness(game: &Game, state: &mut OpeningState) {
