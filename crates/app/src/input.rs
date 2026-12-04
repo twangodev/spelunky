@@ -333,27 +333,57 @@ pub(crate) fn classic_keyboard_key(logical_key: &Key, physical_key: KeyCode) -> 
     LETTER_KEYS[usize::from(character.to_ascii_uppercase() as u8 - b'A')]
 }
 
-/// Classic stores Shift, Control, and Alt as generic virtual keys. Winit
-/// reports each modifier side separately, so preserve that behavior as two
-/// alternatives in the app's comma-separated binding format.
-pub(crate) fn classic_key_binding_value(key: KeyCode) -> String {
-    use KeyCode::*;
-    match key {
-        ShiftLeft | ShiftRight => "ShiftLeft,ShiftRight".into(),
-        ControlLeft | ControlRight => "ControlLeft,ControlRight".into(),
-        AltLeft | AltRight => "AltLeft,AltRight".into(),
-        _ => format!("{key:?}"),
-    }
+struct ClassicModifier {
+    keys: [KeyCode; 2],
+    saved_names: [&'static str; 2],
+    label: &'static str,
 }
 
-fn key_alternatives(key: KeyCode) -> Vec<KeyCode> {
-    use KeyCode::*;
-    match key {
-        ShiftLeft | ShiftRight => vec![ShiftLeft, ShiftRight],
-        ControlLeft | ControlRight => vec![ControlLeft, ControlRight],
-        AltLeft | AltRight => vec![AltLeft, AltRight],
-        _ => vec![key],
-    }
+// Classic treats both physical sides of these modifiers as one virtual key.
+static CLASSIC_MODIFIERS: [ClassicModifier; 3] = [
+    ClassicModifier {
+        keys: [KeyCode::ShiftLeft, KeyCode::ShiftRight],
+        saved_names: ["ShiftLeft", "ShiftRight"],
+        label: "SHIFT",
+    },
+    ClassicModifier {
+        keys: [KeyCode::ControlLeft, KeyCode::ControlRight],
+        saved_names: ["ControlLeft", "ControlRight"],
+        label: "CTRL",
+    },
+    ClassicModifier {
+        keys: [KeyCode::AltLeft, KeyCode::AltRight],
+        saved_names: ["AltLeft", "AltRight"],
+        label: "ALT",
+    },
+];
+
+fn classic_modifier(key: KeyCode) -> Option<&'static ClassicModifier> {
+    CLASSIC_MODIFIERS
+        .iter()
+        .find(|modifier| modifier.keys.contains(&key))
+}
+
+pub(crate) fn classic_key_binding_value(key: KeyCode) -> String {
+    classic_modifier(key).map_or_else(
+        || format!("{key:?}"),
+        |modifier| modifier.saved_names.join(","),
+    )
+}
+
+pub(crate) fn saved_keyboard_binding_label(value: &str) -> &str {
+    CLASSIC_MODIFIERS
+        .iter()
+        .find(|modifier| {
+            value
+                .split(',')
+                .all(|name| modifier.saved_names.contains(&name.trim()))
+        })
+        .map_or(value, |modifier| modifier.label)
+}
+
+fn key_alternatives(key: &KeyCode) -> &[KeyCode] {
+    classic_modifier(*key).map_or(std::slice::from_ref(key), |modifier| &modifier.keys)
 }
 
 fn keyboard_bindings(overrides: &BTreeMap<String, String>) -> BTreeMap<String, Vec<KeyCode>> {
@@ -365,7 +395,7 @@ fn keyboard_bindings(overrides: &BTreeMap<String, String>) -> BTreeMap<String, V
                 .and_then(|value| {
                     let mut keys = Vec::new();
                     for key in value.split(',').filter_map(|key| parse_key(key.trim())) {
-                        for alternative in key_alternatives(key) {
+                        for &alternative in key_alternatives(&key) {
                             if !keys.contains(&alternative) {
                                 keys.push(alternative);
                             }
@@ -373,7 +403,7 @@ fn keyboard_bindings(overrides: &BTreeMap<String, String>) -> BTreeMap<String, V
                     }
                     (value.trim().is_empty() || !keys.is_empty()).then_some(keys)
                 })
-                .unwrap_or_else(|| key_alternatives(default));
+                .unwrap_or_else(|| key_alternatives(&default).to_vec());
             (name.into(), keys)
         })
         .collect()
@@ -812,15 +842,15 @@ impl InputState {
         let Some(key) = self.bindings.get(action).and_then(|keys| keys.first()) else {
             return "UNBOUND".into();
         };
+        if let Some(modifier) = classic_modifier(*key) {
+            return modifier.label.into();
+        }
         use KeyCode::*;
         match key {
             ArrowUp => "UP ARR".into(),
             ArrowDown => "DOWN ARR".into(),
             ArrowLeft => "LEFT ARR".into(),
             ArrowRight => "RIGHT ARR".into(),
-            ShiftLeft | ShiftRight => "SHIFT".into(),
-            ControlLeft | ControlRight => "CTRL".into(),
-            AltLeft | AltRight => "ALT".into(),
             Space => "SPACE".into(),
             Enter => "ENTER".into(),
             _ => {
@@ -1166,15 +1196,15 @@ fn parse_key(name: &str) -> Option<KeyCode> {
 }
 
 fn source_keyboard_key_label(key: KeyCode) -> String {
+    if let Some(modifier) = classic_modifier(key) {
+        return modifier.label.into();
+    }
     use KeyCode::*;
     match key {
         ArrowUp => return "UP ARR".into(),
         ArrowDown => return "DOWN ARR".into(),
         ArrowLeft => return "LEFT ARR".into(),
         ArrowRight => return "RIGHT ARR".into(),
-        ShiftLeft | ShiftRight => return "SHIFT".into(),
-        ControlLeft | ControlRight => return "CTRL".into(),
-        AltLeft | AltRight => return "ALT".into(),
         Space => return "SPACE".into(),
         Enter | NumpadEnter => return "ENTER".into(),
         _ => {}

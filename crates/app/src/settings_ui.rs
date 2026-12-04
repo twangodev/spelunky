@@ -6,7 +6,11 @@ use spelunky_core::RulesPreset;
 use winit::keyboard::KeyCode;
 
 use crate::{
-    atlas::Atlas, controller, input::CLASSIC_KEY_ORDER, renderer::DrawQuad, scene,
+    atlas::Atlas,
+    controller,
+    input::{CLASSIC_KEY_ORDER, saved_keyboard_binding_label},
+    renderer::DrawQuad,
+    scene,
     storage::Settings,
 };
 
@@ -167,7 +171,7 @@ impl SettingsRow {
                 let value = if value.is_empty() {
                     "UNBOUND".into()
                 } else {
-                    keyboard_binding_label(value)
+                    saved_keyboard_binding_label(value).into()
                 };
                 (label, value)
             }
@@ -892,22 +896,6 @@ fn classic_volume_percent(value: f32) -> u32 {
     (value.clamp(0.0, 1.0) * 100.0).round() as u32
 }
 
-fn keyboard_binding_label(value: &str) -> String {
-    let keys: Vec<_> = value.split(',').map(str::trim).collect();
-    let all_are = |left: &str, right: &str| {
-        !keys.is_empty() && keys.iter().all(|key| *key == left || *key == right)
-    };
-    if all_are("ShiftLeft", "ShiftRight") {
-        "SHIFT".into()
-    } else if all_are("ControlLeft", "ControlRight") {
-        "CTRL".into()
-    } else if all_are("AltLeft", "AltRight") {
-        "ALT".into()
-    } else {
-        value.to_owned()
-    }
-}
-
 fn short(value: &str, length: usize) -> String {
     if value.chars().count() <= length {
         value.into()
@@ -1388,6 +1376,17 @@ mod tests {
 
     #[test]
     fn capturing_a_modifier_binds_both_physical_sides() {
+        for (value, label) in [
+            (" ShiftRight, ShiftLeft, ShiftRight ", "SHIFT"),
+            ("ControlRight", "CTRL"),
+            ("AltRight,AltRight", "ALT"),
+            ("shiftLeft", "shiftLeft"),
+            ("ShiftLeft,AltRight", "ShiftLeft,AltRight"),
+            ("ShiftLeft,,ShiftRight", "ShiftLeft,,ShiftRight"),
+        ] {
+            assert_eq!(saved_keyboard_binding_label(value), label);
+        }
+
         for (action, captured, expected) in [
             ("jump", KeyCode::ShiftLeft, "ShiftLeft,ShiftRight"),
             ("attack", KeyCode::ControlRight, "ControlLeft,ControlRight"),

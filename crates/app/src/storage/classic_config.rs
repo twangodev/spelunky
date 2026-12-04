@@ -3,10 +3,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use winit::keyboard::KeyCode;
+
 use super::{
     Settings,
     native::{legacy_profile_path, profile_path, read_optional_file},
 };
+use crate::input::classic_key_binding_value;
 
 pub(super) fn read_classic_stats_file() -> Result<Option<String>, String> {
     read_optional_file(Path::new("stats.txt"))
@@ -133,9 +136,9 @@ fn classic_key_binding(code: i32) -> Option<String> {
         8 => "Backspace".to_owned(),
         9 => "Tab".to_owned(),
         13 => "Enter".to_owned(),
-        16 => "ShiftLeft,ShiftRight".to_owned(),
-        17 => "ControlLeft,ControlRight".to_owned(),
-        18 => "AltLeft,AltRight".to_owned(),
+        16 => classic_key_binding_value(KeyCode::ShiftLeft),
+        17 => classic_key_binding_value(KeyCode::ControlLeft),
+        18 => classic_key_binding_value(KeyCode::AltLeft),
         19 => "Pause".to_owned(),
         20 => "CapsLock".to_owned(),
         27 => "Escape".to_owned(),
