@@ -637,7 +637,9 @@ fn damsel(game: &mut Game, e: &mut Entity) {
             e.data.insert("depth".into(), 999.0);
         }
         if e.vel.y > 2.0
-            && super::inherited::point(&game.world, Vec2::new(e.pos.x, e.pos.y + 6.0), "oSpikes")
+            && game
+                .world
+                .point_family_active(Vec2::new(e.pos.x, e.pos.y + 6.0), "oSpikes")
         {
             super::inherited::stain_spike_at(game, e, Vec2::new(e.pos.x, e.pos.y + 6.0));
             if e.health > 0 {

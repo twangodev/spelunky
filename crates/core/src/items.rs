@@ -1,4 +1,5 @@
 //! Classic item interactions. Reference: oItem, oPlayer1 Step and scrUseItem.
+use crate::collision_queries::source_point_bbox;
 use crate::model::*;
 use crate::movement::displacement;
 #[path = "items/buried_create.rs"]
@@ -585,8 +586,7 @@ fn step_fragile_item(game: &mut Game, id: u64, mut item: Entity) {
     // Lava runs Destroy immediately; impact and terrain response decide
     // whether to run it again at the end of this same Step.
     let lava_destroy = game.world.entity(id).is_some_and(|item| {
-        !item.held
-            && utility::source_point_bbox(game, Vec2::new(item.pos.x, item.pos.y - 5.0), "oLava")
+        !item.held && source_point_bbox(game, Vec2::new(item.pos.x, item.pos.y - 5.0), "oLava")
     });
     if lava_destroy {
         destroy_fragile_item(game, id);
@@ -1816,7 +1816,7 @@ fn advance_item_body(game: &mut Game, entity: &mut Entity) -> bool {
         // mitt changes this tick's acceleration; it is not permanent.
         entity.data.insert("gravity".into(), 0.6);
     }
-    if utility::source_point_bbox(game, Vec2::new(entity.pos.x, entity.pos.y - 5.0), "oLava")
+    if source_point_bbox(game, Vec2::new(entity.pos.x, entity.pos.y - 5.0), "oLava")
         && entity.object != "oSceptre"
         && !fragile
     {
@@ -1947,7 +1947,7 @@ fn advance_treasure_body(game: &mut Game, entity: &mut Entity) {
         entity.vel = Vec2::default();
         entity.pos.y += 0.05;
     }
-    if utility::source_point_bbox(game, Vec2::new(entity.pos.x, entity.pos.y - 5.0), "oLava") {
+    if source_point_bbox(game, Vec2::new(entity.pos.x, entity.pos.y - 5.0), "oLava") {
         entity.alive = false;
     }
 }

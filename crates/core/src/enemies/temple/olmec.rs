@@ -4,7 +4,7 @@ use crate::dispatcher::Instance;
 use crate::movement::displacement;
 use crate::{Entity, Game, GameEvent, Rect, Vec2, World};
 
-use super::super::{body_overlaps_solid, destroyed, inherited, record_death, solid_mask};
+use super::super::{body_overlaps_solid, destroyed, record_death, solid_mask};
 
 // The source status codes are stored on the entity and used by replays.
 const START2: i32 = -2;
@@ -589,7 +589,10 @@ pub(super) fn step_debris(game: &mut Game, e: &mut Entity) {
     if e.vel.y < 6.0 {
         e.vel.y += 0.6;
     }
-    if inherited::point(&game.world, Vec2::new(e.pos.x, e.pos.y + 4.0), "oTemple") {
+    if game
+        .world
+        .point_family_active(Vec2::new(e.pos.x, e.pos.y + 4.0), "oTemple")
+    {
         if e.vel.y > 1.0 {
             e.vel.y *= -0.4;
         } else {

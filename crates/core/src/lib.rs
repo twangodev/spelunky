@@ -4,6 +4,7 @@ pub mod animation;
 pub mod audio_policy;
 mod camera_shake;
 pub mod catalog;
+mod collision_queries;
 pub mod dispatcher;
 pub mod economy;
 pub mod editor;

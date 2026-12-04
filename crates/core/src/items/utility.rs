@@ -2,6 +2,9 @@
 //!
 //! Body movement, idol traps, sales and projectile combat belong to their owning
 //! systems. Instance positions retain the original GameMaker origins.
+use crate::collision_queries::{
+    any_active_family_mask, ordered_family_candidates, source_point_bbox,
+};
 use crate::model::*;
 
 /// Defaults needed before the common item-body update.
@@ -237,31 +240,7 @@ pub fn use_utility(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
     true
 }
 
-/// Query-visible source family order, without registration or Create side effects.
-fn source_query_instances(game: &Game, family: &str) -> Vec<crate::dispatcher::Instance> {
-    use crate::dispatcher::Instance;
-    let mut candidates = crate::dispatcher::descendant_instances(game, family);
-    if !game.dispatcher.running {
-        // Direct compatibility calls can inspect raw World births without
-        // running Create or changing source registration during a query.
-        for entity in &game.world.entities {
-            let instance = Instance::Entity(entity.id);
-            if crate::catalog::is_a(&entity.object, family) && !candidates.contains(&instance) {
-                candidates.push(instance);
-            }
-        }
-        for (index, tile) in game.world.tiles.iter().enumerate() {
-            let instance = Instance::Terrain(index);
-            if crate::catalog::is_a(&tile.object, family) && !candidates.contains(&instance) {
-                candidates.push(instance);
-            }
-        }
-    }
-    candidates
-}
-
 pub(super) fn source_rectangle_bbox(game: &Game, first: Vec2, second: Vec2, family: &str) -> bool {
-    use crate::dispatcher::Instance;
     // Lava checks are common in item movement. If no possible Lava identity
     // exists, avoid rebuilding the ordered descendant list. Include hidden
     // storage: a registered hidden tile can resolve to a visible tile at
@@ -281,30 +260,9 @@ pub(super) fn source_rectangle_bbox(game: &Game, first: Vec2, second: Vec2, fami
     {
         return false;
     }
-    source_query_instances(game, family)
-        .into_iter()
-        .any(|instance| match instance {
-            Instance::Entity(id) => game.world.entity(id).is_some_and(|target| {
-                target.engine_active
-                    && target.collision_mask().intersects_rectangle(
-                        first,
-                        second,
-                        CollisionPrecision::BoundingBox,
-                    )
-            }),
-            Instance::Terrain(index) => game.world.tiles.get(index).is_some_and(|tile| {
-                tile.engine_active
-                    && !tile.object.is_empty()
-                    && game
-                        .world
-                        .tile_collision_mask(
-                            (index % game.world.width) as i32,
-                            (index / game.world.width) as i32,
-                        )
-                        .intersects_rectangle(first, second, CollisionPrecision::BoundingBox)
-            }),
-            Instance::Player => false,
-        })
+    any_active_family_mask(game, family, |mask| {
+        mask.intersects_rectangle(first, second, CollisionPrecision::BoundingBox)
+    })
 }
 
 // Basketball's target families are root, entity-backed objects. The nearest
@@ -314,7 +272,7 @@ fn nearest_basketball_target(game: &Game, origin: Vec2, family: &str) -> Option<
     // strictly smaller replaces the incumbent (first family entry wins ties).
     let mut best_squared = 1e10;
     let mut nearest = None;
-    for instance in source_query_instances(game, family) {
+    for instance in ordered_family_candidates(game, family) {
         let crate::dispatcher::Instance::Entity(id) = instance else {
             continue;
         };
@@ -434,31 +392,6 @@ fn basketball_step(game: &mut Game, ball: &mut Entity) {
         "sBasketball"
     };
     ball.set_sprite(sprite);
-}
-
-/// Source collision_point with false precise/notme flags. The builtin converts
-/// finite flags with >= 0.5, so FlareCrate's -1/-1 also selects these modes
-/// (canonical handler 0x55C044..0x55C08B).
-pub(super) fn source_point_bbox(game: &Game, point: Vec2, family: &str) -> bool {
-    use crate::dispatcher::Instance;
-    let candidates = source_query_instances(game, family);
-    candidates.into_iter().any(|instance| match instance {
-        Instance::Entity(id) => game.world.entity(id).is_some_and(|target| {
-            target.engine_active && target.mask_contains(point, CollisionPrecision::BoundingBox)
-        }),
-        Instance::Terrain(index) => game.world.tiles.get(index).is_some_and(|tile| {
-            tile.engine_active
-                && !tile.object.is_empty()
-                && game
-                    .world
-                    .tile_collision_mask(
-                        (index % game.world.width) as i32,
-                        (index / game.world.width) as i32,
-                    )
-                    .contains(point, CollisionPrecision::BoundingBox)
-        }),
-        Instance::Player => false,
-    })
 }
 
 /// The trap subsystem owns the source idol pickup and Step producers.
@@ -1590,7 +1523,7 @@ mod lava_query_fast_path_tests {
     // The original ordered query, kept as an independent oracle for the
     // shortcut, including registration and direct-call compatibility.
     fn original(game: &Game, first: Vec2, second: Vec2) -> bool {
-        source_query_instances(game, "oLava")
+        ordered_family_candidates(game, "oLava")
             .into_iter()
             .any(|instance| match instance {
                 Instance::Entity(id) => game.world.entity(id).is_some_and(|target| {

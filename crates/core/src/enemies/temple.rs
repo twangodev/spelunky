@@ -490,8 +490,8 @@ fn hawk_idle_wall(world: &World, e: &Entity) -> bool {
     // The preserved Classic 1.1 EXE registers collision_point to 0x55C044;
     // it compares `prec` and `notme` with 0.5, so source -1,-1 means bbox and
     // no caller exclusion.
-    super::inherited::point(world, Vec2::new(e.pos.x - 1.0, e.pos.y), "oSolid")
-        || super::inherited::point(world, Vec2::new(e.pos.x + 16.0, e.pos.y), "oSolid")
+    world.point_family_active(Vec2::new(e.pos.x - 1.0, e.pos.y), "oSolid")
+        || world.point_family_active(Vec2::new(e.pos.x + 16.0, e.pos.y), "oSolid")
 }
 
 fn hawk(game: &mut Game, e: &mut Entity) {
@@ -626,8 +626,7 @@ fn hawk(game: &mut Game, e: &mut Entity) {
                 e.facing = -e.facing;
             }
             e.vel.x = 1.5 * e.facing as f64;
-            if !super::inherited::point(
-                &game.world,
+            if !game.world.point_family_active(
                 Vec2::new(
                     e.pos.x + if e.facing < 0 { -1.0 } else { 16.0 },
                     e.pos.y + 16.0,
@@ -954,8 +953,7 @@ fn magma_man(game: &mut Game, e: &mut Entity) {
             e.facing = -e.facing;
         }
         e.vel.x = 1.5 * e.facing as f64;
-        if !super::inherited::point(
-            &game.world,
+        if !game.world.point_family_active(
             Vec2::new(
                 e.pos.x + if e.facing < 0 { -1.0 } else { 16.0 },
                 e.pos.y + 16.0,

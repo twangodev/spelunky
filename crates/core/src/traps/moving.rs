@@ -1,4 +1,5 @@
 //! Moving trap rules transcribed from Classic 1.1's object events.
+use crate::collision_queries::source_point_bbox;
 use crate::dispatcher::Instance;
 #[cfg(test)]
 use crate::model::PlayerState;
@@ -1348,50 +1349,6 @@ fn spring(game: &mut Game, entity: &mut Entity) {
         entity.alive = false;
         return;
     }
-}
-
-/// Source collision_point(x, y, oSolid, 0, 0): active family instances and
-/// inclusive source bounding-box point containment, including terrain masks.
-fn source_point_bbox(game: &Game, point: Vec2, family: &str) -> bool {
-    use crate::dispatcher::Instance;
-
-    let mut candidates = crate::dispatcher::descendant_instances(game, family);
-    if !game.dispatcher.running {
-        // Direct compatibility calls may query World births before dispatcher
-        // registration, matching the source-style utility queries elsewhere.
-        for entity in &game.world.entities {
-            let instance = Instance::Entity(entity.id);
-            if crate::catalog::is_a(&entity.object, family) && !candidates.contains(&instance) {
-                candidates.push(instance);
-            }
-        }
-        for (index, tile) in game.world.tiles.iter().enumerate() {
-            let instance = Instance::Terrain(index);
-            if crate::catalog::is_a(&tile.object, family) && !candidates.contains(&instance) {
-                candidates.push(instance);
-            }
-        }
-    }
-
-    candidates.into_iter().any(|instance| match instance {
-        Instance::Entity(id) => game.world.entity(id).is_some_and(|target| {
-            target.alive
-                && target.engine_active
-                && target.mask_contains(point, CollisionPrecision::BoundingBox)
-        }),
-        Instance::Terrain(index) => game.world.tiles.get(index).is_some_and(|tile| {
-            tile.engine_active
-                && !tile.object.is_empty()
-                && game
-                    .world
-                    .tile_collision_mask(
-                        (index % game.world.width) as i32,
-                        (index / game.world.width) as i32,
-                    )
-                    .contains(point, CollisionPrecision::BoundingBox)
-        }),
-        Instance::Player => false,
-    })
 }
 
 fn is_enemy(object: &str) -> bool {

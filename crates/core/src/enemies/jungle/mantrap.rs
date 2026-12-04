@@ -1,7 +1,7 @@
 //! ManTrap movement, eating, and its own collision callbacks.
 use super::super::{
-    BodyContacts, body_overlaps_solid, center, create_blood, finish_actor_destroy, inherited,
-    init_entity, move_body, player_alive, record_death, set_counts_as_kill, settle_body,
+    BodyContacts, body_overlaps_solid, center, create_blood, finish_actor_destroy, init_entity,
+    move_body, player_alive, record_death, set_counts_as_kill, settle_body,
 };
 use super::{collision_offset, ground};
 use crate::dispatcher::Instance;
@@ -100,20 +100,13 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
             // Classic's registered collision_point handler at 0x55C044
             // compares both flags with 0.5, so the source -1,-1 probes use
             // bbox masks and do not exclude the calling instance.
-            let left_top =
-                inherited::point(&game.world, Vec2::new(e.pos.x - 1.0, e.pos.y), "oSolid");
-            let left_floor = inherited::point(
-                &game.world,
-                Vec2::new(e.pos.x - 1.0, e.pos.y + 16.0),
-                "oSolid",
-            );
-            let right_top =
-                inherited::point(&game.world, Vec2::new(e.pos.x + 16.0, e.pos.y), "oSolid");
-            let right_floor = inherited::point(
-                &game.world,
-                Vec2::new(e.pos.x + 16.0, e.pos.y + 16.0),
-                "oSolid",
-            );
+            let world = &game.world;
+            let left_top = world.point_family_active(Vec2::new(e.pos.x - 1.0, e.pos.y), "oSolid");
+            let left_floor =
+                world.point_family_active(Vec2::new(e.pos.x - 1.0, e.pos.y + 16.0), "oSolid");
+            let right_top = world.point_family_active(Vec2::new(e.pos.x + 16.0, e.pos.y), "oSolid");
+            let right_floor =
+                world.point_family_active(Vec2::new(e.pos.x + 16.0, e.pos.y + 16.0), "oSolid");
             if e.facing < 0 && !left_top && !left_floor {
                 e.facing = 1;
             } else if e.facing > 0 && !right_top && !right_floor {

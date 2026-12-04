@@ -3,6 +3,7 @@
 //! Reference: scrUseItem, scrFireBow, oBullet, oArrow, oMattockHit,
 //! oPsychicWaveP and oFlare events in Classic 1.1. Enemy damage is dispatched
 //! by the enemy subsystem, after projectile movement.
+use crate::collision_queries::source_point_bbox;
 use crate::model::*;
 
 fn attack_sprite(game: &Game) -> &'static str {
@@ -610,7 +611,7 @@ fn tick_item_body(game: &Game, e: &mut Entity) {
     } else {
         e.data.insert("gravity".into(), 0.6);
     }
-    if super::utility::source_point_bbox(game, Vec2::new(e.pos.x, e.pos.y - 5.0), "oLava") {
+    if source_point_bbox(game, Vec2::new(e.pos.x, e.pos.y - 5.0), "oLava") {
         e.alive = false;
     }
 }
@@ -1432,7 +1433,7 @@ pub fn step_instance(game: &mut Game, id: u64) {
                 ),
             );
             // Original -1 flags convert to false in the GM8 point wrapper.
-            if super::utility::source_point_bbox(game, e.pos, "oWater") {
+            if source_point_bbox(game, e.pos, "oWater") {
                 game.spawn("oSplash", e.pos);
                 game.sound("sndSplash", e.pos);
                 if e.held {

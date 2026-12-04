@@ -25,26 +25,16 @@ fn calls_parent(object: &str) -> bool {
     )
 }
 
-pub(super) fn point(world: &World, p: Vec2, family: &str) -> bool {
-    world.tiles_point_active(p, family)
-        || world.entities.iter().any(|other| {
-            other.alive
-                && other.engine_active
-                && crate::catalog::is_a(&other.object, family)
-                && other.mask_contains(p, CollisionPrecision::BoundingBox)
-        })
-}
-
 /// oEnemy and oDamsel use collision_point(..., oWaterSwim, -1, -1).
 /// The original 55C044 handler compares each flag against 0.5 (SETAE), so
 /// negative flags are false: this is a bbox query, including transparent pixels.
 pub(super) fn swimming_point(world: &World, p: Vec2) -> bool {
-    point(world, p, "oWaterSwim")
+    world.point_family_active(p, "oWaterSwim")
 }
 
 // These two inherited Lava calls explicitly request collision_point prec0.
 pub(super) fn lava_point_bbox(world: &World, p: Vec2) -> bool {
-    point(world, p, "oLava")
+    world.point_family_active(p, "oLava")
 }
 
 pub(super) fn gravity(e: &Entity, fallback: f64) -> f64 {
@@ -234,11 +224,9 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
         }
     }
     if e.vel.y > 2.0
-        && point(
-            &game.world,
-            Vec2::new(e.pos.x + 8.0, e.pos.y + 16.0),
-            "oSpikes",
-        )
+        && game
+            .world
+            .point_family_active(Vec2::new(e.pos.x + 8.0, e.pos.y + 16.0), "oSpikes")
     {
         if e.value("bloodless") == 0.0 {
             stain_spike(game, e);
@@ -597,7 +585,10 @@ mod tests {
                     assert_eq!(target.sprite_bounds().contains(probe), !hit);
                     // The direct query must enforce activity even before the
                     // scheduler partitions inactive storage out of the world.
-                    assert_eq!(point(&game.world, probe, "oSpikes"), active && hit);
+                    assert_eq!(
+                        game.world.point_family_active(probe, "oSpikes"),
+                        active && hit
+                    );
                     let enemy = game.spawn("oSnake", Vec2::new(x - 8., 72.));
                     game.world.entity_mut(enemy).unwrap().vel.y = 3.;
                     game.world.fluid_dirty = false;
@@ -634,7 +625,7 @@ mod tests {
             target.engine_active = active;
             assert!(target.mask_contains(probe, CollisionPrecision::BoundingBox));
             assert!(!target.sprite_bounds().contains(probe));
-            assert_eq!(point(&game.world, probe, "oTemple"), active);
+            assert_eq!(game.world.point_family_active(probe, "oTemple"), active);
             assert!(
                 before.vel.y + 0.6 <= 1.,
                 "source hit destroys instead of bouncing"
@@ -668,7 +659,10 @@ mod tests {
                         let id = game.spawn(object, Vec2::new(80., 80.));
                         game.world.entity_mut(id).unwrap().engine_active = active;
                     }
-                    assert_eq!(point(&game.world, Vec2::new(88., 88.), object), active);
+                    assert_eq!(
+                        game.world.point_family_active(Vec2::new(88., 88.), object),
+                        active
+                    );
                 }
             }
         }

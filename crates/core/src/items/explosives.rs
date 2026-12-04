@@ -1,5 +1,6 @@
 //! Bombs and ropes translated from Classic 1.1's oItem, oBomb, oRopeThrow,
 //! oExplosion, and oPlayer1 events. All durations are simulation ticks.
+use crate::collision_queries::source_point_bbox;
 use crate::model::*;
 
 pub use super::inventory::{cycle_inventory, restore_stashed_item};
@@ -1344,8 +1345,7 @@ fn tick_rope_after_attachment(game: &mut Game, rope: &mut Entity, held_branch: b
         } else {
             rope.data.insert("gravity".into(), 0.6);
         }
-        if super::utility::source_point_bbox(game, Vec2::new(rope.pos.x, rope.pos.y - 5.0), "oLava")
-        {
+        if source_point_bbox(game, Vec2::new(rope.pos.x, rope.pos.y - 5.0), "oLava") {
             // instance_destroy retires this receiver without exiting its event.
             // The child can still deploy rope; publishing must keep it dead.
             rope.alive = false;

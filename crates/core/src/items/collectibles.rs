@@ -1,5 +1,6 @@
 //! Treasure and pickup effects translated from Classic 1.1's collectible Create
 //! events, oPlayer1 Step, and scrStealItem. Ordinary item motion belongs to items.
+use crate::collision_queries::source_point_bbox;
 use crate::model::{Area, Entity, Game, GameEvent, InputFrame, Vec2};
 
 pub(super) fn treasure_value(object: &str) -> Option<u32> {
@@ -151,7 +152,7 @@ pub fn init_entity(entity: &mut Entity) {
 fn origin_is_solid(game: &Game, entity: &Entity) -> bool {
     // Source collision_point(..., oSolid, 0, 0) selects the active
     // object family, independently of the object's builtin solid flag.
-    super::utility::source_point_bbox(game, entity.pos, "oSolid")
+    source_point_bbox(game, entity.pos, "oSolid")
 }
 
 fn spawn(game: &mut Game, object: &str, pos: Vec2, vel: Vec2) -> u64 {
