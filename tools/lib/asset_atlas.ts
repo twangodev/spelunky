@@ -102,37 +102,39 @@ export function unionBounds(values: Bounds[]): Bounds {
   return bounds.length ? [Math.min(...bounds.map(b => b[0])), Math.min(...bounds.map(b => b[1])),
     Math.max(...bounds.map(b => b[2])), Math.max(...bounds.map(b => b[3]))] : null;
 }
-function maskMetadata(images: RgbaImage[], mask: Mask, offset: number): PreciseMask {
+function encodePreciseMask(images: RgbaImage[], bounds: Bounds, tolerance: number, offset: number) {
   const width = Math.max(...images.map(image => image.width));
   const height = Math.max(...images.map(image => image.height));
-  return {
+  const stride = Math.ceil(width / 8);
+  const bytes = Buffer.alloc(stride * height);
+  for (const image of images) {
+    for (let y = 0; y < image.height; y++) {
+      for (let x = 0; x < image.width; x++) {
+        if (alphaAt(image, x, y) > tolerance) {
+          bytes[y * stride + Math.floor(x / 8)]! |= 1 << (x % 8);
+        }
+      }
+    }
+  }
+  const metadata: PreciseMask = {
     mask_offset: offset,
-    mask_stride: Math.ceil(width / 8),
+    mask_stride: stride,
     mask_width: width,
     mask_height: height,
-    mask_bounds: unionBounds(images.map(image => alphaBounds(image, mask.alpha_tolerance))),
+    mask_bounds: bounds,
   };
+  return { metadata, bytes };
 }
 export function appendPreciseMasks(asset: Asset, images: RgbaImage[], collision: Buffer[]): void {
   const mask = asset.mask!;
   if (mask.shape !== 'PRECISE') return;
   const groups = mask.separate ? images.map(image => [image]) : [images];
   let offset = collision.reduce((total, bytes) => total + bytes.length, 0);
-  const masks = groups.map(group => {
-    const metadata = maskMetadata(group, mask, offset);
-    const { mask_stride: stride, mask_height: height } = metadata;
-    const encoded = Buffer.alloc(stride * height);
-    for (const image of group) {
-      for (let y = 0; y < image.height; y++) {
-        for (let x = 0; x < image.width; x++) {
-          if (alphaAt(image, x, y) > mask.alpha_tolerance) {
-            encoded[y * stride + Math.floor(x / 8)]! |= 1 << (x % 8);
-          }
-        }
-      }
-    }
-    collision.push(encoded);
-    offset += encoded.length;
+  const masks = groups.map((group, index) => {
+    const bounds = mask.separate ? asset.frames[index]!.bounds! : asset.bounds!;
+    const { metadata, bytes } = encodePreciseMask(group, bounds, mask.alpha_tolerance, offset);
+    collision.push(bytes);
+    offset += bytes.length;
     return metadata;
   });
   asset.frames.forEach((frame, index) => Object.assign(frame, masks[mask.separate ? index : 0]));
@@ -144,21 +146,26 @@ export function verifyPreciseMasks(asset: Asset, images: RgbaImage[], collision:
     if (asset.frames.some(frame => fields.some(key => Object.hasOwn(frame, key)))) throw new Error('Non-precise frame unexpectedly has a bitmask');
     return expectedOffset;
   }
-  const unionOffset = expectedOffset;
+  const sharedMask = mask.separate || asset.frames.length === 0
+    ? undefined
+    : encodePreciseMask(images, asset.bounds!, mask.alpha_tolerance, expectedOffset);
   for (const [index, frame] of asset.frames.entries()) {
-    const group = mask.separate ? [images[index]!] : images;
-    const expected = maskMetadata(group, mask, mask.separate ? expectedOffset : unionOffset);
+    const { metadata: expected, bytes } = sharedMask
+      ?? encodePreciseMask([images[index]!], frame.bounds!, mask.alpha_tolerance, expectedOffset);
     if (fields.some(key => !Object.hasOwn(frame, key) || !sameMetadata(frame[key], expected[key])))
       throw new Error(`Precise mask metadata mismatch: resource ${asset.id}, frame ${index}`);
-    const { mask_offset: offset, mask_stride: stride, mask_width: width, mask_height: height } = expected;
-    if (offset < 0 || offset + stride * height > collision.length)
+    if (sharedMask && index > 0) continue;
+    const { mask_offset: offset, mask_stride: stride } = expected;
+    const end = offset + bytes.length;
+    if (offset < 0 || end > collision.length)
       throw new Error(`Precise mask outside collision.bin: resource ${asset.id}, frame ${index}`);
-    for (let y = 0; y < height; y++) for (let x = 0; x < stride * 8; x++) {
-      const expectedBit = x < width && group.some(image => x < image.width && y < image.height && alphaAt(image, x, y) > mask.alpha_tolerance);
-      const actualBit = Boolean(collision[offset + y * stride + Math.floor(x / 8)]! & (1 << (x % 8)));
-      if (actualBit !== expectedBit) throw new Error(`Precise mask bit mismatch: resource ${asset.id}, frame ${index}, pixel (${x}, ${y})`);
+    const actual = collision.subarray(offset, end);
+    if (!bytes.equals(actual)) {
+      const byte = bytes.findIndex((value, position) => value !== actual[position]);
+      const row = Math.floor(byte / stride);
+      throw new Error(`Precise mask bit mismatch: resource ${asset.id}, frame ${index}, row ${row}, byte ${byte % stride}`);
     }
-    if (mask.separate || index === 0) expectedOffset += stride * height;
+    expectedOffset = end;
   }
   return expectedOffset;
 }
