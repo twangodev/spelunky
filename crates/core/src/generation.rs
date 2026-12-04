@@ -1254,12 +1254,7 @@ pub(crate) fn generate_campaign_result_for_route(
         // scrInitLevel creates concrete, invincible terrain, never the sprite-less
         // oSolid parent. The controller queries the source sprite mask, so a bare
         // oSolid cell is not a substitute for these authored wall instances.
-        let boundary_object = match area {
-            Area::Mines => "oBrick",
-            Area::Jungle => "oLush",
-            Area::Ice => "oDark",
-            Area::Temple | Area::Boss => "oTemple",
-        };
+        let boundary_object = base_room_material(area);
         for y in 0..height {
             boundary_tile(&mut world, 0, y, boundary_object);
             boundary_tile(&mut world, 41, y, boundary_object);
@@ -1682,6 +1677,15 @@ fn apply_wanted_posters(world: &mut World, flags: &BTreeSet<String>) {
     world.entities.retain(|entity| entity.alive);
 }
 
+fn base_room_material(area: Area) -> &'static str {
+    match area {
+        Area::Mines => "oBrick",
+        Area::Jungle => "oLush",
+        Area::Ice => "oDark",
+        Area::Temple | Area::Boss => "oTemple",
+    }
+}
+
 // scrInitLevel:75-140. The loop is column-major, includes x=672, and
 // creates its Ice floor below (not instead of) rLevel2's falling threshold.
 fn source_boundaries(world: &mut World, rng: &mut Rng, lake: bool, city: bool) {
@@ -1694,13 +1698,10 @@ fn source_boundaries(world: &mut World, rng: &mut Rng, lake: bool, city: bool) {
     } else {
         33
     };
-    let object = match world.area {
-        Area::Ice => "oDark",
-        Area::Boss => "oTemple",
-        _ if lake => "oLush",
-        Area::Mines => "oBrick",
-        Area::Jungle => "oLush",
-        Area::Temple => "oTemple",
+    let object = if lake && !matches!(world.area, Area::Ice | Area::Boss) {
+        "oLush"
+    } else {
+        base_room_material(world.area)
     };
     for i in 0..=42 {
         for j in 0..=k {

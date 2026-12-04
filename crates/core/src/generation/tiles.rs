@@ -123,12 +123,7 @@ fn stamp_tile_body(
             }
         }
         b'9' => {
-            let floor = match world.area {
-                Area::Mines => "oBrick",
-                Area::Jungle => "oLush",
-                Area::Ice => "oDark",
-                _ => "oTemple",
-            };
+            let floor = super::base_room_material(world.area);
             // scrRoomGen5 uniquely births the door BEFORE its support.
             let door_first = source_context.is_some() && world.area == Area::Boss;
             if !door_first {
@@ -185,17 +180,10 @@ fn stamp_tile_body(
         }
         b'.' if world.area != Area::Boss => {
             if !occupied {
-                let object = match world.area {
-                    Area::Mines => {
-                        if rng.chance(1, 10) {
-                            "oBlock"
-                        } else {
-                            "oBrick"
-                        }
-                    }
-                    Area::Jungle => "oLush",
-                    Area::Ice => "oDark",
-                    _ => "oTemple",
+                let object = if world.area == Area::Mines && rng.chance(1, 10) {
+                    "oBlock"
+                } else {
+                    super::base_room_material(world.area)
                 };
                 room_terrain(world, rng, tx, ty, object, source_context);
                 terrain_property(world, tx, ty, "shopWall", 1.0);
