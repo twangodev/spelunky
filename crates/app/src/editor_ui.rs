@@ -25,8 +25,14 @@ const MAP_Y: f32 = 36.0;
 const CELL: f32 = 8.0;
 const COLS: usize = 30;
 const ROWS: usize = 21;
+const MAP_RIGHT: f32 = COLS as f32 * CELL;
+const MAP_BOTTOM: f32 = MAP_Y + ROWS as f32 * CELL;
 const BUTTON_TOP_Y: f32 = 16.0;
 const BUTTON_BOTTOM_Y: f32 = 208.0;
+
+fn map_contains(x: f32, y: f32) -> bool {
+    (0.0..MAP_RIGHT).contains(&x) && (MAP_Y..MAP_BOTTOM).contains(&y)
+}
 
 pub enum EditorCommand {
     None,
@@ -58,20 +64,56 @@ enum PaletteGroup {
     Items,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ToolbarButton {
+    New,
+    Edit,
+    Test,
+}
+
+impl ToolbarButton {
+    const DRAW_ORDER: [Self; 3] = [Self::New, Self::Edit, Self::Test];
+
+    fn horizontal_bounds(self) -> std::ops::Range<f32> {
+        match self {
+            Self::New => 232.0..264.0,
+            Self::Edit => 16.0..32.0,
+            Self::Test => 272.0..304.0,
+        }
+    }
+
+    fn sprite(self, pressed: bool) -> &'static str {
+        match (self, pressed) {
+            (Self::New, false) => "sNewButton",
+            (Self::New, true) => "sNewButtonPressed",
+            (Self::Edit, false) => "sEditButton",
+            (Self::Edit, true) => "sEditButtonPressed",
+            (Self::Test, false) => "sTestButton",
+            (Self::Test, true) => "sTestButtonPressed",
+        }
+    }
+
+    fn at_pointer(x: f32, y: f32, top: f32) -> Option<Self> {
+        if !(top..top + 16.0).contains(&y) {
+            return None;
+        }
+        Self::DRAW_ORDER
+            .into_iter()
+            .find(|button| button.horizontal_bounds().contains(&x))
+    }
+}
+
 #[derive(Clone)]
 pub struct EditorUi {
     state: EditorState,
     palette_progress: EditorPaletteProgress,
     pan: [f32; 2],
     cursor: Option<(usize, usize)>,
-    stroke: Option<(usize, usize, bool)>,
     entry: Option<Entry>,
     metadata_tab_index: usize,
     metadata_wizard_step: Option<usize>,
     confirmation: Option<Confirmation>,
-    new_pressed: bool,
-    edit_pressed: bool,
-    test_pressed: bool,
+    armed_button: Option<ToolbarButton>,
     pointer_left: bool,
     status: String,
     play_snapshot: Option<(Level, [String; 3])>,
@@ -98,14 +140,11 @@ impl EditorUi {
             palette_progress: EditorPaletteProgress::all_unlocked(),
             pan: [0.0, 0.0],
             cursor: None,
-            stroke: None,
             entry: None,
             metadata_tab_index: 0,
             metadata_wizard_step: None,
             confirmation: None,
-            new_pressed: false,
-            edit_pressed: false,
-            test_pressed: false,
+            armed_button: None,
             pointer_left: false,
             status: "PAINT: LEFT   ERASE: RIGHT   ARROWS: PAN".into(),
             play_snapshot: None,
@@ -120,10 +159,9 @@ impl EditorUi {
         self.entry = None;
         self.metadata_wizard_step = None;
         self.confirmation = None;
-        self.clear_pressed_buttons();
+        self.armed_button = None;
         self.pointer_left = false;
         self.cursor = None;
-        self.stroke = None;
         self.pan = [0.0, 0.0];
         self.play_snapshot = None;
         self.status = format!("LOADED {}", self.level_name());
@@ -176,16 +214,9 @@ impl EditorUi {
     /// Focus loss and leaving the editor terminate a stroke even when the
     /// operating system delivers no matching mouse-button release event.
     pub fn cancel_pointer(&mut self) {
-        self.stroke = None;
-        self.clear_pressed_buttons();
+        self.armed_button = None;
         self.pointer_left = false;
         self.pointer_sample = None;
-    }
-
-    fn clear_pressed_buttons(&mut self) {
-        self.new_pressed = false;
-        self.edit_pressed = false;
-        self.test_pressed = false;
     }
 
     pub fn key(&mut self, key: KeyCode, typed: Option<&str>, control: bool) -> EditorCommand {
@@ -470,24 +501,23 @@ impl EditorUi {
         self.pointer_sample = Some((x, y, left, right));
         // Modern palette/New chrome retains edge-driven interaction; map edits
         // belong exclusively to the source fixed Step, including stationary holds.
-        if !(0.0..240.0).contains(&x) || !(MAP_Y..204.0).contains(&y) {
+        if !map_contains(x, y) {
             self.pointer_step(x, y, left, right)
         } else {
             // Classic's button Mouse Leave events clear the pressed sprite
             // immediately, even though map editing is sampled only at the
             // fixed source Step. Do not let a held drag leave and re-enter a
             // button between source ticks and turn into a click on release.
-            self.clear_pressed_buttons();
+            self.armed_button = None;
             EditorCommand::None
         }
     }
 
     /// Stop using the last in-view sample when the pointer exits the window.
-    /// Classic's editor Step gates map work on the current mouse position.
+    /// Keep the left-button latch so re-entry while held cannot arm a button.
     pub fn pointer_leave(&mut self) {
-        self.clear_pressed_buttons();
+        self.armed_button = None;
         self.cursor = None;
-        self.stroke = None;
         self.pointer_sample = None;
     }
 
@@ -511,25 +541,19 @@ impl EditorUi {
         command
     }
     fn pan_to_pointer_edge(&mut self, x: f32, y: f32) {
-        if self.confirmation.is_some()
-            || self.entry.is_some()
-            || !x.is_finite()
-            || !y.is_finite()
-            || !(0.0..COLS as f32 * CELL).contains(&x)
-            || !(MAP_Y..MAP_Y + ROWS as f32 * CELL).contains(&y)
-        {
+        if !self.is_source_edit_mode() || !map_contains(x, y) {
             return;
         }
         // Classic moves the room camera four source pixels per 30 Hz editor
         // step when the cursor enters the outer 16-pixel band. The editor
         // preview is half size, so that is a quarter tile.
         const CAMERA_STEP_TILES: f32 = 0.25;
-        if x > COLS as f32 * CELL - CELL {
+        if x > MAP_RIGHT - CELL {
             self.pan[0] = (self.pan[0] + CAMERA_STEP_TILES).min((LEVEL_WIDTH - COLS) as f32);
         } else if x < CELL {
             self.pan[0] = (self.pan[0] - CAMERA_STEP_TILES).max(0.0);
         }
-        if y > MAP_Y + ROWS as f32 * CELL - CELL {
+        if y > MAP_BOTTOM - CELL {
             self.pan[1] = (self.pan[1] + CAMERA_STEP_TILES).min((LEVEL_HEIGHT - ROWS) as f32);
         } else if y < MAP_Y + CELL {
             self.pan[1] = (self.pan[1] - CAMERA_STEP_TILES).max(0.0);
@@ -542,71 +566,54 @@ impl EditorUi {
         if !x.is_finite() || !y.is_finite() {
             return EditorCommand::None;
         }
-        let cell = ((0.0..240.0).contains(&x) && (MAP_Y..204.0).contains(&y)).then(|| {
+        let cell = map_contains(x, y).then(|| {
             (
                 (x / CELL + self.pan[0]).floor() as usize,
                 ((y - MAP_Y) / CELL + self.pan[1]).floor() as usize,
             )
         });
         self.cursor = cell;
-        if self.confirmation.is_some() || self.entry.is_some() {
+        if !self.is_source_edit_mode() {
             return EditorCommand::None;
         }
-        let button_y = self.button_y();
-        let over_new = (232.0..264.0).contains(&x) && (button_y..button_y + 16.0).contains(&y);
-        let over_edit = (16.0..32.0).contains(&x) && (button_y..button_y + 16.0).contains(&y);
-        let over_test = (272.0..304.0).contains(&x) && (button_y..button_y + 16.0).contains(&y);
+        let button = ToolbarButton::at_pointer(x, y, self.button_y());
         if pressed {
-            self.new_pressed = over_new;
-            self.edit_pressed = over_edit;
-            self.test_pressed = over_test;
-        } else {
-            self.new_pressed &= over_new;
-            self.edit_pressed &= over_edit;
-            self.test_pressed &= over_test;
+            self.armed_button = button;
+        } else if self.armed_button != button {
+            self.armed_button = None;
         }
-        if released && self.new_pressed {
-            self.confirm(Confirmation::New);
-            return EditorCommand::None;
-        }
-        if released && self.edit_pressed {
-            self.edit_pressed = false;
-            self.begin_metadata_wizard();
-            return EditorCommand::None;
-        }
-        if released && self.test_pressed {
-            self.test_pressed = false;
-            return self.playtest();
-        }
-        if over_new || over_edit || over_test {
-            self.stroke = None;
-            return EditorCommand::None;
-        }
-        if let Some(cell) = cell {
-            let result = if left || right {
-                let erase = right && !left;
-                self.stroke = Some((cell.0, cell.1, erase));
-                // The source Step edits the sampled cursor cell, never invented
-                // intermediate cells when the pointer jumps across the room.
-                if erase {
-                    self.state.erase(cell.0, cell.1)
-                } else {
-                    self.state.paint(cell.0, cell.1)
+        if released && let Some(button) = self.armed_button.take() {
+            return match button {
+                ToolbarButton::New => {
+                    self.confirm(Confirmation::New);
+                    EditorCommand::None
                 }
+                ToolbarButton::Edit => {
+                    self.begin_metadata_wizard();
+                    EditorCommand::None
+                }
+                ToolbarButton::Test => self.playtest(),
+            };
+        }
+        if button.is_some() {
+            return EditorCommand::None;
+        }
+        if let Some((col, row)) = cell {
+            // The source Step edits only the sampled cursor cell.
+            let result = if left {
+                self.state.paint(col, row)
+            } else if right {
+                self.state.erase(col, row)
             } else {
-                self.stroke = None;
                 Ok(())
             };
             if let Err(error) = result {
                 self.status = error;
             }
-        } else {
-            self.stroke = None;
-            if left && (244.0..314.0).contains(&x) && (MAP_Y..204.0).contains(&y) {
-                let index = ((y - MAP_Y) / 10.0) as usize * 7 + ((x - 244.0) / 10.0) as usize;
-                if let Some(&tile) = self.state.palette.get(index) {
-                    self.state.selected_tile = tile;
-                }
+        } else if left && (244.0..314.0).contains(&x) && (MAP_Y..MAP_BOTTOM).contains(&y) {
+            let index = ((y - MAP_Y) / 10.0) as usize * 7 + ((x - 244.0) / 10.0) as usize;
+            if let Some(&tile) = self.state.palette.get(index) {
+                self.state.selected_tile = tile;
             }
         }
         EditorCommand::None
@@ -690,7 +697,7 @@ impl EditorUi {
                 quads.extend(labels.into_iter().filter_map(clip_map_quad));
             }
         }
-        if self.entry.is_none() && self.confirmation.is_none() {
+        if self.is_source_edit_mode() {
             if let Some((x, y)) = self.cursor {
                 let world_x = x as f32;
                 let world_y = y as f32;
@@ -723,41 +730,17 @@ impl EditorUi {
         let label = spelunky_core::level::tile_spawns(self.state.selected_tile)
             .first()
             .map_or("ERASER", |spawn| spawn.object);
-        if self.entry.is_none() && self.confirmation.is_none() {
+        if self.is_source_edit_mode() {
             let button_y = self.button_y();
-            draw_ui_sprite(
-                quads,
-                atlas,
-                if self.new_pressed {
-                    "sNewButtonPressed"
-                } else {
-                    "sNewButton"
-                },
-                232.0,
-                button_y,
-            );
-            draw_ui_sprite(
-                quads,
-                atlas,
-                if self.edit_pressed {
-                    "sEditButtonPressed"
-                } else {
-                    "sEditButton"
-                },
-                16.0,
-                button_y,
-            );
-            draw_ui_sprite(
-                quads,
-                atlas,
-                if self.test_pressed {
-                    "sTestButtonPressed"
-                } else {
-                    "sTestButton"
-                },
-                272.0,
-                button_y,
-            );
+            for button in ToolbarButton::DRAW_ORDER {
+                draw_ui_sprite(
+                    quads,
+                    atlas,
+                    button.sprite(self.armed_button == Some(button)),
+                    button.horizontal_bounds().start,
+                    button_y,
+                );
+            }
         }
         text(
             quads,
@@ -925,8 +908,8 @@ fn clip_map_quad(mut quad: DrawQuad) -> Option<DrawQuad> {
     let original = quad.rect;
     let left = original[0].max(0.0);
     let top = original[1].max(MAP_Y);
-    let right = (original[0] + original[2]).min(COLS as f32 * CELL);
-    let bottom = (original[1] + original[3]).min(MAP_Y + ROWS as f32 * CELL);
+    let right = (original[0] + original[2]).min(MAP_RIGHT);
+    let bottom = (original[1] + original[3]).min(MAP_BOTTOM);
     if left >= right || top >= bottom {
         return None;
     }

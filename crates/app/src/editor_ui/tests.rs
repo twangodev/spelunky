@@ -36,9 +36,9 @@ fn source_editor_buttons_require_release_inside_and_mouse_leave_cancels() {
         ui.stage_pointer(point.0, point.1, true, false),
         EditorCommand::None
     ));
-    assert!(ui.test_pressed);
+    assert_eq!(ui.armed_button, Some(ToolbarButton::Test));
     ui.pointer_leave();
-    assert!(!ui.test_pressed);
+    assert_eq!(ui.armed_button, None);
     assert!(
         matches!(
             ui.stage_pointer(point.0, point.1, false, false),

@@ -155,7 +155,6 @@ impl EditorUi {
     }
 
     pub(super) fn begin_entry(&mut self, field: Field, value: String) {
-        self.stroke = None;
         self.state.previews.room_instance_destroyed();
         self.entry = Some(Entry {
             field,
