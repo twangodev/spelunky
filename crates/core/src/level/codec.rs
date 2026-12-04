@@ -34,14 +34,17 @@ fn decode_legacy_marked_level(bytes: &[u8]) -> Option<Cow<'_, str>> {
 
     // The marker can also be the text of the last declared sign.
     let (full_text, _) = encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes);
-    let full_lines = classic_level_lines(&full_text);
-    if declared_records_end(&full_lines) == Some(full_lines.len()) {
+    let marker_is_record = {
+        let lines = normalized_level_lines(&full_text);
+        declared_records_end(&lines) == Some(lines.len())
+    };
+    if marker_is_record {
         return Some(full_text);
     }
 
     let utf8 = std::str::from_utf8(unmarked).ok()?;
     let utf8 = utf8.strip_prefix('\u{feff}').unwrap_or(utf8);
-    declared_records_end(&classic_level_lines(utf8))?;
+    declared_records_end(&normalized_level_lines(utf8))?;
     Some(
         encoding_rs::WINDOWS_1252
             .decode_without_bom_handling(unmarked)
@@ -51,24 +54,33 @@ fn decode_legacy_marked_level(bytes: &[u8]) -> Option<Cow<'_, str>> {
 
 pub use decode_classic_text_bytes as decode_classic_level_file_bytes;
 
-/// Split decoded level text at line boundaries, dropping CR bytes as the
-/// Windows text reader does. Reads beyond EOF are represented as empty lines.
+/// Split decoded level text at LF, remove carriage returns, and pad missing metadata rows.
 pub fn classic_level_lines(text: &str) -> Vec<String> {
-    let mut lines: Vec<String> = text
+    normalized_level_lines(text)
+        .into_iter()
+        .map(Cow::into_owned)
+        .collect()
+}
+
+fn normalized_level_lines(text: &str) -> Vec<Cow<'_, str>> {
+    let mut lines: Vec<_> = text
         .split('\n')
         .map(|line| {
-            line.chars()
-                .filter(|character| *character != '\r')
-                .collect()
+            let line = line.trim_matches('\r');
+            if line.contains('\r') {
+                Cow::Owned(line.replace('\r', ""))
+            } else {
+                Cow::Borrowed(line)
+            }
         })
         .collect();
     if lines.len() < METADATA_END {
-        lines.resize_with(METADATA_END, String::new);
+        lines.resize(METADATA_END, Cow::Borrowed(""));
     }
     lines
 }
 
-fn declared_records_end(lines: &[String]) -> Option<usize> {
+fn declared_records_end(lines: &[Cow<'_, str>]) -> Option<usize> {
     let (_, signs) = record_ranges(lines).ok()?;
     let end = signs.end;
     (end <= lines.len()).then_some(end)
@@ -92,23 +104,23 @@ pub use encode_classic_text_bytes as encode_classic_level_bytes;
 
 impl Level {
     pub fn parse(text: &str) -> Result<Self, String> {
-        Self::parse_lines(&classic_level_lines(text), InventoryMode::NewRun)
+        Self::parse_lines(&normalized_level_lines(text), InventoryMode::NewRun)
     }
 
     /// Read a level with the editor's permissive inventory rules.
     /// Classic's `oLoadLevel` opens the editor via `scrLoadLevel(-1)`.
     pub fn parse_for_editor(text: &str) -> Result<Self, String> {
         Self::parse_lines(
-            &classic_level_lines(text),
+            &normalized_level_lines(text),
             InventoryMode::ExistingRunOrEditor,
         )
     }
 
     /// Read the numeric level and the original life, bomb and rope text in one pass.
     pub fn parse_for_editor_with_inventory(text: &str) -> Result<(Self, [String; 3]), String> {
-        let lines = classic_level_lines(text);
+        let lines = normalized_level_lines(text);
         let level = Self::parse_lines(&lines, InventoryMode::ExistingRunOrEditor)?;
-        let inventory = std::array::from_fn(|index| lines[INVENTORY_START + index].clone());
+        let inventory = std::array::from_fn(|index| lines[INVENTORY_START + index].to_string());
         Ok((level, inventory))
     }
 
@@ -117,12 +129,12 @@ impl Level {
     /// values do not prevent the linked level from loading.
     pub fn parse_for_linked_load(text: &str) -> Result<Self, String> {
         Self::parse_lines(
-            &classic_level_lines(text),
+            &normalized_level_lines(text),
             InventoryMode::ExistingRunOrEditor,
         )
     }
 
-    fn parse_lines(lines: &[String], inventory: InventoryMode) -> Result<Self, String> {
+    fn parse_lines(lines: &[Cow<'_, str>], inventory: InventoryMode) -> Result<Self, String> {
         let mut tiles = vec![EMPTY_SOURCE_CELL; LEVEL_WIDTH * LEVEL_HEIGHT];
         // Classic reads exactly 40 cells per row. Empty source cells stay
         // distinct from an explicit '0' when we serialize the level again.
@@ -138,12 +150,12 @@ impl Level {
         let (exits, signs) = record_ranges(lines)?;
         Ok(Self {
             tiles,
-            author: lines[LEVEL_HEIGHT].clone(),
-            music: lines[LEVEL_HEIGHT + 1].clone(),
+            author: lines[LEVEL_HEIGHT].to_string(),
+            music: lines[LEVEL_HEIGHT + 1].to_string(),
             starting_life,
             starting_bombs,
             starting_ropes,
-            next_level: lines[METADATA_END - 1].clone(),
+            next_level: lines[METADATA_END - 1].to_string(),
             exit_targets: read_records(lines, exits),
             signs: read_records(lines, signs),
         })
@@ -232,15 +244,19 @@ fn parse_inventory(text: &str, min: i32, mode: InventoryMode) -> Result<i32, Str
     }
 }
 
-fn record_ranges(lines: &[String]) -> Result<(Range<usize>, Range<usize>), String> {
+fn record_ranges(lines: &[Cow<'_, str>]) -> Result<(Range<usize>, Range<usize>), String> {
     let exits = record_range(lines, METADATA_END, "exit")?;
     let signs = record_range(lines, exits.end, "sign")?;
     Ok((exits, signs))
 }
 
-fn record_range(lines: &[String], count_index: usize, name: &str) -> Result<Range<usize>, String> {
+fn record_range(
+    lines: &[Cow<'_, str>],
+    count_index: usize,
+    name: &str,
+) -> Result<Range<usize>, String> {
     let tail = lines.get(count_index..).unwrap_or_default();
-    if tail.iter().all(String::is_empty) {
+    if tail.iter().all(|line| line.is_empty()) {
         return Ok(count_index..count_index);
     }
 
@@ -268,10 +284,15 @@ fn parse_count(text: &str, name: &str) -> Result<usize, String> {
     // bounded even when the file itself has no imposed size limit.
     Ok(count)
 }
-fn read_records(lines: &[String], range: Range<usize>) -> Vec<String> {
+fn read_records(lines: &[Cow<'_, str>], range: Range<usize>) -> Vec<String> {
     // Classic fills declared records beyond EOF with empty strings.
     range
-        .map(|index| lines.get(index).cloned().unwrap_or_default())
+        .map(|index| {
+            lines
+                .get(index)
+                .map(ToString::to_string)
+                .unwrap_or_default()
+        })
         .collect()
 }
 #[cfg(test)]
