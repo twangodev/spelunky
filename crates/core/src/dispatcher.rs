@@ -757,17 +757,11 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
         if !alive(game, i) {
             continue;
         }
-        if let Instance::Entity(id) = i {
-            if let Some(e) = game.world.entity_mut(id) {
-                e.pos.x += e.value("hspeed");
-                e.pos.y += e.value("vspeed");
-            }
-            match EntityHandler::for_event(source_name(game, i), ItemTrapPrecedence::ItemFirst) {
-                EntityHandler::Enemy => crate::enemies::builtin_motion(game, id),
-                EntityHandler::Item => crate::items::builtin_motion(game, id),
-                EntityHandler::Trap => crate::traps::builtin_motion(game, i),
-                EntityHandler::World => crate::world_events::builtin_motion(game, id),
-            }
+        if let Instance::Entity(id) = i
+            && let Some(e) = game.world.entity_mut(id)
+        {
+            e.pos.x += e.value("hspeed");
+            e.pos.y += e.value("vspeed");
         }
     }
     game.dispatcher.phase = Phase::OutsideRoom;

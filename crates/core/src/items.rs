@@ -617,12 +617,6 @@ fn store_step_receiver(game: &mut Game, id: u64, receiver: Entity) {
     }
 }
 
-pub(crate) fn builtin_motion(game: &mut Game, id: u64) {
-    weapons::builtin_motion(game, id);
-    utility::builtin_motion(game, id);
-    collectibles::builtin_motion(game, id);
-}
-
 pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Instance) {
     if game
         .world

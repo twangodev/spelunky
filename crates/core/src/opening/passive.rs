@@ -98,7 +98,6 @@ pub(super) fn step(game: &mut Game) {
             .entity(id)
             .is_some_and(|e| items::handles(&e.object))
         {
-            items::builtin_motion(game, id);
             items::end_instance(game, id);
         }
     }

@@ -142,8 +142,6 @@ pub(super) fn tick(game: &mut Game) {
 }
 
 /// These objects use script xVel/yVel, never GameMaker's hspeed/vspeed.
-pub(super) fn builtin_motion(_game: &mut Game, _instance: Instance) {}
-
 pub(super) fn outside_room(game: &mut Game, instance: Instance) {
     let Instance::Entity(id) = instance else {
         return;

@@ -314,8 +314,6 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
     game.world.entities[index] = e;
 }
 
-pub(crate) fn builtin_motion(_game: &mut Game, _id: u64) {}
-
 fn store_event_receiver(world: &mut World, id: u64, receiver: Entity) {
     // Nested events see the original stored receiver. Commit to the first
     // matching slot afterward, including a dead slot with the same ID.

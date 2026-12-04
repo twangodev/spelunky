@@ -466,7 +466,6 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         }
     }
 }
-pub(crate) fn builtin_motion(_game: &mut Game, _id: u64) {}
 pub(crate) fn animation_end(_game: &mut Game, _id: u64) {}
 
 pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {

@@ -155,10 +155,6 @@ pub(crate) fn step_instance(game: &mut Game, instance: Instance) {
     }
 }
 
-pub(crate) fn builtin_motion(game: &mut Game, instance: Instance) {
-    moving::builtin_motion(game, instance);
-}
-
 pub(crate) fn outside_room(game: &mut Game, instance: Instance) {
     moving::outside_room(game, instance);
 }

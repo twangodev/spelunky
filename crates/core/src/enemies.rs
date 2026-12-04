@@ -330,7 +330,6 @@ pub(crate) fn draw_instance(game: &mut Game, id: u64) {
     });
 }
 
-pub(crate) fn builtin_motion(_game: &mut Game, _id: u64) {}
 pub(crate) fn outside_room(game: &mut Game, id: u64) {
     with_actor(game, id, |_game, e| {
         if is_enemy(&e.object) || e.object == "oYellowBall" {

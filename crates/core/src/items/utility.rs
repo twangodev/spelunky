@@ -446,8 +446,6 @@ pub(crate) fn animation_end(game: &mut Game, id: u64) {
     }
 }
 
-pub(crate) fn builtin_motion(_game: &mut Game, _id: u64) {}
-
 pub(crate) fn collision(_game: &mut Game, _id: u64, _other: crate::dispatcher::Instance) {}
 
 // Retained for callers migrating to the source dispatcher; alarm countdowns
