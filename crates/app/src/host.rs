@@ -183,10 +183,15 @@ fn audio_policy(
     }
 }
 
-/// Classic's playSound is keyed by a global resource, not an object position.
-/// Only an explicit SS_SetSoundPan call changes its per-resource stereo pan.
-fn source_sound_pan(_position: spelunky_core::Vec2) -> f32 {
-    0.0
+fn apply_source_sound(audio: &mut Audio, event: &GameEvent) {
+    // Only SS_SetSoundPan changes a source resource's stereo pan.
+    match event {
+        GameEvent::Sound { name, .. } => audio.play(name, 0.0),
+        GameEvent::SoundIfIdle { name, .. } => audio.play_if_idle(name, 0.0),
+        GameEvent::SoundStop { name } => audio.stop_sound(name),
+        GameEvent::SoundPan { name, pan } => audio.set_sound_pan(name, *pan),
+        _ => {}
+    }
 }
 
 pub fn run() -> Result<(), String> {
@@ -1985,17 +1990,8 @@ impl App {
                 self.timing.mark_history_ready();
                 self.messages.capture_begin_step(game);
                 for event in &game.events {
-                    match event {
-                        GameEvent::SoundStop { name } => self.audio.stop_sound(name),
-                        GameEvent::SoundPan { name, pan } => self.audio.set_sound_pan(name, *pan),
-                        GameEvent::Sound { name, pos } => {
-                            self.audio.play(name, source_sound_pan(*pos))
-                        }
-                        GameEvent::SoundIfIdle { name, pos } => {
-                            self.audio.play_if_idle(name, source_sound_pan(*pos))
-                        }
-                        _ => self.messages.apply_event(event, now),
-                    }
+                    apply_source_sound(&mut self.audio, event);
+                    self.messages.apply_event(event, now);
                 }
                 let source_score_changed =
                     commit_source_highscore_update(game, &mut self.store.data);
@@ -2058,17 +2054,7 @@ impl App {
                 consume_source_music(&mut self.audio, game);
                 self.timing.mark_history_ready();
                 for event in &game.events {
-                    match event {
-                        GameEvent::SoundStop { name } => self.audio.stop_sound(name),
-                        GameEvent::SoundPan { name, pan } => self.audio.set_sound_pan(name, *pan),
-                        GameEvent::Sound { name, pos } => {
-                            self.audio.play(name, source_sound_pan(*pos))
-                        }
-                        GameEvent::SoundIfIdle { name, pos } => {
-                            self.audio.play_if_idle(name, source_sound_pan(*pos))
-                        }
-                        _ => {}
-                    }
+                    apply_source_sound(&mut self.audio, event);
                 }
             }
         }
