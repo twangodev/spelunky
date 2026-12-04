@@ -21,9 +21,9 @@ import {
   type Mask,
 } from './lib/asset_atlas.ts';
 import { integer, writeJsonArtifact } from './lib/common.ts';
-import { listFiles, readJson, relativeResourcePath, sha256File } from './lib/files.ts';
+import { listFiles, readJson, relativeResourcePath, sha256Bytes, sha256File } from './lib/files.ts';
 import { encodePng, readPng, type RgbaImage } from './lib/png.ts';
-import { readXml, type XmlElement } from './lib/xml.ts';
+import { parseXml, type XmlElement } from './lib/xml.ts';
 
 type Audio = Record<string, { path: string; bytes: number; sha256: string }>;
 type FileHashes = Record<string, string>;
@@ -74,7 +74,8 @@ function spriteFramePaths(path: string): string[] {
 function* imageResources(source: string, folder: ImageFolder, recursive: boolean) {
   for (const path of listFiles(join(source, folder), recursive)) {
     if (extname(path) !== '.xml' || basename(path).startsWith('_')) continue;
-    yield { path, name: parse(path).name, root: readXml(path) };
+    const bytes = readFileSync(path);
+    yield { path, name: parse(path).name, root: parseXml(bytes), bytes };
   }
 }
 
@@ -162,7 +163,13 @@ function collectAtlasSources(source: string) {
   const backgrounds: Record<string, Asset> = {};
   const sourceHashes: FileHashes = {};
   const collision: Buffer[] = [];
-  for (const { path, name, root } of imageResources(source, 'Sprites', true)) {
+  const readFrame = (path: string) => {
+    const bytes = readFileSync(path);
+    const image = readPng(path, bytes);
+    sourceHashes[relativeResourcePath(source, path)] = sha256Bytes(bytes);
+    return image;
+  };
+  for (const { path, name, root, bytes } of imageResources(source, 'Sprites', true)) {
     if (root.tag !== 'sprite') continue;
     const origin = spriteOrigin(root);
     const paths = spriteFramePaths(path);
@@ -173,23 +180,21 @@ function collectAtlasSources(source: string) {
     if (mask.bounds_mode !== 'AUTO') throw new Error(`Unsupported source mask bounds mode: ${path}`);
     const asset: Asset = { id, origin, frames: [], mask };
     sprites[name] = asset;
-    sourceHashes[relativeResourcePath(source, path)] = sha256File(path);
+    sourceHashes[relativeResourcePath(source, path)] = sha256Bytes(bytes);
     const images = paths.map((imagePath, index) => {
-      const image = readPng(imagePath);
+      const image = readFrame(imagePath);
       const bounds = alphaBounds(image, mask.alpha_tolerance);
       const record = { x: 0, y: 0, w: image.width, h: image.height, bounds };
       asset.frames.push(record);
       frames.push({ name: `sprite:${name}:${String(index).padStart(5, '0')}`, record, pixels: image.pixels });
-      sourceHashes[relativeResourcePath(source, imagePath)] = sha256File(imagePath);
       return image;
     });
     asset.bounds = unionBounds(asset.frames.map(frame => frame.bounds!));
     appendPreciseMasks(asset, images, collision);
   }
 
-  for (const { path, name, root } of imageResources(source, 'Backgrounds', false)) {
-    const imagePath = replaceExtension(path, '.png');
-    const image = readPng(imagePath);
+  for (const { path, name, root, bytes } of imageResources(source, 'Backgrounds', false)) {
+    const image = readFrame(replaceExtension(path, '.png'));
     const record = { x: 0, y: 0, w: image.width, h: image.height };
     backgrounds[name] = {
       id: integer(root.attrib.id),
@@ -198,7 +203,7 @@ function collectAtlasSources(source: string) {
       use_as_tileset: root.findText('useAsTileset') === 'true',
     };
     frames.push({ name: `background:${name}`, record, pixels: image.pixels });
-    for (const file of [path, imagePath]) sourceHashes[relativeResourcePath(source, file)] = sha256File(file);
+    sourceHashes[relativeResourcePath(source, path)] = sha256Bytes(bytes);
   }
   return { frames, sprites, backgrounds, sourceHashes, collision: Buffer.concat(collision) };
 }

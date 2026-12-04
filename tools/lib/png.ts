@@ -19,8 +19,7 @@ function paethPredictor(left: number, above: number, upperLeft: number): number 
   return aboveDistance <= diagonalDistance ? above : upperLeft;
 }
 
-export function readPng(path: string): RgbaImage {
-  const data = readFileSync(path);
+export function readPng(path: string, data = readFileSync(path)): RgbaImage {
   if (!data.subarray(0, 8).equals(PNG_SIGNATURE)) throw new Error(`Not a PNG: ${path}`);
   let offset = PNG_SIGNATURE.length;
   let width = 0;
