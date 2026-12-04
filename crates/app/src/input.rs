@@ -188,6 +188,7 @@ struct ControllerButtons {
 }
 
 impl ControllerButtons {
+    #[cfg(any(test, target_arch = "wasm32"))]
     fn is_neutral(self) -> bool {
         self.physical == 0 && self.trigger_axes == [false; 2]
     }
@@ -399,9 +400,12 @@ pub struct InputState {
     controller_bindings: BTreeMap<&'static str, controller::Binding>,
     gamepad_available: bool,
     primary_gamepad_connected: bool,
-    controller_capture_held: bool,
-    controller_capture_blocked: bool,
-    controller_edges: Vec<controller::Binding>,
+    #[cfg(any(test, target_arch = "wasm32"))]
+    controller_activity_held: bool,
+    #[cfg(any(test, target_arch = "wasm32"))]
+    controller_activity_blocked: bool,
+    #[cfg(any(test, target_arch = "wasm32"))]
+    controller_activity_pending: bool,
     controller_capture_sample: ControllerButtons,
     source_controller_capture_held: bool,
     browser_direction_bindings: controller::BrowserDirectionBindings,
@@ -409,7 +413,7 @@ pub struct InputState {
     browser_direction_capture_held: bool,
     #[cfg(any(test, target_arch = "wasm32"))]
     browser_direction_capture_blocked: bool,
-    browser_direction_edges: Vec<controller::BrowserGamepadControl>,
+    browser_direction_pending: Option<controller::BrowserGamepadControl>,
     blocked_gamepad_actions: Actions,
     keyboard_held: Actions,
     gamepad_held: Actions,
@@ -439,9 +443,12 @@ impl Default for InputState {
             controller_bindings: controller::resolved_bindings(&BTreeMap::new()).collect(),
             gamepad_available: false,
             primary_gamepad_connected: false,
-            controller_capture_held: false,
-            controller_capture_blocked: false,
-            controller_edges: Vec::new(),
+            #[cfg(any(test, target_arch = "wasm32"))]
+            controller_activity_held: false,
+            #[cfg(any(test, target_arch = "wasm32"))]
+            controller_activity_blocked: false,
+            #[cfg(any(test, target_arch = "wasm32"))]
+            controller_activity_pending: false,
             controller_capture_sample: ControllerButtons::default(),
             source_controller_capture_held: false,
             browser_direction_bindings: controller::BrowserDirectionBindings::default(),
@@ -449,7 +456,7 @@ impl Default for InputState {
             browser_direction_capture_held: false,
             #[cfg(any(test, target_arch = "wasm32"))]
             browser_direction_capture_blocked: false,
-            browser_direction_edges: Vec::new(),
+            browser_direction_pending: None,
             blocked_gamepad_actions: Actions::default(),
             keyboard_held: Actions::default(),
             gamepad_held: Actions::default(),
@@ -584,10 +591,10 @@ impl InputState {
         }
     }
 
-    /// Raw physical controls are captured before menu navigation is translated
-    /// to keyboard keys. Classic accepts one control per all-neutral stroke.
-    pub fn controller_pressed(&mut self) -> Vec<controller::Binding> {
-        std::mem::take(&mut self.controller_edges)
+    /// A fresh physical stroke can prompt for a trusted browser audio gesture.
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub fn take_controller_activity(&mut self) -> bool {
+        std::mem::take(&mut self.controller_activity_pending)
     }
 
     /// Sample the controller binding wizard at a source Step. Classic's
@@ -614,8 +621,8 @@ impl InputState {
         self.source_controller_capture_held = self.current_controller_capture_binding().is_some();
     }
 
-    pub fn browser_direction_pressed(&mut self) -> Vec<controller::BrowserGamepadControl> {
-        std::mem::take(&mut self.browser_direction_edges)
+    pub fn take_browser_direction_press(&mut self) -> Option<controller::BrowserGamepadControl> {
+        self.browser_direction_pending.take()
     }
 
     fn controller_binding(&self, action: &str) -> controller::Binding {
@@ -759,12 +766,15 @@ impl InputState {
 
     fn accept_controller_buttons(&mut self, buttons: ControllerButtons) {
         self.controller_capture_sample = buttons;
-        if buttons.is_neutral() {
-            self.controller_capture_blocked = false;
-            self.controller_capture_held = false;
-        } else if !self.controller_capture_held && !self.controller_capture_blocked {
-            self.controller_edges.extend(buttons.first_binding());
-            self.controller_capture_held = true;
+        #[cfg(any(test, target_arch = "wasm32"))]
+        {
+            if buttons.is_neutral() {
+                self.controller_activity_blocked = false;
+                self.controller_activity_held = false;
+            } else if !self.controller_activity_held && !self.controller_activity_blocked {
+                self.controller_activity_pending |= buttons.first_binding().is_some();
+                self.controller_activity_held = true;
+            }
         }
     }
 
@@ -958,8 +968,11 @@ impl InputState {
 
     fn clear_edge_queues(&mut self) {
         self.ui_edges.clear();
-        self.controller_edges.clear();
-        self.browser_direction_edges.clear();
+        self.browser_direction_pending = None;
+        #[cfg(any(test, target_arch = "wasm32"))]
+        {
+            self.controller_activity_pending = false;
+        }
     }
 
     pub fn clear(&mut self) {
@@ -970,7 +983,10 @@ impl InputState {
         // suspension uses `clear_for_suspension` to preserve source samples.
         self.blocked_gamepad_ui = u8::MAX;
         self.blocked_gamepad_actions = Actions(u16::MAX);
-        self.controller_capture_blocked = true;
+        #[cfg(any(test, target_arch = "wasm32"))]
+        {
+            self.controller_activity_blocked = true;
+        }
         self.block_browser_direction_capture();
     }
 
@@ -1381,16 +1397,14 @@ mod tests {
                 assert_eq!(frame.jump_released, released);
                 assert_eq!(input.ui_pressed().contains(&UiButton::Pause), pressed);
                 assert_eq!(
-                    input.controller_pressed(),
-                    if pressed {
-                        vec![controller::Binding::TriggerAxis(match trigger {
+                    input.source_controller_capture_step(true),
+                    pressed.then(|| {
+                        controller::Binding::TriggerAxis(match trigger {
                             ControllerButton::LeftTrigger => controller::TriggerAxis::Left,
                             ControllerButton::RightTrigger => controller::TriggerAxis::Right,
                             _ => unreachable!(),
-                        })]
-                    } else {
-                        vec![]
-                    }
+                        })
+                    })
                 );
                 assert!(!input.take_tick().jump_pressed);
             }
@@ -1613,19 +1627,20 @@ mod tests {
         let xinput_routes = classic_trigger_routes(false, axes[0]);
         capture.accept_controller_capture_with_trigger_axes(0, [xinput_routes[1], false]);
         assert_eq!(
-            capture.controller_pressed(),
-            vec![controller::Binding::TriggerAxis(
+            capture.source_controller_capture_step(true),
+            Some(controller::Binding::TriggerAxis(
                 controller::TriggerAxis::Left
-            )]
+            ))
         );
         capture.accept_controller_capture_with_trigger_axes(0, [false; 2]);
+        assert_eq!(capture.source_controller_capture_step(true), None);
         capture.accept_controller_capture_with_trigger_axes(
             ControllerButton::LeftTrigger.mask() | ControllerButton::Select.mask(),
             [true, false],
         );
         assert_eq!(
-            capture.controller_pressed(),
-            vec![controller::Binding::Button(ControllerButton::LeftTrigger)]
+            capture.source_controller_capture_step(true),
+            Some(controller::Binding::Button(ControllerButton::LeftTrigger))
         );
 
         // The analog axis sample remains the signed source Z split when a
@@ -1678,12 +1693,13 @@ mod tests {
         assert!(tick.jump && tick.jump_pressed);
         assert!(!tick.attack);
         assert_eq!(
-            input.controller_pressed(),
-            vec![controller::Binding::Button(ControllerButton::East)]
+            input.source_controller_capture_step(true),
+            Some(controller::Binding::Button(ControllerButton::East))
         );
 
         input.accept_browser_controller_sample(&[], &[0.0, 0.0], false);
         input.take_tick();
+        assert_eq!(input.source_controller_capture_step(true), None);
         let mut extra = vec![BrowserButtonSample::default(); 20];
         extra[19] = BrowserButtonSample {
             pressed: true,
@@ -1691,8 +1707,8 @@ mod tests {
         };
         input.accept_browser_controller_sample(&extra, &[0.0, 0.0], false);
         assert_eq!(
-            input.controller_pressed(),
-            vec![controller::Binding::Button(ControllerButton::Extra3)]
+            input.source_controller_capture_step(true),
+            Some(controller::Binding::Button(ControllerButton::Extra3))
         );
 
         input.accept_browser_controller_sample(&[], &[0.0, -1.0], false);
@@ -1700,6 +1716,7 @@ mod tests {
         assert!(!tick.jump);
         assert!(!tick.up);
         assert!(!tick.up_pressed);
+        assert_eq!(input.source_controller_capture_step(true), None);
 
         let mut unknown_dpad = vec![BrowserButtonSample::default(); 13];
         unknown_dpad[ControllerButton::DPadUp as usize] = BrowserButtonSample {
@@ -1709,11 +1726,12 @@ mod tests {
         input.accept_browser_controller_sample(&unknown_dpad, &[0.0, 0.0], false);
         assert!(!input.take_tick().up);
         assert_eq!(
-            input.controller_pressed(),
-            vec![controller::Binding::Button(ControllerButton::DPadUp)]
+            input.source_controller_capture_step(true),
+            Some(controller::Binding::Button(ControllerButton::DPadUp))
         );
         input.accept_browser_controller_sample(&[], &[0.0, 0.0], false);
         input.take_tick();
+        assert_eq!(input.source_controller_capture_step(true), None);
 
         buttons[1] = BrowserButtonSample {
             pressed: false,
@@ -1723,12 +1741,13 @@ mod tests {
         let tick = input.take_tick();
         assert!(tick.jump && tick.jump_pressed);
         assert_eq!(
-            input.controller_pressed(),
-            vec![controller::Binding::Button(ControllerButton::East)]
+            input.source_controller_capture_step(true),
+            Some(controller::Binding::Button(ControllerButton::East))
         );
 
         input.accept_browser_controller_sample(&[], &[0.0, 0.0], false);
         input.take_tick();
+        assert_eq!(input.source_controller_capture_step(true), None);
         let mut trigger = vec![BrowserButtonSample::default(); 7];
         trigger[ControllerButton::LeftTrigger as usize] = BrowserButtonSample {
             pressed: true,
@@ -1738,8 +1757,8 @@ mod tests {
         let tick = input.take_tick();
         assert!(tick.bomb_pressed);
         assert_eq!(
-            input.controller_pressed(),
-            vec![controller::Binding::Button(ControllerButton::LeftTrigger)]
+            input.source_controller_capture_step(true),
+            Some(controller::Binding::Button(ControllerButton::LeftTrigger))
         );
 
         input.set_controller_bindings(&BTreeMap::from([("attack".into(), "Extra3".into())]));
@@ -1780,14 +1799,15 @@ mod tests {
         assert!(!frame.bomb_pressed);
         assert!(frame.rope_pressed);
         assert_eq!(
-            input.controller_pressed(),
-            vec![controller::Binding::TriggerAxis(
+            input.source_controller_capture_step(true),
+            Some(controller::Binding::TriggerAxis(
                 controller::TriggerAxis::Left
-            )]
+            ))
         );
 
         input.accept_browser_controller_sample(&[], &[0.0, 0.0], true);
         input.take_tick();
+        assert_eq!(input.source_controller_capture_step(true), None);
         buttons[ControllerButton::LeftTrigger as usize] = BrowserButtonSample {
             pressed: true,
             value: 0.7,
@@ -1798,8 +1818,8 @@ mod tests {
         assert!(frame.bomb_pressed);
         assert!(frame.rope_pressed);
         assert_eq!(
-            input.controller_pressed(),
-            vec![controller::Binding::Button(ControllerButton::LeftTrigger)]
+            input.source_controller_capture_step(true),
+            Some(controller::Binding::Button(ControllerButton::LeftTrigger))
         );
     }
 
@@ -1863,7 +1883,7 @@ mod tests {
         let neutral = vec![BrowserButtonSample::default(); 24];
         input.accept_browser_controller_sample(&neutral, &[0.0, 0.0, 0.0], false);
         input.take_tick();
-        assert!(input.browser_direction_pressed().is_empty());
+        assert_eq!(input.take_browser_direction_press(), None);
 
         input.accept_browser_controller_sample(&neutral, &[0.0, 0.0, -1.0], false);
         let left = input.take_tick();
@@ -1901,24 +1921,24 @@ mod tests {
     fn browser_direction_capture_is_single_control_and_requires_neutral_between_strokes() {
         let mut input = InputState::default();
         input.accept_browser_controller_sample(&[], &[0.0, 0.0], false);
-        assert!(input.browser_direction_pressed().is_empty());
+        assert_eq!(input.take_browser_direction_press(), None);
 
         input.accept_browser_controller_sample(&[], &[-0.8, 0.8], false);
-        assert!(input.browser_direction_pressed().is_empty());
+        assert_eq!(input.take_browser_direction_press(), None);
         input.accept_browser_controller_sample(&[], &[-0.8, 0.0], false);
-        assert!(input.browser_direction_pressed().is_empty());
+        assert_eq!(input.take_browser_direction_press(), None);
         input.accept_browser_controller_sample(&[], &[0.0, 0.0], false);
 
         input.accept_browser_controller_sample(&[], &[-0.8, 0.0], false);
         assert_eq!(
-            input.browser_direction_pressed(),
-            vec![controller::BrowserGamepadControl::Axis {
+            input.take_browser_direction_press(),
+            Some(controller::BrowserGamepadControl::Axis {
                 index: 0,
                 positive: false,
-            }]
+            })
         );
         input.accept_browser_controller_sample(&[], &[-0.9, 0.0], false);
-        assert!(input.browser_direction_pressed().is_empty());
+        assert_eq!(input.take_browser_direction_press(), None);
         input.accept_browser_controller_sample(&[], &[0.0, 0.0], false);
 
         let mut buttons = vec![BrowserButtonSample::default(); 25];
@@ -1928,9 +1948,22 @@ mod tests {
         };
         input.accept_browser_controller_sample(&buttons, &[0.0, 0.0], false);
         assert_eq!(
-            input.browser_direction_pressed(),
-            vec![controller::BrowserGamepadControl::Button { index: 24 }]
+            input.take_browser_direction_press(),
+            Some(controller::BrowserGamepadControl::Button { index: 24 })
         );
+
+        input.accept_browser_controller_sample(&[], &[0.0, 0.0], false);
+        input.accept_browser_controller_sample(&[], &[0.8, 0.0], false);
+        input.accept_browser_controller_sample(&[], &[0.0, 0.0], false);
+        input.accept_browser_controller_sample(&buttons, &[0.0, 0.0], false);
+        assert_eq!(
+            input.take_browser_direction_press(),
+            Some(controller::BrowserGamepadControl::Axis {
+                index: 0,
+                positive: true,
+            })
+        );
+        assert_eq!(input.take_browser_direction_press(), None);
     }
 
     #[test]
@@ -2304,69 +2337,63 @@ mod tests {
     fn controller_remap_capture_requires_all_neutral_and_prioritizes_buttons_before_triggers() {
         let mut input = InputState::default();
         let first = ControllerButton::South.mask() | ControllerButton::LeftTrigger.mask();
-        input.accept_controller_capture(first);
+        input.accept_controller_capture_with_trigger_axes(first, [true, false]);
         assert_eq!(
-            input.controller_pressed(),
-            vec![controller::Binding::Button(ControllerButton::South)]
+            input.source_controller_capture_step(true),
+            Some(controller::Binding::Button(ControllerButton::South))
         );
         input.accept_controller_capture(first | ControllerButton::West.mask());
+        assert_eq!(input.source_controller_capture_step(true), None);
         input.accept_controller_capture(ControllerButton::West.mask());
-        assert!(input.controller_pressed().is_empty());
+        assert_eq!(input.source_controller_capture_step(true), None);
         input.accept_controller_capture(0);
+        assert_eq!(input.source_controller_capture_step(true), None);
         input.accept_controller_capture(ControllerButton::LeftTrigger.mask());
         assert_eq!(
-            input.controller_pressed(),
-            vec![controller::Binding::Button(ControllerButton::LeftTrigger)]
+            input.source_controller_capture_step(true),
+            Some(controller::Binding::Button(ControllerButton::LeftTrigger))
         );
         input.accept_controller_capture(0);
+        assert_eq!(input.source_controller_capture_step(true), None);
         input.accept_controller_capture(ControllerButton::RightTrigger.mask());
         assert_eq!(
-            input.controller_pressed(),
-            vec![controller::Binding::Button(ControllerButton::RightTrigger)]
+            input.source_controller_capture_step(true),
+            Some(controller::Binding::Button(ControllerButton::RightTrigger))
         );
-        assert!(input.controller_pressed().is_empty());
+        assert_eq!(input.source_controller_capture_step(true), None);
     }
 
     #[test]
-    fn controller_remap_capture_focus_and_screen_clear_require_release() {
+    fn controller_activity_focus_and_screen_clear_require_release() {
         let mut input = InputState::default();
         let held = ControllerButton::South.mask();
         input.clear();
         input.accept_controller_capture(held);
-        assert!(input.controller_pressed().is_empty());
+        assert!(!input.take_controller_activity());
         input.accept_controller_capture(0);
         input.accept_controller_capture(held);
         input.clear_edges();
         input.accept_controller_capture(held);
-        assert!(input.controller_pressed().is_empty());
+        assert!(!input.take_controller_activity());
         input.accept_controller_capture(0);
         input.accept_controller_capture(held);
         input.clear_gameplay();
         input.accept_controller_capture(held);
-        assert!(input.controller_pressed().is_empty());
+        assert!(!input.take_controller_activity());
         input.accept_controller_capture(0);
         input.accept_controller_capture(held);
-        assert_eq!(
-            input.controller_pressed(),
-            vec![controller::Binding::Button(ControllerButton::South)]
-        );
+        assert!(input.take_controller_activity());
     }
 
     #[test]
-    fn controller_remap_capture_retains_short_strokes_and_consumes_them_once() {
+    fn controller_activity_retains_short_strokes_and_consumes_them_once() {
         let mut input = InputState::default();
         input.accept_controller_capture(ControllerButton::South.mask());
         input.accept_controller_capture(0);
         input.accept_controller_capture(ControllerButton::West.mask());
         input.accept_controller_capture(0);
-        assert_eq!(
-            input.controller_pressed(),
-            vec![
-                controller::Binding::Button(ControllerButton::South),
-                controller::Binding::Button(ControllerButton::West),
-            ]
-        );
-        assert!(input.controller_pressed().is_empty());
+        assert!(input.take_controller_activity());
+        assert!(!input.take_controller_activity());
     }
 
     fn mixed_source_floor() -> spelunky_core::Game {
@@ -2932,30 +2959,29 @@ mod tests {
             0,
             [left_axis[0] > 0.1, left_axis[1] > 0.1],
         );
-        let left_capture = input.controller_pressed();
+        let left_capture = input.source_controller_capture_step(true).unwrap();
         assert_eq!(
             left_capture,
-            vec![controller::Binding::TriggerAxis(
-                controller::TriggerAxis::Left
-            )]
+            controller::Binding::TriggerAxis(controller::TriggerAxis::Left)
         );
         input.accept_controller_capture_with_trigger_axes(0, [false; 2]);
+        assert_eq!(input.source_controller_capture_step(true), None);
         input.accept_controller_capture_with_trigger_axes(
             0,
             [right_axis[0] > 0.1, right_axis[1] > 0.1],
         );
         assert_eq!(
-            input.controller_pressed(),
-            vec![controller::Binding::TriggerAxis(
+            input.source_controller_capture_step(true),
+            Some(controller::Binding::TriggerAxis(
                 controller::TriggerAxis::Right
-            )]
+            ))
         );
 
         let mut settings = crate::storage::Settings::default();
         settings.controller_enabled = true;
         settings
             .controller_bindings
-            .insert("jump".into(), left_capture[0].name().into());
+            .insert("jump".into(), left_capture.name().into());
         let mut save = crate::storage::SaveData::default();
         save.settings = settings;
         let reopened = crate::storage::SaveData::from_json(&save.to_json().unwrap()).unwrap();
@@ -3105,14 +3131,16 @@ mod tests {
         let frame = input.take_tick();
         assert!(!frame.attack && !frame.attack_pressed);
         assert!(input.ui_pressed().is_empty());
+        assert!(input.take_controller_activity());
         assert_eq!(
-            input.controller_pressed(),
-            vec![controller::Binding::Button(ControllerButton::South)]
+            input.source_controller_capture_step(true),
+            Some(controller::Binding::Button(ControllerButton::South))
         );
 
         // A control held when the setting is enabled is applied on the next
         // sample, as it is on Classic's first enabled gamepad step.
         input.accept_controller_capture(0);
+        assert_eq!(input.source_controller_capture_step(true), None);
         input.set_controller_enabled(true);
         let (actions, ui) = input.portable_controller(south, [false; 4]);
         input.accept_controller_capture(south);
@@ -3121,8 +3149,8 @@ mod tests {
         assert!(frame.attack && frame.attack_pressed);
         assert_eq!(input.ui_pressed(), vec![UiButton::Confirm]);
         assert_eq!(
-            input.controller_pressed(),
-            vec![controller::Binding::Button(ControllerButton::South)]
+            input.source_controller_capture_step(true),
+            Some(controller::Binding::Button(ControllerButton::South))
         );
 
         input.set_controller_enabled(false);
@@ -3603,16 +3631,13 @@ mod tests {
         assert!(resumed.jump_pressed && resumed.attack_pressed);
         assert_eq!(input.ui_pressed(), [UiButton::Confirm, UiButton::Pause]);
 
-        // Settings' raw-button capture follows the same last-sample rule.
+        // Browser audio activity follows the same last-sample rule.
         input.accept_controller_capture(0);
-        input.controller_pressed();
+        input.take_controller_activity();
         input.clear_for_suspension();
         input.clear_for_suspension();
         input.accept_controller_capture(ControllerButton::South.mask());
-        assert_eq!(
-            input.controller_pressed(),
-            [controller::Binding::Button(ControllerButton::South)]
-        );
+        assert!(input.take_controller_activity());
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -3637,7 +3662,7 @@ mod tests {
         // frozen. Only the final neutral state should be observed on resume.
         input.accept_native_gamepad_samples([start_pressed, neutral], neutral);
         assert!(input.ui_pressed().is_empty());
-        assert!(input.controller_pressed().is_empty());
+        assert!(!input.take_controller_activity());
 
         // A new press after the resume sample remains a normal fresh edge.
         input.accept_native_gamepad_samples([start_pressed], start_pressed);

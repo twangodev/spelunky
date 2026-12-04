@@ -134,7 +134,8 @@ impl InputState {
             // A single physical stroke identifies one binding. Simultaneous
             // controls are ambiguous, so require an all-neutral retry.
             if active.len() == 1 && !self.browser_direction_capture_blocked {
-                self.browser_direction_edges.push(active[0]);
+                // The host accepts at most one stroke per frame.
+                self.browser_direction_pending.get_or_insert(active[0]);
             }
             self.browser_direction_capture_held = true;
         }

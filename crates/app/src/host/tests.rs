@@ -1745,7 +1745,7 @@ fn controller_remap_host_keeps_ordinary_menu_navigation_unchanged() {
     assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[],
+        None,
         &mut menu
     ));
     assert_eq!(menu, original);
@@ -1812,7 +1812,7 @@ fn controller_setup_and_browser_calibration_accept_one_control_per_sample() {
     assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[],
+        None,
         &mut menu
     ));
     assert!(menu.is_empty());
@@ -1832,22 +1832,19 @@ fn controller_setup_and_browser_calibration_accept_one_control_per_sample() {
     let mut ui = SettingsUi::new();
     ui.begin_browser_direction_calibration();
     let mut menu = vec![UiButton::Confirm];
-    let controls = [
-        crate::controller::BrowserGamepadControl::Axis {
-            index: 0,
-            positive: true,
-        },
-        crate::controller::BrowserGamepadControl::Button { index: 3 },
-    ];
+    let control = crate::controller::BrowserGamepadControl::Axis {
+        index: 0,
+        positive: true,
+    };
     assert!(settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &controls,
+        Some(control),
         &mut menu
     ));
     assert!(menu.is_empty());
     assert!(ui.awaiting_direction_binding());
-    assert_eq!(settings.browser_direction_bindings.left, Some(controls[0]));
+    assert_eq!(settings.browser_direction_bindings.left, Some(control));
     assert_eq!(settings.browser_direction_bindings.right, None);
 }
 
@@ -1865,7 +1862,7 @@ fn controller_remap_host_does_not_convert_controller_menu_edges_to_keyboard_bind
     assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[],
+        None,
         &mut menu
     ));
     let mut input = InputState::default();
@@ -1896,7 +1893,7 @@ fn controller_remap_host_consumes_capturing_and_completing_menu_edges_and_persis
     assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[],
+        None,
         &mut menu
     ));
     assert_eq!(
@@ -1915,7 +1912,7 @@ fn controller_remap_host_consumes_capturing_and_completing_menu_edges_and_persis
     assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[],
+        None,
         &mut menu
     ));
     assert_eq!(
@@ -1947,7 +1944,7 @@ fn controller_remap_host_consumes_capturing_and_completing_menu_edges_and_persis
     assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[],
+        None,
         &mut pending_menu
     ));
     assert!(pending_menu.is_empty(), "final Escape skip leaked Start");
@@ -1955,7 +1952,7 @@ fn controller_remap_host_consumes_capturing_and_completing_menu_edges_and_persis
     assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[],
+        None,
         &mut pending_menu
     ));
     assert_eq!(pending_menu, [UiButton::Confirm]);
@@ -1974,7 +1971,7 @@ fn controller_remap_host_does_not_capture_the_button_that_opened_the_wizard() {
     assert!(!settings_controller_menu_frame(
         &mut ui,
         &mut settings,
-        &[],
+        None,
         &mut menu
     ));
     assert_eq!(menu, vec![UiButton::Confirm]);
@@ -2016,7 +2013,7 @@ fn browser_direction_capture_flows_through_settings_host_and_round_trips() {
         assert!(!settings_controller_menu_frame(
             &mut ui,
             &mut settings,
-            &[],
+            None,
             &mut menu
         ));
         assert!(menu.is_empty(), "calibration leaked menu navigation");
@@ -2025,7 +2022,7 @@ fn browser_direction_capture_flows_through_settings_host_and_round_trips() {
         assert!(settings_controller_menu_frame(
             &mut ui,
             &mut settings,
-            &[control],
+            Some(control),
             &mut menu
         ));
         assert!(menu.is_empty(), "direction capture leaked menu input");

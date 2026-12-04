@@ -1774,8 +1774,9 @@ impl App {
         if self.focused && !self.occluded {
             self.input.update_gamepad();
         }
-        let controller_buttons = self.input.controller_pressed();
-        let browser_direction_controls = self.input.browser_direction_pressed();
+        #[cfg(target_arch = "wasm32")]
+        let controller_activity = self.input.take_controller_activity();
+        let browser_direction = self.input.take_browser_direction_press();
         let mut buttons = self.input.ui_pressed();
         if self.screen == Screen::Pause {
             self.pause_input
@@ -1785,7 +1786,7 @@ impl App {
             let directions_changed = settings_controller_menu_frame(
                 &mut self.settings_ui,
                 &mut self.store.data.settings,
-                &browser_direction_controls,
+                browser_direction,
                 &mut buttons,
             );
             if directions_changed {
@@ -1794,11 +1795,9 @@ impl App {
         }
         // Gamepad state is polled, so it cannot supply the trusted browser
         // gesture required to resume audio or retry a rejected music stream.
-        if !buttons.is_empty() || !controller_buttons.is_empty() {
-            #[cfg(target_arch = "wasm32")]
-            if !self.audio.is_unlocked() {
-                self.audio_activation_prompt = true;
-            }
+        #[cfg(target_arch = "wasm32")]
+        if (!buttons.is_empty() || controller_activity) && !self.audio.is_unlocked() {
+            self.audio_activation_prompt = true;
         }
         if self.screen == Screen::Pause && buttons.contains(&UiButton::Pause) {
             // The fixed source-tick snapshot owns Pause Start. Drop its
@@ -3360,7 +3359,7 @@ fn donation_controller_cancel_requested(edge_pending: bool, input: &InputState) 
 fn settings_controller_menu_frame(
     ui: &mut SettingsUi,
     settings: &mut crate::storage::Settings,
-    controls: &[crate::controller::BrowserGamepadControl],
+    control: Option<crate::controller::BrowserGamepadControl>,
     menu: &mut Vec<UiButton>,
 ) -> bool {
     let skipped_last_binding = ui.take_controller_menu_edge_suppression();
@@ -3369,7 +3368,7 @@ fn settings_controller_menu_frame(
         menu.clear();
     }
     ui.awaiting_direction_binding()
-        && controls.first().is_some_and(|&control| {
+        && control.is_some_and(|control| {
             ui.controller_direction(control, settings) == SettingsCommand::Changed
         })
 }
