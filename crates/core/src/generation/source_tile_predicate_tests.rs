@@ -136,16 +136,16 @@ fn wrong_symbol_zero_reaches_every_random_predicate_without_births() {
             );
             let mut actual_world = world(area, name, false);
             let mut actual_rng = Rng::new(seed);
-            stamp_at_source(
+            stamp_source_classic_at(
                 &mut actual_world,
                 &mut actual_rng,
                 "0",
                 3,
                 3,
                 false,
-                false,
                 "General",
                 false,
+                GenerationContext::default(),
             );
             assert_eq!(actual_rng.state_bits(), u64::from(expected));
             assert!(actual_world.entities.is_empty());
@@ -191,12 +191,13 @@ fn reached_predicates_preserve_body_order_clearance_failures_and_independent_cha
                                     Vec2::new(48., 48.),
                                     false,
                                     "General",
-                                    Some(false),
                                     dialect == TileDialect::Yeti,
                                     dialect == TileDialect::Market,
                                     blocked,
-                                    true,
-                                    super::super::GenerationContext::default(),
+                                    Some(SourceClassicStamp {
+                                        damsel: false,
+                                        context: GenerationContext::default(),
+                                    }),
                                 );
                                 state = body_rng.state_bits() as u32;
                                 break;
@@ -206,16 +207,16 @@ fn reached_predicates_preserve_body_order_clearance_failures_and_independent_cha
                     let mut actual_world = world(area, name, occupied);
                     let mut actual_rng = Rng::new(seed);
                     let template = String::from_utf8(vec![symbol]).unwrap();
-                    stamp_at_source(
+                    stamp_source_classic_at(
                         &mut actual_world,
                         &mut actual_rng,
                         &template,
                         3,
                         3,
                         false,
-                        false,
                         "General",
                         false,
+                        GenerationContext::default(),
                     );
                     assert_eq!(
                         actual_rng.state_bits(),
@@ -241,16 +242,16 @@ fn source_tile_solid_point_uses_active_o_solid_family_membership() {
     assert!(crate::catalog::is_a("oPushBlock", "oSolid"));
     held_world.entity_mut(held_crate).unwrap().held = true;
     assert!(source_solid_point(&held_world, point));
-    stamp_at_source(
+    stamp_source_classic_at(
         &mut held_world,
         &mut Rng::new(17),
         "1",
         3,
         3,
         false,
-        false,
         "General",
         false,
+        GenerationContext::default(),
     );
     assert!(held_world.tile(3, 3).unwrap().object.is_empty());
 
@@ -261,16 +262,16 @@ fn source_tile_solid_point_uses_active_o_solid_family_membership() {
         .unwrap()
         .engine_active = false;
     assert!(!source_solid_point(&inactive_world, point));
-    stamp_at_source(
+    stamp_source_classic_at(
         &mut inactive_world,
         &mut Rng::new(17),
         "1",
         3,
         3,
         false,
-        false,
         "General",
         false,
+        GenerationContext::default(),
     );
     assert!(!inactive_world.tile(3, 3).unwrap().object.is_empty());
 }

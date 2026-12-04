@@ -443,13 +443,12 @@ fn room_terrain_callers_finish_create_before_following_births() {
                 world.name = name.into();
                 let mut rng = Rng::new(seed);
                 TRACES.with(|t| *t.borrow_mut() = Some(Vec::new()));
-                super::super::tiles::stamp_at_source_context(
+                super::super::tiles::stamp_source_classic_at(
                     &mut world,
                     &mut rng,
                     &String::from_utf8(vec![glyph, b'L']).unwrap(),
                     6,
                     6,
-                    false,
                     false,
                     "General",
                     false,

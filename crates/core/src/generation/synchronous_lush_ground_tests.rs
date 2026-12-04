@@ -49,13 +49,12 @@ fn source_ground_lush_all_literal_children_finish_before_next_glyph_and_no_late_
             world.name = "Jungle".into();
             let mut actual_rng = Rng::new(*seed);
             crate::creation::begin_generated_create_trace();
-            tiles::stamp_at_source_context(
+            tiles::stamp_source_classic_at(
                 &mut world,
                 &mut actual_rng,
                 "1L",
                 6,
                 6,
-                false,
                 false,
                 "General",
                 false,
@@ -163,13 +162,12 @@ fn source_ground_lush_gold_and_conditional_two_complete_at_actual_branch() {
             );
             literal_range(&mut expected, 3);
             let mut actual = Rng::new(0);
-            tiles::stamp_at_source_context(
+            tiles::stamp_source_classic_at(
                 &mut world,
                 &mut actual,
                 glyph,
                 6,
                 6,
-                false,
                 false,
                 "General",
                 false,
@@ -205,16 +203,7 @@ fn historical_ground_lush_retains_deferred_constructor_and_old_two_guard_tapes()
             };
             let mut expected = actual.clone();
             let placed = glyph == "1" || expected.chance(1, 2);
-            tiles::stamp_at(
-                &mut world,
-                &mut actual,
-                glyph,
-                6,
-                6,
-                false,
-                false,
-                "General",
-            );
+            tiles::stamp_historical_at(&mut world, &mut actual, glyph, 6, 6, false, "General");
             assert_eq!(actual.state_bits(), expected.state_bits());
             assert_eq!(
                 world.tile(6, 6).unwrap().object,

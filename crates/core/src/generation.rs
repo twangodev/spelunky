@@ -1277,49 +1277,28 @@ pub(crate) fn generate_campaign_result_for_route(
             &selected,
             &mut features,
             &world,
-            state.revision == crate::GenerationRevision::SourceClassicV2,
+            source_classic,
         );
         let expanded = expand(script, rng, template);
-        if area == Area::Boss && row == 3 && source_classic {
-            tiles::stamp_at_source_context(
-                &mut world,
-                rng,
-                &expanded,
-                1 + col * 10,
-                37,
-                false,
-                false,
-                shop,
-                features.damsel,
-                context,
-            );
-        } else if area == Area::Boss && row == 3 {
-            tiles::stamp_at(
-                &mut world,
-                rng,
-                &expanded,
-                1 + col * 10,
-                37,
-                false,
-                false,
-                shop,
-            );
-        } else if state.revision == crate::GenerationRevision::SourceClassicV2 {
-            tiles::stamp_with_source_context(
-                &mut world,
-                rng,
-                &expanded,
-                col,
-                row,
-                start,
-                end,
-                shop,
-                features.damsel,
-                context,
-            );
+        let origin_y = if area == Area::Boss && row == 3 {
+            37
         } else {
-            tiles::stamp(&mut world, rng, &expanded, col, row, start, end, shop);
-        }
+            1 + row * 8
+        };
+        tiles::stamp(
+            &mut world,
+            rng,
+            &expanded,
+            tiles::StampOptions {
+                origin: (1 + col * 10, origin_y),
+                is_start: start,
+                shop_type: shop,
+                source: source_classic.then_some(tiles::SourceClassicStamp {
+                    damsel: features.damsel,
+                    context,
+                }),
+            },
+        );
     }
     let dark_roll_selected = if state.revision == crate::GenerationRevision::SourceClassicV2 {
         let (visible, selected_roll) = select_dark_level_with_probability(

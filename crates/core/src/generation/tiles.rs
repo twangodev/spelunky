@@ -1,170 +1,77 @@
 //! Tile decoding from Classic's scrRoomGen*, preserving area-dependent alphabets.
+use super::GenerationContext;
 use crate::model::{Area, Rng, Vec2, World};
 
-pub(super) fn stamp(
-    world: &mut World,
-    rng: &mut Rng,
-    template: &str,
-    room_x: usize,
-    room_y: usize,
-    is_start: bool,
-    is_end: bool,
-    shop_type: &str,
-) {
-    stamp_at(
-        world,
-        rng,
-        template,
-        1 + room_x * 10,
-        1 + room_y * 8,
-        is_start,
-        is_end,
-        shop_type,
-    );
+pub(super) struct StampOptions<'a> {
+    pub origin: (usize, usize),
+    pub is_start: bool,
+    pub shop_type: &'a str,
+    pub source: Option<SourceClassicStamp>,
 }
 
-/// Versioned source selector globals, consumed at the actual instance births.
-/// Historical callers retain the old adapter without an invented latch.
-/// Source ground-Lush Create receives the actual campaign equipment context.
-pub(super) fn stamp_with_source_context(
-    world: &mut World,
-    rng: &mut Rng,
-    template: &str,
-    room_x: usize,
-    room_y: usize,
-    is_start: bool,
-    is_end: bool,
-    shop_type: &str,
-    damsel: bool,
-    context: super::GenerationContext,
-) {
-    stamp_at_source_context(
-        world,
-        rng,
-        template,
-        1 + room_x * 10,
-        1 + room_y * 8,
-        is_start,
-        is_end,
-        shop_type,
-        damsel,
-        context,
-    );
+#[derive(Clone, Copy)]
+pub(super) struct SourceClassicStamp {
+    pub damsel: bool,
+    pub context: GenerationContext,
 }
-pub(super) fn stamp_at_source_context(
+
+/// Fixed-origin Source Classic decoder fixtures.
+#[cfg(test)]
+pub(super) fn stamp_source_classic_at(
     world: &mut World,
     rng: &mut Rng,
     template: &str,
     origin_x: usize,
     origin_y: usize,
     is_start: bool,
-    is_end: bool,
     shop_type: &str,
     damsel: bool,
-    context: super::GenerationContext,
+    context: GenerationContext,
 ) {
-    stamp_at_with_damsel(
+    stamp(
         world,
         rng,
         template,
-        origin_x,
-        origin_y,
-        is_start,
-        is_end,
-        shop_type,
-        Some(damsel),
-        context,
+        StampOptions {
+            origin: (origin_x, origin_y),
+            is_start,
+            shop_type,
+            source: Some(SourceClassicStamp { damsel, context }),
+        },
     );
 }
 
-pub(super) fn stamp_with_damsel(
-    world: &mut World,
-    rng: &mut Rng,
-    template: &str,
-    room_x: usize,
-    room_y: usize,
-    is_start: bool,
-    is_end: bool,
-    shop_type: &str,
-    damsel: bool,
-) {
-    stamp_at_with_damsel(
-        world,
-        rng,
-        template,
-        1 + room_x * 10,
-        1 + room_y * 8,
-        is_start,
-        is_end,
-        shop_type,
-        Some(damsel),
-        super::GenerationContext::default(),
-    );
-}
-
-pub(super) fn stamp_at(
+/// Fixed-origin historical decoder fixtures.
+#[cfg(test)]
+pub(super) fn stamp_historical_at(
     world: &mut World,
     rng: &mut Rng,
     template: &str,
     origin_x: usize,
     origin_y: usize,
     is_start: bool,
-    is_end: bool,
     shop_type: &str,
 ) {
-    stamp_at_with_damsel(
+    stamp(
         world,
         rng,
         template,
-        origin_x,
-        origin_y,
-        is_start,
-        is_end,
-        shop_type,
-        None,
-        super::GenerationContext::default(),
+        StampOptions {
+            origin: (origin_x, origin_y),
+            is_start,
+            shop_type,
+            source: None,
+        },
     );
 }
 
-/// SourceClassicV2 Boss and direct-source callers select the same explicit
-/// source decoder mode; historical stamp_at retains its old symbol tape.
-pub(super) fn stamp_at_source(
-    world: &mut World,
-    rng: &mut Rng,
-    template: &str,
-    origin_x: usize,
-    origin_y: usize,
-    is_start: bool,
-    is_end: bool,
-    shop_type: &str,
-    damsel: bool,
-) {
-    stamp_at_with_damsel(
-        world,
-        rng,
-        template,
-        origin_x,
-        origin_y,
+pub(super) fn stamp(world: &mut World, rng: &mut Rng, template: &str, options: StampOptions<'_>) {
+    let StampOptions {
+        origin: (origin_x, origin_y),
         is_start,
-        is_end,
         shop_type,
-        Some(damsel),
-        super::GenerationContext::default(),
-    );
-}
-
-fn stamp_at_with_damsel(
-    world: &mut World,
-    rng: &mut Rng,
-    template: &str,
-    origin_x: usize,
-    origin_y: usize,
-    is_start: bool,
-    _is_end: bool,
-    shop_type: &str,
-    source_damsel: Option<bool>,
-    terrain_context: super::GenerationContext,
-) {
+        source,
+    } = options;
     let name = world.name.to_ascii_lowercase();
     let yeti = name.contains("yeti");
     let market = name.contains("market");
@@ -176,38 +83,14 @@ fn stamp_at_with_damsel(
         }
         // Positions are source instance origins; render/collision applies each sprite's origin.
         let p = Vec2::new(tx as f64 * 16.0, ty as f64 * 16.0);
-        if source_damsel.is_some() {
+        if let Some(source) = source {
             stamp_source_tile(
-                world,
-                rng,
-                symbol,
-                tx,
-                ty,
-                p,
-                is_start,
-                shop_type,
-                source_damsel.unwrap(),
-                yeti,
-                market,
-                terrain_context,
+                world, rng, symbol, tx, ty, p, is_start, shop_type, yeti, market, source,
             );
         } else {
             let occupied = solid_point(world, p);
             stamp_tile_body(
-                world,
-                rng,
-                symbol,
-                tx,
-                ty,
-                p,
-                is_start,
-                shop_type,
-                None,
-                yeti,
-                market,
-                occupied,
-                false,
-                terrain_context,
+                world, rng, symbol, tx, ty, p, is_start, shop_type, yeti, market, occupied, None,
             );
         }
     }
@@ -222,14 +105,13 @@ fn stamp_tile_body(
     p: Vec2,
     is_start: bool,
     shop_type: &str,
-    source_damsel: Option<bool>,
     yeti: bool,
     market: bool,
     occupied: bool,
-    predicates_prechecked: bool,
-    terrain_context: super::GenerationContext,
+    source: Option<SourceClassicStamp>,
 ) {
-    let source_context = predicates_prechecked.then_some(terrain_context);
+    let predicates_prechecked = source.is_some();
+    let source_context = source.map(|source| source.context);
     match symbol {
         b'1' | b'2' => {
             if symbol == b'2' && !predicates_prechecked && !rng.chance(1, 2) {
@@ -344,7 +226,7 @@ fn stamp_tile_body(
             spawn(
                 world,
                 rng,
-                if source_damsel.unwrap_or(shop_type == "Kissing")
+                if source.map_or(shop_type == "Kissing", |source| source.damsel)
                     && world.area != Area::Temple
                     && !market
                 {
@@ -535,10 +417,9 @@ fn stamp_source_tile(
     p: Vec2,
     is_start: bool,
     shop_type: &str,
-    damsel: bool,
     yeti: bool,
     market: bool,
-    terrain_context: super::GenerationContext,
+    source: SourceClassicStamp,
 ) {
     let dialect = tile_dialect(world.area, yeti, market);
     for group in source_statement_groups(dialect) {
@@ -560,12 +441,10 @@ fn stamp_source_tile(
                     p,
                     is_start,
                     shop_type,
-                    Some(damsel),
                     yeti,
                     market,
                     occupied,
-                    true,
-                    terrain_context,
+                    Some(source),
                 );
                 break;
             }
@@ -1483,16 +1362,7 @@ mod tests {
     use crate::{InputFrame, RulesPreset};
     fn room(w: &mut World, symbols: &str) {
         let template = format!("{symbols:0<80}");
-        stamp(
-            w,
-            &mut Rng::new(42),
-            &template,
-            0,
-            0,
-            false,
-            false,
-            "General",
-        );
+        stamp_historical_at(w, &mut Rng::new(42), &template, 1, 1, false, "General");
     }
 
     #[test]
@@ -1759,13 +1629,12 @@ mod tests {
                 let sprite = format!("sKaliHead{}", source.range(3) + 1);
                 source.range(6);
                 let prize = high_end(&mut source);
-                stamp(
+                stamp_historical_at(
                     &mut world,
                     &mut actual,
                     &format!("xq{:0<78}", ""),
-                    0,
-                    0,
-                    false,
+                    1,
+                    1,
                     false,
                     "Craps",
                 );
@@ -1817,13 +1686,12 @@ mod tests {
             let mut world = World::new(42, 34, Area::Jungle, 2);
             world.name = "Jungle".into();
             let mut rng = Rng::new(seed);
-            stamp(
+            stamp_historical_at(
                 &mut world,
                 &mut rng,
                 &format!("xq{:0<78}", ""),
-                0,
-                0,
-                false,
+                1,
+                1,
                 false,
                 "Craps",
             );
@@ -1886,13 +1754,12 @@ mod tests {
             let values = [1 + source.range(6), 1 + source.range(6)];
             source.range(6); // q's source-local unused dice roll.
             let prize = high_end(&mut source);
-            stamp(
+            stamp_historical_at(
                 &mut world,
                 &mut actual,
                 &format!("{symbol}{symbol}q{:0<77}", ""),
-                0,
-                0,
-                false,
+                1,
+                1,
                 false,
                 "Craps",
             );
@@ -1938,14 +1805,13 @@ mod tests {
     #[test]
     fn doors_have_centered_world_markers_and_original_instance_origins() {
         let mut w = World::new(42, 55, Area::Boss, 16);
-        stamp_at(
+        stamp_historical_at(
             &mut w,
             &mut Rng::new(4),
             &format!("{:0<80}", "9"),
             1,
             37,
             true,
-            false,
             "General",
         );
         assert_eq!(w.entrance, Vec2::new(24.0, 600.0));
@@ -2007,13 +1873,12 @@ mod tests {
     fn shop_inventory_prices_use_original_bases_and_level_scaling() {
         for style in ["Bomb", "Weapon", "Clothing", "Rare", "General"] {
             let mut w = World::new(42, 34, Area::Mines, 4);
-            stamp(
+            stamp_historical_at(
                 &mut w,
                 &mut Rng::new(9),
                 &format!("{:0<80}", "Kkiiii"),
-                0,
-                0,
-                false,
+                1,
+                1,
                 false,
                 style,
             );
@@ -2083,8 +1948,16 @@ mod tests {
         world.name = "Mines".into();
         world.source_create_projection = true;
         let mut rng = Rng::new(17);
-        stamp_at_source(
-            &mut world, &mut rng, template, 0, 0, false, false, "Bomb", false,
+        stamp_source_classic_at(
+            &mut world,
+            &mut rng,
+            template,
+            0,
+            0,
+            false,
+            "Bomb",
+            false,
+            GenerationContext::default(),
         );
 
         let keeper = world
@@ -2251,16 +2124,16 @@ mod tests {
                 expected_rng.range(*width);
             }
         }
-        stamp_at_source(
+        stamp_source_classic_at(
             &mut world,
             &mut actual_rng,
             &format!("D{}", "0".repeat(79)),
             3,
             3,
             false,
-            false,
             "General",
             false,
+            GenerationContext::default(),
         );
 
         let actual_order: Vec<_> = world
@@ -2319,8 +2192,16 @@ mod tests {
         for width in [2, 3, 4] {
             expected_rng.range(width);
         }
-        stamp_at_source(
-            &mut world, &mut rng, "D", 3, 3, false, false, "General", false,
+        stamp_source_classic_at(
+            &mut world,
+            &mut rng,
+            "D",
+            3,
+            3,
+            false,
+            "General",
+            false,
+            GenerationContext::default(),
         );
         let actual: Vec<_> = world
             .entities
@@ -2332,13 +2213,12 @@ mod tests {
 
         let mut historical_world = World::new(42, 55, Area::Boss, 1);
         let mut historical_rng = Rng::new(53);
-        stamp_at(
+        stamp_historical_at(
             &mut historical_world,
             &mut historical_rng,
             "D",
             3,
             3,
-            false,
             false,
             "General",
         );
@@ -2426,16 +2306,7 @@ mod tests {
         assert!(left.solid);
         assert_eq!(left.value("invincible"), 1.0);
         for row in 1..=4 {
-            stamp_at(
-                &mut w,
-                &mut Rng::new(0),
-                "1",
-                1,
-                row,
-                false,
-                false,
-                "General",
-            );
+            stamp_historical_at(&mut w, &mut Rng::new(0), "1", 1, row, false, "General");
             assert!(w.tile(1, row as i32).unwrap().object.is_empty());
         }
         assert_eq!(

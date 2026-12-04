@@ -327,13 +327,12 @@ fn source_seed0_mines_route_first_room_and_create_tape_match_fixed_values() {
     assert_eq!(source.state, MINES_AFTER_FIRST_ROOM);
     assert_eq!(source.draws, 691);
 
-    tiles::stamp_with_source_context(
+    tiles::stamp_source_classic_at(
         &mut world,
         &mut production_rng,
         &expanded,
-        0,
-        0,
-        false,
+        1,
+        1,
         false,
         shop,
         false,

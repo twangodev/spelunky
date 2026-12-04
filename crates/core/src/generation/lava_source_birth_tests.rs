@@ -177,7 +177,15 @@ fn historical_none_room_context_keeps_deferred_lava_create_tape() {
         let mut world = World::new(8, 8, Area::Temple, 13);
         let before = actual.state_bits();
         begin();
-        super::super::tiles::stamp_at(&mut world, &mut actual, "w", 2, 2, false, false, "General");
+        super::super::tiles::stamp_historical_at(
+            &mut world,
+            &mut actual,
+            "w",
+            2,
+            2,
+            false,
+            "General",
+        );
         let births = finish();
         assert_eq!(births.len(), 1);
         assert!(!births[0].before.source);
@@ -220,13 +228,12 @@ fn both_source_room_callers_preserve_predicate_then_create_then_next_cell_order(
     let second_incoming = state;
     let second_time = 100 + literal_rand(&mut state, 201);
     begin();
-    super::super::tiles::stamp_at_source_context(
+    super::super::tiles::stamp_source_classic_at(
         &mut world,
         &mut actual,
         "3w",
         2,
         2,
-        false,
         false,
         "General",
         false,
@@ -269,7 +276,15 @@ fn historical_random_lava_branch_keeps_predicate_and_deferred_create_tape() {
         let predicate_after = expected.state_bits();
         let mut world = World::new(8, 8, Area::Temple, 13);
         begin();
-        super::super::tiles::stamp_at(&mut world, &mut actual, "3w", 2, 2, false, false, "General");
+        super::super::tiles::stamp_historical_at(
+            &mut world,
+            &mut actual,
+            "3w",
+            2,
+            2,
+            false,
+            "General",
+        );
         let births = finish();
         assert_eq!(births.len(), 2);
         assert_eq!(actual.state_bits(), predicate_after);

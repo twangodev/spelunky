@@ -71,7 +71,7 @@ mod tests {
             let mut world = World::new(14, 12, Area::Jungle, 5);
             let mut rng = Rng::new(seed);
             // Actual room '9' producer creates the exit's invincible support.
-            super::super::tiles::stamp_at(&mut world, &mut rng, "9", 3, 3, false, true, "");
+            super::super::tiles::stamp_historical_at(&mut world, &mut rng, "9", 3, 3, false, "");
             super::super::terrain::create_generated_with_context(
                 &mut world,
                 &mut rng,

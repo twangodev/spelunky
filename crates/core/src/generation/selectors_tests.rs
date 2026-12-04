@@ -863,8 +863,16 @@ fn source_lamp_uses_shared_damsel_after_shop_style_changes() {
             world.name = name.into();
             let mut rng = Rng::new_canonical(42);
             let template = format!("l{}", "0".repeat(79));
-            super::tiles::stamp_with_damsel(
-                &mut world, &mut rng, &template, 1, 1, false, false, "General", latch,
+            super::tiles::stamp_source_classic_at(
+                &mut world,
+                &mut rng,
+                &template,
+                11,
+                9,
+                false,
+                "General",
+                latch,
+                super::GenerationContext::default(),
             );
             let lamps: Vec<_> = world
                 .entities

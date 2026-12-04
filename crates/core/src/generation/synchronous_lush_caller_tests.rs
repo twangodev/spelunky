@@ -108,8 +108,8 @@ fn check_caller(caller: Caller, seed: u32, spectacles: bool, start: bool) {
     TRACES.with(|traces| *traces.borrow_mut() = Some(Vec::new()));
     crate::creation::begin_generated_create_trace();
     let template = String::from_utf8(vec![caller.glyph, b'L']).unwrap();
-    tiles::stamp_at_source_context(
-        &mut world, &mut rng, &template, 6, 6, start, false, "General", false, context,
+    tiles::stamp_source_classic_at(
+        &mut world, &mut rng, &template, 6, 6, start, "General", false, context,
     );
     let constructors = crate::creation::take_generated_create_traces();
     assert_eq!(

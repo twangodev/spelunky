@@ -3267,13 +3267,12 @@ mod tests {
                 if embedded {
                     world.set_tile(12, 10, object);
                 } else {
-                    super::super::tiles::stamp_at(
+                    super::super::tiles::stamp_historical_at(
                         &mut world,
                         &mut Rng::new(1),
                         "R",
                         12,
                         10,
-                        false,
                         false,
                         "",
                     );
@@ -3343,13 +3342,12 @@ mod tests {
             ("X", 14, 11, "Diamond", false, 30),
         ] {
             let mut world = World::new(42, 34, Area::Temple, 13);
-            super::super::tiles::stamp_at(
+            super::super::tiles::stamp_historical_at(
                 &mut world,
                 &mut Rng::new(1),
                 symbol,
                 12,
                 10,
-                false,
                 false,
                 "",
             );
