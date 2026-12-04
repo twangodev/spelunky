@@ -95,7 +95,7 @@ impl EndingState {
     pub fn level_money(&self) -> u32 {
         self.level_money
     }
-    fn is_live_exit(&self) -> bool {
+    pub(crate) fn is_live_exit(&self) -> bool {
         self.stage == EndingStage::Exit && self.kind != EndingKind::TitleCredits
     }
 

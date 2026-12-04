@@ -31,9 +31,10 @@ impl Game {
             opening::tick(self, input);
             return;
         }
-        let live_exit = self.ending.as_ref().is_some_and(|s| {
-            s.stage == ending::EndingStage::Exit && s.kind != ending::EndingKind::TitleCredits
-        });
+        let live_exit = self
+            .ending
+            .as_ref()
+            .is_some_and(ending::EndingState::is_live_exit);
         if self.state == RunState::Ending && !live_exit {
             ending::tick_with_normalized_input(self, input);
             return;

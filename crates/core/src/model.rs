@@ -1667,10 +1667,10 @@ impl Game {
     }
     /// Evaluate at each source callback; do not cache the interpolated Draw camera.
     pub fn simulation_view_rect(&self) -> Rect {
-        let ending_is_cinematic = self.ending.as_ref().is_some_and(|ending| {
-            ending.stage != crate::ending::EndingStage::Exit
-                || ending.kind == crate::ending::EndingKind::TitleCredits
-        });
+        let ending_is_cinematic = self
+            .ending
+            .as_ref()
+            .is_some_and(|ending| !ending.is_live_exit());
         let policy = if !self.is_level() || self.opening.is_some() || ending_is_cinematic {
             crate::SimulationView::Original
         } else {

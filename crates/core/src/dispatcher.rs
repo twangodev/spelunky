@@ -723,13 +723,7 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
         return;
     }
     crate::hub::tick(game, input);
-    if game
-        .ending
-        .as_ref()
-        .is_some_and(|s| s.stage == crate::ending::EndingStage::Exit)
-    {
-        crate::ending::live_exit_step(game);
-    }
+    crate::ending::live_exit_step(game);
     game.dispatcher.phase = Phase::BuiltinMotion;
     sync_newborns(game);
     for i in game.dispatcher.active_order.clone() {
