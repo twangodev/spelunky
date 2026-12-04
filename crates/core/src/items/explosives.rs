@@ -2112,7 +2112,7 @@ fn solid_destroy_body(game: &mut Game, entity: &Entity, release_gold: bool) {
         }
         return;
     }
-    let city = game.flags.contains("city_of_gold") || game.flags.contains("cityOfGold");
+    let city = game.has_city_of_gold_flag();
     let center = Vec2::new(entity.pos.x + 8.0, entity.pos.y + 8.0);
     let rubble_style = match family {
         "oBrick" | "oTree" => Some(("sRubble", "sRubbleSmall")),

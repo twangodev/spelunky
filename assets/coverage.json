@@ -1793,12 +1793,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 266,
+          "line": 264,
           "module": "crates/core/src/traps/moving.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 582,
+          "line": 580,
           "module": "crates/core/src/traps/moving.rs"
         },
         {
@@ -1985,7 +1985,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 1568,
+          "line": 1573,
           "module": "crates/core/src/generation.rs"
         }
       ],
@@ -2555,7 +2555,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 589,
+          "line": 587,
           "module": "crates/core/src/traps/moving.rs"
         },
         {
@@ -3281,12 +3281,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 356,
+          "line": 354,
           "module": "crates/core/src/traps/moving.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 587,
+          "line": 585,
           "module": "crates/core/src/traps/moving.rs"
         },
         {
@@ -3692,7 +3692,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 586,
+          "line": 584,
           "module": "crates/core/src/traps/moving.rs"
         },
         {
@@ -5856,7 +5856,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 67,
+          "line": 65,
           "module": "crates/core/src/world_events/direct_terrain_create.rs"
         }
       ],
@@ -5881,7 +5881,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 588,
+          "line": 586,
           "module": "crates/core/src/traps/moving.rs"
         },
         {
@@ -5891,7 +5891,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 51,
+          "line": 49,
           "module": "crates/core/src/world_events/direct_terrain_create.rs"
         }
       ],
@@ -8151,7 +8151,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 47,
+          "line": 45,
           "module": "crates/core/src/world_events/direct_terrain_create.rs"
         }
       ],
@@ -8170,7 +8170,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 47,
+          "line": 45,
           "module": "crates/core/src/world_events/direct_terrain_create.rs"
         }
       ],
@@ -8189,7 +8189,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 47,
+          "line": 45,
           "module": "crates/core/src/world_events/direct_terrain_create.rs"
         }
       ],
@@ -8208,7 +8208,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 47,
+          "line": 45,
           "module": "crates/core/src/world_events/direct_terrain_create.rs"
         },
         {
@@ -8366,7 +8366,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 588,
+          "line": 586,
           "module": "crates/core/src/traps/moving.rs"
         }
       ],
@@ -9295,7 +9295,7 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 588,
+          "line": 586,
           "module": "crates/core/src/traps/moving.rs"
         }
       ],
@@ -9663,7 +9663,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 588,
+          "line": 586,
           "module": "crates/core/src/traps/moving.rs"
         },
         {
@@ -11368,7 +11368,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 583,
+          "line": 581,
           "module": "crates/core/src/traps/moving.rs"
         },
         {
@@ -11409,7 +11409,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 583,
+          "line": 581,
           "module": "crates/core/src/traps/moving.rs"
         },
         {
@@ -12151,7 +12151,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 377,
+          "line": 375,
           "module": "crates/core/src/traps/moving.rs"
         },
         {
@@ -12590,7 +12590,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 588,
+          "line": 586,
           "module": "crates/core/src/traps/moving.rs"
         },
         {
@@ -12967,7 +12967,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 61,
+          "line": 59,
           "module": "crates/core/src/world_events/direct_terrain_create.rs"
         },
         {

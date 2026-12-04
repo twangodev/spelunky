@@ -25,7 +25,7 @@ pub(super) fn create(game: &mut Game, id: u64) {
         .unwrap()
         .data
         .insert("n".into(), f64::from(roll));
-    let city = game.flags.contains("cityOfGold") || game.flags.contains("city_of_gold");
+    let city = game.has_city_of_gold_flag();
     let sprite = if city {
         Some("sGTemple")
     } else if roll < 20 {

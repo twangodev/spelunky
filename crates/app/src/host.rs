@@ -3048,7 +3048,7 @@ fn new_shortcut_game(
 }
 fn editor_preview_context(game: &Game) -> spelunky_core::editor::preview::PreviewContext {
     spelunky_core::editor::preview::PreviewContext {
-        city_of_gold: game.flags.contains("city_of_gold") || game.flags.contains("cityOfGold"),
+        city_of_gold: game.has_city_of_gold_flag(),
         treasure_vision: game.player.has("Spectacles") || game.player.has("UdjatEye"),
     }
 }

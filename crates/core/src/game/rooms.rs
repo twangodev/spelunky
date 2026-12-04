@@ -212,8 +212,7 @@ impl Game {
         generation::GenerationContext {
             has_spectacles: self.player.has("Spectacles"),
             has_cemetery: false,
-            has_city_of_gold: self.flags.contains("cityOfGold")
-                || self.flags.contains("city_of_gold"),
+            has_city_of_gold: self.has_city_of_gold_flag(),
         }
     }
 

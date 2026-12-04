@@ -30,7 +30,7 @@ fn generation_context(game: &Game) -> GenerationContext {
     GenerationContext {
         has_spectacles: game.player.has("Spectacles"),
         has_cemetery: game.flags.contains("cemetary") || game.flags.contains("cemetery"),
-        has_city_of_gold: game.flags.contains("cityOfGold") || game.flags.contains("city_of_gold"),
+        has_city_of_gold: game.has_city_of_gold_flag(),
     }
 }
 

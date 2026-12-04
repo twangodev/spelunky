@@ -891,13 +891,18 @@ pub(crate) struct GenerationContext {
     pub has_city_of_gold: bool,
 }
 
+impl crate::model::Game {
+    /// Whether either City of Gold run flag is set.
+    pub fn has_city_of_gold_flag(&self) -> bool {
+        has(&self.flags, "city_of_gold")
+    }
+}
+
 /// Run the Create body for the Temple that oFinalBoss may create when it
 /// opens the exit. Unlike rOlmec's authored Temple instances, this birth
 /// occurs during gameplay and consumes the current room RNG immediately.
 pub(crate) fn create_runtime_boss_temple(game: &mut crate::model::Game, x: usize, y: usize) {
-    let city_of_gold = game.world.name == "City of Gold"
-        || game.flags.contains("cityOfGold")
-        || game.flags.contains("city_of_gold");
+    let city_of_gold = game.world.name == "City of Gold" || game.has_city_of_gold_flag();
     let has_spectacles = game.player.has("Spectacles");
     special::create_source_runtime_boss_temple(
         &mut game.world,

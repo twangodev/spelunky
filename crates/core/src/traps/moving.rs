@@ -229,9 +229,7 @@ pub(super) fn create(game: &mut Game, instance: Instance) {
     let Instance::Entity(id) = instance else {
         return;
     };
-    let city = game.world.name == "City of Gold"
-        || game.flags.contains("cityOfGold")
-        || game.flags.contains("city_of_gold");
+    let city = game.world.name == "City of Gold" || game.has_city_of_gold_flag();
     let Some(entity) = game.world.entity_mut(id) else {
         return;
     };

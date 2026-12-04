@@ -6,9 +6,7 @@ pub(super) fn create(game: &mut Game, id: u64) -> bool {
     if game.generation_revision != GenerationRevision::SourceClassicV2 {
         return false;
     }
-    let city = game.flags.contains("cityOfGold")
-        || game.flags.contains("city_of_gold")
-        || game.world.name == "City of Gold";
+    let city = game.has_city_of_gold_flag() || game.world.name == "City of Gold";
     let cemetery = game.flags.contains("cemetary") || game.flags.contains("cemetery");
     let Some(entity) = game.world.entity_mut(id) else {
         return false;
