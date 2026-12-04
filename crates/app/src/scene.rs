@@ -1,4 +1,4 @@
-//! Builds a presentation snapshot without advancing simulation or animation.
+//! Projects the simulation's Draw snapshot into render quads.
 #[cfg(test)]
 use spelunky_core::PlayerState;
 use spelunky_core::{Area, Entity, Game, Player, Vec2, catalog};
@@ -330,10 +330,7 @@ fn entity_draw_extras(
     }
 }
 
-/// Default Scene's atlas-backed generated graphic projection. This is a
-/// presentation adapter, not a native tile raster/culling or conversion proof.
-/// Unsupported nonfinite/fractional/negative crop data stays in model storage
-/// and does not produce a guessed atlas rectangle.
+/// Unsupported generated graphic crops stay in the model and skip atlas drawing.
 fn generated_graphic_quad(
     graphic: &spelunky_core::GeneratedGraphicTileSpec,
     atlas: &Atlas,

@@ -14,13 +14,7 @@ enum CachedEntityIndex {
     Missing,
 }
 
-/// An automatic-collision-local acceleration for identity lookups.
-///
-/// The cache stores vector indices rather than references, so callbacks may
-/// mutate or append entities without invalidating a borrowed pointer. Every
-/// hit validates the current ID at that index. Structural changes which can
-/// be recognized cheaply are reconciled before lookup; otherwise a stale hit
-/// falls back to the same ordered linear search used by the uncached path.
+/// Entity indices for the current automatic collision pass.
 #[derive(Default)]
 struct CollisionEntityIndex {
     by_id: HashMap<u64, CachedEntityIndex>,

@@ -13,7 +13,9 @@
 <p align="center">
   <a href="https://spelunky.twango.dev"><strong>Play in your browser</strong></a>
   &nbsp;·&nbsp;
-  <a href="#run-locally">Run locally</a>
+  <a href="docs/development.md#run">Run locally</a>
+  &nbsp;·&nbsp;
+  <a href="docs/editor.md">Level editor</a>
   &nbsp;·&nbsp;
   <a href="references/README.md">Original source</a>
 </p>
@@ -24,9 +26,5 @@
 </p>
 
 Original sprites and audio, a built-in level editor, and one Rust gameplay core for native and WebAssembly builds.
-
-## Run locally
-
-[Linux and browser setup](docs/development.md#run) · [Level editor](docs/editor.md)
 
 <sub>Arrow keys to move · Z to jump · X to attack · B for bombs · R for ropes · Esc to pause · F2 from the title for the editor. Bindings are configurable.</sub>

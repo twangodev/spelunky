@@ -91,9 +91,6 @@ impl Entry {
 }
 
 impl EditorUi {
-    /// Begin Classic's F2 filename prompt. Enter asks the host to open the
-    /// named catalog entry, or to keep editing a blank document under that
-    /// name when no entry exists.
     pub fn begin_open_level_name(&mut self, value: String) {
         self.status.clear();
         self.metadata_wizard_step = None;

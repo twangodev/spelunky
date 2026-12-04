@@ -44,7 +44,7 @@ cargo run -p spelunky-tools --locked -- replay 42 600 classic
 
 Compare replay hashes with the same revision, seed, rules, view extent, and inputs. `replay-file` reads recorded ticks.
 
-For browser smoke tests, install Playwright and its browsers. Run `bun run build` and `cargo build -p spelunky-tools --locked` from the same revision. Set `PLAYWRIGHT_MODULE` to Playwright's `index.mjs` and run `node tests/browser/smoke.mjs`. [Smoke runner](../tests/browser/smoke.mjs)
+Install Playwright and its browsers for smoke tests. From the same revision, run `bun run build`, `cargo build -p spelunky-tools --locked`, then `node tests/browser/smoke.mjs`. Set `PLAYWRIGHT_MODULE` to Playwright's `index.mjs` if Node needs the module path. [Smoke runner](../tests/browser/smoke.mjs)
 
 ## Compatibility
 

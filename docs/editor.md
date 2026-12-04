@@ -15,7 +15,7 @@ Press **F2** from the title and enter a level name. An existing name opens that 
 | Import or export a `.lvl` | **Ctrl+I** / **Ctrl+E** |
 | Save edits | **Ctrl+S** |
 
-On Linux, Save writes to `levels/` and Export writes to the working directory. In the browser, Save updates the site's local catalog and Export downloads a file. Press **F3** from the title to open the custom level list.
+On Linux, Save writes to `levels/` and Export creates a new file in the working directory. In the browser, Save updates the site's local catalog and Export downloads a file. Press **F3** from the title to open the custom level list.
 
 ## Classic files
 

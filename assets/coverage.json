@@ -1304,7 +1304,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 1007,
+          "line": 1004,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -1321,7 +1321,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_source_adapter",
-          "line": 1007,
+          "line": 1004,
           "module": "crates/app/src/scene.rs"
         }
       ],
@@ -5831,7 +5831,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 676,
+          "line": 673,
           "module": "crates/app/src/scene.rs"
         }
       ],
