@@ -1,5 +1,6 @@
 //! Tile decoding from Classic's scrRoomGen*, preserving area-dependent alphabets.
 use super::GenerationContext;
+use crate::economy::{classic_pickup_price, classic_shop_price};
 use crate::model::{Area, Rng, Vec2, World};
 
 pub(super) struct StampOptions<'a> {
@@ -1328,25 +1329,9 @@ fn shop_item(w: &mut World, r: &mut Rng, p: Vec2, style: &str) {
     let id = spawn(w, r, object, offset(p, 8.0, dy));
     let level = w.level;
     let e = w.entity_mut(id).unwrap();
-    let base = match object {
-        "oBombBag" | "oRopePile" => 2500.0,
-        "oBombBox" | "oTeleporter" => 10000.0,
-        "oPaste" | "oCompass" => 3000.0,
-        "oSpringShoes" | "oPistol" => 5000.0,
-        "oSpikeShoes" | "oMitt" => 4000.0,
-        "oSpectacles" | "oGloves" | "oMattock" => 8000.0,
-        "oJetpack" => 20000.0,
-        "oCapePickup" => 12000.0,
-        "oShotgun" => 15000.0,
-        "oWebCannon" | "oParaPickup" => 2000.0,
-        "oMachete" => 7000.0,
-        "oBow" => 1000.0,
-        _ => 0.0,
-    };
-    e.data.insert(
-        "cost".into(),
-        crate::economy::classic_shop_price(base, level),
-    );
+    let base = classic_pickup_price(object);
+    e.data
+        .insert("cost".into(), classic_shop_price(base, level));
     e.data.insert("forSale".into(), 1.0);
     if level > 2 {
         // scrShopItemsGen updates buyMessage after Create alongside the

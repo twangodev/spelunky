@@ -1,6 +1,7 @@
 //! Treasure and pickup effects translated from Classic 1.1's collectible Create
 //! events, oPlayer1 Step, and scrStealItem. Ordinary item motion belongs to items.
 use crate::collision_queries::source_point_bbox;
+use crate::economy::classic_pickup_price;
 #[cfg(test)]
 use crate::model::Area;
 use crate::model::{Entity, Game, GameEvent, InputFrame, Vec2};
@@ -158,21 +159,7 @@ pub fn init_entity(entity: &mut Entity) {
             entity.alarms[0] = 20;
         }
     }
-    let cost = match entity.object.as_str() {
-        "oBombBag" | "oRopePile" => 2500.,
-        "oBombBox" => 10000.,
-        "oParaPickup" => 2000.,
-        "oCompass" | "oPaste" => 3000.,
-        "oCapePickup" => 12000.,
-        "oJetpack" => 20000.,
-        "oAnkh" => 50000.,
-        "oGloves" | "oSpectacles" => 8000.,
-        "oMitt" | "oSpikeShoes" => 4000.,
-        "oSpringShoes" => 5000.,
-        "oJordans" => 50000.,
-        "oCrown" | "oKapala" => 999999.,
-        _ => 0.,
-    };
+    let cost = classic_pickup_price(&entity.object);
     entity.data.entry("cost".into()).or_insert(cost);
     if matches!(
         entity.object.as_str(),

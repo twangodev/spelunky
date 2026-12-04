@@ -42,7 +42,8 @@ pub fn init_entity(entity: &mut Entity) {
     }
     match entity.object.as_str() {
         "oTeleporter" => {
-            entity.data.entry("cost".into()).or_insert(10000.0);
+            let cost = crate::economy::classic_pickup_price(&entity.object);
+            entity.data.entry("cost".into()).or_insert(cost);
         }
         "oBasketball" => {
             entity.data.insert("bounceFactor".into(), 0.7);
