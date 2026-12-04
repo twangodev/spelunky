@@ -1519,6 +1519,11 @@
           "kind": "generic_item_body_registration",
           "line": 57,
           "module": "crates/core/src/items.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 282,
+          "module": "crates/core/src/progression/exits.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3063,6 +3068,11 @@
           "kind": "generic_item_body_registration",
           "line": 52,
           "module": "crates/core/src/items.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 273,
+          "module": "crates/core/src/progression/exits.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3164,6 +3174,16 @@
           "kind": "explicit_object_match_arm",
           "line": 1140,
           "module": "crates/core/src/generation/tiles.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 272,
+          "module": "crates/core/src/progression/exits.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 274,
+          "module": "crates/core/src/progression/exits.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -4185,8 +4205,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 207,
-          "module": "crates/core/src/progression.rs"
+          "line": 39,
+          "module": "crates/core/src/progression/exits.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -4283,8 +4303,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 226,
-          "module": "crates/core/src/progression.rs"
+          "line": 7,
+          "module": "crates/core/src/progression/door_unlocks.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -5488,8 +5508,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 449,
-          "module": "crates/core/src/progression.rs"
+          "line": 108,
+          "module": "crates/core/src/progression/door_unlocks.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -5509,6 +5529,11 @@
           "kind": "generic_item_body_registration",
           "line": 51,
           "module": "crates/core/src/items.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 273,
+          "module": "crates/core/src/progression/exits.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8288,8 +8313,8 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 385,
-          "module": "crates/core/src/progression.rs"
+          "line": 117,
+          "module": "crates/core/src/progression/revival.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -9941,6 +9966,11 @@
         },
         {
           "kind": "explicit_object_match_arm",
+          "line": 291,
+          "module": "crates/core/src/progression/exits.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
           "line": 248,
           "module": "crates/core/src/world_events/source_create.rs"
         }
@@ -10128,6 +10158,11 @@
           "kind": "generic_item_body_registration",
           "line": 63,
           "module": "crates/core/src/items.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 291,
+          "module": "crates/core/src/progression/exits.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13175,8 +13210,8 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 729,
-          "module": "crates/core/src/progression.rs"
+          "line": 163,
+          "module": "crates/core/src/progression/tunnels.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13971,8 +14006,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 896,
-          "module": "crates/core/src/progression.rs"
+          "line": 193,
+          "module": "crates/core/src/progression/exits.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -13993,8 +14028,8 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 63,
-          "module": "crates/core/src/progression.rs"
+          "line": 206,
+          "module": "crates/core/src/progression/exits.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
