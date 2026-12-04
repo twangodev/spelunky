@@ -16,30 +16,30 @@ impl InputState {
         if let Some(pads) =
             web_sys::window().and_then(|window| window.navigator().get_gamepads().ok())
         {
-            let slots: Vec<_> = [0_usize, 1]
-                .into_iter()
-                .filter(|slot| {
-                    pads.get(*slot as u32)
-                        .dyn_into::<web_sys::Gamepad>()
-                        .is_ok_and(|pad| pad.connected())
-                })
-                .collect();
+            let connected_pads = [0, 1].map(|slot| {
+                pads.get(slot)
+                    .dyn_into::<web_sys::Gamepad>()
+                    .ok()
+                    .filter(web_sys::Gamepad::connected)
+            });
+            let occupied_slots = || {
+                connected_pads
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(slot, pad)| pad.is_some().then_some(slot))
+            };
             self.primary_gamepad_connected =
-                controller::classic_primary_gamepad_connected(slots.iter().copied());
-            self.gamepad_available = slots.iter().any(|slot| *slot <= 1);
-            if let Some(slot) = controller::classic_gamepad_slot(slots.iter().copied()) {
-                let Ok(pad) = pads.get(slot as u32).dyn_into::<web_sys::Gamepad>() else {
-                    self.accept_controller_poll(None);
-                    return;
-                };
-                // Select by source slot before checking connection. Raw button
-                // ordinals remain bindable, but only `standard` defines the
-                // axis and d-pad indices consumed as movement below.
+                controller::classic_primary_gamepad_connected(occupied_slots());
+            let selected_slot = controller::classic_gamepad_slot(occupied_slots());
+            self.gamepad_available = selected_slot.is_some();
+            if let Some(pad) = selected_slot.and_then(|slot| connected_pads[slot].as_ref()) {
                 if !pad.connected() {
                     self.accept_browser_direction_capture(&[]);
                     self.accept_controller_poll(None);
                     return;
                 }
+                // Raw button ordinals remain bindable. Only standard mapping
+                // defines the movement axis and d-pad indices.
                 let buttons = pad.buttons();
                 let samples: Vec<BrowserButtonSample> = (0..buttons.length())
                     .map(|index| {
