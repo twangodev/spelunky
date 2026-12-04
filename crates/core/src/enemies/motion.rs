@@ -68,12 +68,36 @@ pub(crate) struct BodyMotion {
     pub grounded: bool,
 }
 
+enum VerticalContact {
+    Stop,
+    KeepVelocity,
+}
+
 /// Classic moveTo resolves X first. Enemy bodies can neither push moveable
 /// solids nor land on platforms.
 pub(crate) fn move_body(world: &World, e: &mut Entity, gravity: f64) -> BodyMotion {
+    resolve_body_motion(world, e, gravity, VerticalContact::Stop)
+}
+
+/// Source moveTo resolves position before gravity, leaving velocity resets to callers.
+pub(crate) fn move_body_preserving_velocity(
+    world: &World,
+    e: &mut Entity,
+    gravity: f64,
+) -> BodyMotion {
+    resolve_body_motion(world, e, gravity, VerticalContact::KeepVelocity)
+}
+
+fn resolve_body_motion(
+    world: &World,
+    e: &mut Entity,
+    gravity: f64,
+    vertical_contact: VerticalContact,
+) -> BodyMotion {
     let time = e.value("simulation_tick") as u64;
     let dx = pixel_displacement(e.vel.x, time);
     let dy = pixel_displacement(e.vel.y, time);
+    let stop_on_contact = matches!(vertical_contact, VerticalContact::Stop);
     let mut hit_wall = false;
     for _ in 0..dx.unsigned_abs() {
         let b = e.bounds();
@@ -90,11 +114,14 @@ pub(crate) fn move_body(world: &World, e: &mut Entity, gravity: f64) -> BodyMoti
         }
         e.pos.x += f64::from(dx.signum());
     }
+    let mut vertical_speed = e.vel.y;
     for _ in 0..dy.unsigned_abs() {
         let b = e.bounds();
         let y = if dy < 0 { b.y - 1.0 } else { b.y + b.h };
         if solid_mask(world, Rect::new(b.x, y, b.w, 1.0), e.id) {
-            e.vel.y = 0.0;
+            if stop_on_contact {
+                vertical_speed = 0.0;
+            }
             break;
         }
         e.pos.y += f64::from(dy.signum());
@@ -102,32 +129,17 @@ pub(crate) fn move_body(world: &World, e: &mut Entity, gravity: f64) -> BodyMoti
     let b = e.bounds();
     let feet = Rect::new(b.x, b.y + b.h, b.w, 1.0);
     let grounded = solid_mask(world, feet, e.id);
-    let gravity = if gravity > 0.0 {
-        inherited::gravity(e, gravity)
+    e.vel.y = if stop_on_contact && grounded && dy >= 0 {
+        0.0
     } else {
-        gravity
+        let gravity = if !stop_on_contact || gravity > 0.0 {
+            inherited::gravity(e, gravity)
+        } else {
+            gravity
+        };
+        (vertical_speed + gravity).min(10.0)
     };
-    e.vel.y = (e.vel.y + gravity).min(10.0);
-    if grounded && dy >= 0 {
-        e.vel.y = 0.0;
-    }
     BodyMotion { hit_wall, grounded }
-}
-
-/// Source moveTo only resolves position; it does not clear velocity on contact.
-/// Preserve that motion before applying gravity, leaving landing resets to callers.
-pub(crate) fn move_body_preserving_velocity(
-    world: &World,
-    e: &mut Entity,
-    gravity: f64,
-) -> BodyMotion {
-    let velocity = e.vel;
-    let contacts = move_body(world, e, 0.0);
-    e.vel = Vec2::new(
-        velocity.x,
-        (velocity.y + inherited::gravity(e, gravity)).min(10.0),
-    );
-    contacts
 }
 
 pub(crate) fn steer_toward(e: &mut Entity, target: Vec2, speed: f64) {
