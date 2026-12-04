@@ -36,7 +36,7 @@ pub(super) fn prepare_step(game: &mut Game) {
     pit_prelude(game);
 }
 
-pub(super) fn record_fall_time(player: &mut Player, ticks: f64) {
+pub(crate) fn record_fall_time(player: &mut Player, ticks: f64) {
     set(player, "fall_timer", ticks);
     set(player, "fall_ticks", ticks);
 }

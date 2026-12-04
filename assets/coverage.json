@@ -1522,7 +1522,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 282,
+          "line": 280,
           "module": "crates/core/src/progression/exits.rs"
         }
       ],
@@ -3071,7 +3071,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 273,
+          "line": 271,
           "module": "crates/core/src/progression/exits.rs"
         }
       ],
@@ -3177,12 +3177,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 272,
+          "line": 270,
           "module": "crates/core/src/progression/exits.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 274,
+          "line": 272,
           "module": "crates/core/src/progression/exits.rs"
         },
         {
@@ -4303,7 +4303,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 7,
+          "line": 9,
           "module": "crates/core/src/progression/door_unlocks.rs"
         }
       ],
@@ -5503,7 +5503,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 108,
+          "line": 110,
           "module": "crates/core/src/progression/door_unlocks.rs"
         }
       ],
@@ -5527,7 +5527,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 273,
+          "line": 271,
           "module": "crates/core/src/progression/exits.rs"
         }
       ],
@@ -8313,7 +8313,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 117,
+          "line": 115,
           "module": "crates/core/src/progression/revival.rs"
         }
       ],
@@ -9422,7 +9422,7 @@
       "handlers": [
         {
           "kind": "player_tick_replacement",
-          "line": 110,
+          "line": 103,
           "module": "crates/core/src/player.rs"
         },
         {
@@ -9971,7 +9971,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 291,
+          "line": 289,
           "module": "crates/core/src/progression/exits.rs"
         },
         {
@@ -10166,7 +10166,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 291,
+          "line": 289,
           "module": "crates/core/src/progression/exits.rs"
         }
       ],
@@ -14011,7 +14011,7 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 193,
+          "line": 191,
           "module": "crates/core/src/progression/exits.rs"
         }
       ],
@@ -14033,7 +14033,7 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 206,
+          "line": 204,
           "module": "crates/core/src/progression/exits.rs"
         }
       ],

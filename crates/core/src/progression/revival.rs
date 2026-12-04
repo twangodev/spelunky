@@ -62,9 +62,7 @@ pub(super) fn revive(game: &mut Game) {
     // Revival resets death, not the separate stun flag or its countdown.
     // A fatal explosion therefore retains its source 100-tick stun.
     crate::player::revive(game);
-    // oPlayer1's Ankh branch resets the accumulated fall before resuming.
-    game.player.data.insert("fall_timer".into(), 0.);
-    game.player.data.insert("fall_ticks".into(), 0.);
+    crate::player::record_fall_time(&mut game.player, 0.0);
     for entity in &mut game.world.entities {
         if entity.alive && matches!(entity.object.as_str(), "oBall" | "oChain") {
             entity.pos = destination;
@@ -114,17 +112,7 @@ fn open_moai(game: &mut Game) {
         // legacy adapter's direct retirement so HistoricalV1 snapshots
         // keep their established state projection.
         crate::dispatcher::register_instances(game);
-        let inside: Vec<_> = crate::dispatcher::descendant_instances(game, "oMoaiInside")
-            .into_iter()
-            .filter(|instance| crate::dispatcher::is_active(game, *instance))
-            .filter_map(|instance| match instance {
-                crate::dispatcher::Instance::Entity(id) => Some(id),
-                crate::dispatcher::Instance::Terrain(_) | crate::dispatcher::Instance::Player => {
-                    None
-                }
-            })
-            .collect();
-        for id in inside {
+        for id in super::active_family_entities(game, "oMoaiInside") {
             crate::items::explosives::destroy_solid_self(game, id);
         }
     } else {

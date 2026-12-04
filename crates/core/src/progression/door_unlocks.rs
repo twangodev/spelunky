@@ -3,6 +3,8 @@
 use crate::dispatcher::{self, Instance};
 use crate::model::{Area, Game, Vec2};
 
+use super::active_family_entities;
+
 /// oFinalBoss Step opens the authored right-hand door after lava kills Olmec.
 pub(crate) fn final_boss_step(game: &mut Game, id: Option<u64>) {
     if game.generation_revision == crate::GenerationRevision::HistoricalV1 {
@@ -155,11 +157,11 @@ pub(super) fn gold_door_collisions(game: &mut Game) {
     let sceptres = active_family_entities(game, "oSceptre");
     let mut pairs = Vec::new();
     for &sceptre_id in &sceptres {
+        let Some(sceptre) = game.world.entity(sceptre_id) else {
+            continue;
+        };
         for &door_id in &doors {
             let Some(door) = game.world.entity(door_id) else {
-                continue;
-            };
-            let Some(sceptre) = game.world.entity(sceptre_id) else {
                 continue;
             };
             if door.event_intersects(sceptre) {
@@ -170,15 +172,4 @@ pub(super) fn gold_door_collisions(game: &mut Game) {
     for (door_id, sceptre_id) in pairs {
         gold_door_collision(game, door_id, Instance::Entity(sceptre_id));
     }
-}
-
-fn active_family_entities(game: &Game, family: &str) -> Vec<u64> {
-    dispatcher::descendant_instances(game, family)
-        .into_iter()
-        .filter(|instance| dispatcher::is_active(game, *instance))
-        .filter_map(|instance| match instance {
-            Instance::Entity(id) => Some(id),
-            _ => None,
-        })
-        .collect()
 }

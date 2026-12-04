@@ -72,8 +72,7 @@ pub(crate) fn end_step(game: &mut Game) {
         } else if !matches!(p.state, PlayerState::Stunned | PlayerState::Dead) {
             p.state = PlayerState::Standing;
         }
-        set(p, "source_platform_grounded", 1.0);
-        set(p, "source_platform_climbing", 0.0);
+        platform_state::cache_traits(p, true, false);
     }
 }
 pub(super) fn animate(p: &mut Player, input: &InputFrame, w: &World) {

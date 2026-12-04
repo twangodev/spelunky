@@ -90,38 +90,24 @@ pub(super) fn read(player: &Player, canonical: bool) -> Option<State> {
     if canonical && super::value(player, "duck_to_hang", 0.0) != 0.0 {
         return Some(State::DuckToHang);
     }
-    Some(match player.state {
-        PlayerState::Standing => State::Standing,
-        PlayerState::Running => State::Running,
-        PlayerState::Ducking => State::Ducking,
-        PlayerState::LookingUp => State::LookingUp,
-        PlayerState::Climbing => State::Climbing,
-        PlayerState::Jumping => State::Jumping,
-        PlayerState::Falling => State::Falling,
-        PlayerState::Hanging => State::Hanging,
-        PlayerState::Stunned | PlayerState::Dead => {
-            if !canonical {
-                return None;
-            }
-            // Older saves carry only two class bits. They cannot identify a
-            // Duck/Run or Jump/Fall subtype; never invent one from those bits.
-            return player.data.get(KEY).copied().and_then(State::decode);
+    State::from_host(player.state).or_else(|| {
+        if canonical {
+            // The legacy class bits cannot distinguish exact platform states.
+            player.data.get(KEY).copied().and_then(State::decode)
+        } else {
+            None
         }
     })
 }
 
 pub(super) fn remember(player: &mut Player, state: State) {
     super::set(player, KEY, state.code());
-    super::set(
-        player,
-        "source_platform_grounded",
-        f64::from(state.grounded()),
-    );
-    super::set(
-        player,
-        "source_platform_climbing",
-        f64::from(state == State::Climbing),
-    );
+    cache_traits(player, state.grounded(), state == State::Climbing);
+}
+
+pub(super) fn cache_traits(player: &mut Player, grounded: bool, climbing: bool) {
+    super::set(player, "source_platform_grounded", f64::from(grounded));
+    super::set(player, "source_platform_climbing", f64::from(climbing));
 }
 
 pub(super) fn capture(player: &mut Player, canonical: bool) {

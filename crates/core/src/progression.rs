@@ -19,6 +19,18 @@ pub(crate) use room::{game_alarm, game_step, initialize_level, level_music_step}
 pub use tunnels::{TunnelOffer, donate_to_tunnel, tunnel_offer};
 pub(crate) use tunnels::{apply_donation, consume_tunnel_first_encounter, tunnel_step};
 
+fn active_family_entities(game: &Game, family: &str) -> Vec<u64> {
+    use crate::dispatcher::{self, Instance};
+
+    dispatcher::descendant_instances(game, family)
+        .into_iter()
+        .filter_map(|instance| match instance {
+            Instance::Entity(id) if dispatcher::is_active(game, instance) => Some(id),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Compatibility adapter for direct system callers. Game's authoritative
 /// dispatcher calls the source event slices at their original boundaries.
 pub fn tick(game: &mut Game, input: &InputFrame) {

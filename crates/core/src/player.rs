@@ -19,10 +19,10 @@ pub(crate) use alarms::initialize_level_alarms;
 pub use animation::animation_end;
 pub(crate) use animation::{draw_event, end_step};
 pub use injury::collision;
-pub(crate) use injury::{late_hurt_step, script_player_blood};
+pub(crate) use injury::{late_hurt_step, record_fall_time, script_player_blood};
 
 use animation::animate;
-use injury::{active_prelude, prepare_step, record_fall_time, stunned_tick};
+use injury::{active_prelude, prepare_step, stunned_tick};
 use ladders::{
     climbing_ladder_point, ladder_place, ladder_segment_at, ordered_ladder_segment_at,
     source_ladder_at,
@@ -88,16 +88,9 @@ fn airborne(s: PlayerState) -> bool {
     matches!(s, PlayerState::Jumping | PlayerState::Falling)
 }
 fn remember_platform_traits(p: &mut Player) {
-    set(
-        p,
-        "source_platform_grounded",
-        f64::from(grounded_state(p.state) && value(p, "duck_to_hang", 0.0) == 0.0),
-    );
-    set(
-        p,
-        "source_platform_climbing",
-        f64::from(p.state == PlayerState::Climbing),
-    );
+    let grounded = grounded_state(p.state) && value(p, "duck_to_hang", 0.0) == 0.0;
+    let climbing = p.state == PlayerState::Climbing;
+    platform_state::cache_traits(p, grounded, climbing);
 }
 
 fn gm_round(n: f64) -> f64 {
@@ -127,17 +120,15 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
     if active {
         active_prelude(game);
     }
-    // HistoricalV1 retains its earlier tile-first climbing point adapter.
-    let source_ladder_queries =
-        game.generation_revision == crate::GenerationRevision::SourceClassicV2;
-    let receivers = StepReceivers::capture(game, input, source_ladder_queries);
+    let canonical = platform_state::canonical(game);
+    let receivers = StepReceivers::capture(game, input, canonical);
     let p = &mut game.player;
     if p.state == PlayerState::Dead || p.is_stunned() {
         // Source keeps its platform state separate from dead/stunned. The
         // skipped active controller forces STANDING only after the fall
         // prelude, so retain the preceding tick's trait for first-hit onset.
         if active {
-            if source_ladder_queries {
+            if canonical {
                 let state = platform_state::read(p, true);
                 if !matches!(
                     state,
@@ -147,17 +138,16 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
                 }
             } else {
                 let standing = value(p, "duck_to_hang", 0.0) == 0.0;
-                set(p, "source_platform_grounded", f64::from(standing));
-                set(p, "source_platform_climbing", 0.0);
+                platform_state::cache_traits(p, standing, false);
             }
         }
         crate::items::release_held_before_stunned_motion(game);
-        let retain_ducking = source_ladder_queries && source_ducking(game);
+        let retain_ducking = canonical && source_ducking(game);
         stunned_tick(
             &mut game.world,
             &mut game.player,
             engine_time,
-            source_ladder_queries,
+            canonical,
             retain_ducking,
             &receivers.solids,
             &mut game.events,
@@ -178,8 +168,7 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
             p.state = PlayerState::Standing;
         }
         let ground = grounded_state(p.state) && value(p, "duck_to_hang", 0.0) == 0.0;
-        set(p, "source_platform_grounded", f64::from(ground));
-        set(p, "source_platform_climbing", 0.0);
+        platform_state::cache_traits(p, ground, false);
         look_step(game);
         return;
     }
@@ -192,8 +181,7 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
     }
     if value(p, "duck_to_hang", 0.0) > 0.0 {
         p.vel = Vec2::default();
-        set(p, "source_platform_grounded", 0.0);
-        set(p, "source_platform_climbing", 0.0);
+        platform_state::cache_traits(p, false, false);
         look_step(game);
         return;
     }
@@ -257,36 +245,36 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
         0.0
     };
     if !matches!(p.state, PlayerState::Climbing | PlayerState::Hanging) {
-        if input.left_released && p.vel.x.abs() < 0.1 {
-            ax -= 0.5;
+        let nearly_stopped = p.vel.x.abs() < 0.1;
+        if nearly_stopped {
+            if input.left_released {
+                ax -= 0.5;
+            }
+            if input.right_released {
+                ax += 0.5;
+            }
         }
-        if input.right_released && p.vel.x.abs() < 0.1 {
-            ax += 0.5;
-        }
-        if input.left && !input.right {
-            if contacts.moveable_left {
+        let walk = match (input.left, input.right) {
+            (true, false) => Some((-1, contacts.moveable_left, left_steps > 2.0)),
+            // Classic skips the rightward delay when moving away from a block.
+            (false, true) => Some((
+                1,
+                contacts.moveable_right,
+                right_steps > 2.0 || contacts.moveable_left,
+            )),
+            _ => None,
+        };
+        if let Some((facing, pushing_block, past_delay)) = walk {
+            if pushing_block {
                 if grounded_state(p.state) && p.state != PlayerState::Ducking {
-                    ax -= 1.0;
+                    ax += f64::from(facing);
                     let push = value(p, "push_timer", 0.0);
                     set(p, "push_timer", push + 10.0);
                 }
-            } else if left_steps > 2.0 && (p.facing < 0 || p.vel.x.abs() < 0.1) {
-                ax -= 3.0;
+            } else if past_delay && (p.facing.signum() == facing || nearly_stopped) {
+                ax += f64::from(facing) * 3.0;
             }
-            p.facing = -1;
-        } else if input.right && !input.left {
-            if contacts.moveable_right {
-                if grounded_state(p.state) && p.state != PlayerState::Ducking {
-                    ax += 1.0;
-                    let push = value(p, "push_timer", 0.0);
-                    set(p, "push_timer", push + 10.0);
-                }
-            } else if (right_steps > 2.0 || contacts.moveable_left)
-                && (p.facing > 0 || p.vel.x.abs() < 0.1)
-            {
-                ax += 3.0;
-            }
-            p.facing = 1;
+            p.facing = facing;
         }
     }
     set(p, "previous_left", f64::from(input.left));
@@ -324,7 +312,7 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
         cape = false;
         jumped = false;
         ladder_timer = 10.0;
-        let ladder = if source_ladder_queries {
+        let ladder = if canonical {
             ordered_ladder_segment_at(w, p.pos, &receivers.ladders)
         } else {
             ladder_segment_at(w, p.pos)
@@ -337,25 +325,19 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
         } else if input.right {
             p.facing = 1;
         }
-        if input.up {
-            let above = Vec2::new(p.pos.x, p.pos.y - 8.0);
-            if climbing_ladder_point(w, above, source_ladder_queries) {
-                ay -= 0.6;
+        if input.up || input.down {
+            let climbing_down = !input.up;
+            let direction = if climbing_down { 1.0 } else { -1.0 };
+            let next = Vec2::new(p.pos.x, p.pos.y + 8.0 * direction);
+            if climbing_ladder_point(w, next, canonical) {
+                ay += 0.6 * direction;
                 if p.alarms[2] < 1 {
                     p.alarms[2] = 8;
                 }
-            }
-        } else if input.down {
-            let below = Vec2::new(p.pos.x, p.pos.y + 8.0);
-            if climbing_ladder_point(w, below, source_ladder_queries) {
-                ay += 0.6;
-                if p.alarms[2] < 1 {
-                    p.alarms[2] = 8;
-                }
-            } else {
+            } else if climbing_down {
                 p.state = PlayerState::Falling;
             }
-            if contacts.solid_below {
+            if climbing_down && contacts.solid_below {
                 p.state = PlayerState::Standing;
             }
         }
@@ -609,9 +591,9 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
         },
     );
     // characterStepEvent608 snapshots the origin point before attachment.
-    let col_point_ladder = climbing_ladder_point(w, p.pos, source_ladder_queries);
+    let col_point_ladder = climbing_ladder_point(w, p.pos, canonical);
     let airborne_ladder_above = airborne(p.state)
-        && if source_ladder_queries {
+        && if canonical {
             ledge_point(w, Vec2::new(p.pos.x, p.pos.y - 8.0), "oLadder")
         } else {
             ladder_segment_at(w, Vec2::new(p.pos.x, p.pos.y - 8.0)).is_some()
@@ -636,7 +618,7 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
             if (p.pos.x - ladder.x).abs() < 4.0 {
                 p.pos.x = ladder.x;
                 // The source repeats collision_point after snapping X.
-                let on_ladder = climbing_ladder_point(w, p.pos, source_ladder_queries);
+                let on_ladder = climbing_ladder_point(w, p.pos, canonical);
                 if !on_ladder {
                     p.pos.y = ladder.y + 14.0;
                 }
@@ -661,22 +643,17 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
         } else if p.state == PlayerState::Ducking {
             // Classic's default downToRun applies only outside the strict
             // (-2, 2) slow-crawl range. Left wins when both keys are held.
-            if p.vel.x > -2.0 && p.vel.x < 2.0 {
-                xf = 0.2;
-                limit_x = 3.0;
-                p.set_image_speed(0.8);
-            } else if input.left && game.down_to_run {
-                p.vel.x -= 0.1;
-                limit_x = 6.0;
-                xf = 0.98;
-            } else if input.right && game.down_to_run {
-                p.vel.x += 0.1;
+            let slow_crawl = p.vel.x > -2.0 && p.vel.x < 2.0;
+            if !slow_crawl && game.down_to_run && (input.left || input.right) {
+                p.vel.x += if input.left { -0.1 } else { 0.1 };
                 limit_x = 6.0;
                 xf = 0.98;
             } else {
-                p.vel.x *= 0.8;
-                if p.vel.x < 0.5 {
-                    p.vel.x = 0.0;
+                if !slow_crawl {
+                    p.vel.x *= 0.8;
+                    if p.vel.x < 0.5 {
+                        p.vel.x = 0.0;
+                    }
                 }
                 xf = 0.2;
                 limit_x = 3.0;

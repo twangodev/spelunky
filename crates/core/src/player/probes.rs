@@ -235,17 +235,7 @@ pub(super) fn edge(w: &World, p: &Player, side: Side, distance: f64) -> bool {
 }
 
 pub(super) fn solid_point(w: &World, pos: Vec2) -> bool {
-    // A literal collision_point has no area: a point just left of a wall must
-    // stay outside, even when a tiny rectangle would overlap the wall. The
-    // oSolid object argument selects family members, not every instance with
-    // its GM solid flag; held family members remain query-visible.
-    w.tiles_point_active(pos, "oSolid")
-        || w.entities.iter().any(|e| {
-            e.alive
-                && e.engine_active
-                && crate::catalog::is_a(&e.object, "oSolid")
-                && e.mask_contains(pos, CollisionPrecision::BoundingBox)
-        })
+    w.point_family_active(pos, "oSolid")
 }
 pub(super) fn object_at(w: &World, pos: Vec2, names: &[&str]) -> bool {
     w.tile((pos.x / 16.0).floor() as i32, (pos.y / 16.0).floor() as i32)

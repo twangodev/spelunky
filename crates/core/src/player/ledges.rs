@@ -107,16 +107,20 @@ pub(super) fn grab_ledge(
             && !ledge_point(w, side_point(direction, -9.0), "oSolid")
             && !ledge_point(w, Vec2::new(p.pos.x, p.pos.y + 9.0), "oSolid")
     };
-    // Preserve the source's complete predicate order, including its outer
-    // Gloves branch. A failed right candidate must still try the left.
+    let mut directions = [
+        (input.right && contacts.right, 1.0),
+        (input.left && contacts.left, -1.0),
+    ]
+    .into_iter()
+    .filter_map(|(pushing_wall, direction)| pushing_wall.then_some(direction));
+    // Classic tries both tree sides before either ordinary ledge.
     let grab = if has(p, CLIMBING_GLOVES) && p.vel.y > 0.0 {
-        (input.right && contacts.right && touches(1.0, "oSolid"))
-            || (input.left && contacts.left && touches(-1.0, "oSolid"))
+        directions.any(|direction| touches(direction, "oSolid"))
     } else {
-        (input.right && contacts.right && touches(1.0, "oTree"))
-            || (input.left && contacts.left && touches(-1.0, "oTree"))
-            || (input.right && contacts.right && ordinary(1.0))
-            || (input.left && contacts.left && ordinary(-1.0))
+        directions
+            .clone()
+            .any(|direction| touches(direction, "oTree"))
+            || directions.any(ordinary)
     };
     if grab {
         p.state = PlayerState::Hanging;
@@ -136,15 +140,16 @@ pub(super) fn grab_ledge(
 }
 
 pub(super) fn can_duck_to_hang(w: &World, p: &Player, input: &InputFrame) -> bool {
+    let steps_toward_ledge = (p.facing < 0 && input.left) || (p.facing > 0 && input.right);
+    let floor_y = p.pos.y + 9.0;
     p.state == PlayerState::Ducking
         && p.vel.x.abs() < 3.0
-        && solid_point(w, Vec2::new(p.pos.x, p.pos.y + 9.0))
-        && ((p.facing < 0
-            && input.left
-            && !solid_point(w, Vec2::new(p.pos.x - 1.0, p.pos.y + 9.0)))
-            || (p.facing > 0
-                && input.right
-                && !solid_point(w, Vec2::new(p.pos.x + 1.0, p.pos.y + 9.0))))
+        && steps_toward_ledge
+        && solid_point(w, Vec2::new(p.pos.x, floor_y))
+        && !solid_point(
+            w,
+            Vec2::new(p.pos.x + f64::from(p.facing.signum()), floor_y),
+        )
 }
 
 pub(super) fn begin_duck_to_hang(game: &mut Game) {
@@ -155,8 +160,7 @@ pub(super) fn begin_duck_to_hang(game: &mut Game) {
     p.set_sprite(sprite);
     p.animation = 0.0;
     p.set_image_speed(0.8);
-    set(p, "source_platform_grounded", 0.0);
-    set(p, "source_platform_climbing", 0.0);
+    platform_state::cache_traits(p, false, false);
     let direction = f64::from(p.facing);
     if let Some(id) = p.held {
         if let Some(held) = game.world.entity_mut(id) {

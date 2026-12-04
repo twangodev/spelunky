@@ -117,10 +117,7 @@ pub(super) fn redeem_held_idol(game: &mut Game, id: u64, action: ExitAction) {
         "oBigCollect",
         Vec2::new(game.player.pos.x, game.player.pos.y - 8.),
     );
-    if let Some(idol) = game.world.entity_mut(id) {
-        idol.alive = false;
-        idol.held = false;
-    }
+    retire_held_item(game, id);
     game.player.held = None;
     game.sound("sndCoin", game.player.pos);
 }
@@ -135,9 +132,10 @@ fn deposit_at_exit(game: &mut Game) {
     if !contact.contains_player_origin {
         return;
     }
-    let Some(object) = game.world.entity(id).map(|e| e.object.clone()) else {
+    let Some(item) = game.world.entity(id) else {
         return;
     };
+    let object = item.object.as_str();
     if object == "oDamsel" {
         if let Some(center) = contact
             .receiver
@@ -146,7 +144,7 @@ fn deposit_at_exit(game: &mut Game) {
         {
             rescue_held_damsel(game, id, center, ExitAction::TouchDeposit);
         }
-    } else if matches!(object.as_str(), "oGoldIdol" | "oCrystalSkull") {
+    } else if matches!(object, "oGoldIdol" | "oCrystalSkull") {
         redeem_held_idol(game, id, ExitAction::TouchDeposit);
     }
 }
@@ -194,14 +192,14 @@ fn complete_exit(game: &mut Game, door_id: u64) {
     let Some(door) = game.world.entity(door_id) else {
         return;
     };
-    let object = door.object.clone();
+    let object = door.object.as_str();
     let ending = object == "oXEnd";
-    if crate::catalog::is_a(&object, "oExit") {
+    let ordinary_exit = object == "oExit";
+    if crate::catalog::is_a(object, "oExit") {
         // Classic oPlayer1 Step clears holdArrow in the inherited oExit
         // branch, including the Market and City of Gold portals.
         game.player.data.insert("hold_arrow".into(), 0.0);
     }
-    let leads_to = door.text.get("leadsTo").cloned().unwrap_or_default();
     let center = door_center(door.pos);
     if object == "oXMarket" {
         game.flags.insert("genBlackMarket".into());
@@ -209,7 +207,7 @@ fn complete_exit(game: &mut Game, door_id: u64) {
     if object == "oXGold" {
         game.flags.insert("cityOfGold".into());
     }
-    if !leads_to.is_empty() {
+    if let Some(leads_to) = door.text.get("leadsTo").filter(|target| !target.is_empty()) {
         game.flags.retain(|f| !f.starts_with("custom_level:"));
         game.flags.insert(format!("custom_level:{leads_to}"));
     }
@@ -228,7 +226,7 @@ fn complete_exit(game: &mut Game, door_id: u64) {
     game.events.push(GameEvent::LevelComplete);
     crate::music::stop_all(game);
     game.sound("sndSteps", game.player.pos);
-    let kind = if ending || (game.world.area == Area::Boss && object == "oExit") {
+    let kind = if ending || (game.world.area == Area::Boss && ordinary_exit) {
         crate::ending::EndingKind::Campaign
     } else {
         crate::ending::EndingKind::Transition
@@ -259,7 +257,7 @@ fn settle_held_item(game: &mut Game, id: u64, center: Vec2, ending: bool) -> boo
     let Some(item) = game.world.entity(id) else {
         return false;
     };
-    let object = item.object.clone();
+    let object = item.object.as_str();
     let heavy = item.value("heavy") > 0.;
     let armed = item.value("armed") > 0.;
     let live_damsel = object == "oDamsel" && item.health > 0;
@@ -268,7 +266,7 @@ fn settle_held_item(game: &mut Game, id: u64, center: Vec2, ending: bool) -> boo
         release_item(game, id);
         return false;
     }
-    match object.as_str() {
+    match object {
         "oDamsel" if live_damsel => rescue_held_damsel(game, id, center, ExitAction::LeaveRoom),
         "oGoldIdol" | "oCrystalSkull" => redeem_held_idol(game, id, ExitAction::LeaveRoom),
         "oDamsel" => {
@@ -284,13 +282,13 @@ fn settle_held_item(game: &mut Game, id: u64, center: Vec2, ending: bool) -> boo
                 release_item(game, id);
             } else {
                 game.player.bombs += 1.0;
-                retire_supply(game, id);
+                retire_held_item(game, id);
             }
             return true;
         }
         "oRopeThrow" | "oRope" => {
             game.player.ropes += 1.0;
-            retire_supply(game, id);
+            retire_held_item(game, id);
             return true;
         }
         _ => {
@@ -314,7 +312,7 @@ fn release_item(game: &mut Game, id: u64) {
     }
 }
 
-fn retire_supply(game: &mut Game, id: u64) {
+fn retire_held_item(game: &mut Game, id: u64) {
     if let Some(item) = game.world.entity_mut(id) {
         item.alive = false;
         item.held = false;
@@ -327,11 +325,11 @@ fn advance_from_ordinary_exit(game: &mut Game) {
     let collect = game.data.remove("collect").unwrap_or(0.).max(0.) as u32;
     game.player.money = game.player.money.saturating_add(collect);
     *game.data.entry("xmoney".into()).or_default() += f64::from(collect);
-    if let Some(thief) = game.data.get_mut("thiefLevel") {
+    let wanted_for_theft = game.data.get_mut("thiefLevel").is_some_and(|thief| {
         *thief = (*thief - 1.).max(0.);
-    }
-    if game.data.get("thiefLevel").copied().unwrap_or(0.) == 0. && !game.flags.contains("murderer")
-    {
+        *thief != 0.
+    });
+    if !wanted_for_theft && !game.flags.contains("murderer") {
         game.flags.remove("wanted");
     }
     let next_level = game.world.level.saturating_add(1);
