@@ -1,9 +1,14 @@
 //! Settings menu state; the host persists changes and applies platform options.
 
+use std::borrow::Cow;
+
 use spelunky_core::RulesPreset;
 use winit::keyboard::KeyCode;
 
-use crate::{atlas::Atlas, input::CLASSIC_KEY_ORDER, renderer::DrawQuad, scene, storage::Settings};
+use crate::{
+    atlas::Atlas, controller, input::CLASSIC_KEY_ORDER, renderer::DrawQuad, scene,
+    storage::Settings,
+};
 
 const ACTIONS: [(&str, &str); 13] = [
     ("left", "MOVE LEFT"),
@@ -48,6 +53,7 @@ const VOLUME_TRACK_X: f32 = 210.0;
 const VOLUME_TRACK_WIDTH: f32 = 86.0;
 const CLASSIC_VOLUME_LEVELS: i32 = 18;
 const CLASSIC_VOLUME_FLOOR: f32 = 0.2;
+const BROWSER_DIRECTIONS: [&str; 4] = ["LEFT", "RIGHT", "UP", "DOWN"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsCommand {
@@ -102,14 +108,55 @@ impl VolumeSlider {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum BindingCapture {
+    #[default]
+    Inactive,
+    Keyboard {
+        index: usize,
+        unsupported_key: bool,
+    },
+    Controller(usize),
+    BrowserDirection(usize),
+}
+
+impl BindingCapture {
+    fn keyboard(index: usize) -> Self {
+        Self::Keyboard {
+            index,
+            unsupported_key: false,
+        }
+    }
+
+    fn next_gamepad_control(self) -> Self {
+        match self {
+            Self::Controller(index) if index + 1 < controller::ACTIONS.len() => {
+                Self::Controller(index + 1)
+            }
+            Self::BrowserDirection(index) if index + 1 < BROWSER_DIRECTIONS.len() => {
+                Self::BrowserDirection(index + 1)
+            }
+            Self::Controller(_) | Self::BrowserDirection(_) => Self::Inactive,
+            _ => self,
+        }
+    }
+}
+
+struct GamepadCapturePrompt {
+    title: &'static str,
+    control: &'static str,
+    current: Cow<'static, str>,
+    step: usize,
+    total_steps: usize,
+    input_hint: &'static str,
+    release_hint: &'static str,
+}
+
 #[derive(Default)]
 pub struct SettingsUi {
     selected: usize,
-    binding: Option<usize>,
-    controller_binding: Option<usize>,
-    controller_direction_binding: Option<usize>,
+    capture: BindingCapture,
     suppress_controller_menu_edges: bool,
-    unsupported_key: bool,
     volume_drag: Option<VolumeSlider>,
     audio_action: Option<SettingsAudioAction>,
     music_preview_focus: bool,
@@ -126,17 +173,15 @@ impl SettingsUi {
     }
 
     pub fn awaiting_binding(&self) -> bool {
-        self.binding.is_some()
-            || self.awaiting_controller_binding()
-            || self.awaiting_direction_binding()
+        self.capture != BindingCapture::Inactive
     }
 
     pub fn awaiting_controller_binding(&self) -> bool {
-        self.controller_binding.is_some()
+        matches!(self.capture, BindingCapture::Controller(_))
     }
 
     pub fn awaiting_direction_binding(&self) -> bool {
-        self.controller_direction_binding.is_some()
+        matches!(self.capture, BindingCapture::BrowserDirection(_))
     }
 
     pub fn take_controller_menu_edge_suppression(&mut self) -> bool {
@@ -340,100 +385,63 @@ impl SettingsUi {
 
     pub fn controller(
         &mut self,
-        binding: impl Into<crate::controller::Binding>,
+        binding: impl Into<controller::Binding>,
         settings: &mut Settings,
     ) -> SettingsCommand {
         let binding = binding.into();
-        let Some(index) = self.controller_binding else {
+        let BindingCapture::Controller(index) = self.capture else {
             return SettingsCommand::None;
         };
-        let (action, _, _) = crate::controller::ACTIONS[index];
+        let (action, _, _) = controller::ACTIONS[index];
         settings
             .controller_bindings
             .insert(action.into(), binding.name().into());
-        self.advance_controller_binding(index);
+        self.capture = self.capture.next_gamepad_control();
         SettingsCommand::Changed
     }
 
     pub fn controller_direction(
         &mut self,
-        control: crate::controller::BrowserGamepadControl,
+        control: controller::BrowserGamepadControl,
         settings: &mut Settings,
     ) -> SettingsCommand {
-        let Some(index) = self.controller_direction_binding else {
+        let BindingCapture::BrowserDirection(index) = self.capture else {
             return SettingsCommand::None;
         };
         settings.browser_direction_bindings.set(index, control);
-        self.advance_controller_direction_binding(index);
+        self.capture = self.capture.next_gamepad_control();
         SettingsCommand::Changed
     }
 
     #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
     pub fn begin_browser_direction_calibration(&mut self) {
-        self.controller_direction_binding = Some(0);
+        self.start_capture(BindingCapture::BrowserDirection(0));
     }
 
-    fn advance_controller_binding(&mut self, index: usize) {
-        self.controller_binding =
-            (index + 1 < crate::controller::ACTIONS.len()).then_some(index + 1);
-    }
-
-    fn advance_controller_direction_binding(&mut self, index: usize) {
-        self.controller_direction_binding = (index + 1 < 4).then_some(index + 1);
+    fn start_capture(&mut self, capture: BindingCapture) {
+        self.capture = capture;
+        self.pointer_activation = None;
     }
 
     pub fn key(&mut self, key: KeyCode, settings: &mut Settings) -> SettingsCommand {
-        if let Some(index) = self.controller_binding {
-            if key == KeyCode::Escape {
-                self.advance_controller_binding(index);
-                if self.controller_binding.is_none() {
-                    // Classic consumes menu edges on the same Step that
-                    // Escape skips the final controller slot. Host input is
-                    // sampled after the key event, so suppress that frame's
-                    // pending Start/Confirm edge explicitly.
-                    self.suppress_controller_menu_edges = true;
-                }
+        match self.capture {
+            BindingCapture::Inactive => {}
+            BindingCapture::Keyboard { index, .. } => {
+                return self.capture_keyboard_binding(index, key, settings);
             }
-            return SettingsCommand::None;
-        }
-        if let Some(index) = self.controller_direction_binding {
-            if key == KeyCode::Escape {
-                self.advance_controller_direction_binding(index);
-            }
-            return SettingsCommand::None;
-        }
-        if let Some(index) = self.binding.take() {
-            self.unsupported_key = false;
-            if key == KeyCode::Escape {
-                // Classic oKeyConfig increments its capture status even when
-                // Escape leaves the current key unchanged and advances through
-                // Classic's authored capture sequence, which differs from the
-                // visible row order in this host settings menu.
-                let action = ACTIONS[index].0;
-                if let Some(order_index) = CLASSIC_KEY_ORDER.iter().position(|key| *key == action) {
-                    if let Some(next_action) = CLASSIC_KEY_ORDER.get(order_index + 1) {
-                        let next_index = ACTIONS
-                            .iter()
-                            .position(|(key, _)| key == next_action)
-                            .expect("Classic key actions have visible settings rows");
-                        self.selected = FIRST_BINDING + next_index;
-                        self.binding = Some(next_index);
+            BindingCapture::Controller(_) | BindingCapture::BrowserDirection(_) => {
+                if key == KeyCode::Escape {
+                    let was_controller = self.awaiting_controller_binding();
+                    self.capture = self.capture.next_gamepad_control();
+                    if was_controller && !self.awaiting_binding() {
+                        // Classic consumes menu edges on the same Step that Escape
+                        // skips the final controller slot. The host polls after
+                        // the key event, so suppress its upcoming Start/Confirm.
+                        self.suppress_controller_menu_edges = true;
                     }
                 }
                 return SettingsCommand::None;
             }
-            // Classic oKeyConfig accepts every physical key except Escape.
-            // In particular, Backspace and Delete are valid bindings rather
-            // than implicit clear commands.
-            if !crate::input::supported_key(key) {
-                self.binding = Some(index);
-                self.unsupported_key = true;
-                return SettingsCommand::None;
-            }
-            let value = crate::input::classic_key_binding_value(key);
-            let action = ACTIONS[index].0;
-            settings.bindings.insert(action.into(), value);
-            return SettingsCommand::Changed;
         }
         match key {
             KeyCode::Escape => SettingsCommand::Back,
@@ -452,6 +460,45 @@ impl SettingsUi {
             }
             _ => SettingsCommand::None,
         }
+    }
+
+    fn capture_keyboard_binding(
+        &mut self,
+        index: usize,
+        key: KeyCode,
+        settings: &mut Settings,
+    ) -> SettingsCommand {
+        let (action, _) = ACTIONS[index];
+        if key == KeyCode::Escape {
+            self.capture = BindingCapture::Inactive;
+            // Skipping follows Classic's capture order, which differs from the
+            // visible row order. The port's Pause row has no Classic slot.
+            let next_action = CLASSIC_KEY_ORDER
+                .iter()
+                .position(|key| *key == action)
+                .and_then(|index| CLASSIC_KEY_ORDER.get(index + 1));
+            if let Some(next_action) = next_action {
+                let next_index = ACTIONS
+                    .iter()
+                    .position(|(key, _)| key == next_action)
+                    .expect("Classic key actions have visible settings rows");
+                self.selected = FIRST_BINDING + next_index;
+                self.capture = BindingCapture::keyboard(next_index);
+            }
+            return SettingsCommand::None;
+        }
+        // Backspace and Delete are valid Classic bindings.
+        if !crate::input::supported_key(key) {
+            self.capture = BindingCapture::Keyboard {
+                index,
+                unsupported_key: true,
+            };
+            return SettingsCommand::None;
+        }
+        let value = crate::input::classic_key_binding_value(key);
+        settings.bindings.insert(action.into(), value);
+        self.capture = BindingCapture::Inactive;
+        SettingsCommand::Changed
     }
 
     fn adjust(
@@ -488,12 +535,11 @@ impl SettingsUi {
             CONTROLLER_INPUT => settings.controller_enabled = !settings.controller_enabled,
             GRAPHICS_DETAIL => settings.graphics_high = !settings.graphics_high,
             FIRST_BINDING..CONFIGURE_CONTROLLER if confirm => {
-                self.binding = Some(self.selected - FIRST_BINDING);
-                self.unsupported_key = false;
+                self.start_capture(BindingCapture::keyboard(self.selected - FIRST_BINDING));
                 return SettingsCommand::None;
             }
             CONFIGURE_CONTROLLER if confirm => {
-                self.controller_binding = Some(0);
+                self.start_capture(BindingCapture::Controller(0));
                 return SettingsCommand::None;
             }
             #[cfg(target_arch = "wasm32")]
@@ -540,7 +586,7 @@ impl SettingsUi {
                 scene::rect(quads, [14.0, y - 3.0, 292.0, 12.0], [0.2, 0.22, 0.29, 1.0]);
             }
             let (label, value) = row_with_fullscreen(index, settings, fullscreen_active);
-            let value = if selected && self.binding.is_some() {
+            let value = if selected && matches!(self.capture, BindingCapture::Keyboard { .. }) {
                 "PRESS A KEY...".into()
             } else {
                 value
@@ -593,144 +639,89 @@ impl SettingsUi {
             _ => "RETURN TO THE PREVIOUS MENU.",
         };
         scene::text(quads, atlas, description, 18.0, 199.0, 0.75, MUTED);
-        if self.binding.is_some() {
-            scene::text(
-                quads,
-                atlas,
-                if self.unsupported_key {
+        let (primary_hint, secondary_hint, primary_color) = match self.capture {
+            BindingCapture::Keyboard {
+                unsupported_key, ..
+            } => (
+                if unsupported_key {
                     "UNSUPPORTED KEY. TRY ANOTHER."
                 } else {
                     "PRESS A KEY. ESC: KEEP SAME."
                 },
-                18.0,
-                211.0,
-                0.75,
-                GOLD,
-            );
-            scene::text(
-                quads,
-                atlas,
                 "ESC KEEPS THIS KEY AND SKIPS TO THE NEXT SLOT.",
-                18.0,
-                223.0,
-                0.75,
-                MUTED,
-            );
-        } else {
-            scene::text(
-                quads,
-                atlas,
+                GOLD,
+            ),
+            _ => (
                 "UP / DOWN: SELECT. LEFT / RIGHT: CHANGE.",
-                18.0,
-                211.0,
-                0.75,
-                MUTED,
-            );
-            scene::text(
-                quads,
-                atlas,
                 "CLICK: ACTIVATE. ENTER: CHOOSE. ESC: BACK.",
-                18.0,
-                223.0,
-                0.75,
                 MUTED,
-            );
-        }
-        if let Some(index) = self.controller_binding {
-            let (action, label, default) = crate::controller::ACTIONS[index];
-            let current = settings
-                .controller_bindings
-                .get(action)
-                .and_then(|value| crate::controller::parse_binding(value))
-                .unwrap_or(crate::controller::Binding::Button(default));
-            scene::rect(quads, [20.0, 66.0, 280.0, 112.0], [0.02, 0.03, 0.06, 1.0]);
-            scene::text(quads, atlas, "PRESS BUTTON FOR", 32.0, 78.0, 1.0, GOLD);
-            scene::text(quads, atlas, label, 32.0, 96.0, 1.0, WHITE);
-            scene::text(
-                quads,
-                atlas,
-                &format!(
-                    "{} / {}   CURRENT: {}",
-                    index + 1,
-                    crate::controller::ACTIONS.len(),
-                    current.label()
-                ),
-                32.0,
-                116.0,
-                0.75,
-                MUTED,
-            );
-            scene::text(quads, atlas, "ESC TO KEEP SAME", 32.0, 138.0, 0.75, WHITE);
-            scene::text(
-                quads,
-                atlas,
-                "RELEASE ALL CONTROLS BEFORE NEXT BUTTON.",
-                32.0,
-                158.0,
-                0.75,
-                MUTED,
-            );
-            if primary_gamepad_connected == Some(false) {
-                // Classic oJoyConfig Draw shows this red warning when
-                // joystick_exists(1) is false.
-                scene::text(
-                    quads,
-                    atlas,
-                    "NO GAMEPAD FOUND!",
-                    32.0,
-                    171.0,
-                    0.75,
-                    [1.0, 0.0, 0.0, 1.0],
-                );
+            ),
+        };
+        scene::text(quads, atlas, primary_hint, 18.0, 211.0, 0.75, primary_color);
+        scene::text(quads, atlas, secondary_hint, 18.0, 223.0, 0.75, MUTED);
+
+        let prompt = match self.capture {
+            BindingCapture::Controller(index) => {
+                let (action, control, default) = controller::ACTIONS[index];
+                let current = settings
+                    .controller_bindings
+                    .get(action)
+                    .and_then(|value| controller::parse_binding(value))
+                    .unwrap_or(controller::Binding::Button(default));
+                GamepadCapturePrompt {
+                    title: "PRESS BUTTON FOR",
+                    control,
+                    current: current.label().into(),
+                    step: index + 1,
+                    total_steps: controller::ACTIONS.len(),
+                    input_hint: "ESC TO KEEP SAME",
+                    release_hint: "RELEASE ALL CONTROLS BEFORE NEXT BUTTON.",
+                }
             }
-        }
-        if let Some(index) = self.controller_direction_binding {
-            let label = ["LEFT", "RIGHT", "UP", "DOWN"][index];
-            let current = settings
-                .browser_direction_bindings
-                .get(index)
-                .map_or_else(|| "UNBOUND".into(), |control| control.label());
-            scene::rect(quads, [20.0, 66.0, 280.0, 112.0], [0.02, 0.03, 0.06, 1.0]);
-            scene::text(quads, atlas, "MOVE INPUT FOR", 32.0, 78.0, 1.0, GOLD);
-            scene::text(quads, atlas, label, 32.0, 96.0, 1.0, WHITE);
+            BindingCapture::BrowserDirection(index) => GamepadCapturePrompt {
+                title: "MOVE INPUT FOR",
+                control: BROWSER_DIRECTIONS[index],
+                current: settings
+                    .browser_direction_bindings
+                    .get(index)
+                    .map_or(Cow::Borrowed("UNBOUND"), |control| {
+                        Cow::Owned(control.label())
+                    }),
+                step: index + 1,
+                total_steps: BROWSER_DIRECTIONS.len(),
+                input_hint: "MOVE ONE DIRECTION. ESC TO KEEP.",
+                release_hint: "RELEASE ALL CONTROLS BEFORE NEXT DIRECTION.",
+            },
+            _ => return,
+        };
+        scene::rect(quads, [20.0, 66.0, 280.0, 112.0], [0.02, 0.03, 0.06, 1.0]);
+        scene::text(quads, atlas, prompt.title, 32.0, 78.0, 1.0, GOLD);
+        scene::text(quads, atlas, prompt.control, 32.0, 96.0, 1.0, WHITE);
+        scene::text(
+            quads,
+            atlas,
+            &format!(
+                "{} / {}   CURRENT: {}",
+                prompt.step, prompt.total_steps, prompt.current
+            ),
+            32.0,
+            116.0,
+            0.75,
+            MUTED,
+        );
+        scene::text(quads, atlas, prompt.input_hint, 32.0, 138.0, 0.75, WHITE);
+        scene::text(quads, atlas, prompt.release_hint, 32.0, 158.0, 0.75, MUTED);
+        if primary_gamepad_connected == Some(false) {
+            // Classic oJoyConfig checks joystick_exists(1) for this warning.
             scene::text(
                 quads,
                 atlas,
-                &format!("{} / 4   CURRENT: {current}", index + 1),
+                "NO GAMEPAD FOUND!",
                 32.0,
-                116.0,
+                171.0,
                 0.75,
-                MUTED,
+                [1.0, 0.0, 0.0, 1.0],
             );
-            scene::text(
-                quads,
-                atlas,
-                "MOVE ONE DIRECTION. ESC TO KEEP.",
-                32.0,
-                138.0,
-                0.75,
-                WHITE,
-            );
-            scene::text(
-                quads,
-                atlas,
-                "RELEASE ALL CONTROLS BEFORE NEXT DIRECTION.",
-                32.0,
-                158.0,
-                0.75,
-                MUTED,
-            );
-            if primary_gamepad_connected == Some(false) {
-                scene::text(
-                    quads,
-                    atlas,
-                    "NO GAMEPAD FOUND!",
-                    32.0,
-                    171.0,
-                    0.75,
-                    [1.0, 0.0, 0.0, 1.0],
-                );
-            }
         }
     }
 }
@@ -953,7 +944,7 @@ mod tests {
     #[test]
     fn controller_wizard_keeps_native_trigger_axis_distinct_from_trigger_button() {
         let mut menu = SettingsUi {
-            controller_binding: Some(0),
+            capture: BindingCapture::Controller(0),
             ..SettingsUi::default()
         };
         let mut settings = Settings::default();
@@ -1050,12 +1041,12 @@ mod tests {
             Some(controls[3])
         );
 
-        menu.controller_direction_binding = Some(0);
+        menu.begin_browser_direction_calibration();
         assert_eq!(
             menu.key(KeyCode::Escape, &mut settings),
             SettingsCommand::None
         );
-        assert_eq!(menu.controller_direction_binding, Some(1));
+        assert_eq!(menu.capture, BindingCapture::BrowserDirection(1));
         assert_eq!(
             settings.browser_direction_bindings.get(0),
             Some(controls[0])
@@ -1148,7 +1139,7 @@ mod tests {
                 KeyCode::F4,
             ] {
                 assert_eq!(menu.key(key, &mut settings), SettingsCommand::None);
-                assert_eq!(menu.controller_binding, Some(index));
+                assert_eq!(menu.capture, BindingCapture::Controller(index));
             }
             assert_eq!(
                 menu.key(KeyCode::Escape, &mut settings),
@@ -1302,9 +1293,8 @@ mod tests {
                     .position(|(key, _)| key == next_action)
                     .expect("Classic key actions have visible settings rows");
                 assert_eq!(menu.selected, FIRST_BINDING + next_index);
-                assert_eq!(menu.binding, Some(next_index));
+                assert_eq!(menu.capture, BindingCapture::keyboard(next_index));
             } else {
-                assert_eq!(menu.binding, None);
                 assert!(!menu.awaiting_binding());
             }
         }
@@ -1693,11 +1683,25 @@ mod tests {
     fn pointer_does_not_interrupt_keyboard_or_controller_binding_capture() {
         let mut menu = SettingsUi::new();
         let mut settings = Settings::default();
-        menu.selected = FIRST_BINDING;
+        let keyboard_row = CONFIGURE_CONTROLLER - 1;
+        menu.selected = keyboard_row;
+        let controller_row_y =
+            ROW_TOP + (CONFIGURE_CONTROLLER - visible_start(keyboard_row)) as f32 * ROW_STEP + 1.0;
+        assert_eq!(
+            menu.pointer_press(100.0, controller_row_y, &mut settings),
+            SettingsCommand::None
+        );
+        assert_eq!(menu.pointer_activation, Some(CONFIGURE_CONTROLLER));
         assert_eq!(
             menu.key(KeyCode::Enter, &mut settings),
             SettingsCommand::None
         );
+        assert_eq!(
+            menu.pointer_release(100.0, controller_row_y, &mut settings),
+            SettingsCommand::None
+        );
+        assert_eq!(menu.selected, keyboard_row);
+        assert!(!menu.awaiting_controller_binding());
         assert!(menu.awaiting_binding());
         assert_eq!(
             menu.pointer_press(100.0, 55.0, &mut settings),
@@ -1705,7 +1709,10 @@ mod tests {
         );
         assert!(menu.awaiting_binding());
 
-        menu.binding = None;
+        assert_eq!(
+            menu.key(KeyCode::F4, &mut settings),
+            SettingsCommand::Changed
+        );
         menu.selected = CONFIGURE_CONTROLLER;
         assert_eq!(
             menu.key(KeyCode::Enter, &mut settings),
