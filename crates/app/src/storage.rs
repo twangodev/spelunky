@@ -3,9 +3,19 @@ use serde::{Deserialize, Serialize};
 use spelunky_core::{RngAlgorithm, RulesPreset};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const SAVE_VERSION: u32 = 2;
 #[cfg(target_arch = "wasm32")]
-const STORAGE_KEY: &str = "spelunky-rust.save";
+mod browser;
+#[cfg(not(target_arch = "wasm32"))]
+mod classic_config;
+#[cfg(not(target_arch = "wasm32"))]
+mod native;
+
+#[cfg(target_arch = "wasm32")]
+use browser as backend;
+#[cfg(not(target_arch = "wasm32"))]
+use native as backend;
+
+pub const SAVE_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -311,15 +321,15 @@ pub struct Store {
 
 impl Store {
     pub fn load() -> Self {
-        let stored = read();
+        let stored = backend::read();
         let new_profile = matches!(&stored, Ok(None));
         #[cfg(not(target_arch = "wasm32"))]
-        let should_import_settings = should_import_classic_settings(&stored);
+        let should_import_settings = classic_config::should_import_classic_settings(&stored);
         #[cfg(not(target_arch = "wasm32"))]
         let should_check_classic_stats = should_import_classic_stats(&stored);
         #[cfg(not(target_arch = "wasm32"))]
         let legacy = if should_check_classic_stats {
-            read_classic_stats_file()
+            classic_config::read_classic_stats_file()
         } else {
             Ok(None)
         };
@@ -329,7 +339,7 @@ impl Store {
         let (mut store, imported) = Self::from_read_and_classic_stats(stored, legacy);
         #[cfg(not(target_arch = "wasm32"))]
         let imported_settings = if should_import_settings {
-            match read_classic_settings_from_dirs(&classic_settings_directories()) {
+            match classic_config::read_classic_settings() {
                 Ok(Some(settings)) => {
                     store.data.settings = settings;
                     true
@@ -444,7 +454,9 @@ impl Store {
             self.warning = None;
             return Ok(());
         }
-        let result = self.persistence_json().and_then(|json| write(&json));
+        let result = self
+            .persistence_json()
+            .and_then(|json| backend::write(&json));
         self.warning = result.as_ref().err().cloned();
         result
     }
@@ -527,442 +539,17 @@ fn should_import_classic_stats(stored: &Result<Option<String>, String>) -> bool 
     }
 }
 
-/// Classic config is only the source of settings for a new Rust profile. Any
-/// existing Rust JSON, including an unreadable/future save, takes precedence.
-#[cfg(not(target_arch = "wasm32"))]
-fn should_import_classic_settings(stored: &Result<Option<String>, String>) -> bool {
-    matches!(stored, Ok(None))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn read_classic_stats_file() -> Result<Option<String>, String> {
-    read_optional_file(std::path::Path::new("stats.txt"))
-        .map_err(|error| format!("Cannot read classic stats.txt: {error}"))
-}
-
-/// Classic resolves its three configuration files relative to the process
-/// working directory. Also inspect the native save roots so an install that
-/// kept these files beside `save.json` can migrate them after the port moved
-/// its save into the platform's user-data directory.
-#[cfg(not(target_arch = "wasm32"))]
-fn classic_settings_directories() -> Vec<std::path::PathBuf> {
-    let mut directories = Vec::new();
-    if let Ok(directory) = std::env::current_dir() {
-        directories.push(directory);
-    }
-    for save_path in [path().ok(), legacy_path().ok()].into_iter().flatten() {
-        if let Some(directory) = save_path.parent() {
-            directories.push(directory.to_owned());
-        }
-    }
-    directories.dedup();
-    directories
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn read_classic_settings_from_dirs(
-    directories: &[std::path::PathBuf],
-) -> Result<Option<Settings>, String> {
-    fn first_file(
-        directories: &[std::path::PathBuf],
-        name: &str,
-    ) -> Result<Option<String>, String> {
-        for directory in directories {
-            if let Some(contents) = read_optional_file(&directory.join(name))
-                .map_err(|error| format!("Cannot read Classic {name}: {error}"))?
-            {
-                return Ok(Some(contents));
-            }
-        }
-        Ok(None)
-    }
-
-    let settings_file = first_file(directories, "settings.cfg")?;
-    let keys_file = first_file(directories, "keys.cfg")?;
-    let gamepad_file = first_file(directories, "gamepad.cfg")?;
-    apply_classic_settings_files(
-        settings_file.as_deref(),
-        keys_file.as_deref(),
-        gamepad_file.as_deref(),
-    )
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn apply_classic_settings_files(
-    settings_file: Option<&str>,
-    keys_file: Option<&str>,
-    gamepad_file: Option<&str>,
-) -> Result<Option<Settings>, String> {
-    let mut settings = Settings::default();
-    let mut imported = false;
-    if let Some(contents) = settings_file {
-        imported |= import_classic_settings_cfg(&mut settings, contents);
-    }
-    if let Some(contents) = keys_file {
-        imported |= import_classic_keys_cfg(&mut settings, contents);
-    }
-    if let Some(contents) = gamepad_file {
-        imported |= import_classic_gamepad_cfg(&mut settings, contents);
-    }
-    Ok(imported.then_some(settings))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn config_line(contents: &str, index: usize) -> Option<&str> {
-    contents.lines().nth(index).map(str::trim)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn classic_config_number(value: &str) -> Option<i32> {
-    let value = value.parse::<f64>().ok()?;
-    (value.is_finite()
-        && value.fract() == 0.0
-        && value >= i32::MIN as f64
-        && value <= i32::MAX as f64)
-        .then_some(value as i32)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn import_classic_settings_cfg(settings: &mut Settings, contents: &str) -> bool {
-    let mut imported = false;
-    let toggles = [
-        &mut settings.fullscreen,
-        &mut settings.graphics_high,
-        &mut settings.down_to_run,
-        &mut settings.controller_enabled,
-    ];
-    for (target, line) in toggles.into_iter().zip(contents.lines()) {
-        if let Some(value) = classic_config_number(line.trim()) {
-            *target = value != 0;
-            imported = true;
-        }
-    }
-
-    // Classic's scale is superseded by the port's adaptive viewport. Preserve
-    // its audible volume curve: (2000 + 8000 * (level / 18)) / 10000.
-    for (index, target) in [
-        (5, &mut settings.music_volume),
-        (6, &mut settings.effects_volume),
-    ] {
-        let level = config_line(contents, index)
-            .and_then(|value| value.parse::<f32>().ok())
-            .filter(|level| level.is_finite());
-        if let Some(level) = level {
-            let level = level.clamp(0.0, 17.0);
-            *target = 0.2 + 0.8 * (level / 18.0);
-            imported = true;
-        }
-    }
-    imported
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn classic_key_binding(code: i32) -> Option<String> {
-    let binding = match code {
-        0 => return Some(String::new()),
-        8 => "Backspace".to_owned(),
-        9 => "Tab".to_owned(),
-        13 => "Enter".to_owned(),
-        16 => "ShiftLeft,ShiftRight".to_owned(),
-        17 => "ControlLeft,ControlRight".to_owned(),
-        18 => "AltLeft,AltRight".to_owned(),
-        19 => "Pause".to_owned(),
-        20 => "CapsLock".to_owned(),
-        27 => "Escape".to_owned(),
-        32 => "Space".to_owned(),
-        33 => "PageUp".to_owned(),
-        34 => "PageDown".to_owned(),
-        35 => "End".to_owned(),
-        36 => "Home".to_owned(),
-        37 => "ArrowLeft".to_owned(),
-        38 => "ArrowUp".to_owned(),
-        39 => "ArrowRight".to_owned(),
-        40 => "ArrowDown".to_owned(),
-        44 => "PrintScreen".to_owned(),
-        45 => "Insert".to_owned(),
-        46 => "Delete".to_owned(),
-        91 => "SuperLeft".to_owned(),
-        92 => "SuperRight".to_owned(),
-        93 => "ContextMenu".to_owned(),
-        106 => "NumpadMultiply".to_owned(),
-        107 => "NumpadAdd".to_owned(),
-        109 => "NumpadSubtract".to_owned(),
-        110 => "NumpadDecimal".to_owned(),
-        111 => "NumpadDivide".to_owned(),
-        144 => "NumLock".to_owned(),
-        145 => "ScrollLock".to_owned(),
-        186 => "Semicolon".to_owned(),
-        187 => "Equal".to_owned(),
-        188 => "Comma".to_owned(),
-        189 => "Minus".to_owned(),
-        190 => "Period".to_owned(),
-        191 => "Slash".to_owned(),
-        192 => "Backquote".to_owned(),
-        219 => "BracketLeft".to_owned(),
-        220 => "Backslash".to_owned(),
-        221 => "BracketRight".to_owned(),
-        222 => "Quote".to_owned(),
-        226 => "IntlBackslash".to_owned(),
-        48..=57 => format!("Digit{}", code - 48),
-        65..=90 => format!("Key{}", char::from_u32(code as u32)?.to_ascii_uppercase()),
-        96..=105 => format!("Numpad{}", code - 96),
-        112..=135 => format!("F{}", code - 111),
-        _ => return None,
-    };
-    Some(binding)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn import_classic_keys_cfg(settings: &mut Settings, contents: &str) -> bool {
-    import_classic_bindings(
-        &mut settings.bindings,
-        contents,
-        crate::input::CLASSIC_KEY_ORDER,
-        classic_key_binding,
-    )
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn import_classic_gamepad_cfg(settings: &mut Settings, contents: &str) -> bool {
-    import_classic_bindings(
-        &mut settings.controller_bindings,
-        contents,
-        crate::controller::ACTIONS.map(|(action, _, _)| action),
-        |code| classic_gamepad_binding(code).map(|binding| binding.name().into()),
-    )
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn import_classic_bindings(
-    bindings: &mut BTreeMap<String, String>,
-    contents: &str,
-    actions: impl IntoIterator<Item = &'static str>,
-    parse_binding: impl Fn(i32) -> Option<String>,
-) -> bool {
-    let mut imported = false;
-    for (action, line) in actions.into_iter().zip(contents.lines()) {
-        let binding = classic_config_number(line.trim()).and_then(&parse_binding);
-        if let Some(binding) = binding {
-            bindings.insert(action.into(), binding);
-            imported = true;
-        }
-    }
-    imported
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn classic_gamepad_binding(value: i32) -> Option<crate::controller::Binding> {
-    use crate::controller::{Binding, TriggerAxis};
-
-    match value {
-        0 => Some(Binding::Unbound),
-        // Keep Classic's signed Z-axis bindings distinct from physical
-        // buttons 7 and 8 when importing its controller configuration.
-        -1 => Some(Binding::TriggerAxis(TriggerAxis::Left)),
-        -2 => Some(Binding::TriggerAxis(TriggerAxis::Right)),
-        1.. => crate::controller::ALL
-            .get((value - 1) as usize)
-            .copied()
-            .map(Binding::Button),
-        _ => None,
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn path() -> Result<std::path::PathBuf, String> {
-    let env_path = |name: &str| std::env::var_os(name).map(std::path::PathBuf::from);
-    let environment = NativeDataEnvironment {
-        xdg_data_home: env_path("XDG_DATA_HOME"),
-        home: env_path("HOME"),
-        appdata: env_path("APPDATA"),
-        local_appdata: env_path("LOCALAPPDATA"),
-        user_profile: env_path("USERPROFILE"),
-    };
-    let platform = if cfg!(target_os = "windows") {
-        NativePlatform::Windows
-    } else if cfg!(target_os = "macos") {
-        NativePlatform::MacOs
-    } else {
-        NativePlatform::Unix
-    };
-    Ok(native_data_directory(platform, &environment)?.join("spelunky-rust/save.json"))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Clone, Copy)]
-enum NativePlatform {
-    Windows,
-    MacOs,
-    Unix,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-#[derive(Clone, Default)]
-struct NativeDataEnvironment {
-    xdg_data_home: Option<std::path::PathBuf>,
-    home: Option<std::path::PathBuf>,
-    appdata: Option<std::path::PathBuf>,
-    local_appdata: Option<std::path::PathBuf>,
-    user_profile: Option<std::path::PathBuf>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn native_data_directory(
-    platform: NativePlatform,
-    environment: &NativeDataEnvironment,
-) -> Result<std::path::PathBuf, String> {
-    use std::path::{Path, PathBuf};
-
-    fn require_absolute(path: &Path, name: &str) -> Result<PathBuf, String> {
-        if !path.is_absolute() {
-            return Err(format!("{name} must be an absolute path"));
-        }
-        Ok(path.to_owned())
-    }
-
-    fn present(path: &Option<PathBuf>) -> Option<&Path> {
-        path.as_deref().filter(|path| !path.as_os_str().is_empty())
-    }
-
-    match platform {
-        NativePlatform::Windows => {
-            if let Some(path) = present(&environment.appdata) {
-                return require_absolute(path, "APPDATA");
-            }
-            if let Some(path) = present(&environment.local_appdata) {
-                return require_absolute(path, "LOCALAPPDATA");
-            }
-            if let Some(path) = present(&environment.user_profile) {
-                return Ok(require_absolute(path, "USERPROFILE")?
-                    .join("AppData")
-                    .join("Roaming"));
-            }
-            if let Some(path) = present(&environment.home) {
-                return Ok(require_absolute(path, "HOME")?.join(".local/share"));
-            }
-            Err("No Windows user data directory available for save data".into())
-        }
-        NativePlatform::MacOs => {
-            let home =
-                present(&environment.home).ok_or("No home directory available for save data")?;
-            Ok(require_absolute(home, "HOME")?
-                .join("Library")
-                .join("Application Support"))
-        }
-        NativePlatform::Unix => {
-            if let Some(path) = present(&environment.xdg_data_home) {
-                return require_absolute(path, "XDG_DATA_HOME");
-            }
-            let home =
-                present(&environment.home).ok_or("No home directory available for save data")?;
-            Ok(require_absolute(home, "HOME")?.join(".local/share"))
-        }
-    }
-}
-
-/// Before this host used OS-specific user data directories it wrote to
-/// `XDG_CONFIG_HOME` or `$HOME/.local/share`. Read that location only when the
-/// new path is absent, then the next normal save migrates it atomically.
-#[cfg(not(target_arch = "wasm32"))]
-fn legacy_path() -> Result<std::path::PathBuf, String> {
-    use std::path::PathBuf;
-    if let Some(config) = std::env::var_os("XDG_CONFIG_HOME").filter(|path| !path.is_empty()) {
-        let path = PathBuf::from(config);
-        if !path.is_absolute() {
-            return Err("XDG_CONFIG_HOME must be an absolute path".into());
-        }
-        Ok(path.join("spelunky-rust/save.json"))
-    } else {
-        let home = std::env::var_os("HOME")
-            .filter(|path| !path.is_empty())
-            .ok_or("No home directory available for save data")?;
-        Ok(PathBuf::from(home).join(".local/share/spelunky-rust/save.json"))
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn read_optional_file(path: &std::path::Path) -> std::io::Result<Option<String>> {
-    match std::fs::read_to_string(path) {
-        Ok(contents) => Ok(Some(contents)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn read_native_save(
-    primary: &std::path::Path,
-    legacy: Option<&std::path::Path>,
-) -> Result<Option<String>, String> {
-    let read_save =
-        |path| read_optional_file(path).map_err(|error| format!("Cannot read save data: {error}"));
-    match (read_save(primary)?, legacy.filter(|path| *path != primary)) {
-        (None, Some(path)) => read_save(path),
-        (data, _) => Ok(data),
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn read() -> Result<Option<String>, String> {
-    let primary = path()?;
-    let legacy = legacy_path().ok();
-    read_native_save(&primary, legacy.as_deref())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn write(json: &str) -> Result<(), String> {
-    use std::io::Write;
-    let path = path()?;
-    let directory = path.parent().ok_or("Invalid save path")?;
-    std::fs::create_dir_all(directory)
-        .map_err(|error| format!("Cannot create save directory: {error}"))?;
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| format!("Cannot timestamp save: {error}"))?
-        .as_nanos();
-    let temporary = directory.join(format!(".save-{}-{stamp}.tmp", std::process::id()));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .map_err(|error| format!("Cannot create temporary save: {error}"))?;
-    let result = (|| {
-        file.write_all(json.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&temporary, &path)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    result.map_err(|error| format!("Cannot save data: {error}"))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn browser_storage() -> Result<web_sys::Storage, String> {
-    web_sys::window()
-        .ok_or("Browser window unavailable")?
-        .local_storage()
-        .map_err(|_| "Browser storage access denied")?
-        .ok_or_else(|| "Browser storage unavailable".into())
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read() -> Result<Option<String>, String> {
-    browser_storage()?
-        .get_item(STORAGE_KEY)
-        .map_err(|_| "Cannot read browser save data".into())
-}
-
-#[cfg(target_arch = "wasm32")]
-fn write(json: &str) -> Result<(), String> {
-    browser_storage()?
-        .set_item(STORAGE_KEY, json)
-        .map_err(|_| "Cannot save: browser storage is unavailable or its quota is exhausted".into())
-}
-
 #[cfg(test)]
 mod tests {
+    #[cfg(not(target_arch = "wasm32"))]
+    use super::classic_config::{
+        apply_classic_settings_files, read_classic_settings_from_dirs,
+        should_import_classic_settings,
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    use super::native::{
+        NativeDataEnvironment, NativePlatform, native_data_directory, read_native_save,
+    };
     use super::*;
 
     #[test]

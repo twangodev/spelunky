@@ -2,156 +2,16 @@
 
 use crate::controller::{self, Button as ControllerButton};
 use spelunky_core::InputFrame;
-#[cfg(not(target_arch = "wasm32"))]
-use std::collections::HashMap;
 use std::collections::{BTreeMap, HashSet};
 use winit::keyboard::{Key, KeyCode};
 
+#[cfg(any(test, target_arch = "wasm32"))]
+mod browser;
+#[cfg(not(target_arch = "wasm32"))]
+mod native;
+mod trigger;
+
 const DEAD_ZONE: f32 = 0.25;
-#[cfg(any(test, target_arch = "wasm32"))]
-const DIRECTION_CAPTURE_THRESHOLD: f32 = 0.5;
-
-// Classic checks numbered buttons and the Z axis as separate input sources.
-// The provider's digital state and the source's strict >0.1 axis threshold
-// remain independent, even when one physical trigger exposes both signals.
-fn classic_trigger_routes(button_pressed: bool, axis_value: f32) -> [bool; 2] {
-    [button_pressed, axis_value > 0.1]
-}
-
-/// Gilrs exposes separate trigger axes on most controllers, normalized to
-/// [-1, 1]. Some controllers expose the Classic signed Z axis as one mapping,
-/// with its positive and negative halves assigned to the two triggers.
-fn classic_trigger_axis_values(
-    left_z_mapped: bool,
-    right_z_mapped: bool,
-    left_z: Option<f32>,
-    right_z: Option<f32>,
-) -> [f32; 2] {
-    let separate_axis =
-        |sample: Option<f32>| sample.map_or(0.0, |value| ((value + 1.0) * 0.5).clamp(0.0, 1.0));
-    match (left_z_mapped, right_z_mapped) {
-        (true, false) => {
-            let value = left_z.unwrap_or(0.0);
-            [value.max(0.0), (-value).max(0.0)]
-        }
-        (false, true) => [0.0, separate_axis(right_z)],
-        (true, true) => [separate_axis(left_z), separate_axis(right_z)],
-        (false, false) => [0.0, 0.0],
-    }
-}
-
-/// Gather analog axis values that Gilrs maps to logical trigger buttons. A
-/// gamepad can expose both a digital button and an analog axis for one logical
-/// trigger, so keep the largest axis-backed sample and ignore digital codes.
-fn analog_trigger_button_values(
-    samples: impl IntoIterator<Item = (controller::TriggerAxis, bool, f32)>,
-) -> [Option<f32>; 2] {
-    let mut values: [Option<f32>; 2] = [None; 2];
-    for (trigger, is_axis_code, value) in samples {
-        if !is_axis_code {
-            continue;
-        }
-        let index = match trigger {
-            controller::TriggerAxis::Left => 0,
-            controller::TriggerAxis::Right => 1,
-        };
-        let value = value.clamp(0.0, 1.0);
-        values[index] = Some(values[index].map_or(value, |current| current.max(value)));
-    }
-    values
-}
-
-/// XInput exposes trigger axes through Gilrs' analog LeftTrigger2/RightTrigger2
-/// button values instead of LeftZ/RightZ. Preserve the signed shared-Z split
-/// when that mapping exists.
-fn classic_trigger_axis_values_with_buttons(
-    left_z_mapped: bool,
-    right_z_mapped: bool,
-    left_z: Option<f32>,
-    right_z: Option<f32>,
-    trigger_button_axes: [Option<f32>; 2],
-) -> [f32; 2] {
-    let mut values = classic_trigger_axis_values(left_z_mapped, right_z_mapped, left_z, right_z);
-    if left_z_mapped && !right_z_mapped {
-        // One mapped Z axis can be Classic's signed, shared pair of triggers.
-        return values;
-    }
-    if !left_z_mapped || left_z.is_none() {
-        if let Some(value) = trigger_button_axes[0] {
-            values[0] = value.clamp(0.0, 1.0);
-        }
-    }
-    if !right_z_mapped || right_z.is_none() {
-        if let Some(value) = trigger_button_axes[1] {
-            values[1] = value.clamp(0.0, 1.0);
-        }
-    }
-    values
-}
-
-#[cfg(any(test, target_arch = "wasm32"))]
-#[derive(Debug, Clone, Copy, Default)]
-struct BrowserButtonSample {
-    pressed: bool,
-    value: f32,
-}
-
-#[cfg(any(test, target_arch = "wasm32"))]
-fn browser_button_pressed(button: ControllerButton, sample: BrowserButtonSample) -> bool {
-    if matches!(
-        button,
-        ControllerButton::LeftTrigger | ControllerButton::RightTrigger
-    ) {
-        sample.pressed
-    } else {
-        sample.pressed || sample.value > 0.5
-    }
-}
-
-#[cfg(any(test, target_arch = "wasm32"))]
-fn browser_gamepad_control_pressed(
-    control: controller::BrowserGamepadControl,
-    buttons: &[BrowserButtonSample],
-    axes: &[f32],
-) -> bool {
-    match control {
-        controller::BrowserGamepadControl::Axis { index, positive } => {
-            let value = axes.get(index as usize).copied().unwrap_or(0.0);
-            if positive {
-                value > DEAD_ZONE
-            } else {
-                value < -DEAD_ZONE
-            }
-        }
-        controller::BrowserGamepadControl::Button { index } => buttons
-            .get(index as usize)
-            .is_some_and(|sample| sample.pressed || sample.value > DIRECTION_CAPTURE_THRESHOLD),
-    }
-}
-
-#[cfg(any(test, target_arch = "wasm32"))]
-fn active_browser_direction_controls(
-    buttons: &[BrowserButtonSample],
-    axes: &[f32],
-) -> Vec<controller::BrowserGamepadControl> {
-    let mut active = Vec::new();
-    for (index, value) in axes.iter().copied().enumerate() {
-        if value.abs() > DIRECTION_CAPTURE_THRESHOLD {
-            active.push(controller::BrowserGamepadControl::Axis {
-                index: index as u32,
-                positive: value > 0.0,
-            });
-        }
-    }
-    for (index, sample) in buttons.iter().copied().enumerate() {
-        if sample.pressed || sample.value > DIRECTION_CAPTURE_THRESHOLD {
-            active.push(controller::BrowserGamepadControl::Button {
-                index: index as u32,
-            });
-        }
-    }
-    active
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiButton {
@@ -225,6 +85,70 @@ impl Actions {
     }
     fn has(self, action: Action) -> bool {
         self.0 & (1 << action as u8) != 0
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct ControllerButtons {
+    physical: u32,
+    trigger_axes: [bool; 2],
+}
+
+impl ControllerButtons {
+    fn is_neutral(self) -> bool {
+        self.physical == 0 && self.trigger_axes == [false; 2]
+    }
+
+    fn first_binding(self) -> Option<controller::Binding> {
+        use controller::{Binding, TriggerAxis};
+
+        // Classic scans numbered buttons before the left and right Z inputs.
+        controller::ALL
+            .into_iter()
+            .find(|button| self.physical & button.mask() != 0)
+            .map(Binding::Button)
+            .or_else(|| {
+                [TriggerAxis::Left, TriggerAxis::Right]
+                    .into_iter()
+                    .zip(self.trigger_axes)
+                    .find_map(|(axis, pressed)| pressed.then_some(Binding::TriggerAxis(axis)))
+            })
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct ControllerSample {
+    buttons: ControllerButtons,
+    directions: ControllerDirections,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ControllerDirections {
+    left: bool,
+    right: bool,
+    up: bool,
+    down: bool,
+}
+
+impl ControllerDirections {
+    fn with_stick(self, horizontal: f32, vertical: f32) -> Self {
+        Self {
+            left: self.left || horizontal < -DEAD_ZONE,
+            right: self.right || horizontal > DEAD_ZONE,
+            up: self.up || vertical > DEAD_ZONE,
+            down: self.down || vertical < -DEAD_ZONE,
+        }
+    }
+}
+
+impl From<[bool; 4]> for ControllerDirections {
+    fn from([left, right, up, down]: [bool; 4]) -> Self {
+        Self {
+            left,
+            right,
+            up,
+            down,
+        }
     }
 }
 
@@ -414,8 +338,7 @@ pub struct InputState {
     controller_capture_held: bool,
     controller_capture_blocked: bool,
     controller_edges: Vec<controller::Binding>,
-    controller_capture_buttons: u32,
-    controller_capture_trigger_axes: [bool; 2],
+    controller_capture_sample: ControllerButtons,
     source_controller_capture_held: bool,
     browser_direction_bindings: controller::BrowserDirectionBindings,
     #[cfg(any(test, target_arch = "wasm32"))]
@@ -439,11 +362,7 @@ pub struct InputState {
     blocked_gamepad_ui: u8,
     ui_edges: Vec<UiButton>,
     #[cfg(not(target_arch = "wasm32"))]
-    gilrs: Option<gilrs::Gilrs>,
-    #[cfg(not(target_arch = "wasm32"))]
-    discard_queued_gamepad_events: bool,
-    #[cfg(not(target_arch = "wasm32"))]
-    native_extra_button_codes: HashMap<gilrs::GamepadId, [Option<gilrs::ev::Code>; 3]>,
+    native_controller: native::NativeController,
 }
 
 impl Default for InputState {
@@ -461,8 +380,7 @@ impl Default for InputState {
             controller_capture_held: false,
             controller_capture_blocked: false,
             controller_edges: Vec::new(),
-            controller_capture_buttons: 0,
-            controller_capture_trigger_axes: [false; 2],
+            controller_capture_sample: ControllerButtons::default(),
             source_controller_capture_held: false,
             browser_direction_bindings: controller::BrowserDirectionBindings::default(),
             #[cfg(any(test, target_arch = "wasm32"))]
@@ -485,11 +403,7 @@ impl Default for InputState {
             blocked_gamepad_ui: 0,
             ui_edges: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
-            gilrs: gilrs::Gilrs::new().ok(),
-            #[cfg(not(target_arch = "wasm32"))]
-            discard_queued_gamepad_events: false,
-            #[cfg(not(target_arch = "wasm32"))]
-            native_extra_button_codes: HashMap::new(),
+            native_controller: native::NativeController::default(),
         }
     }
 }
@@ -674,17 +588,39 @@ impl InputState {
         actions
     }
 
+    #[cfg(test)]
     fn portable_controller(&self, held: u32, directions: [bool; 4]) -> (Actions, u8) {
         self.portable_controller_with_triggers(held, directions, [false; 2])
     }
 
+    #[cfg(test)]
     fn portable_controller_with_triggers(
         &self,
         held: u32,
         directions: [bool; 4],
         trigger_axes: [bool; 2],
     ) -> (Actions, u8) {
-        let [left, right, up, down] = directions;
+        let (actions, ui, _) = self.bind_controller(ControllerSample {
+            buttons: ControllerButtons {
+                physical: held,
+                trigger_axes,
+            },
+            directions: directions.into(),
+        });
+        (actions, ui)
+    }
+
+    fn bind_controller(&self, sample: ControllerSample) -> (Actions, u8, u8) {
+        let ControllerDirections {
+            left,
+            right,
+            up,
+            down,
+        } = sample.directions;
+        let ControllerButtons {
+            physical: held,
+            trigger_axes,
+        } = sample.buttons;
         let mut actions = self.mapped_controller_actions(held, trigger_axes);
         actions.set(Action::Left, left);
         actions.set(Action::Right, right);
@@ -715,25 +651,6 @@ impl InputState {
                 ui |= 1 << index;
             }
         }
-        (actions, ui)
-    }
-
-    fn portable_controller_with_direction_edges(
-        &self,
-        held: u32,
-        directions: [bool; 4],
-    ) -> (Actions, u8, u8) {
-        self.portable_controller_with_direction_edges_and_triggers(held, directions, [false; 2])
-    }
-
-    fn portable_controller_with_direction_edges_and_triggers(
-        &self,
-        held: u32,
-        directions: [bool; 4],
-        trigger_axes: [bool; 2],
-    ) -> (Actions, u8, u8) {
-        let (actions, ui) = self.portable_controller_with_triggers(held, directions, trigger_axes);
-        let [left, right, up, down] = directions;
         let mut press_allowed = 0;
         if up && !left && !right {
             press_allowed |= 1 << 0;
@@ -750,146 +667,54 @@ impl InputState {
         (actions, ui, press_allowed)
     }
 
-    /// Keep action-button ordinals for the controller setup. Directional
-    /// controls use the canonical layout when available, or user-calibrated
-    /// raw controls when the browser reports no mapping.
-    #[cfg(any(test, target_arch = "wasm32"))]
-    fn accept_browser_controller_sample(
-        &mut self,
-        buttons: &[BrowserButtonSample],
-        axes: &[f32],
-        standard_mapping: bool,
-    ) {
-        let mut held = 0;
-        let mut capture = 0;
-        let mut trigger_axes = [false; 2];
-        for button in controller::ALL {
-            let sample = buttons.get(button as usize).copied().unwrap_or_default();
-            let (button_pressed, trigger_axis_pressed) = match button {
-                ControllerButton::LeftTrigger => {
-                    let routes = classic_trigger_routes(
-                        sample.pressed,
-                        if standard_mapping { sample.value } else { 0.0 },
-                    );
-                    (routes[0], routes[1])
-                }
-                ControllerButton::RightTrigger => {
-                    let routes = classic_trigger_routes(
-                        sample.pressed,
-                        if standard_mapping { sample.value } else { 0.0 },
-                    );
-                    (routes[0], routes[1])
-                }
-                _ => (browser_button_pressed(button, sample), false),
-            };
-            if button_pressed {
-                held |= button.mask();
-                capture |= button.mask();
-            }
-            match button {
-                ControllerButton::LeftTrigger => trigger_axes[0] = trigger_axis_pressed,
-                ControllerButton::RightTrigger => trigger_axes[1] = trigger_axis_pressed,
-                _ => {}
-            }
-        }
-        let directions = if standard_mapping {
-            let x = axes.first().copied().unwrap_or(0.0);
-            let y = axes.get(1).copied().unwrap_or(0.0);
-            [
-                x < -DEAD_ZONE || held & ControllerButton::DPadLeft.mask() != 0,
-                x > DEAD_ZONE || held & ControllerButton::DPadRight.mask() != 0,
-                y < -DEAD_ZONE || held & ControllerButton::DPadUp.mask() != 0,
-                y > DEAD_ZONE || held & ControllerButton::DPadDown.mask() != 0,
-            ]
-        } else {
-            std::array::from_fn(|direction| {
-                self.browser_direction_bindings
-                    .get(direction)
-                    .is_some_and(|control| browser_gamepad_control_pressed(control, buttons, axes))
-            })
-        };
-        let active_direction_controls = active_browser_direction_controls(buttons, axes);
-        self.accept_browser_direction_capture(&active_direction_controls);
-        let (actions, ui, press_allowed) = self
-            .portable_controller_with_direction_edges_and_triggers(held, directions, trigger_axes);
-        self.accept_controller_capture_with_trigger_axes(capture, trigger_axes);
-        self.accept_controller_sample_with_direction_edges(actions, ui, press_allowed);
-    }
-
-    #[cfg(any(test, target_arch = "wasm32"))]
-    fn accept_browser_direction_capture(&mut self, active: &[controller::BrowserGamepadControl]) {
-        if active.is_empty() {
-            self.browser_direction_capture_held = false;
-            self.browser_direction_capture_blocked = false;
-        } else if !self.browser_direction_capture_held {
-            // A single physical stroke identifies one binding. Simultaneous
-            // controls are ambiguous, so require an all-neutral retry.
-            if active.len() == 1 && !self.browser_direction_capture_blocked {
-                self.browser_direction_edges.push(active[0]);
-            }
-            self.browser_direction_capture_held = true;
-        }
-    }
-
-    #[cfg(any(test, target_arch = "wasm32"))]
-    fn block_browser_direction_capture(&mut self) {
-        self.browser_direction_capture_blocked = true;
+    #[cfg(test)]
+    fn portable_controller_with_direction_edges(
+        &self,
+        held: u32,
+        directions: [bool; 4],
+    ) -> (Actions, u8, u8) {
+        self.bind_controller(ControllerSample {
+            buttons: ControllerButtons {
+                physical: held,
+                trigger_axes: [false; 2],
+            },
+            directions: directions.into(),
+        })
     }
 
     #[cfg(not(any(test, target_arch = "wasm32")))]
     fn block_browser_direction_capture(&mut self) {}
 
+    #[cfg(test)]
     fn accept_controller_capture(&mut self, held: u32) {
         self.accept_controller_capture_with_trigger_axes(held, [false; 2]);
     }
 
-    fn accept_controller_capture_with_trigger_axes(&mut self, held: u32, trigger_axes: [bool; 2]) {
-        self.controller_capture_buttons = held;
-        self.controller_capture_trigger_axes = trigger_axes;
-        if held == 0 && !trigger_axes.into_iter().any(|active| active) {
+    #[cfg(test)]
+    fn accept_controller_capture_with_trigger_axes(
+        &mut self,
+        physical: u32,
+        trigger_axes: [bool; 2],
+    ) {
+        self.accept_controller_buttons(ControllerButtons {
+            physical,
+            trigger_axes,
+        });
+    }
+
+    fn accept_controller_buttons(&mut self, buttons: ControllerButtons) {
+        self.controller_capture_sample = buttons;
+        if buttons.is_neutral() {
             self.controller_capture_blocked = false;
             self.controller_capture_held = false;
         } else if !self.controller_capture_held && !self.controller_capture_blocked {
-            // Source scans physical buttons before its two trigger axes.
-            let button = controller::ALL
-                .into_iter()
-                .find(|button| held & button.mask() != 0);
-            let binding = button.map(controller::Binding::Button).or_else(|| {
-                if trigger_axes[0] {
-                    Some(controller::Binding::TriggerAxis(
-                        controller::TriggerAxis::Left,
-                    ))
-                } else if trigger_axes[1] {
-                    Some(controller::Binding::TriggerAxis(
-                        controller::TriggerAxis::Right,
-                    ))
-                } else {
-                    None
-                }
-            });
-            if let Some(binding) = binding {
-                self.controller_edges.push(binding);
-            }
+            self.controller_edges.extend(buttons.first_binding());
             self.controller_capture_held = true;
         }
     }
 
     fn current_controller_capture_binding(&self) -> Option<controller::Binding> {
-        use controller::{Binding, TriggerAxis};
-
-        controller::ALL
-            .into_iter()
-            .find(|button| self.controller_capture_buttons & button.mask() != 0)
-            .map(Binding::Button)
-            .or_else(|| {
-                if self.controller_capture_trigger_axes[0] {
-                    Some(Binding::TriggerAxis(TriggerAxis::Left))
-                } else if self.controller_capture_trigger_axes[1] {
-                    Some(Binding::TriggerAxis(TriggerAxis::Right))
-                } else {
-                    None
-                }
-            })
+        self.controller_capture_sample.first_binding()
     }
 
     /// Source prompts select controller mode (`global.gamepadOn`), not the
@@ -1135,7 +960,7 @@ impl InputState {
         {
             // Gilrs can retain events produced while the source game is frozen.
             // Resume from its current state instead of replaying those edges.
-            self.discard_queued_gamepad_events = true;
+            self.native_controller.discard_queued_events = true;
         }
     }
 
@@ -1290,6 +1115,7 @@ impl InputState {
         self.refresh();
     }
 
+    #[cfg(test)]
     fn accept_controller_sample(&mut self, actions: Actions, ui: u8) {
         self.accept_controller_sample_with_direction_edges(actions, ui, 0x0f);
     }
@@ -1310,311 +1136,15 @@ impl InputState {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn update_gamepad(&mut self) {
-        let Some(mut gilrs) = self.gilrs.take() else {
-            self.gamepad_available = false;
-            self.primary_gamepad_connected = false;
-            self.accept_controller_capture(0);
-            self.accept_controller_sample(Actions::default(), 0);
+    fn accept_controller_poll(&mut self, sample: Option<ControllerSample>) {
+        let Some(sample) = sample else {
+            self.accept_controller_buttons(ControllerButtons::default());
+            self.accept_controller_sample_with_direction_edges(Actions::default(), 0, 0x0f);
             return;
         };
-        // Sampling after every queued event preserves a press/release pair that
-        // arrives between two presentation frames. After suspension, Classic
-        // has not polled during the frozen interval, so consume the backend's
-        // backlog and compare only its final state with the last active sample.
-        let discard_queued_events = self.discard_queued_gamepad_events;
-        let mut event_samples = Vec::new();
-        while gilrs.next_event().is_some() {
-            if !discard_queued_events {
-                event_samples.push(self.native_gamepads(&gilrs));
-            }
-        }
-        let final_sample = self.native_gamepads(&gilrs);
-        self.gamepad_available = gilrs.gamepads().next().is_some();
-        self.primary_gamepad_connected = self.gamepad_available;
-        self.accept_native_gamepad_samples(event_samples, final_sample);
-        self.gilrs = Some(gilrs);
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn accept_native_gamepad_samples(
-        &mut self,
-        queued_samples: impl IntoIterator<Item = (Actions, u8, u8, u32, [bool; 2])>,
-        final_sample: (Actions, u8, u8, u32, [bool; 2]),
-    ) {
-        let discard_queued_events = std::mem::take(&mut self.discard_queued_gamepad_events);
-        if !discard_queued_events {
-            for sample in queued_samples {
-                self.accept_native_gamepad_sample(sample);
-            }
-        }
-        self.accept_native_gamepad_sample(final_sample);
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn accept_native_gamepad_sample(
-        &mut self,
-        (actions, ui, press_allowed, capture, trigger_axes): (Actions, u8, u8, u32, [bool; 2]),
-    ) {
-        self.accept_controller_capture_with_trigger_axes(capture, trigger_axes);
+        let (actions, ui, press_allowed) = self.bind_controller(sample);
+        self.accept_controller_buttons(sample.buttons);
         self.accept_controller_sample_with_direction_edges(actions, ui, press_allowed);
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn native_gamepads(&mut self, gilrs: &gilrs::Gilrs) -> (Actions, u8, u8, u32, [bool; 2]) {
-        use gilrs::{Axis, Button};
-        // Gilrs IDs are stable device identities, not Classic joystick slots:
-        // unplugging a pad can leave a gap and later devices receive higher IDs.
-        // Classic chooses the first two currently connected devices instead.
-        let gamepads = first_two_connected_gamepads(gilrs.gamepads().map(|(_id, gamepad)| gamepad));
-        let slots = gamepads
-            .iter()
-            .enumerate()
-            .filter_map(|(slot, pad)| pad.is_some().then_some(slot));
-        let Some(slot) = controller::classic_gamepad_slot(slots) else {
-            return (Actions::default(), 0, 0x0f, 0, [false; 2]);
-        };
-        let pad = gamepads[slot].expect("selected native gamepad slot is connected");
-        let extra_codes = self.native_extra_button_codes(&pad);
-        let mut capture = 0;
-        let x = pad.value(Axis::LeftStickX);
-        let y = pad.value(Axis::LeftStickY);
-        let left = x < -DEAD_ZONE || pad.is_pressed(Button::DPadLeft);
-        let right = x > DEAD_ZONE || pad.is_pressed(Button::DPadRight);
-        let up = y > DEAD_ZONE || pad.is_pressed(Button::DPadUp);
-        let down = y < -DEAD_ZONE || pad.is_pressed(Button::DPadDown);
-        let left_z_mapped = pad.axis_code(Axis::LeftZ).is_some();
-        let right_z_mapped = pad.axis_code(Axis::RightZ).is_some();
-        let left_z = pad.axis_data(Axis::LeftZ).map(|axis| axis.value());
-        let right_z = pad.axis_data(Axis::RightZ).map(|axis| axis.value());
-        // Gilrs may map one or more physical codes to the same logical trigger
-        // button. Inspect every sample so an axis-backed value is not hidden
-        // by a digital code selected by button_code()'s reverse lookup.
-        let trigger_button_axes =
-            analog_trigger_button_values(pad.state().buttons().filter_map(|(code, data)| {
-                let gilrs::ev::AxisOrBtn::Btn(button) = pad.axis_or_btn_name(code)? else {
-                    return None;
-                };
-                let trigger = native_trigger_axis(button)?;
-                Some((trigger, pad.deadzone(code).is_some(), data.value()))
-            }));
-        let [left_trigger_axis, right_trigger_axis] = classic_trigger_axis_values_with_buttons(
-            left_z_mapped,
-            right_z_mapped,
-            left_z,
-            right_z,
-            trigger_button_axes,
-        );
-        let trigger_routes = [
-            classic_trigger_routes(pad.is_pressed(Button::LeftTrigger2), left_trigger_axis),
-            classic_trigger_routes(pad.is_pressed(Button::RightTrigger2), right_trigger_axis),
-        ];
-        let trigger_axes = [trigger_routes[0][1], trigger_routes[1][1]];
-        let mut held = 0;
-        for button in controller::ALL {
-            let native_data = native_controller_button(button)
-                .and_then(|native| pad.button_data(native))
-                .or_else(|| {
-                    native_extra_slot(button)
-                        .and_then(|slot| extra_codes[slot])
-                        .and_then(|code| pad.state().button_data(code))
-                });
-            let native_pressed = native_controller_button(button)
-                .map(|native| pad.is_pressed(native))
-                .or_else(|| {
-                    native_extra_slot(button)
-                        .and_then(|slot| extra_codes[slot])
-                        .map(|code| pad.state().is_pressed(code))
-                })
-                .unwrap_or(false);
-            if native_data.is_none()
-                && !matches!(
-                    button,
-                    ControllerButton::LeftTrigger | ControllerButton::RightTrigger
-                )
-            {
-                continue;
-            }
-            let button_pressed = match button {
-                ControllerButton::LeftTrigger => trigger_routes[0][0],
-                ControllerButton::RightTrigger => trigger_routes[1][0],
-                _ => native_pressed,
-            };
-            if button_pressed {
-                held |= button.mask();
-            }
-            if button_pressed {
-                capture |= button.mask();
-            }
-        }
-        let (actions, ui, press_allowed) = self
-            .portable_controller_with_direction_edges_and_triggers(
-                held,
-                [left, right, up, down],
-                trigger_axes,
-            );
-        (actions, ui, press_allowed, capture, trigger_axes)
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn native_extra_button_codes(
-        &mut self,
-        pad: &gilrs::Gamepad<'_>,
-    ) -> [Option<gilrs::ev::Code>; 3] {
-        use gilrs::Button;
-
-        let slots = self
-            .native_extra_button_codes
-            .entry(pad.id())
-            .or_insert_with(|| [pad.button_code(Button::C), pad.button_code(Button::Z), None]);
-        let mut unknown_codes: Vec<_> = pad
-            .state()
-            .buttons()
-            .filter_map(|(code, _)| pad.axis_or_btn_name(code).is_none().then_some(code))
-            .collect();
-        unknown_codes.sort_by_key(gilrs::ev::Code::into_u32);
-        fill_native_extra_button_slots(slots, unknown_codes);
-        *slots
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub fn update_gamepad(&mut self) {
-        use wasm_bindgen::JsCast;
-        let actions = Actions::default();
-        let ui = 0;
-        let capture = 0;
-        let direction_press_allowed = 0x0f;
-        self.primary_gamepad_connected = false;
-        self.gamepad_available = false;
-        if let Some(pads) =
-            web_sys::window().and_then(|window| window.navigator().get_gamepads().ok())
-        {
-            let slots: Vec<_> = [0_usize, 1]
-                .into_iter()
-                .filter(|slot| {
-                    pads.get(*slot as u32)
-                        .dyn_into::<web_sys::Gamepad>()
-                        .is_ok_and(|pad| pad.connected())
-                })
-                .collect();
-            self.primary_gamepad_connected =
-                controller::classic_primary_gamepad_connected(slots.iter().copied());
-            self.gamepad_available = slots.iter().any(|slot| *slot <= 1);
-            if let Some(slot) = controller::classic_gamepad_slot(slots.iter().copied()) {
-                let Ok(pad) = pads.get(slot as u32).dyn_into::<web_sys::Gamepad>() else {
-                    self.accept_controller_capture(0);
-                    self.accept_controller_sample_with_direction_edges(actions, ui, 0x0f);
-                    return;
-                };
-                // Select by source slot before checking connection. Raw button
-                // ordinals remain bindable, but only `standard` defines the
-                // axis and d-pad indices consumed as movement below.
-                if !pad.connected() {
-                    self.accept_controller_capture(0);
-                    self.accept_browser_direction_capture(&[]);
-                    self.accept_controller_sample_with_direction_edges(actions, ui, 0x0f);
-                    return;
-                }
-                let buttons = pad.buttons();
-                let samples: Vec<BrowserButtonSample> = (0..buttons.length())
-                    .map(|index| {
-                        buttons
-                            .get(index)
-                            .dyn_into::<web_sys::GamepadButton>()
-                            .map(|button| BrowserButtonSample {
-                                pressed: button.pressed(),
-                                value: button.value() as f32,
-                            })
-                            .unwrap_or_default()
-                    })
-                    .collect();
-                let axes = pad.axes();
-                let axes: Vec<f32> = (0..axes.length())
-                    .map(|index| axes.get(index).as_f64().unwrap_or(0.0) as f32)
-                    .collect();
-                self.accept_browser_controller_sample(
-                    &samples,
-                    &axes,
-                    pad.mapping() == web_sys::GamepadMappingType::Standard,
-                );
-                return;
-            }
-        }
-        self.accept_controller_capture(capture);
-        self.accept_browser_direction_capture(&[]);
-        self.accept_controller_sample_with_direction_edges(actions, ui, direction_press_allowed);
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn first_two_connected_gamepads<T>(connected: impl IntoIterator<Item = T>) -> [Option<T>; 2] {
-    let mut connected = connected.into_iter();
-    [connected.next(), connected.next()]
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn native_trigger_axis(button: gilrs::Button) -> Option<controller::TriggerAxis> {
-    use gilrs::Button;
-
-    match button {
-        // Gilrs mappings differ: XInput and many SDL mappings use Trigger2,
-        // while some standard mappings expose the analog trigger as Trigger.
-        Button::LeftTrigger | Button::LeftTrigger2 => Some(controller::TriggerAxis::Left),
-        Button::RightTrigger | Button::RightTrigger2 => Some(controller::TriggerAxis::Right),
-        _ => None,
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn native_controller_button(button: ControllerButton) -> Option<gilrs::Button> {
-    use gilrs::Button;
-    Some(match button {
-        ControllerButton::South => Button::South,
-        ControllerButton::East => Button::East,
-        ControllerButton::West => Button::West,
-        ControllerButton::North => Button::North,
-        ControllerButton::LeftShoulder => Button::LeftTrigger,
-        ControllerButton::RightShoulder => Button::RightTrigger,
-        ControllerButton::LeftTrigger => Button::LeftTrigger2,
-        ControllerButton::RightTrigger => Button::RightTrigger2,
-        ControllerButton::Select => Button::Select,
-        ControllerButton::Start => Button::Start,
-        ControllerButton::LeftStick => Button::LeftThumb,
-        ControllerButton::RightStick => Button::RightThumb,
-        ControllerButton::DPadUp => Button::DPadUp,
-        ControllerButton::DPadDown => Button::DPadDown,
-        ControllerButton::DPadLeft => Button::DPadLeft,
-        ControllerButton::DPadRight => Button::DPadRight,
-        ControllerButton::Mode => Button::Mode,
-        ControllerButton::Extra1 | ControllerButton::Extra2 | ControllerButton::Extra3 => {
-            return None;
-        }
-    })
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn native_extra_slot(button: ControllerButton) -> Option<usize> {
-    match button {
-        ControllerButton::Extra1 => Some(0),
-        ControllerButton::Extra2 => Some(1),
-        ControllerButton::Extra3 => Some(2),
-        _ => None,
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn fill_native_extra_button_slots<T: Copy + Eq>(
-    slots: &mut [Option<T>; 3],
-    codes: impl IntoIterator<Item = T>,
-) {
-    for code in codes {
-        if slots.iter().flatten().any(|current| *current == code) {
-            continue;
-        }
-        if let Some(slot) = slots.iter_mut().find(|slot| slot.is_none()) {
-            *slot = Some(code);
-        }
     }
 }
 
@@ -1768,6 +1298,17 @@ fn source_virtual_key_code(key: KeyCode) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    use super::browser::BrowserButtonSample;
+    #[cfg(not(target_arch = "wasm32"))]
+    use super::native::{
+        fill_native_extra_button_slots, first_two_connected_gamepads, native_controller_button,
+        native_extra_slot, native_trigger_axis,
+    };
+    use super::trigger::{
+        analog_trigger_button_values, classic_trigger_axis_values,
+        classic_trigger_axis_values_with_buttons, classic_trigger_routes,
+    };
+
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn native_gamepad_slots_follow_connected_order_instead_of_sparse_ids() {
@@ -4108,8 +3649,14 @@ mod tests {
     fn native_gamepad_backlog_is_discarded_after_suspension() {
         let mut input = InputState::default();
         input.set_controller_enabled(true);
-        let neutral = (Actions::default(), 0, 0x0f, 0, [false; 2]);
-        let start_pressed = (Actions::default(), 1 << 6, 0x0f, 0, [false; 2]);
+        let neutral = Some(ControllerSample::default());
+        let start_pressed = Some(ControllerSample {
+            buttons: ControllerButtons {
+                physical: ControllerButton::Start.mask(),
+                ..ControllerButtons::default()
+            },
+            ..ControllerSample::default()
+        });
         input.accept_native_gamepad_samples([], neutral);
         input.take_tick();
         input.ui_pressed();
