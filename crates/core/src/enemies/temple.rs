@@ -3,6 +3,7 @@
 #[cfg(test)]
 #[path = "temple_followup_tests.rs"]
 mod followup_tests;
+mod olmec;
 
 #[cfg(test)]
 #[path = "temple_boss_with_order_tests.rs"]
@@ -56,23 +57,7 @@ pub fn init(e: &mut Entity) {
             e.data.insert("contact_damage".into(), 2.0);
             e.set_image_speed(0.25);
         }
-        "oOlmec" => {
-            e.health = 1;
-            e.solid = true;
-            e.state = -1;
-            e.timer = 0;
-            e.set_sprite("sOlmecStart1");
-            e.data.insert("intro_stage".into(), 0.0);
-            e.data.insert("shopWall".into(), 0.0);
-            e.data.insert("my_gravity".into(), 0.2);
-            e.data.insert("invincible".into(), 1.0);
-            e.data.insert("no_stomp".into(), 1.0);
-            e.data.insert("no_whip".into(), 1.0);
-        }
-        "oOlmecSlam" => {
-            e.alarms[0] = 1;
-            e.set_sprite("sOlmecSlam");
-        }
+        "oOlmec" | "oOlmecSlam" => olmec::init(e),
         "oMagmaMan" | "oMagma" => {
             e.health = 200;
             if e.object == "oMagma" {
@@ -102,17 +87,8 @@ pub fn init(e: &mut Entity) {
     }
 }
 
-/// Olmec's random facing belongs to Create, including generated births.
-/// Bootstrap must preserve any producer writes after that initial draw.
 pub(super) fn create_local(ctx: &mut crate::creation::EntityCreateContext<'_>, e: &mut Entity) {
-    if e.object == "oOlmec" && e.value("olmec_facing_created") == 0.0 {
-        e.facing = if ctx.rng.range(2) == 0 { -1 } else { 1 };
-        e.data.insert("olmec_facing_created".into(), 1.0);
-    } else if e.object == "oOlmecDebris" {
-        // Complete the same idempotent Create before any runtime/generator
-        // caller overrides; the natural Olmec wrapper already uses it.
-        initialize_debris(ctx.rng, e);
-    }
+    olmec::create_local(ctx.rng, e);
 }
 
 pub fn tick(game: &mut Game, e: &mut Entity) {
@@ -120,10 +96,9 @@ pub fn tick(game: &mut Game, e: &mut Entity) {
         "oHawkman" => hawk(game, e),
         "oTombLord" => tomb_lord(game, e),
         "oFly" => fly(game, e),
-        "oOlmec" => olmec(game, e),
-        "oOlmecSlam" => slam(game, e),
-        "oOlmecDebris" => debris(game, e),
-        "oYellowBall" => yellow_ball(game, e),
+        "oOlmec" => olmec::step(game, e),
+        "oOlmecDebris" => olmec::step_debris(game, e),
+        "oYellowBall" => olmec::step_yellow_ball(game, e),
         "oMagmaMan" => magma_man(game, e),
         "oMagma" => magma(game, e),
         "oMagmaTrail" => {}
@@ -314,7 +289,6 @@ fn character_collision(game: &mut Game, e: &mut Entity) {
     }
 }
 
-/// oOlmecSlam Create keeps its invisible collision sprite and emits once.
 pub(super) fn create(game: &mut Game, e: &mut Entity) {
     if e.object == "oFly" && game.generation_revision == crate::GenerationRevision::SourceClassicV2
     {
@@ -324,17 +298,8 @@ pub(super) fn create(game: &mut Game, e: &mut Entity) {
         e.data.insert("xVel".into(), 0.0);
         e.vel.y = 0.5 - 3.0 * game.rng.unit();
         e.data.insert("yVel".into(), e.vel.y);
-    } else if e.object == "oOlmec" {
-        // Literal final Create writes. Automatic follow occurs pre-Draw,
-        // after the first Level Step has observed this canonical Y400.
-        game.data.insert("camera_hborder".into(), 0.0);
-        game.data.insert("camera_vborder".into(), 0.0);
-        game.camera.y = 400.0;
-        game.view_target = crate::ViewTarget::Object("oOlmec".into());
-    } else if e.object == "oOlmecSlam" {
-        game.sound("sndSlam", e.pos);
-    } else if e.object == "oYellowBall" {
-        initialize_yellow_ball(&mut game.rng, e);
+    } else {
+        olmec::create(game, e);
     }
 }
 
@@ -350,39 +315,7 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
         return true;
     }
     if e.object == "oOlmecSlam" && crate::catalog::is_a(&object, "oSolid") {
-        let origin = other.position(game);
-        match other {
-            Instance::Entity(id) => {
-                if let Some(target) = game.world.entity_mut(id) {
-                    target.data.insert("cleanDeath".into(), 0.0);
-                }
-                game.dispatcher.remove_decoration_at(
-                    &mut game.world.entities,
-                    3.0,
-                    Vec2::new(origin.x, origin.y - 16.0),
-                );
-                crate::items::explosives::destroy_solid_self(game, id);
-            }
-            Instance::Terrain(index) => {
-                let x = index % game.world.width;
-                let y = index / game.world.width;
-                let center = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
-                if let Some(metadata) = game.world.entities.iter_mut().find(|metadata| {
-                    metadata.alive
-                        && metadata.object == "oTerrainMetadata"
-                        && metadata.pos == center
-                }) {
-                    metadata.data.insert("cleanDeath".into(), 0.0);
-                }
-                game.dispatcher.remove_decoration_at(
-                    &mut game.world.entities,
-                    3.0,
-                    Vec2::new(origin.x, origin.y - 16.0),
-                );
-                crate::items::explosives::destroy_terrain_self(game, x, y);
-            }
-            _ => {}
-        }
+        olmec::slam_solid_collision(game, other);
         return true;
     }
     if e.object == "oFly" {
@@ -543,9 +476,9 @@ fn spawn(game: &mut Game, object: &str, pos: Vec2) -> u64 {
         if object == "oOlmecDebris" {
             // Source instance_create finishes Create before the caller writes
             // the directional velocities used by Olmec's intro alarms.
-            initialize_debris(&mut game.rng, e);
+            olmec::initialize_debris(&mut game.rng, e);
         } else if object == "oYellowBall" {
-            initialize_yellow_ball(&mut game.rng, e);
+            olmec::initialize_yellow_ball(&mut game.rng, e);
         } else if object == "oFly" {
             e.vel.y = 0.5 - 3.0 * game.rng.unit();
         }
@@ -568,7 +501,7 @@ fn hawk(game: &mut Game, e: &mut Entity) {
         super::inherited::gravity(e, 0.6)
     };
     let mut impact_y = (e.vel.y + gravity).min(10.0);
-    let (_, landed) = move_body(&game.world, e, gravity);
+    let landed = move_body(&game.world, e, gravity).grounded;
     let contacts = super::body_contacts(&game.world, e);
     let wall = contacts.left || contacts.right;
     // The source moveTo resolves displacement without clearing stored yVel.
@@ -771,7 +704,7 @@ fn hawk(game: &mut Game, e: &mut Entity) {
 }
 
 fn tomb_lord(game: &mut Game, e: &mut Entity) {
-    let (wall, _) = move_body_preserving_velocity(&game.world, e, 0.6);
+    let wall = move_body_preserving_velocity(&game.world, e, 0.6).hit_wall;
     // oTombLord Step: the source center-in-solid death check follows moveTo.
     if game.world.solid_point_active(
         Vec2::new(e.pos.x + 16.0, e.pos.y + 16.0),
@@ -909,100 +842,12 @@ fn fly(_game: &mut Game, e: &mut Entity) {
     });
 }
 
-fn olmec_rect(e: &Entity) -> Rect {
-    Rect::new(e.pos.x + 2.0, e.pos.y, 60.0, 64.0)
-}
-#[derive(Clone, Copy)]
-enum OlmecEdge {
-    Top,
-    Left,
-    Right,
-    Bottom,
-}
-fn olmec_line(world: &World, e: &Entity, first: Vec2, last: Vec2) -> bool {
-    world.solid_line_except(
-        Vec2::new(first.x.round_ties_even(), first.y.round_ties_even()),
-        Vec2::new(last.x.round_ties_even(), last.y.round_ties_even()),
-        e.id,
-    )
-}
-fn olmec_contact(world: &World, e: &Entity, edge: OlmecEdge) -> bool {
-    let (left, top, right, bottom) = (e.pos.x + 2.0, e.pos.y, e.pos.x + 62.0, e.pos.y + 64.0);
-    let (first, last) = match edge {
-        OlmecEdge::Top => (
-            Vec2::new(left, top - 1.0),
-            Vec2::new(right - 1.0, top - 1.0),
-        ),
-        OlmecEdge::Left => (
-            Vec2::new(left - 1.0, top),
-            Vec2::new(left - 1.0, bottom - 1.0),
-        ),
-        OlmecEdge::Right => (
-            Vec2::new(right + 1.0 - 1.0, top),
-            Vec2::new(right + 1.0 - 1.0, bottom - 1.0),
-        ),
-        OlmecEdge::Bottom => (
-            Vec2::new(left, bottom + 1.0 - 1.0),
-            Vec2::new(right - 1.0, bottom + 1.0 - 1.0),
-        ),
-    };
-    olmec_line(world, e, first, last)
-}
-fn olmec_ground(world: &World, e: &Entity) -> bool {
-    olmec_contact(world, e, OlmecEdge::Bottom)
-}
-fn olmec_move(world: &World, e: &mut Entity) -> bool {
-    // Platform Engine/moveTo.gml samples fractional displacement against the
-    // global simulation tick, never by accumulating fractional world positions.
-    fn displacement(v: f64, time: u64) -> i32 {
-        let f = v.abs().fract();
-        let extra = f > 0.0 && time.is_multiple_of((1.0 / f).round_ties_even().max(1.0) as u64);
-        (v.abs().floor() as i32 + i32::from(extra)) * if v < 0.0 { -1 } else { 1 }
-    }
-    let mut ceiling = false;
-    for horizontal in [true, false] {
-        let v = if horizontal { e.vel.x } else { e.vel.y };
-        let n = displacement(v, e.value("simulation_tick") as u64);
-        for _ in 0..n.unsigned_abs() {
-            let b = olmec_rect(e);
-            let edge = if horizontal {
-                Rect::new(
-                    if n < 0 { b.x - 1.0 } else { b.x + b.w },
-                    b.y + 5.0,
-                    1.0,
-                    b.h - 5.0,
-                )
-            } else {
-                Rect::new(b.x, if n < 0 { b.y - 1.0 } else { b.y + b.h }, b.w, 1.0)
-            };
-            if olmec_line(
-                world,
-                e,
-                Vec2::new(edge.x, edge.y),
-                Vec2::new(edge.x + edge.w - 1.0, edge.y + edge.h - 1.0),
-            ) {
-                if !horizontal && v < 0.0 {
-                    ceiling = true;
-                }
-                break;
-            }
-            if horizontal {
-                e.pos.x += f64::from(n.signum());
-            } else {
-                e.pos.y += f64::from(n.signum());
-            }
-        }
-    }
-    ceiling
-}
-
 /// Classic alarms precede player/object Step events. Keep the intro's alarm
 /// chain separate from Olmec's movement/counter states, especially Alarm 5,
 /// which restores player control before that frame's player Step.
 pub(super) fn alarm(game: &mut Game, e: &mut Entity, index: u8) {
     match (e.object.as_str(), index) {
-        ("oOlmec", 1..=6) => olmec_alarm(game, e, index),
-        ("oOlmecSlam", 0) => e.alive = false,
+        ("oOlmec" | "oOlmecSlam" | "oYellowBall", _) => olmec::alarm(game, e, index),
         ("oHawkman" | "oMagmaMan", 0) => {
             e.data.insert("whipped".into(), 0.0);
         }
@@ -1010,507 +855,7 @@ pub(super) fn alarm(game: &mut Game, e: &mut Entity, index: u8) {
             spawn(game, "oMagmaTrail", e.pos);
             e.alarms[0] = 2;
         }
-        ("oYellowBall", 0) => {
-            e.data.insert("invincible".into(), 0.0);
-        }
-        ("oYellowBall", 1) => {
-            if game
-                .world
-                .entities
-                .iter()
-                .filter(|trail| {
-                    trail.alive
-                        && trail.engine_active
-                        && crate::catalog::is_a(&trail.object, "oYellowTrail")
-                })
-                .count()
-                < 12
-            {
-                crate::world_events::spawn_runtime_object(game, "oYellowTrail", e.pos);
-            }
-            e.alarms[1] = 4;
-        }
         _ => {}
-    }
-}
-
-fn active_family_positions(game: &Game, family: &str) -> Vec<(u64, Vec2)> {
-    // A source with statement uses its current active family array. Storage
-    // returns to its original order at frame end, unlike reactivated members.
-    crate::dispatcher::descendant_instances(game, family)
-        .into_iter()
-        .filter_map(|instance| match instance {
-            Instance::Entity(id) => game
-                .world
-                .entity(id)
-                .filter(|entity| entity.engine_active)
-                .map(|entity| (id, entity.pos)),
-            _ => None,
-        })
-        .collect()
-}
-
-fn olmec_alarm(game: &mut Game, boss: &mut Entity, index: u8) {
-    match index {
-        1..=4 => {
-            let stage = u32::from(index - 1);
-            boss.data.insert("intro_stage".into(), f64::from(stage + 1));
-            if stage < 3 {
-                boss.set_sprite(match stage {
-                    0 => "sOlmecStart2",
-                    1 => "sOlmecStart3",
-                    _ => "sOlmec",
-                });
-                for _ in 0..if stage < 2 { 6 } else { 12 } {
-                    let pos = match stage {
-                        0 => Vec2::new(
-                            boss.pos.x + 32.0 + f64::from(game.rng.range(33)),
-                            boss.pos.y + f64::from(game.rng.range(33)),
-                        ),
-                        1 => Vec2::new(
-                            boss.pos.x + f64::from(game.rng.range(33)),
-                            boss.pos.y + f64::from(game.rng.range(33)),
-                        ),
-                        _ => Vec2::new(
-                            boss.pos.x + f64::from(game.rng.range(65)),
-                            boss.pos.y + 32.0 + f64::from(game.rng.range(33)),
-                        ),
-                    };
-                    let debris = spawn(game, "oOlmecDebris", pos);
-                    // instance_create consumes the debris Create RNG before
-                    // the caller writes either directional launch override.
-                    let velocity = match stage {
-                        0 => Vec2::new(
-                            1.0 + f64::from(game.rng.range(4)),
-                            -(1.0 + f64::from(game.rng.range(3))),
-                        ),
-                        1 => Vec2::new(
-                            -(1.0 + f64::from(game.rng.range(4))),
-                            -(1.0 + f64::from(game.rng.range(3))),
-                        ),
-                        _ => Vec2::new(
-                            f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
-                            -(1.0 + f64::from(game.rng.range(3))),
-                        ),
-                    };
-                    game.world.entity_mut(debris).unwrap().vel = velocity;
-                }
-                game.sound("sndThump", boss.pos);
-                boss.alarms[usize::from(index + 1)] = 50;
-                if stage == 0 {
-                    let worshippers = active_family_positions(game, "oHawkmanWorship");
-                    for (old_id, pos) in worshippers {
-                        game.world.entity_mut(old_id).unwrap().alive = false;
-                        let new_id = spawn(game, "oHawkman", pos);
-                        let hawk = game.world.entity_mut(new_id).unwrap();
-                        hawk.health = 1;
-                        hawk.state = 98;
-                        hawk.timer = 300;
-                        hawk.vel = Vec2::new(-3.0, -5.0);
-                    }
-                    for (id, _) in active_family_positions(game, "oCavemanWorship") {
-                        let Some(caveman) = game.world.entity_mut(id) else {
-                            continue;
-                        };
-                        caveman.animation = 0.0;
-                        caveman.data.insert("animation_speed".into(), 0.0);
-                    }
-                }
-            } else {
-                boss.state = 1;
-                boss.timer = 0;
-                boss.data.insert("toggle".into(), 1.0);
-                boss.alarms[6] = 20;
-                game.sound("sndBigJump", boss.pos);
-                game.sound("sndAlert", boss.pos);
-            }
-        }
-        6 => {
-            let worshippers = active_family_positions(game, "oCavemanWorship");
-            for (old_id, pos) in worshippers {
-                game.world.entity_mut(old_id).unwrap().alive = false;
-                let new_id = spawn(game, "oCaveman", pos);
-                let caveman = game.world.entity_mut(new_id).unwrap();
-                caveman.facing = 1;
-                caveman.state = 2;
-            }
-        }
-        5 => {
-            game.data.insert("camera_hborder".into(), 128.0);
-            game.data.insert("camera_vborder".into(), 64.0);
-            game.camera.x = 0.0;
-            game.view_target = crate::ViewTarget::Player;
-            game.player.data.insert("active".into(), 1.0);
-            boss.state = 0;
-            boss.timer = 100;
-            crate::music::play(game, "musBoss", true);
-        }
-        _ => {}
-    }
-}
-
-fn olmec(game: &mut Game, e: &mut Entity) {
-    // Olmec has an additional raw-velocity carry in its own Step, after the
-    // oGame moving-solid pass. This deliberately differs from moveTo's integer
-    // displacement, and includes the source's persistent carryPlayer flag.
-    if e.value("carryPlayer") != 0.0
-        || (game.player.engine_active
-            && game.player.collision_mask().intersects_rectangle_bbox(
-                Vec2::new(e.pos.x - 1.0, e.pos.y),
-                Vec2::new(e.pos.x + 66.0, e.pos.y + 62.0),
-            ))
-    {
-        game.player.pos.x += e.vel.x;
-        game.player.pos.y += e.vel.y;
-    }
-    olmec_move(&game.world, e);
-    // Source myGrav is stateful, and its increment precedes the fresh full
-    // contact probes. The literal comparison permits an overshoot above six.
-    if e.vel.y < 6.0 {
-        e.vel.y += e.data.get("my_gravity").copied().unwrap_or(0.2);
-    }
-    if olmec_contact(&game.world, e, OlmecEdge::Top) {
-        spawn(game, "oOlmecSlam", Vec2::new(e.pos.x, e.pos.y - 16.0));
-        e.pos.y += 1.0;
-        if e.vel.y < 0.0 {
-            e.vel.y = -e.vel.y * 0.8;
-        }
-    }
-    if olmec_contact(&game.world, e, OlmecEdge::Left) {
-        e.pos.x += 1.0;
-        e.vel.x = 0.0;
-    }
-    if olmec_contact(&game.world, e, OlmecEdge::Right) {
-        e.pos.x -= 1.0;
-        e.vel.x = 0.0;
-    }
-    // Classic tests the left edge at the feet/head. Authored arenas store
-    // lava as water-family entities, while custom levels can also use tiles.
-    let lava = |world: &World, point: Vec2| world.point_family_active(point, "oLava");
-    // Source foot lava selects DROWNING before the independent head test.
-    if lava(&game.world, Vec2::new(e.pos.x, e.pos.y + 64.0)) {
-        e.state = 4;
-    }
-    if lava(&game.world, Vec2::new(e.pos.x, e.pos.y - 2.0)) {
-        super::record_death(game, e);
-        e.alive = false;
-        if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
-            // Object-qualified assignment selects the first active controller.
-            crate::dispatcher::register_instances(game);
-            let controller = crate::dispatcher::descendant_instances(game, "oFinalBoss")
-                .into_iter()
-                .find(|instance| crate::dispatcher::is_active(game, *instance));
-            if let Some(crate::dispatcher::Instance::Entity(id)) = controller {
-                if let Some(controller) = game.world.entity_mut(id) {
-                    controller.data.insert("olmecDead".into(), 1.0);
-                }
-            }
-        }
-        game.flags.insert("olmec_dead".into());
-        game.events
-            .push(GameEvent::Message("Olmec has fallen!".into()));
-        crate::items::explosives::destroy_detached_olmec(game, e);
-        // instance_destroy does not abort the following state chain.
-    }
-    // Physical level callbacks retain a live engine Player. Like the other
-    // enemy distance helpers, use inclusive cached sprite bounds, not smooth
-    // selected-frame or controller rectangles.
-    e.data.insert(
-        "dist".into(),
-        crate::world_events::mask_distance(
-            e.collision_mask().point_bounds(),
-            game.player.collision_mask().point_bounds(),
-        ) + 32.0,
-    );
-    e.data.insert(
-        "carryPlayer".into(),
-        f64::from(
-            game.player.engine_active
-                && game.player.collision_mask().intersects_rectangle_bbox(
-                    Vec2::new(e.pos.x, e.pos.y - 2.0),
-                    Vec2::new(e.pos.x + 64.0, e.pos.y + 64.0),
-                ),
-        ),
-    );
-    let grounded = olmec_ground(&game.world, e);
-    match e.state {
-        -1 => {
-            if game.camera.x < 176.0 {
-                game.camera.x += 2.0;
-            } else {
-                e.state = -2;
-                e.alarms[1] = 100;
-            }
-            if grounded {
-                e.vel.y = 0.0;
-            }
-        }
-        -2 => {
-            if grounded {
-                e.vel.y = 0.0;
-            }
-        }
-        0 => {
-            e.data.insert("toggle".into(), 1.0);
-            if grounded {
-                e.vel.y = 0.0;
-            }
-            if e.timer > 0 {
-                e.timer -= 1;
-            }
-            if e.timer == 0 {
-                e.state = 1;
-            }
-        }
-        1 => {
-            if grounded {
-                e.vel.y = -4.0;
-            } else {
-                e.state = 2;
-                e.timer = 10;
-                game.sound("sndBigJump", e.pos);
-            }
-        }
-        2 => {
-            if grounded {
-                e.state = 0;
-                e.timer = 40 + game.rng.range(61);
-                e.vel = Vec2::default();
-                game.sound("sndThump", e.pos);
-            } else {
-                if e.timer > 1 {
-                    e.timer -= 1;
-                } else if e.timer == 1 {
-                    e.vel.x = if game.player.pos.x < e.pos.x {
-                        -0.25
-                    } else if game.player.pos.x > e.pos.x + 64.0 {
-                        0.25
-                    } else {
-                        0.0
-                    };
-                    e.timer = 0;
-                } else {
-                    let toggle = e.value("toggle") != 0.0;
-                    if e.vel.x < 0.0 && toggle {
-                        e.vel.x -= 0.25;
-                    } else if e.vel.x < 0.0 && !toggle {
-                        e.vel.x += 0.25;
-                    }
-                    // These source tests are sequential: the first block may
-                    // cross zero before the positive block reads xVel again.
-                    if e.vel.x > 0.0 && toggle {
-                        e.vel.x += 0.25;
-                    } else if e.vel.x > 0.0 && !toggle {
-                        e.vel.x -= 0.25;
-                    }
-                    if e.vel.x <= -2.0 || e.vel.x >= 2.0 {
-                        e.data.insert("toggle".into(), f64::from(!toggle));
-                    }
-                }
-                let inactive = game.player.data.get("active") == Some(&0.0);
-                if (inactive && e.vel.y >= 0.0)
-                    || (game.player.pos.y > e.pos.y
-                        && (game.player.pos.x - (e.pos.x + 32.0)).abs() < 32.0
-                        && e.vel.x > -1.0)
-                {
-                    e.state = 5;
-                    e.timer = 20;
-                    e.vel = Vec2::default();
-                    e.data.insert("my_gravity".into(), 0.0);
-                }
-            }
-        }
-        4 => {
-            e.vel = Vec2::new(0.0, 0.1);
-            e.data.insert("my_gravity".into(), 0.0);
-            crate::camera_shake::request(game, 10.0);
-            game.sound_if_idle("sndFlame", e.pos);
-        }
-        5 => {
-            if e.timer > 0 {
-                e.timer -= 1;
-            } else {
-                e.state = 6;
-                e.vel.y = 5.0;
-                e.data.insert("my_gravity".into(), 0.2);
-                e.data.insert("slammed".into(), 0.0);
-            }
-        }
-        6 => {
-            e.data.insert("carryPlayer".into(), 0.0);
-            if grounded {
-                if e.value("slammed") == 0.0 {
-                    spawn(game, "oOlmecSlam", Vec2::new(e.pos.x, e.pos.y + 64.0));
-                    e.data.insert("slammed".into(), 1.0);
-                    crate::camera_shake::request(game, 5.0);
-                } else {
-                    let idle = game.rng.chance(1, 2);
-                    let inactive = game.player.data.get("active") == Some(&0.0);
-                    e.state = if idle || inactive { 0 } else { 7 };
-                    e.vel = Vec2::default();
-                    e.timer = 60;
-                    if inactive {
-                        e.alarms[5] = 50;
-                    }
-                }
-            }
-        }
-        7 => {
-            for _ in 0..6 {
-                let pos = Vec2::new(
-                    e.pos.x + 32.0 + f64::from(game.rng.range(33)) - f64::from(game.rng.range(33)),
-                    e.pos.y + 14.0 + f64::from(game.rng.range(33)) - f64::from(game.rng.range(33)),
-                );
-                if let Some(target) = crate::world_events::qualified_olmec_target(game, Some(e)) {
-                    crate::world_events::spawn_psychic_create_2(game, pos, target);
-                } else {
-                    // Under Ignore, the failed child Create still returns its
-                    // newborn ID, so Olmec's repeat and later emissions resume.
-                    crate::world_events::spawn_psychic_create_2_without_owner(game, pos);
-                }
-            }
-            for _ in 0..3 {
-                spawn(
-                    game,
-                    "oYellowBall",
-                    Vec2::new(e.pos.x + 32.0, e.pos.y + 16.0),
-                );
-            }
-            game.sound("sndPsychic", e.pos);
-            e.state = 0;
-        }
-        _ => {}
-    }
-    if olmec_contact(&game.world, e, OlmecEdge::Top) {
-        e.vel.y = 1.0;
-    }
-    if olmec_contact(&game.world, e, OlmecEdge::Left)
-        || olmec_contact(&game.world, e, OlmecEdge::Right)
-    {
-        e.vel.x = -e.vel.x;
-    }
-    if super::body_overlaps_solid(&game.world, e) {
-        e.pos.y -= 2.0;
-    }
-}
-
-fn slam(_game: &mut Game, _e: &mut Entity) {}
-
-fn initialize_debris(rng: &mut crate::Rng, e: &mut Entity) {
-    if e.value("started") == 0.0 {
-        // Inherited oDrawnSprite Create precedes the own random launch.
-        e.text.insert("type".into(), String::new());
-        e.data.insert("blinkToggle".into(), 0.0);
-        e.vel = Vec2::new(rng.unit() * 4.0 - rng.unit() * 4.0, -1.0 - rng.unit() * 2.0);
-        e.data.insert("started".into(), 1.0);
-        e.data.insert("gravity".into(), 0.6);
-        e.data.insert("invincible".into(), 1.0);
-        e.data.insert("bounce".into(), 1.0);
-        for (key, value) in [
-            ("collision_left", -4.0),
-            ("collision_top", -4.0),
-            ("collision_right", 4.0),
-            ("collision_bottom", 4.0),
-        ] {
-            e.data.insert(key.into(), value);
-        }
-        e.set_sprite(match rng.range(3) {
-            0 => "sOlmecDebris2",
-            1 => "sOlmecDebris3",
-            _ => "sOlmecDebris",
-        });
-    }
-}
-fn debris(game: &mut Game, e: &mut Entity) {
-    initialize_debris(&mut game.rng, e);
-    // Unlike oDetritus, this object moves directly through other solids.
-    // Its only bounce probe is a bounding-box point against oTemple.
-    e.pos.x += e.vel.x;
-    e.pos.y += e.vel.y;
-    if e.vel.y < 6.0 {
-        e.vel.y += 0.6;
-    }
-    if super::inherited::point(&game.world, Vec2::new(e.pos.x, e.pos.y + 4.0), "oTemple") {
-        if e.vel.y > 1.0 {
-            e.vel.y *= -0.4;
-        } else {
-            crate::world_events::spawn_runtime_object(game, "oSmokePuff", e.pos);
-            e.alive = false;
-        }
-        e.vel.x = if e.vel.x.abs() < 0.1 {
-            0.0
-        } else {
-            e.vel.x * 0.3
-        };
-    }
-}
-fn initialize_yellow_ball(rng: &mut crate::Rng, e: &mut Entity) {
-    if e.value("launch") != 0.0 {
-        // Inherited DrawnSprite Create precedes the three launch draws.
-        e.text.insert("type".into(), String::new());
-        e.data.insert("blinkToggle".into(), 0.0);
-        // Source Create consumes yVel, xVel, then the sign draw, immediately
-        // after its caller's preceding emissions have been created.
-        let vy = -4.0 - rng.unit() * 3.0;
-        let mut vx = f64::from(2 + rng.range(4));
-        if rng.chance(1, 2) {
-            vx = -vx;
-        }
-        e.vel = Vec2::new(vx, vy);
-        e.data.insert("launch".into(), 0.0);
-    }
-}
-/// Literal collision_rectangle(..., family, precise=0, notme=0).
-/// YellowBall is not a member of either queried family, so its detached
-/// executing receiver cannot be a missing target in these active arrays.
-fn yellow_ball_rectangle(game: &Game, first: Vec2, last: Vec2, family: &str) -> bool {
-    crate::dispatcher::descendant_instances(game, family)
-        .into_iter()
-        .filter(|instance| crate::dispatcher::is_active(game, *instance))
-        .any(|instance| match instance {
-            Instance::Entity(id) => game.world.entity(id).is_some_and(|target| {
-                target
-                    .collision_mask()
-                    .intersects_rectangle_bbox(first, last)
-            }),
-            Instance::Terrain(index) => game
-                .world
-                .tile_collision_mask(
-                    (index % game.world.width) as i32,
-                    (index / game.world.width) as i32,
-                )
-                .intersects_rectangle_bbox(first, last),
-            Instance::Player => false,
-        })
-}
-
-fn yellow_ball(game: &mut Game, e: &mut Entity) {
-    initialize_yellow_ball(&mut game.rng, e);
-    e.pos.x += e.vel.x;
-    e.pos.y += e.vel.y;
-    let first = Vec2::new(e.pos.x - 8.0, e.pos.y - 8.0);
-    let last = Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0);
-    if yellow_ball_rectangle(game, first, last, "oSolid")
-        && !yellow_ball_rectangle(game, first, last, "oOlmec")
-    {
-        e.pos.x -= e.vel.x;
-        e.pos.y -= e.vel.y;
-        let n = if game.rng.chance(1, 2) {
-            game.rng.range(4)
-        } else {
-            game.rng.range(5)
-        };
-        spawn(
-            game,
-            ["oBat", "oSpider", "oSnake", "oFrog", "oFireFrog"][n as usize],
-            Vec2::new(e.pos.x - 8.0, e.pos.y - 8.0),
-        );
-        e.alive = false;
-        super::destroyed(game, e);
-    }
-    // Source's independent tail runs after impact/Destroy and may cross 6.
-    if e.vel.y < 6.0 {
-        e.vel.y += 0.15;
     }
 }
 
@@ -2348,7 +1693,7 @@ mod tests {
         boss.state = 0;
         boss.vel = Vec2::default();
 
-        olmec(&mut game, &mut boss);
+        olmec::step(&mut game, &mut boss);
 
         assert!(boss.alive, "inactive lava is invisible to collision_point");
         assert!(!game.flags.contains("olmec_dead"));
@@ -2606,7 +1951,7 @@ mod tests {
                 let boss = target.world.entity(id).unwrap();
                 assert_eq!(boss.age, 1);
                 assert_eq!(boss.pos.x, pos.x + 1.0);
-                assert!(olmec_rect(boss).contains(target.player.pos));
+                assert!(olmec::bounds(boss).contains(target.player.pos));
                 assert!((target.player.pos.y + 8.0 - pos.y).abs() >= 3.0);
                 if exiting {
                     assert_eq!(target.player.health, health, "{character:?}");
@@ -3325,10 +2670,10 @@ mod tests {
         init(&mut e);
         e.vel.x = 0.25;
         e.data.insert("simulation_tick".into(), 3.0);
-        olmec_move(&world, &mut e);
+        olmec::move_body(&world, &mut e);
         assert_eq!(e.pos.x, 80.0);
         e.data.insert("simulation_tick".into(), 4.0);
-        olmec_move(&world, &mut e);
+        olmec::move_body(&world, &mut e);
         assert_eq!(e.pos.x, 81.0);
     }
     #[test]
@@ -3960,7 +3305,7 @@ mod tests {
         game.data.insert("camera_hborder".into(), 0.0);
         game.data.insert("camera_vborder".into(), 0.0);
         game.player.data.insert("active".into(), 0.0);
-        olmec_alarm(&mut game, &mut boss, 5);
+        olmec::intro_alarm(&mut game, &mut boss, 5);
         assert_eq!(
             game.data.get("camera_hborder"),
             Some(&128.0),
@@ -4002,7 +3347,7 @@ mod tests {
         for incoming in [0.0_f64, -0.0_f64] {
             for toggle in [false, true] {
                 let (mut game, mut boss) = configured_olmec_toggle_recovery(incoming, toggle);
-                olmec(&mut game, &mut boss);
+                olmec::step(&mut game, &mut boss);
                 assert_eq!(boss.state, 2);
                 assert_eq!(
                     boss.vel.x.to_bits(),
@@ -4018,10 +3363,10 @@ mod tests {
     fn configured_olmec_toggle_counter_one_produces_stationary_recovery() {
         let (mut game, mut boss) = configured_olmec_toggle_recovery(0.0, true);
         boss.timer = 1;
-        olmec(&mut game, &mut boss);
+        olmec::step(&mut game, &mut boss);
         assert_eq!((boss.state, boss.timer, boss.vel.x), (2, 0, 0.0));
         let position = boss.pos;
-        olmec(&mut game, &mut boss);
+        olmec::step(&mut game, &mut boss);
         assert_eq!(boss.state, 2);
         assert_eq!(
             boss.vel.x, 0.0,
@@ -4044,7 +3389,7 @@ mod tests {
             (-0.125, false, -0.125),
         ] {
             let (mut game, mut boss) = configured_olmec_toggle_recovery(incoming, toggle);
-            olmec(&mut game, &mut boss);
+            olmec::step(&mut game, &mut boss);
             assert_eq!(boss.state, 2);
             assert!(
                 (boss.vel.x - expected).abs() < 1e-12,
@@ -4066,7 +3411,7 @@ mod tests {
             (2.25, false, 2.0, true),
         ] {
             let (mut game, mut boss) = configured_olmec_toggle_recovery(incoming, toggle);
-            olmec(&mut game, &mut boss);
+            olmec::step(&mut game, &mut boss);
             assert_eq!(boss.state, 2);
             assert_eq!(boss.vel.x, expected, "RECOVER_INCLUSIVE_THRESHOLD");
             assert_eq!(boss.value("toggle"), f64::from(next_toggle));
@@ -4078,12 +3423,12 @@ mod tests {
         let (mut game, mut idle) = configured_olmec_toggle_recovery(0.0, false);
         idle.state = 0;
         idle.timer = 2;
-        olmec(&mut game, &mut idle);
+        olmec::step(&mut game, &mut idle);
         assert_eq!((idle.state, idle.timer), (0, 1));
         assert_eq!(idle.value("toggle"), 1.0, "IDLE_SOURCE_TOGGLE_TRUE");
 
         let (mut game, mut alarm) = configured_olmec_toggle_recovery(0.0, false);
-        olmec_alarm(&mut game, &mut alarm, 4);
+        olmec::intro_alarm(&mut game, &mut alarm, 4);
         assert_eq!(alarm.value("toggle"), 1.0, "ALARM_FOUR_SOURCE_TOGGLE_TRUE");
         assert_eq!((alarm.state, alarm.alarms[6]), (1, 20));
     }
@@ -4096,7 +3441,7 @@ mod tests {
                 game.world.set_tile(x, 5, "oBlock");
             }
             boss.vel.y = incoming;
-            olmec(&mut game, &mut boss);
+            olmec::step(&mut game, &mut boss);
             assert!((boss.vel.y - (incoming + 0.2) * -0.8).abs() < 1e-12);
             assert_eq!(boss.pos, Vec2::new(80.0, 97.0));
             let slam = game
@@ -4114,7 +3459,7 @@ mod tests {
         for (incoming, expected) in [(5.9, 6.1), (6.0, 6.0)] {
             let (mut game, mut boss) = configured_first_olmec_callback();
             boss.vel.y = incoming;
-            olmec(&mut game, &mut boss);
+            olmec::step(&mut game, &mut boss);
             assert!((boss.vel.y - expected).abs() < 1e-12);
         }
     }
@@ -4129,7 +3474,7 @@ mod tests {
         game.player.previous_pos = game.player.pos;
         boss.vel.y = -1.0;
         let player_before = game.player.pos;
-        olmec(&mut game, &mut boss);
+        olmec::step(&mut game, &mut boss);
         assert_eq!(
             game.player.pos, player_before,
             "incoming carry query misses"
@@ -4149,7 +3494,7 @@ mod tests {
         game.player.previous_pos = game.player.pos;
         game.player.data.insert("image_xscale".into(), 1.0);
         assert!(game.player.engine_active);
-        olmec(&mut game, &mut boss);
+        olmec::step(&mut game, &mut boss);
         // Boss [80..143,96..159], standing Player [194..205,172..187].
         // The inclusive edge gaps are 51 horizontally and 13 vertically.
         let expected = (51.0_f64 * 51.0 + 13.0 * 13.0).sqrt() + 32.0;
@@ -4182,7 +3527,7 @@ mod tests {
             let mut actor = Entity::new(1, "oOlmec", origin);
             actor.vel = Vec2::new(velocity, velocity);
             actor.data.insert("simulation_tick".into(), tick as f64);
-            assert!(!olmec_move(&world, &mut actor));
+            assert!(!olmec::move_body(&world, &mut actor));
             assert_eq!(
                 actor.pos,
                 Vec2::new(
@@ -4274,7 +3619,7 @@ mod configured_olmec_raw_carry {
         assert!(!Rect::new(279.0, 474.0, 68.0, 63.0).intersects(game.player.sprite_bounds()));
         let incoming_player = game.player.pos;
         let incoming_velocity = boss.vel;
-        olmec(&mut game, &mut boss);
+        olmec::step(&mut game, &mut boss);
         assert_eq!(
             game.player.pos.y,
             incoming_player.y + incoming_velocity.y,
@@ -4297,7 +3642,7 @@ mod configured_olmec_raw_carry {
                 .mask_contains(Vec2::new(280.0, 538.0), CollisionPrecision::BoundingBox)
         );
         assert!(!Rect::new(279.0, 476.0, 68.0, 63.0).intersects(game.player.sprite_bounds()));
-        olmec(&mut game, &mut boss);
+        olmec::step(&mut game, &mut boss);
         assert_eq!(game.player.pos.y, incoming_player.y + incoming_velocity.y);
         assert_eq!(
             boss.pos.y, 472.0,
@@ -4326,7 +3671,7 @@ mod configured_olmec_raw_carry {
         assert!(!Rect::new(279.0, 472.0, 68.0, 63.0).intersects(game.player.sprite_bounds()));
         // No fixture fields, positions, counters or clock are written between
         // these two direct invocations of the actual own-code callback.
-        olmec(&mut game, &mut boss);
+        olmec::step(&mut game, &mut boss);
         assert_eq!(
             game.player.pos.y,
             carried_player.y + next_velocity.y,
@@ -4346,7 +3691,7 @@ mod configured_olmec_raw_carry {
             // The opaque control selects frame0, whose geometry also overlaps
             // in the previous smooth adapter. The distant control misses both.
             game.player.animation = 0.0;
-            olmec(&mut game, &mut boss);
+            olmec::step(&mut game, &mut boss);
             assert_eq!(game.player.pos.y, expected_player_y);
             assert_eq!(boss.value("carryPlayer"), expected_carry);
             assert_eq!(game.player.health, 4.0);

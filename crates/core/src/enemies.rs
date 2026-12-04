@@ -10,6 +10,7 @@ pub(crate) use fragile_item::step_impacts as fragile_item_step_impacts;
 mod ice;
 mod inherited;
 mod jungle;
+mod motion;
 mod npcs;
 #[cfg(test)]
 mod ordinary_item_blood_tests;
@@ -22,6 +23,10 @@ mod ufo_item_producer_source_tests;
 mod undead;
 
 use crate::dispatcher::Instance;
+pub(super) use motion::{
+    BodyContacts, body_contacts, body_overlaps_ladder, body_overlaps_solid, center, move_body,
+    move_body_preserving_velocity, settle_body, solid_mask, steer_toward,
+};
 
 pub fn is_enemy(object: &str) -> bool {
     crate::catalog::is_a(object, "oEnemy")
@@ -70,38 +75,59 @@ pub(crate) fn on_spawn(world: &mut World, id: u64) {
     }
 }
 
-fn is_actor(object: &str) -> bool {
-    caves::matches(object)
-        || ice::matches(object)
-        || jungle::matches(object)
-        || temple::matches(object)
-        || undead::matches(object)
-        || matches!(
-            object,
-            "oGhost"
-                | "oShopkeeper"
-                | "oShopkeeper2"
-                | "oDamsel"
-                | "oScarab"
-                | "oDeadFish"
-                | "oBarrier"
-                | "oBarrierEmitter"
-        )
+enum ActorGroup {
+    Caves,
+    Jungle,
+    Ice,
+    Temple,
+    Undead,
+    Npcs,
+}
+
+fn actor_group(object: &str) -> Option<ActorGroup> {
+    Some(if caves::matches(object) {
+        ActorGroup::Caves
+    } else if jungle::matches(object) {
+        ActorGroup::Jungle
+    } else if ice::matches(object) {
+        ActorGroup::Ice
+    } else if temple::matches(object) {
+        ActorGroup::Temple
+    } else if undead::matches(object) {
+        ActorGroup::Undead
+    } else if matches!(
+        object,
+        "oGhost"
+            | "oShopkeeper"
+            | "oShopkeeper2"
+            | "oDamsel"
+            | "oScarab"
+            | "oDeadFish"
+            | "oBarrier"
+            | "oBarrierEmitter"
+    ) {
+        ActorGroup::Npcs
+    } else {
+        return None;
+    })
 }
 
 /// Initialize once, including enemies spawned during other systems' updates.
 pub fn init_entity(e: &mut Entity) {
-    if e.value("enemy_initialized") != 0.0 || !is_actor(&e.object) {
+    if e.value("enemy_initialized") != 0.0 {
         return;
     }
+    let Some(group) = actor_group(&e.object) else {
+        return;
+    };
+    let enemy = is_enemy(&e.object);
     e.data.insert("enemy_initialized".into(), 1.0);
-    e.data
-        .insert("enemy".into(), f64::from(is_enemy(&e.object)));
-    if is_enemy(&e.object) || e.object == "oDamsel" {
+    e.data.insert("enemy".into(), f64::from(enemy));
+    if enemy || e.object == "oDamsel" {
         e.data.insert("heavy".into(), 1.0);
         e.data.entry("bomb_id".into()).or_insert(0.0);
     }
-    if is_enemy(&e.object) {
+    if enemy {
         // These Creates finish facing LEFT, while the port uses `facing`
         // for their separate AI direction. Only Spider's inherited held
         // Step can subsequently write source facing; preserve it separately.
@@ -138,18 +164,13 @@ pub fn init_entity(e: &mut Entity) {
     e.data.insert("stun_time".into(), 200.0);
     e.data.entry("counts_as_kill".into()).or_insert(1.0);
     e.data.entry("blood_left".into()).or_insert(4.0);
-    if caves::matches(&e.object) {
-        caves::init(e);
-    } else if jungle::matches(&e.object) {
-        jungle::init(e);
-    } else if ice::matches(&e.object) {
-        ice::init(e);
-    } else if temple::matches(&e.object) {
-        temple::init(e);
-    } else if undead::matches(&e.object) {
-        undead::init(e);
-    } else {
-        npcs::init(e);
+    match group {
+        ActorGroup::Caves => caves::init(e),
+        ActorGroup::Jungle => jungle::init(e),
+        ActorGroup::Ice => ice::init(e),
+        ActorGroup::Temple => temple::init(e),
+        ActorGroup::Undead => undead::init(e),
+        ActorGroup::Npcs => npcs::init(e),
     }
     let collision = match e.object.as_str() {
         "oSnake" | "oCaveman" | "oManTrap" | "oShopkeeper" | "oShopkeeper2" | "oYeti"
@@ -189,7 +210,7 @@ pub fn init_entity(e: &mut Entity) {
 
 /// Source engine dispatches one instance per event phase.
 pub(crate) fn handles(object: &str) -> bool {
-    is_actor(object)
+    actor_group(object).is_some()
 }
 
 fn with_actor(game: &mut Game, id: u64, action: impl FnOnce(&mut Game, &mut Entity)) {
@@ -233,18 +254,13 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
             return;
         }
         if source_active(game, e) && e.value("inactive") == 0. {
-            if caves::matches(&e.object) {
-                caves::tick(game, e);
-            } else if jungle::matches(&e.object) {
-                jungle::tick(game, e);
-            } else if ice::matches(&e.object) {
-                ice::tick(game, e);
-            } else if temple::matches(&e.object) {
-                temple::tick(game, e);
-            } else if undead::matches(&e.object) {
-                undead::tick(game, e);
-            } else {
-                npcs::tick(game, e);
+            match actor_group(&e.object).unwrap_or(ActorGroup::Npcs) {
+                ActorGroup::Caves => caves::tick(game, e),
+                ActorGroup::Jungle => jungle::tick(game, e),
+                ActorGroup::Ice => ice::tick(game, e),
+                ActorGroup::Temple => temple::tick(game, e),
+                ActorGroup::Undead => undead::tick(game, e),
+                ActorGroup::Npcs => npcs::tick(game, e),
             }
         }
         // oShopkeeper2's child Step runs after the inherited Shopkeeper Step,
@@ -424,7 +440,7 @@ pub fn tick(game: &mut Game) {
         .world
         .entities
         .iter()
-        .filter(|e| e.alive && is_actor(&e.object))
+        .filter(|e| e.alive && handles(&e.object))
         .map(|e| e.id)
         .collect();
     for id in ids {
@@ -472,7 +488,7 @@ pub(crate) fn finish_actor_destroy_with_other(game: &mut Game, id: u64, other_po
         .world
         .entities
         .iter()
-        .find(|e| e.id == id && !e.alive && (is_actor(&e.object) || is_enemy(&e.object)))
+        .find(|e| e.id == id && !e.alive && (handles(&e.object) || is_enemy(&e.object)))
         .cloned()
     else {
         return;
@@ -949,11 +965,6 @@ fn source_active(game: &Game, e: &Entity) -> bool {
         && e.pos.y < view.y + view.h + after_y
 }
 
-pub(super) fn center(e: &Entity) -> Vec2 {
-    let b = bounds(e);
-    Vec2::new(b.x + b.w / 2.0, b.y + b.h / 2.0)
-}
-
 pub(super) fn event_bounds(e: &Entity) -> Rect {
     e.sprite_bounds()
 }
@@ -997,231 +1008,6 @@ pub(super) fn can_stomp(game: &Game, e: &Entity) -> bool {
             game.player.stun > 0
         })
         && (e.object != "oManTrap" || spike || e.state == 97)
-}
-
-/// Source isCollision*/getIdCollision* helpers explicitly request precise masks.
-/// Direct collision_point(..., 0, ...) calls intentionally keep bbox queries.
-/// isCollisionSolid: use the complete raw controller bounds, not a smooth
-/// sprite rectangle. calculateCollisionBounds precedes the native query.
-pub(super) fn body_overlaps_solid(world: &World, e: &Entity) -> bool {
-    let bounds = e.bounds();
-    world.rectangle_family_except(
-        Vec2::new(bounds.x, bounds.y),
-        Vec2::new(bounds.x + bounds.w - 1.0, bounds.y + bounds.h - 1.0),
-        "oSolid",
-        Some(e.id),
-        crate::CollisionPrecision::Precise,
-    )
-}
-
-/// isCollisionLadder retains the reversed/equal cached inset arguments and
-/// tests LadderTop before Ladder. The caller's whole sprite mask is not used.
-pub(super) fn body_overlaps_ladder(world: &World, e: &Entity) -> bool {
-    let bounds = e.bounds();
-    let first = Vec2::new(bounds.x + 8.0, bounds.y + 8.0);
-    let second = Vec2::new(bounds.x + bounds.w - 8.0, bounds.y + bounds.h - 8.0);
-    ["oLadderTop", "oLadder"].into_iter().any(|family| {
-        world.rectangle_family_except(
-            first,
-            second,
-            family,
-            Some(e.id),
-            crate::CollisionPrecision::Precise,
-        )
-    })
-}
-
-pub(super) fn solid_mask(world: &World, r: Rect, excluded: u64) -> bool {
-    // Every caller builds a one-pixel movement/contact probe corresponding to
-    // isCollisionLeft/Right/Top/Bottom. Preserve the source's independent
-    // endpoint rounding and hierarchy lookup; an engine `solid` flag and the
-    // held state do not change membership in an explicit oSolid query.
-    world.solid_line_except(
-        Vec2::new(r.x.round_ties_even(), r.y.round_ties_even()),
-        Vec2::new(
-            (r.x + r.w - 1.0).round_ties_even(),
-            (r.y + r.h - 1.0).round_ties_even(),
-        ),
-        excluded,
-    )
-}
-
-/// Classic moveTo quantizes fractional speeds by global time, and resolves X first.
-/// Source canPushMoveableSolids/canLandOnPlatforms exclude enemy bodies.
-pub(super) fn move_body(world: &World, e: &mut Entity, gravity: f64) -> (bool, bool) {
-    fn collides(world: &World, e: &Entity, r: Rect) -> bool {
-        // moveTo uses precise axis lines, with each complete endpoint rounded.
-        // Keep the horizontal getId strip's tb+5 distinct from full contacts.
-        world.solid_line_except(
-            Vec2::new(r.x.round_ties_even(), r.y.round_ties_even()),
-            Vec2::new(
-                (r.x + r.w - 1.0).round_ties_even(),
-                (r.y + r.h - 1.0).round_ties_even(),
-            ),
-            e.id,
-        )
-    }
-    fn displacement(v: f64, time: u64) -> i32 {
-        let f = v.abs().fract();
-        let extra = f > 0.0 && time.is_multiple_of((1.0 / f).round_ties_even().max(1.0) as u64);
-        ((v.abs().floor() as i32) + i32::from(extra)) * if v < 0.0 { -1 } else { 1 }
-    }
-    let time = e.value("simulation_tick") as u64;
-    let dx = displacement(e.vel.x, time);
-    let dy = displacement(e.vel.y, time);
-    let mut wall = false;
-    for _ in 0..dx.unsigned_abs() {
-        let b = bounds(e);
-        let x = if dx < 0 { b.x - 1.0 } else { b.x + b.w };
-        if collides(world, e, Rect::new(x, b.y + 5.0, 1.0, (b.h - 5.0).max(1.0))) {
-            wall = true;
-            break;
-        }
-        e.pos.x += f64::from(dx.signum());
-    }
-    for _ in 0..dy.unsigned_abs() {
-        let b = bounds(e);
-        let y = if dy < 0 { b.y - 1.0 } else { b.y + b.h };
-        if collides(world, e, Rect::new(b.x, y, b.w, 1.0)) {
-            e.vel.y = 0.0;
-            break;
-        }
-        e.pos.y += f64::from(dy.signum());
-    }
-    let b = bounds(e);
-    let feet = Rect::new(b.x, b.y + b.h, b.w, 1.0);
-    let grounded = collides(world, e, feet);
-    let gravity = if gravity > 0.0 {
-        inherited::gravity(e, gravity)
-    } else {
-        gravity
-    };
-    e.vel.y = (e.vel.y + gravity).min(10.0);
-    if grounded && dy >= 0 {
-        e.vel.y = 0.0;
-    }
-    (wall, grounded)
-}
-
-/// Source moveTo only resolves position; it does not clear velocity on contact.
-/// Preserve that motion before applying gravity, leaving landing resets to callers.
-pub(super) fn move_body_preserving_velocity(
-    world: &World,
-    e: &mut Entity,
-    gravity: f64,
-) -> (bool, bool) {
-    let velocity = e.vel;
-    let contacts = move_body(world, e, 0.0);
-    e.vel = Vec2::new(
-        velocity.x,
-        (velocity.y + inherited::gravity(e, gravity)).min(10.0),
-    );
-    contacts
-}
-
-pub(super) fn steer_toward(e: &mut Entity, target: Vec2, speed: f64) {
-    let origin = center(e);
-    let distance = origin.distance(target);
-    if distance > 0.0 {
-        e.vel = Vec2::new(
-            (target.x - origin.x) / distance * speed,
-            (target.y - origin.y) / distance * speed,
-        );
-    } else {
-        e.vel = Vec2::default();
-    }
-    e.facing = if target.x < origin.x { -1 } else { 1 };
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct BodyContacts {
-    pub left: bool,
-    pub right: bool,
-    pub top: bool,
-    pub bottom: bool,
-}
-
-/// Capture the source isCollision*(1) lines before AI and scrCheckCollisions
-/// change the receiver's bounds. Query active oSolid descendants, including held ones.
-pub(super) fn body_contacts(world: &World, e: &Entity) -> BodyContacts {
-    let b = e.bounds();
-    let lb = b.x.round_ties_even();
-    let rb = (b.x + b.w - 1.0).round_ties_even();
-    let tb = b.y.round_ties_even();
-    let bb = (b.y + b.h - 1.0).round_ties_even();
-    let line = |first, second| {
-        world.tiles_line_active_precision(
-            first,
-            second,
-            "oSolid",
-            crate::CollisionPrecision::Precise,
-        ) || world.entities.iter().any(|other| {
-            other.id != e.id
-                && other.alive
-                && other.engine_active
-                && crate::catalog::is_a(&other.object, "oSolid")
-                && other.collision_mask().intersects_axis_line(
-                    first,
-                    second,
-                    crate::CollisionPrecision::Precise,
-                )
-        })
-    };
-    let left = (b.x - 1.0).round_ties_even();
-    let right = (b.x + b.w).round_ties_even();
-    let top = (b.y - 1.0).round_ties_even();
-    let bottom = (b.y + b.h).round_ties_even();
-    BodyContacts {
-        left: line(Vec2::new(left, tb), Vec2::new(left, bb)),
-        right: line(Vec2::new(right, tb), Vec2::new(right, bb)),
-        top: line(Vec2::new(lb, top), Vec2::new(rb, top)),
-        bottom: line(Vec2::new(lb, bottom), Vec2::new(rb, bottom)),
-    }
-}
-
-/// scrCheckCollisions consumes the flags captured before narrowing the body.
-pub(super) fn settle_body(e: &mut Entity, contacts: BodyContacts, impact_y: f64) {
-    let BodyContacts {
-        left,
-        right,
-        top,
-        bottom,
-    } = contacts;
-    // moveTo changes position only; keep the caller's post-gravity yVel
-    // even when its displacement was blocked against a ceiling.
-    e.vel.y = impact_y;
-    for (key, value) in [
-        ("collision_left", 2.0),
-        ("collision_top", 6.0),
-        ("collision_right", 14.0),
-        ("collision_bottom", 16.0),
-    ] {
-        e.data.insert(key.into(), value);
-    }
-    if left && !right {
-        e.pos.x += 1.0;
-    } else if right {
-        e.pos.x -= 1.0;
-    }
-    if left || right {
-        e.vel.x *= -0.5;
-    }
-    if top && !bottom {
-        e.pos.y += 1.0;
-    } else if bottom {
-        e.vel.y = if impact_y > 1.0 {
-            -impact_y * 0.5
-        } else if impact_y.abs() < 1.0 {
-            0.0
-        } else {
-            impact_y
-        };
-        e.vel.x = if e.vel.x.abs() < 0.1 {
-            0.0
-        } else {
-            e.vel.x * 0.3
-        };
-    }
 }
 
 pub(super) fn drop_from_throw(game: &mut Game) {
@@ -3121,7 +2907,7 @@ mod tests {
         let mut e = Entity::new(99, "oSnake", Vec2::new(50.0, 48.0));
         init_entity(&mut e);
         e.vel.x = 2.0;
-        assert!(move_body(&world, &mut e, 0.0).0);
+        assert!(move_body(&world, &mut e, 0.0).hit_wall);
         assert_eq!(e.pos.x, 50.0);
     }
     #[test]

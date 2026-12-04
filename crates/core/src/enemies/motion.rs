@@ -1,0 +1,219 @@
+//! Classic enemy body movement, contact probes, and stunned-body settlement.
+use super::inherited;
+use crate::{Entity, Rect, Vec2, World};
+
+pub(crate) fn center(e: &Entity) -> Vec2 {
+    let b = e.bounds();
+    Vec2::new(b.x + b.w / 2.0, b.y + b.h / 2.0)
+}
+
+/// Source isCollision*/getIdCollision* helpers explicitly request precise masks.
+/// Direct collision_point(..., 0, ...) calls intentionally keep bbox queries.
+/// isCollisionSolid: use the complete raw controller bounds, not a smooth
+/// sprite rectangle. calculateCollisionBounds precedes the native query.
+pub(crate) fn body_overlaps_solid(world: &World, e: &Entity) -> bool {
+    let bounds = e.bounds();
+    world.rectangle_family_except(
+        Vec2::new(bounds.x, bounds.y),
+        Vec2::new(bounds.x + bounds.w - 1.0, bounds.y + bounds.h - 1.0),
+        "oSolid",
+        Some(e.id),
+        crate::CollisionPrecision::Precise,
+    )
+}
+
+/// isCollisionLadder retains the reversed/equal cached inset arguments and
+/// tests LadderTop before Ladder. The caller's whole sprite mask is not used.
+pub(crate) fn body_overlaps_ladder(world: &World, e: &Entity) -> bool {
+    let bounds = e.bounds();
+    let first = Vec2::new(bounds.x + 8.0, bounds.y + 8.0);
+    let second = Vec2::new(bounds.x + bounds.w - 8.0, bounds.y + bounds.h - 8.0);
+    ["oLadderTop", "oLadder"].into_iter().any(|family| {
+        world.rectangle_family_except(
+            first,
+            second,
+            family,
+            Some(e.id),
+            crate::CollisionPrecision::Precise,
+        )
+    })
+}
+
+pub(crate) fn solid_mask(world: &World, r: Rect, excluded: u64) -> bool {
+    // Every caller builds a one-pixel movement/contact probe corresponding to
+    // isCollisionLeft/Right/Top/Bottom. Preserve the source's independent
+    // endpoint rounding and hierarchy lookup; an engine `solid` flag and the
+    // held state do not change membership in an explicit oSolid query.
+    world.solid_line_except(
+        Vec2::new(r.x.round_ties_even(), r.y.round_ties_even()),
+        Vec2::new(
+            (r.x + r.w - 1.0).round_ties_even(),
+            (r.y + r.h - 1.0).round_ties_even(),
+        ),
+        excluded,
+    )
+}
+
+/// Source moveTo samples fractional displacement against the global tick.
+pub(super) fn pixel_displacement(velocity: f64, tick: u64) -> i32 {
+    let speed = velocity.abs();
+    let fraction = speed.fract();
+    let extra =
+        fraction > 0.0 && tick.is_multiple_of((1.0 / fraction).round_ties_even().max(1.0) as u64);
+    (speed.floor() as i32 + i32::from(extra)) * if velocity < 0.0 { -1 } else { 1 }
+}
+
+pub(crate) struct BodyMotion {
+    pub hit_wall: bool,
+    pub grounded: bool,
+}
+
+/// Classic moveTo resolves X first. Enemy bodies can neither push moveable
+/// solids nor land on platforms.
+pub(crate) fn move_body(world: &World, e: &mut Entity, gravity: f64) -> BodyMotion {
+    let time = e.value("simulation_tick") as u64;
+    let dx = pixel_displacement(e.vel.x, time);
+    let dy = pixel_displacement(e.vel.y, time);
+    let mut hit_wall = false;
+    for _ in 0..dx.unsigned_abs() {
+        let b = e.bounds();
+        let x = if dx < 0 { b.x - 1.0 } else { b.x + b.w };
+        // The horizontal movement strip starts five pixels below the top;
+        // full side contacts in body_contacts include those pixels.
+        if solid_mask(
+            world,
+            Rect::new(x, b.y + 5.0, 1.0, (b.h - 5.0).max(1.0)),
+            e.id,
+        ) {
+            hit_wall = true;
+            break;
+        }
+        e.pos.x += f64::from(dx.signum());
+    }
+    for _ in 0..dy.unsigned_abs() {
+        let b = e.bounds();
+        let y = if dy < 0 { b.y - 1.0 } else { b.y + b.h };
+        if solid_mask(world, Rect::new(b.x, y, b.w, 1.0), e.id) {
+            e.vel.y = 0.0;
+            break;
+        }
+        e.pos.y += f64::from(dy.signum());
+    }
+    let b = e.bounds();
+    let feet = Rect::new(b.x, b.y + b.h, b.w, 1.0);
+    let grounded = solid_mask(world, feet, e.id);
+    let gravity = if gravity > 0.0 {
+        inherited::gravity(e, gravity)
+    } else {
+        gravity
+    };
+    e.vel.y = (e.vel.y + gravity).min(10.0);
+    if grounded && dy >= 0 {
+        e.vel.y = 0.0;
+    }
+    BodyMotion { hit_wall, grounded }
+}
+
+/// Source moveTo only resolves position; it does not clear velocity on contact.
+/// Preserve that motion before applying gravity, leaving landing resets to callers.
+pub(crate) fn move_body_preserving_velocity(
+    world: &World,
+    e: &mut Entity,
+    gravity: f64,
+) -> BodyMotion {
+    let velocity = e.vel;
+    let contacts = move_body(world, e, 0.0);
+    e.vel = Vec2::new(
+        velocity.x,
+        (velocity.y + inherited::gravity(e, gravity)).min(10.0),
+    );
+    contacts
+}
+
+pub(crate) fn steer_toward(e: &mut Entity, target: Vec2, speed: f64) {
+    let origin = center(e);
+    let distance = origin.distance(target);
+    if distance > 0.0 {
+        e.vel = Vec2::new(
+            (target.x - origin.x) / distance * speed,
+            (target.y - origin.y) / distance * speed,
+        );
+    } else {
+        e.vel = Vec2::default();
+    }
+    e.facing = if target.x < origin.x { -1 } else { 1 };
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct BodyContacts {
+    pub left: bool,
+    pub right: bool,
+    pub top: bool,
+    pub bottom: bool,
+}
+
+/// Capture the source isCollision*(1) lines before AI and scrCheckCollisions
+/// change the receiver's bounds. Query active oSolid descendants, including held ones.
+pub(crate) fn body_contacts(world: &World, e: &Entity) -> BodyContacts {
+    let b = e.bounds();
+    let lb = b.x.round_ties_even();
+    let rb = (b.x + b.w - 1.0).round_ties_even();
+    let tb = b.y.round_ties_even();
+    let bb = (b.y + b.h - 1.0).round_ties_even();
+    let line = |first, second| world.solid_line_except(first, second, e.id);
+    let left = (b.x - 1.0).round_ties_even();
+    let right = (b.x + b.w).round_ties_even();
+    let top = (b.y - 1.0).round_ties_even();
+    let bottom = (b.y + b.h).round_ties_even();
+    BodyContacts {
+        left: line(Vec2::new(left, tb), Vec2::new(left, bb)),
+        right: line(Vec2::new(right, tb), Vec2::new(right, bb)),
+        top: line(Vec2::new(lb, top), Vec2::new(rb, top)),
+        bottom: line(Vec2::new(lb, bottom), Vec2::new(rb, bottom)),
+    }
+}
+
+/// scrCheckCollisions consumes the flags captured before narrowing the body.
+pub(crate) fn settle_body(e: &mut Entity, contacts: BodyContacts, impact_y: f64) {
+    let BodyContacts {
+        left,
+        right,
+        top,
+        bottom,
+    } = contacts;
+    // moveTo changes position only; keep the caller's post-gravity yVel
+    // even when its displacement was blocked against a ceiling.
+    e.vel.y = impact_y;
+    for (key, value) in [
+        ("collision_left", 2.0),
+        ("collision_top", 6.0),
+        ("collision_right", 14.0),
+        ("collision_bottom", 16.0),
+    ] {
+        e.data.insert(key.into(), value);
+    }
+    if left && !right {
+        e.pos.x += 1.0;
+    } else if right {
+        e.pos.x -= 1.0;
+    }
+    if left || right {
+        e.vel.x *= -0.5;
+    }
+    if top && !bottom {
+        e.pos.y += 1.0;
+    } else if bottom {
+        e.vel.y = if impact_y > 1.0 {
+            -impact_y * 0.5
+        } else if impact_y.abs() < 1.0 {
+            0.0
+        } else {
+            impact_y
+        };
+        e.vel.x = if e.vel.x.abs() < 0.1 {
+            0.0
+        } else {
+            e.vel.x * 0.3
+        };
+    }
+}

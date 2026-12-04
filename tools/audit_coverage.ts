@@ -157,7 +157,7 @@ for (const [p, source] of sources) {
  for (const [name,line] of objectMatchArms(dispatchText)) add(name, { module:relative(root,p).split(sep).join('/'), line, kind:'explicit_object_match_arm' });
  const registrations: [string, string][] = [];
  if (portablePath.includes('/enemies/')) registrations.push(['matches','enemy_dispatch_registration']);
- if (basename(p) === 'enemies.rs') registrations.push(['is_actor','enemy_dispatch_registration']);
+ if (basename(p) === 'enemies.rs') registrations.push(['actor_group','enemy_dispatch_registration']);
  if (['items.rs','traps.rs','world_events.rs'].includes(basename(p)) || portablePath.includes('/items/') || portablePath.includes('/traps/')) registrations.push(['handles','instance_event_family_registration']);
  if (basename(p) === 'items.rs') registrations.push(['is_item','generic_item_body_registration']);
  if (basename(p) === 'traps.rs') registrations.push(['is_hazard','hazard_dispatch_registration']);

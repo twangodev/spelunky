@@ -77,17 +77,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 168,
+          "line": 189,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1822,
+          "line": 1608,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1909,
+          "line": 1695,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -172,42 +172,42 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 170,
+          "line": 191,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 938,
+          "line": 954,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 975,
+          "line": 986,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1381,
+          "line": 1167,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1534,
+          "line": 1320,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1565,
+          "line": 1351,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1824,
+          "line": 1610,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1911,
+          "line": 1697,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -293,17 +293,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 942,
+          "line": 958,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1822,
+          "line": 1608,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1909,
+          "line": 1695,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -946,12 +946,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 934,
+          "line": 950,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 87,
+          "line": 106,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -983,12 +983,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 941,
+          "line": 957,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 88,
+          "line": 107,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -1110,17 +1110,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 157,
+          "line": 178,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1807,
+          "line": 1593,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1892,
+          "line": 1678,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -2456,42 +2456,42 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 155,
+          "line": 176,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 970,
+          "line": 981,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1376,
+          "line": 1162,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1499,
+          "line": 1285,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1564,
+          "line": 1350,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1595,
+          "line": 1381,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1811,
+          "line": 1597,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1896,
+          "line": 1682,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -3142,27 +3142,27 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 164,
+          "line": 185,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 934,
+          "line": 950,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1629,
+          "line": 1415,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1915,
+          "line": 1701,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 84,
+          "line": 103,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -3372,27 +3372,27 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 162,
+          "line": 183,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 940,
+          "line": 956,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1818,
+          "line": 1604,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1905,
+          "line": 1691,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 86,
+          "line": 105,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -4134,7 +4134,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 932,
+          "line": 948,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -4323,37 +4323,37 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 35,
+          "line": 37,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 75,
+          "line": 77,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 156,
+          "line": 158,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 13,
+          "line": 15,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 160,
+          "line": 181,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1816,
+          "line": 1602,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1902,
+          "line": 1688,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -4720,22 +4720,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 96,
+          "line": 81,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 122,
+          "line": 98,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 20,
+          "line": 21,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 933,
+          "line": 949,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -4789,42 +4789,37 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 34,
+          "line": 36,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 75,
+          "line": 77,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 156,
-          "module": "crates/core/src/enemies/jungle.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 195,
+          "line": 158,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 13,
+          "line": 15,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 160,
+          "line": 181,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1815,
+          "line": 1601,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1901,
+          "line": 1687,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -4958,17 +4953,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 165,
+          "line": 186,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 932,
+          "line": 948,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 81,
+          "line": 100,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -5031,47 +5026,47 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 159,
+          "line": 180,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 937,
+          "line": 953,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 973,
+          "line": 984,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1380,
+          "line": 1166,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1522,
+          "line": 1308,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1565,
+          "line": 1351,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1643,
+          "line": 1429,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1810,
+          "line": 1596,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1895,
+          "line": 1681,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -5121,17 +5116,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 937,
+          "line": 953,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1810,
+          "line": 1596,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1895,
+          "line": 1681,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -5699,62 +5694,62 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 38,
+          "line": 39,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 45,
+          "line": 46,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 120,
+          "line": 96,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 18,
+          "line": 19,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 156,
+          "line": 177,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 970,
+          "line": 981,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1378,
+          "line": 1164,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1499,
+          "line": 1285,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1564,
+          "line": 1350,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1595,
+          "line": 1381,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1825,
+          "line": 1611,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1912,
+          "line": 1698,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -5806,8 +5801,8 @@
       "handlers": [
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 1053,
-          "module": "crates/core/src/enemies/temple.rs"
+          "line": 224,
+          "module": "crates/core/src/enemies/temple/olmec.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -6208,42 +6203,47 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 19,
+          "line": 21,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 36,
+          "line": 38,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 159,
+          "line": 161,
+          "module": "crates/core/src/enemies/jungle.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 169,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 13,
+          "line": 15,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 163,
+          "line": 184,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 939,
+          "line": 955,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1819,
+          "line": 1605,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1906,
+          "line": 1692,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -6802,7 +6802,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 932,
+          "line": 948,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -7515,32 +7515,32 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 41,
+          "line": 42,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 76,
+          "line": 61,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 128,
+          "line": 103,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 26,
+          "line": 27,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 172,
+          "line": 193,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 934,
+          "line": 950,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -7570,42 +7570,42 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 38,
+          "line": 39,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 76,
+          "line": 61,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 127,
+          "line": 102,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 25,
+          "line": 26,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 156,
+          "line": 177,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 934,
+          "line": 950,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1382,
+          "line": 1168,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1677,
+          "line": 1463,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -7636,27 +7636,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 40,
+          "line": 41,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 95,
+          "line": 80,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 129,
+          "line": 104,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 27,
+          "line": 28,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 934,
+          "line": 950,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -7691,62 +7691,67 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 20,
+          "line": 22,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 160,
+          "line": 162,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1166,
+          "line": 170,
+          "module": "crates/core/src/enemies/jungle.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 497,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 13,
+          "line": 15,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 155,
+          "line": 176,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 971,
+          "line": 982,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1377,
+          "line": 1163,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1499,
+          "line": 1285,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1564,
+          "line": 1350,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1600,
+          "line": 1386,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1817,
+          "line": 1603,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1903,
+          "line": 1689,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -8332,42 +8337,37 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 75,
+          "line": 77,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 157,
+          "line": 159,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 195,
-          "module": "crates/core/src/enemies/jungle.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 1167,
+          "line": 498,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 13,
+          "line": 15,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 161,
+          "line": 182,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 972,
+          "line": 983,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1900,
+          "line": 1686,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -8633,37 +8633,47 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 40,
+          "line": 23,
+          "module": "crates/core/src/enemies/temple/olmec.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 56,
+          "module": "crates/core/src/enemies/temple/olmec.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 41,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 59,
+          "line": 60,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 123,
+          "line": 99,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 21,
+          "line": 22,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 171,
+          "line": 192,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 932,
+          "line": 948,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1828,
+          "line": 1614,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -8673,8 +8683,8 @@
         },
         {
           "kind": "manually_reviewed_shared_behavior",
-          "line": 318,
-          "module": "crates/core/src/enemies/temple.rs"
+          "line": 54,
+          "module": "crates/core/src/enemies/temple/olmec.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8699,22 +8709,22 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 41,
+          "line": 42,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 125,
+          "line": 100,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 23,
+          "line": 24,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 933,
+          "line": 949,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -8734,22 +8744,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 72,
-          "module": "crates/core/src/enemies/temple.rs"
+          "line": 36,
+          "module": "crates/core/src/enemies/temple/olmec.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 124,
+          "line": 65,
+          "module": "crates/core/src/enemies/temple/olmec.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 60,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 22,
+          "line": 23,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 933,
+          "line": 949,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -9235,42 +9250,37 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 90,
+          "line": 92,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 158,
-          "module": "crates/core/src/enemies/jungle.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "line": 196,
+          "line": 160,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 13,
+          "line": 15,
           "module": "crates/core/src/enemies/jungle.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 162,
+          "line": 183,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 934,
+          "line": 950,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1818,
+          "line": 1604,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1904,
+          "line": 1690,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -9561,7 +9571,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 933,
+          "line": 949,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -9685,7 +9695,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 932,
+          "line": 948,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -10643,12 +10653,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 166,
+          "line": 187,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 85,
+          "line": 104,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -10773,47 +10783,47 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 155,
+          "line": 176,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 970,
+          "line": 981,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1379,
+          "line": 1165,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1513,
+          "line": 1299,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1564,
+          "line": 1350,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1618,
+          "line": 1404,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1826,
+          "line": 1612,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1913,
+          "line": 1699,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 82,
+          "line": 101,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -10885,47 +10895,47 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 155,
+          "line": 176,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 970,
+          "line": 981,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1379,
+          "line": 1165,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1513,
+          "line": 1299,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1565,
+          "line": 1351,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1618,
+          "line": 1404,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1826,
+          "line": 1612,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1913,
+          "line": 1699,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 83,
+          "line": 102,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -11232,17 +11242,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 156,
+          "line": 177,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1812,
+          "line": 1598,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1897,
+          "line": 1683,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -11633,17 +11643,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 155,
+          "line": 176,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1808,
+          "line": 1594,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1893,
+          "line": 1679,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -11990,17 +12000,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 158,
+          "line": 179,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1809,
+          "line": 1595,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1894,
+          "line": 1680,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -12048,12 +12058,12 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1809,
+          "line": 1595,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1894,
+          "line": 1680,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -12860,62 +12870,62 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 39,
+          "line": 40,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 51,
+          "line": 52,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 121,
+          "line": 97,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 19,
+          "line": 20,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 167,
+          "line": 188,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 938,
+          "line": 954,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 974,
+          "line": 985,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1522,
+          "line": 1308,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1565,
+          "line": 1351,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1643,
+          "line": 1429,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1827,
+          "line": 1613,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1914,
+          "line": 1700,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -13277,22 +13287,22 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 169,
+          "line": 190,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1543,
+          "line": 1329,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1823,
+          "line": 1609,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1910,
+          "line": 1696,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -13353,7 +13363,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 932,
+          "line": 948,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -13449,37 +13459,37 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 156,
+          "line": 177,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 970,
+          "line": 981,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1499,
+          "line": 1285,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1564,
+          "line": 1350,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1595,
+          "line": 1381,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1814,
+          "line": 1600,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1899,
+          "line": 1685,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -14268,22 +14278,27 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "line": 97,
+          "line": 66,
+          "module": "crates/core/src/enemies/temple/olmec.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "line": 82,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 126,
+          "line": 101,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "enemy_dispatch_registration",
-          "line": 24,
+          "line": 25,
           "module": "crates/core/src/enemies/temple.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 933,
+          "line": 949,
           "module": "crates/core/src/enemies.rs"
         }
       ],
@@ -14392,42 +14407,42 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 155,
+          "line": 176,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 970,
+          "line": 981,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1378,
+          "line": 1164,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1499,
+          "line": 1285,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1564,
+          "line": 1350,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1608,
+          "line": 1394,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1820,
+          "line": 1606,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1907,
+          "line": 1693,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -14497,32 +14512,32 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 167,
+          "line": 188,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 938,
+          "line": 954,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 974,
+          "line": 985,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1668,
+          "line": 1454,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1821,
+          "line": 1607,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1908,
+          "line": 1694,
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -14607,17 +14622,17 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 160,
+          "line": 181,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1813,
+          "line": 1599,
           "module": "crates/core/src/enemies.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "line": 1898,
+          "line": 1684,
           "module": "crates/core/src/enemies.rs"
         }
       ],

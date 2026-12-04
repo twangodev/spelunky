@@ -518,7 +518,7 @@ fn snake(game: &mut Game, e: &mut Entity) {
     // line query as moveTo. Keep that result instead of probing a smooth
     // rectangle, which can report contact with fractional sinking supports
     // that the source collision mask has already rounded away.
-    let (_, grounded) = move_body(&game.world, e, 0.0);
+    let grounded = move_body(&game.world, e, 0.0).grounded;
     e.vel.y = (incoming_y + super::inherited::gravity(e, 0.6)).min(10.0);
     if e.state != 98 && grounded {
         e.vel.y = 0.0;
@@ -726,8 +726,8 @@ fn spider(game: &mut Game, e: &mut Entity, giant: bool) {
         e.data
             .insert("hit_cooldown".into(), e.value("hit_cooldown") - 1.0);
     }
-    let (_, grounded) =
-        move_body_preserving_velocity(&game.world, e, if giant { 0.3 } else { 0.2 });
+    let grounded =
+        move_body_preserving_velocity(&game.world, e, if giant { 0.3 } else { 0.2 }).grounded;
     if crushed(
         game,
         e,

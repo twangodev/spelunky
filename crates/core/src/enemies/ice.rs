@@ -563,7 +563,7 @@ fn settle_yeti(e: &mut Entity, contacts: super::BodyContacts, impact_y: f64) {
 
 fn alien(game: &mut Game, e: &mut Entity) {
     let next_y = e.vel.y + 0.6;
-    let (_, floor) = move_body(&game.world, e, 0.6);
+    let floor = move_body(&game.world, e, 0.6).grounded;
     if game.world.solid_point_active(
         Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0),
         CollisionPrecision::BoundingBox,
@@ -639,7 +639,7 @@ fn alien(game: &mut Game, e: &mut Entity) {
 
 fn king(game: &mut Game, e: &mut Entity) {
     let next_y = (e.vel.y + super::inherited::gravity(e, 0.6)).min(10.0);
-    let (_, floor) = move_body(&game.world, e, 0.6);
+    let floor = move_body(&game.world, e, 0.6).grounded;
     e.vel.y = if floor && e.state != 98 { 0.0 } else { next_y };
     if game.world.solid_point_active(
         Vec2::new(e.pos.x + 16.0, e.pos.y + 16.0),

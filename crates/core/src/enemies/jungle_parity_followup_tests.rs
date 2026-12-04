@@ -127,7 +127,7 @@ fn jungle_followup_piranha_vertical_aim_uses_final_source_angle_and_ordered_draw
             let second = source_rng.range(2) as i32;
             let jitter = first - second;
             seen[(jitter + 1) as usize] = true;
-            aim_fish(&mut game, &mut fish, target);
+            aquatic::aim_piranha(&mut game, &mut fish, target);
             // Independent vertical source values: point_direction is90/270,
             // x=cos(dir), screen y=-sin(dir), left iff90<dir<270.
             let offset = f64::from(jitter).to_radians();

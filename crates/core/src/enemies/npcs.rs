@@ -870,7 +870,7 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
             super::inherited::gravity(e, 0.6)
         })
     .min(8.0);
-    let (wall, grounded) = move_body(&game.world, e, if e.held { 0.0 } else { 0.6 });
+    let motion = move_body(&game.world, e, if e.held { 0.0 } else { 0.6 });
     e.vel.y = e.vel.y.min(8.0);
     let contacts = super::body_contacts(&game.world, e);
     // The source moveTo resolves displacement without clearing stored yVel.
@@ -940,7 +940,7 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
                 e.state = 98;
             }
         } else {
-            e.set_sprite(if grounded {
+            e.set_sprite(if motion.grounded {
                 "sShopStunL"
             } else if e.value("bounced") != 0.0 {
                 if e.vel.y < 0.0 {
@@ -953,11 +953,11 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
             } else {
                 "sShopDieLR"
             });
-            if grounded && e.value("bounced") == 0.0 {
+            if motion.grounded && e.value("bounced") == 0.0 {
                 e.data.insert("bounced".into(), 1.0);
                 create_blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 3);
             }
-            if e.held || grounded {
+            if e.held || motion.grounded {
                 if e.timer > 0 {
                     e.timer -= 1;
                 } else if e.health > 0 {
@@ -1035,7 +1035,7 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
         if e.value("turn_timer") > 0.0 {
             e.data
                 .insert("turn_timer".into(), e.value("turn_timer") - 1.0);
-        } else if (game.player.pos.y - (e.pos.y + 8.0)).abs() < 8.0 && grounded && d > 16.0 {
+        } else if (game.player.pos.y - (e.pos.y + 8.0)).abs() < 8.0 && motion.grounded && d > 16.0 {
             e.facing = if game.player.pos.x < e.pos.x { -1 } else { 1 };
             e.data.insert("turn_timer".into(), 10.0);
         }
@@ -1057,7 +1057,7 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
         if contacts.top && e.vel.y < 0.0 {
             e.vel.y = 0.0;
         }
-        if grounded && e.timer > 0 {
+        if motion.grounded && e.timer > 0 {
             e.timer -= 1;
         }
         if e.timer == 0 {
@@ -1090,7 +1090,10 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
         if e.value("turn_timer") > 0.0 {
             e.data
                 .insert("turn_timer".into(), e.value("turn_timer") - 1.0);
-        } else if grounded && (game.player.pos.y - center(e).y).abs() < 8.0 && distance > 16.0 {
+        } else if motion.grounded
+            && (game.player.pos.y - center(e).y).abs() < 8.0
+            && distance > 16.0
+        {
             e.facing = if game.player.pos.x < center(e).x {
                 -1
             } else {
@@ -1098,7 +1101,7 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
             };
             e.data.insert("turn_timer".into(), 20.0);
         }
-        if wall {
+        if motion.hit_wall {
             e.facing *= -1;
         }
         e.vel.x = f64::from(e.facing) * 3.0;
