@@ -7075,47 +7075,44 @@ fn expanded_view_during_game_over_advances_actors_in_the_extra_region() {
     game.player.health = 0.0;
     game.step(&InputFrame::default());
     assert_eq!(game.state, RunState::Dead);
-    let initial = game
+    let offscreen_snake = game
         .world
         .entities
         .iter()
         .chain(game.dispatcher.hidden_entities())
         .find(|entity| entity.id == snake_id)
-        .expect("authored offscreen Snake")
-        .pos;
+        .expect("authored offscreen Snake");
+    assert!(!offscreen_snake.engine_active);
+    let initial = offscreen_snake.pos;
     let mut timing = HostTiming::default();
     timing.reset(0.0);
     let mut input = InputState::default();
     let view = Viewport::from_surface(3440, 1440);
-    let admitted = viewport_tick_boundary(
-        &mut timing,
-        &mut input,
-        &mut game,
-        Screen::Playing,
-        true,
-        false,
-        0.04,
-        view,
-    );
 
-    assert_eq!(admitted.as_slice(), &[spelunky_core::InputFrame::default()]);
-    assert_eq!(game.simulation_view_rect().w, f64::from(view.width));
-    assert_eq!(game.simulation_view_rect().h, f64::from(view.height));
-    let snake = game
-        .world
-        .entities
-        .iter()
-        .chain(game.dispatcher.hidden_entities())
-        .find(|entity| entity.id == snake_id)
-        .expect("Snake retained across the game-over tick");
-    assert!(
-        snake.engine_active,
-        "visible actors still receive source Steps"
-    );
-    assert_ne!(
-        snake.pos, initial,
-        "visible Snake advances during the Dead world"
-    );
+    // oLevel reactivates the Snake after oSnake's turn in the Step order.
+    for (now, should_move) in [(0.04, false), (0.08, true)] {
+        let admitted = viewport_tick_boundary(
+            &mut timing,
+            &mut input,
+            &mut game,
+            Screen::Playing,
+            true,
+            false,
+            now,
+            view,
+        );
+
+        assert_eq!(admitted.as_slice(), &[InputFrame::default()]);
+        assert_eq!(game.state, RunState::Dead);
+        assert_eq!(game.simulation_view_rect().w, f64::from(view.width));
+        assert_eq!(game.simulation_view_rect().h, f64::from(view.height));
+        let snake = game
+            .world
+            .entity(snake_id)
+            .expect("Snake retained across the game-over tick");
+        assert!(snake.engine_active, "the wide view reactivates the Snake");
+        assert_eq!(snake.pos != initial, should_move, "Snake movement at {now}");
+    }
 }
 
 #[test]
