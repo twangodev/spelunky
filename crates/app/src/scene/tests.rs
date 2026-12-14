@@ -1,9 +1,6 @@
 use super::{
     hud::{hub_hud, hud},
-    overlay::{
-        Overlay, ending_credits, ending_summary, game_over_text, intro_narrative,
-        title_opening_overlay,
-    },
+    overlay::{Overlay, ending_credits, game_over_text, intro_narrative, title_opening_overlay},
     *,
 };
 use crate::atlas::quad_matches_sprite_frame;
@@ -327,16 +324,7 @@ fn source_hud_saved_inventory_uses_literal_icons_independent_of_actor() {
                 .position(|quad| quad.uv == background.uv)
                 .unwrap();
             let mut expected = Vec::new();
-            sprite(
-                &mut expected,
-                &atlas,
-                sprite_name,
-                0.0,
-                16.0,
-                32.0,
-                false,
-                WHITE,
-            );
+            Panel::new(&mut expected, &atlas).icon(sprite_name, 0.0, [16.0, 32.0]);
             assert_eq!(
                 quad_bytes(&quads[index + 1..index + 2]),
                 quad_bytes(&expected),
@@ -488,15 +476,7 @@ fn source_hud_real_bow_charge_and_treasure_show_ammo_and_pending_money() {
             assert_eq!(quad.blend, QuadBlend::Alpha);
         }
         let mut expected_popup = Vec::new();
-        text(
-            &mut expected_popup,
-            &atlas,
-            "+500",
-            176.0,
-            24.0,
-            1.0,
-            [1.0, 1.0, 0.0, 1.0],
-        );
+        Panel::new(&mut expected_popup, &atlas).label("+500", [176.0, 24.0], [1.0, 1.0, 0.0, 1.0]);
         let popup: Vec<_> = quads
             .iter()
             .filter(|quad| quad.color == [1.0, 1.0, 0.0, 1.0] && quad.rect[1] == 24.0)
@@ -522,15 +502,7 @@ fn source_hud_real_bow_charge_and_treasure_show_ammo_and_pending_money() {
     let ammo = atlas.sprite("sArrowIcon", 0.0).unwrap();
     assert_eq!(quads.iter().filter(|quad| quad.uv == ammo.uv).count(), 5);
     let mut expected_popup = Vec::new();
-    text(
-        &mut expected_popup,
-        &atlas,
-        "+400",
-        176.0,
-        24.0,
-        1.0,
-        [1.0, 1.0, 0.0, 1.0],
-    );
+    Panel::new(&mut expected_popup, &atlas).label("+400", [176.0, 24.0], [1.0, 1.0, 0.0, 1.0]);
     let popup: Vec<_> = quads
         .iter()
         .filter(|quad| quad.color == [1.0, 1.0, 0.0, 1.0] && quad.rect[1] == 24.0)
@@ -1364,8 +1336,7 @@ fn adaptive_darkness_fades_background_and_hud_cover_the_expanded_view() {
         assert_eq!(q.rect[1], 8.0 - heart.origin[1]);
         let mut panel = Vec::new();
         intro_narrative(
-            &mut Overlay::new(&mut panel, view),
-            &atlas,
+            &mut Overlay::new(&mut panel, &atlas, view),
             0,
             0.5,
             &Default::default(),
@@ -2103,7 +2074,7 @@ fn intro_story_reveals_source_lines_over_the_black_fade() {
     ];
     let mut quads = Vec::new();
     let view = Viewport::canonical();
-    intro_narrative(&mut Overlay::new(&mut quads, view), &atlas, 2, 1.0, &lines);
+    intro_narrative(&mut Overlay::new(&mut quads, &atlas, view), 2, 1.0, &lines);
     assert_eq!(quads[0].rect, [0.0, 0.0, 320.0, 240.0]);
     assert_eq!(quads[0].color, [0.0, 0.0, 0.0, 1.0]);
     assert_eq!(quads[1].rect[1], 100.0);
@@ -2111,7 +2082,7 @@ fn intro_story_reveals_source_lines_over_the_black_fade() {
     assert!(!quads.iter().any(|quad| quad.rect[1] == 132.0));
     assert!(quads.iter().skip(1).all(|quad| quad.color == WHITE));
     quads.clear();
-    intro_narrative(&mut Overlay::new(&mut quads, view), &atlas, -1, 0.5, &lines);
+    intro_narrative(&mut Overlay::new(&mut quads, &atlas, view), -1, 0.5, &lines);
     assert_eq!(quads.len(), 1, "travelling actor stage hides narrative");
 }
 
@@ -2120,7 +2091,7 @@ fn title_presentation_credit_retains_source_overlay_alpha() {
     let atlas = Atlas::load().unwrap();
     let mut quads = Vec::new();
     let view = Viewport::canonical();
-    title_opening_overlay(&mut Overlay::new(&mut quads, view), &atlas, 1, 0.5);
+    title_opening_overlay(&mut Overlay::new(&mut quads, &atlas, view), 1, 0.5);
     assert_eq!(quads[0].color, [0.0, 0.0, 0.0, 0.5]);
     assert_eq!(quads[1].rect, [88.0, 48.0, 8.0, 8.0]);
     assert!(
@@ -2130,7 +2101,7 @@ fn title_presentation_credit_retains_source_overlay_alpha() {
             .all(|quad| quad.color == [1.0, 1.0, 1.0, 0.5])
     );
     quads.clear();
-    title_opening_overlay(&mut Overlay::new(&mut quads, view), &atlas, 2, 0.0);
+    title_opening_overlay(&mut Overlay::new(&mut quads, &atlas, view), 2, 0.0);
     assert!(quads.is_empty());
 }
 
@@ -2222,10 +2193,9 @@ fn title_shortcut_house_welcome_uses_source_room_and_camera_gate() {
     game.camera.x = 1.0;
     let mut quads = Vec::new();
     hub_hud(
-        &mut quads,
+        &mut Panel::new(&mut quads, &atlas),
         &game,
         game.camera,
-        &atlas,
         Viewport::canonical(),
     );
     assert_eq!(quads[0].rect, [39.0, 224.0, 8.0, 8.0]);
@@ -2235,10 +2205,9 @@ fn title_shortcut_house_welcome_uses_source_room_and_camera_gate() {
         game.camera.x = camera;
         quads.clear();
         hub_hud(
-            &mut quads,
+            &mut Panel::new(&mut quads, &atlas),
             &game,
             game.camera,
-            &atlas,
             Viewport::canonical(),
         );
         assert!(quads.is_empty());
@@ -2258,22 +2227,13 @@ fn scores_show_zero_time_after_a_win_and_the_source_clear_warning() {
     let block = game.world.spawn("oPushBlock", Vec2::new(176.0, 192.0));
     let mut quads = Vec::new();
     hub_hud(
-        &mut quads,
+        &mut Panel::new(&mut quads, &atlas),
         &game,
         game.camera,
-        &atlas,
         Viewport::canonical(),
     );
     let mut expected = Vec::new();
-    text(
-        &mut expected,
-        &atlas,
-        "TIME:   0:00",
-        128.0,
-        96.0,
-        1.0,
-        WHITE,
-    );
+    Panel::new(&mut expected, &atlas).label("TIME:   0:00", [128.0, 96.0], WHITE);
     let time: Vec<_> = quads.iter().filter(|quad| quad.rect[1] == 96.0).collect();
     assert_eq!(time.len(), expected.len());
     for (actual, expected) in time.iter().zip(expected) {
@@ -2283,10 +2243,9 @@ fn scores_show_zero_time_after_a_win_and_the_source_clear_warning() {
     game.world.entity_mut(block).unwrap().pos.x = 160.0;
     quads.clear();
     hub_hud(
-        &mut quads,
+        &mut Panel::new(&mut quads, &atlas),
         &game,
         game.camera,
-        &atlas,
         Viewport::canonical(),
     );
     assert!(!quads.iter().any(|quad| quad.rect[1] == 216.0));
@@ -2298,10 +2257,9 @@ fn scores_show_zero_time_after_a_win_and_the_source_clear_warning() {
         .insert("pushed".into(), 1.0);
     quads.clear();
     hub_hud(
-        &mut quads,
+        &mut Panel::new(&mut quads, &atlas),
         &game,
         game.camera,
-        &atlas,
         Viewport::canonical(),
     );
     assert!(!quads.iter().any(|quad| quad.rect[1] == 216.0));
@@ -2323,10 +2281,9 @@ fn scores_room_text_moves_with_camera_shake() {
 
     let mut quads = Vec::new();
     hub_hud(
-        &mut quads,
+        &mut Panel::new(&mut quads, &atlas),
         &game,
         game.camera,
-        &atlas,
         Viewport::canonical(),
     );
     assert!(
@@ -2350,10 +2307,9 @@ fn scores_room_text_moves_with_camera_shake() {
     game.camera.y = 3.0;
     quads.clear();
     hub_hud(
-        &mut quads,
+        &mut Panel::new(&mut quads, &atlas),
         &game,
         game.camera,
-        &atlas,
         Viewport::canonical(),
     );
     assert!(quads.iter().any(|quad| quad.rect[1] == 29.0));
@@ -2375,10 +2331,9 @@ fn scores_button_erases_local_unlock_text_before_persisted_records_reset() {
     game.data.insert("best_money".into(), 500000.0);
     let mut quads = Vec::new();
     hub_hud(
-        &mut quads,
+        &mut Panel::new(&mut quads, &atlas),
         &game,
         game.camera,
-        &atlas,
         Viewport::canonical(),
     );
     assert_eq!(
@@ -2390,10 +2345,9 @@ fn scores_button_erases_local_unlock_text_before_persisted_records_reset() {
     game.flags.insert("hub_records_erased".into());
     quads.clear();
     hub_hud(
-        &mut quads,
+        &mut Panel::new(&mut quads, &atlas),
         &game,
         game.camera,
-        &atlas,
         Viewport::canonical(),
     );
     let locked: Vec<_> = quads.iter().filter(|quad| quad.rect[1] == 112.0).collect();
@@ -2563,21 +2517,40 @@ fn title_rope_exit_fade_covers_the_authored_title_scene() {
     assert_eq!(overlay.color, [0.0, 0.0, 0.0, 0.6]);
 }
 
+fn summary_quads(atlas: &Atlas, view: Viewport, status: u8, fade_out: bool) -> Vec<DrawQuad> {
+    use spelunky_core::ending::{EndingKind, EndingStage, EndingState};
+    let mut game = Game::shell(1, RulesPreset::Classic);
+    game.data.insert("kills".into(), 12.0);
+    game.data.insert("damsels".into(), 3.0);
+    let mut ending = EndingState::new(&game, EndingKind::Campaign, EndingStage::Summary);
+    ending.draw_status = status;
+    ending.money_count = 200_000;
+    ending.source_time_ms = 549_000;
+    ending.fade_out = fade_out;
+    ending.fade_level = f64::from(fade_out);
+    let mut quads = Vec::new();
+    overlay::draw(
+        &mut quads,
+        &game,
+        Some(&ending),
+        1.0,
+        Vec2::default(),
+        atlas,
+        view,
+    );
+    quads
+}
+
 #[test]
 fn source_ending_summary_reveals_original_fonts_coordinates_and_clock() {
     let atlas = Atlas::load().unwrap();
     let view = Viewport::canonical();
-    let mut hidden = Vec::new();
-    let mut overlay = Overlay::new(&mut hidden, view);
-    ending_summary(&mut overlay, &atlas, 0, 200000, 549000, 12, 3, false, 0.0);
-    assert!(hidden.is_empty());
-    let mut quads = Vec::new();
-    let mut overlay = Overlay::new(&mut quads, view);
-    ending_summary(&mut overlay, &atlas, 7, 200000, 549000, 12, 3, false, 0.0);
+    assert!(summary_quads(&atlas, view, 0, false).is_empty());
+    let quads = summary_quads(&atlas, view, 7, false);
     assert_eq!(quads[0].rect, [64.0, 32.0, 16.0, 16.0]);
     assert_eq!(quads[0].color, [1.0, 1.0, 0.0, 1.0]);
     let mut expected = Vec::new();
-    text(&mut expected, &atlas, "9:09", 120.0, 96.0, 1.0, WHITE);
+    Panel::new(&mut expected, &atlas).label("9:09", [120.0, 96.0], WHITE);
     let time: Vec<_> = quads
         .iter()
         .filter(|quad| quad.rect[1] == 96.0 && quad.rect[0] >= 120.0)
@@ -2597,9 +2570,7 @@ fn source_hero_inscription_draws_after_the_full_black_fade() {
         Viewport::from_surface(1920, 1080),
         Viewport::from_surface(600, 1200),
     ] {
-        let mut quads = Vec::new();
-        let mut overlay = Overlay::new(&mut quads, view);
-        ending_summary(&mut overlay, &atlas, 8, 200000, 549000, 12, 3, true, 1.0);
+        let quads = summary_quads(&atlas, view, 8, true);
         let fade = quads
             .iter()
             .position(|quad| quad.rect == [0.0, 0.0, view.width, view.height])
@@ -2618,16 +2589,16 @@ fn source_hero_inscription_draws_after_the_full_black_fade() {
 fn source_credits_render_each_page_without_advancing_the_world() {
     let atlas = Atlas::load().unwrap();
     let mut quads = Vec::new();
-    ending_credits(&mut quads, &atlas, 1);
+    ending_credits(&mut Panel::new(&mut quads, &atlas), 1);
     assert_eq!(quads.len(), 8);
     assert_eq!(quads[0].rect, [16.0, 16.0, 16.0, 16.0]);
     quads.clear();
-    ending_credits(&mut quads, &atlas, 5);
+    ending_credits(&mut Panel::new(&mut quads, &atlas), 5);
     let final_row: Vec<_> = quads.iter().filter(|quad| quad.rect[1] == 104.0).collect();
     assert_eq!(final_row.len(), 6);
     assert_eq!(final_row[0].rect, [128.0, 104.0, 8.0, 8.0]);
     let mut expected = Vec::new();
-    text(&mut expected, &atlas, "ZAPHOS", 128.0, 104.0, 1.0, WHITE);
+    Panel::new(&mut expected, &atlas).label("ZAPHOS", [128.0, 104.0], WHITE);
     for (actual, expected) in final_row.into_iter().zip(expected) {
         assert_eq!(actual.uv, expected.uv);
     }
@@ -4265,10 +4236,13 @@ fn all_playable_characters_keep_original_center_and_flip_animation_origins() {
         ("sTunnelLeft", "sTunnelDtHL"),
     ] {
         let mut quads = Vec::new();
-        sprite(&mut quads, &atlas, standing, 0.0, 40.0, 40.0, false, WHITE);
-        sprite(&mut quads, &atlas, standing, 0.0, 40.0, 40.0, true, WHITE);
-        sprite(&mut quads, &atlas, flip, 0.0, 40.0, 40.0, false, WHITE);
-        sprite(&mut quads, &atlas, flip, 0.0, 40.0, 40.0, true, WHITE);
+        let sprites = Sprites::canonical(&atlas);
+        for name in [standing, flip] {
+            let frame = atlas.sprite(name, 0.0).unwrap();
+            for mirrored in [false, true] {
+                sprites.draw_frame(&mut quads, &frame, [40.0, 40.0], mirrored, WHITE);
+            }
+        }
         assert_eq!(quads[0].rect, [32.0, 32.0, 16.0, 16.0]);
         assert_eq!(quads[1].rect, [32.0, 32.0, 16.0, 16.0]);
         assert_eq!(quads[2].rect, [16.0, 32.0, 32.0, 32.0]);
@@ -4302,13 +4276,9 @@ fn challenge_hud_uses_source_icons_and_countdown_instead_of_campaign_hud() {
             .any(|quad| quad.uv == atlas.sprite("sBombIcon", 0.0).unwrap().uv)
     );
     let mut expected = Vec::new();
-    text(
-        &mut expected,
-        &atlas,
+    Panel::new(&mut expected, &atlas).label(
         "ARCHERY CHALLENGE BEGINS IN 2...",
-        40.0,
-        216.0,
-        1.0,
+        [40.0, 216.0],
         [1.0, 1.0, 0.0, 1.0],
     );
     let countdown: Vec<_> = quads
@@ -4335,14 +4305,13 @@ fn scores_hud_renders_persisted_challenge_and_campaign_records() {
     game.data.insert("best_money".into(), 200000.0);
     let mut quads = Vec::new();
     hub_hud(
-        &mut quads,
+        &mut Panel::new(&mut quads, &atlas),
         &game,
         game.camera,
-        &atlas,
         Viewport::canonical(),
     );
     let mut expected = Vec::new();
-    text(&mut expected, &atlas, "SUN:   42", 128.0, 48.0, 1.0, WHITE);
+    Panel::new(&mut expected, &atlas).label("SUN:   42", [128.0, 48.0], WHITE);
     assert_eq!(
         quads
             .iter()
@@ -4355,21 +4324,12 @@ fn scores_hud_renders_persisted_challenge_and_campaign_records() {
     quads.clear();
     expected.clear();
     hub_hud(
-        &mut quads,
+        &mut Panel::new(&mut quads, &atlas),
         &game,
         game.camera,
-        &atlas,
         Viewport::canonical(),
     );
-    text(
-        &mut expected,
-        &atlas,
-        "MONEY:  200000",
-        128.0,
-        48.0,
-        1.0,
-        WHITE,
-    );
+    Panel::new(&mut expected, &atlas).label("MONEY:  200000", [128.0, 48.0], WHITE);
     assert_eq!(
         quads
             .iter()
@@ -4616,42 +4576,18 @@ fn inherited_enemy_flip_preserves_top_left_sprite_footprint() {
     let (mirrored_x, mirror) = entity_sprite_placement(&snake, 40.0);
     let mut normal = Vec::new();
     let mut mirrored = Vec::new();
-    sprite(
-        &mut normal,
-        &atlas,
-        "sSnakeLeft",
-        0.0,
-        normal_x,
-        50.0,
-        normal_mirror,
-        WHITE,
-    );
-    sprite(
-        &mut mirrored,
-        &atlas,
-        "sSnakeLeft",
-        0.0,
-        mirrored_x,
-        50.0,
-        mirror,
-        WHITE,
-    );
+    let sprites = Sprites::canonical(&atlas);
+    let frame = atlas.sprite("sSnakeLeft", 0.0).unwrap();
+    sprites.draw_frame(&mut normal, &frame, [normal_x, 50.0], normal_mirror, WHITE);
+    sprites.draw_frame(&mut mirrored, &frame, [mirrored_x, 50.0], mirror, WHITE);
     assert_eq!(normal[0].rect, [40.0, 50.0, 16.0, 16.0]);
     assert_eq!(normal[0].rect, mirrored[0].rect);
     assert_eq!(normal[0].uv[2], -mirrored[0].uv[2]);
     // The enemy source applies a constant +16 even for substituted sprites
     // with a different origin. Other objects flip around their own origin.
     let mut centered = Vec::new();
-    sprite(
-        &mut centered,
-        &atlas,
-        "sStandLeft",
-        0.0,
-        mirrored_x,
-        50.0,
-        mirror,
-        WHITE,
-    );
+    let frame = atlas.sprite("sStandLeft", 0.0).unwrap();
+    sprites.draw_frame(&mut centered, &frame, [mirrored_x, 50.0], mirror, WHITE);
     assert_eq!(centered[0].rect[0], 48.0);
     let mut player = Entity::new(2, "oPlayer1", Vec2::new(40.0, 50.0));
     player.data.insert("image_xscale".into(), -1.0);
@@ -4708,25 +4644,9 @@ fn editor_entrance_and_exit_draw_their_white_destination_labels_only_in_the_edit
         .insert("leadsTo".into(), "next-level".into());
 
     let mut expected = Vec::new();
-    text(
-        &mut expected,
-        &atlas,
-        "bonus-level",
-        100.0,
-        80.0,
-        1.0,
-        WHITE,
-    );
+    Panel::new(&mut expected, &atlas).label("bonus-level", [100.0, 80.0], WHITE);
     let mut expected_entrance = Vec::new();
-    text(
-        &mut expected_entrance,
-        &atlas,
-        "next-level",
-        140.0,
-        80.0,
-        1.0,
-        WHITE,
-    );
+    Panel::new(&mut expected_entrance, &atlas).label("next-level", [140.0, 80.0], WHITE);
     let editor_quads = game_scene(&game, 1.0, false, &atlas);
     for glyph in expected.iter().chain(&expected_entrance) {
         assert!(
@@ -4911,16 +4831,7 @@ fn move_to_entity_families_follow_source_axis_order_around_block_corners() {
     enemy.facing = -1;
 
     let mut linear_quads = Vec::new();
-    sprite(
-        &mut linear_quads,
-        &atlas,
-        "sCavemanLeft",
-        0.0,
-        120.0,
-        92.0,
-        false,
-        WHITE,
-    );
+    Panel::new(&mut linear_quads, &atlas).icon("sCavemanLeft", 0.0, [120.0, 92.0]);
     assert!(opaque_sprite_quad_overlaps_rect(
         &linear_quads[0],
         &atlas,

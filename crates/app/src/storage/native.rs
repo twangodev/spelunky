@@ -2,104 +2,96 @@
 
 use std::path::{Path, PathBuf};
 
-pub(super) fn profile_path() -> Result<PathBuf, String> {
-    let platform = if cfg!(target_os = "windows") {
-        NativePlatform::Windows
-    } else if cfg!(target_os = "macos") {
-        NativePlatform::MacOs
-    } else {
-        NativePlatform::Unix
-    };
-    let directory =
-        native_data_directory(platform, |name| std::env::var_os(name).map(PathBuf::from))?;
-    Ok(directory.join("spelunky-rust/save.json"))
-}
-
 #[derive(Clone, Copy)]
-pub(super) enum NativePlatform {
+pub(super) enum ProfileLayout {
     Windows,
     MacOs,
     Unix,
+    /// Read the pre-migration save only if the current save is absent.
+    /// Unlike current layouts, its HOME fallback accepted relative paths.
+    Legacy,
 }
 
-pub(super) fn native_data_directory(
-    platform: NativePlatform,
-    lookup: impl Fn(&str) -> Option<PathBuf>,
-) -> Result<PathBuf, String> {
-    let locations: &[(&str, &[&str])] = match platform {
-        NativePlatform::Windows => &[
-            ("APPDATA", &[]),
-            ("LOCALAPPDATA", &[]),
-            ("USERPROFILE", &["AppData", "Roaming"]),
-            ("HOME", &[".local/share"]),
-        ],
-        NativePlatform::MacOs => &[("HOME", &["Library", "Application Support"])],
-        NativePlatform::Unix => &[("XDG_DATA_HOME", &[]), ("HOME", &[".local/share"])],
-    };
-    for &(name, suffix) in locations {
-        let Some(mut path) = lookup(name).filter(|path| !path.as_os_str().is_empty()) else {
-            continue;
-        };
-        if !path.is_absolute() {
-            return Err(format!("{name} must be an absolute path"));
-        }
-        path.extend(suffix);
-        return Ok(path);
-    }
-    Err(match platform {
-        NativePlatform::Windows => "No Windows user data directory available for save data",
-        _ => "No home directory available for save data",
-    }
-    .into())
-}
-
-/// Before this host used OS-specific user data directories it wrote to
-/// `XDG_CONFIG_HOME` or `$HOME/.local/share`. Read that location only when the
-/// new path is absent, then the next normal save migrates it atomically.
-pub(super) fn legacy_profile_path() -> Result<PathBuf, String> {
-    if let Some(config) = std::env::var_os("XDG_CONFIG_HOME").filter(|path| !path.is_empty()) {
-        let path = PathBuf::from(config);
-        if !path.is_absolute() {
-            return Err("XDG_CONFIG_HOME must be an absolute path".into());
-        }
-        Ok(path.join("spelunky-rust/save.json"))
+impl ProfileLayout {
+    pub(super) const CURRENT: Self = if cfg!(target_os = "windows") {
+        Self::Windows
+    } else if cfg!(target_os = "macos") {
+        Self::MacOs
     } else {
-        let home = std::env::var_os("HOME")
-            .filter(|path| !path.is_empty())
-            .ok_or("No home directory available for save data")?;
-        Ok(PathBuf::from(home).join(".local/share/spelunky-rust/save.json"))
+        Self::Unix
+    };
+
+    pub(super) fn directory(self) -> Result<PathBuf, String> {
+        let data = self.data_directory(|name| std::env::var_os(name).map(PathBuf::from))?;
+        Ok(data.join("spelunky-rust"))
+    }
+
+    fn save_path(self) -> Result<PathBuf, String> {
+        Ok(self.directory()?.join("save.json"))
+    }
+
+    pub(super) fn data_directory(
+        self,
+        lookup: impl Fn(&str) -> Option<PathBuf>,
+    ) -> Result<PathBuf, String> {
+        let locations: &[(&str, &[&str])] = match self {
+            Self::Windows => &[
+                ("APPDATA", &[]),
+                ("LOCALAPPDATA", &[]),
+                ("USERPROFILE", &["AppData", "Roaming"]),
+                ("HOME", &[".local/share"]),
+            ],
+            Self::MacOs => &[("HOME", &["Library", "Application Support"])],
+            Self::Unix => &[("XDG_DATA_HOME", &[]), ("HOME", &[".local/share"])],
+            Self::Legacy => &[("XDG_CONFIG_HOME", &[]), ("HOME", &[".local/share"])],
+        };
+        for &(name, suffix) in locations {
+            let Some(mut path) = lookup(name).filter(|path| !path.as_os_str().is_empty()) else {
+                continue;
+            };
+            if !path.is_absolute() && !matches!((self, name), (Self::Legacy, "HOME")) {
+                return Err(format!("{name} must be an absolute path"));
+            }
+            path.extend(suffix);
+            return Ok(path);
+        }
+        Err(match self {
+            Self::Windows => "No Windows user data directory available for save data",
+            _ => "No home directory available for save data",
+        }
+        .into())
     }
 }
 
-pub(super) fn read_optional_file(path: &Path) -> std::io::Result<Option<String>> {
-    match std::fs::read_to_string(path) {
-        Ok(contents) => Ok(Some(contents)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
+pub(super) fn read_first_file(
+    paths: impl IntoIterator<Item = impl AsRef<Path>>,
+) -> std::io::Result<Option<String>> {
+    for path in paths {
+        match std::fs::read_to_string(path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            result => return result.map(Some),
+        }
     }
+    Ok(None)
 }
 
 pub(super) fn read_native_save(
     primary: &Path,
     legacy: Option<&Path>,
 ) -> Result<Option<String>, String> {
-    let read_save =
-        |path| read_optional_file(path).map_err(|error| format!("Cannot read save data: {error}"));
-    match (read_save(primary)?, legacy.filter(|path| *path != primary)) {
-        (None, Some(path)) => read_save(path),
-        (data, _) => Ok(data),
-    }
+    let paths = std::iter::once(primary).chain(legacy.filter(|path| *path != primary));
+    read_first_file(paths).map_err(|error| format!("Cannot read save data: {error}"))
 }
 
 pub(super) fn read() -> Result<Option<String>, String> {
-    let primary = profile_path()?;
-    let legacy = legacy_profile_path().ok();
+    let primary = ProfileLayout::CURRENT.save_path()?;
+    let legacy = ProfileLayout::Legacy.save_path().ok();
     read_native_save(&primary, legacy.as_deref())
 }
 
 pub(super) fn write(json: &str) -> Result<(), String> {
     use std::io::Write;
-    let path = profile_path()?;
+    let path = ProfileLayout::CURRENT.save_path()?;
     let directory = path.parent().ok_or("Invalid save path")?;
     std::fs::create_dir_all(directory)
         .map_err(|error| format!("Cannot create save directory: {error}"))?;

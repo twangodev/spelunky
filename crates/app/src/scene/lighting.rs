@@ -26,26 +26,13 @@ impl Light {
         tint: [f64; 3],
     ) -> Option<Self> {
         let (radius, dx, dy) = source_light(&entity.object)?;
-        let radius = entity.data.get("light_radius").copied().unwrap_or(radius);
+        let radius = entity.value_or("light_radius", radius);
         if !radius.is_finite() || radius <= 0.0 {
             return None;
         }
         let mut position = presented_entity_position(game, entity, alpha, frozen);
-        position.x += entity.data.get("light_offset_x").copied().unwrap_or(dx);
-        position.y += entity.data.get("light_offset_y").copied().unwrap_or(dy);
-        Some(Self {
-            position,
-            radius,
-            tint,
-        })
-    }
-
-    fn from_tile(tile: &Tile, index: usize, world_width: usize, tint: [f64; 3]) -> Option<Self> {
-        let (radius, dx, dy) = source_light(&tile.object)?;
-        let position = Vec2::new(
-            (index % world_width) as f64 * 16.0 + dx,
-            (index / world_width) as f64 * 16.0 + dy,
-        );
+        position.x += entity.value_or("light_offset_x", dx);
+        position.y += entity.value_or("light_offset_y", dy);
         Some(Self {
             position,
             radius,
@@ -54,16 +41,10 @@ impl Light {
     }
 
     fn intersects_view(&self, camera: Vec2, view: Viewport) -> bool {
-        let closest_x = self
-            .position
-            .x
-            .clamp(camera.x, camera.x + f64::from(view.width));
-        let closest_y = self
-            .position
-            .y
-            .clamp(camera.y, camera.y + f64::from(view.height));
-        let dx = self.position.x - closest_x;
-        let dy = self.position.y - closest_y;
+        let distance =
+            |point: f64, start, size: f32| point - point.clamp(start, start + f64::from(size));
+        let dx = distance(self.position.x, camera.x, view.width);
+        let dy = distance(self.position.y, camera.y, view.height);
         dx * dx + dy * dy <= self.radius * self.radius
     }
 }
@@ -72,36 +53,42 @@ impl Light {
 // 24-sided polygon. Keep the source draw-circle geometry instead of treating
 // its edge as an analytic circle.
 const SOURCE_CIRCLE_SEGMENTS: usize = 24;
-type SourceCircleVertices = [[f64; 2]; SOURCE_CIRCLE_SEGMENTS];
+type SourceCircleVertices = [[f64; 2]; SOURCE_CIRCLE_SEGMENTS + 1];
 
 fn source_circle_vertices(light: &Light) -> SourceCircleVertices {
-    std::array::from_fn(|index| {
-        let angle = std::f64::consts::TAU * index as f64 / SOURCE_CIRCLE_SEGMENTS as f64;
-        [
-            light.position.x + light.radius * angle.cos(),
-            light.position.y + light.radius * angle.sin(),
-        ]
-    })
+    static UNIT_CIRCLE: std::sync::LazyLock<SourceCircleVertices> =
+        std::sync::LazyLock::new(|| {
+            std::array::from_fn(|index| {
+                let segment = index % SOURCE_CIRCLE_SEGMENTS;
+                let angle = std::f64::consts::TAU * segment as f64 / SOURCE_CIRCLE_SEGMENTS as f64;
+                [angle.cos(), angle.sin()]
+            })
+        });
+    let Vec2 { x, y } = light.position;
+    UNIT_CIRCLE.map(|[dx, dy]| [x + light.radius * dx, y + light.radius * dy])
 }
 
 fn source_circle_scanline_span(vertices: &SourceCircleVertices, y: f64) -> Option<(f64, f64)> {
-    let mut left = f64::INFINITY;
-    let mut right = f64::NEG_INFINITY;
-    let mut intersections = 0;
-    for index in 0..SOURCE_CIRCLE_SEGMENTS {
-        let first = vertices[index];
-        let second = vertices[(index + 1) % SOURCE_CIRCLE_SEGMENTS];
-        // Half-open vertical edges count a shared vertex once, matching the
-        // non-antialiased scan conversion used for the source polygon.
-        if (first[1] <= y && y < second[1]) || (second[1] <= y && y < first[1]) {
-            let fraction = (y - first[1]) / (second[1] - first[1]);
-            let x = first[0] + (second[0] - first[0]) * fraction;
-            left = left.min(x);
-            right = right.max(x);
-            intersections += 1;
-        }
+    let north = vertices[3 * SOURCE_CIRCLE_SEGMENTS / 4][1];
+    let south = vertices[SOURCE_CIRCLE_SEGMENTS / 4][1];
+    if !(north.min(south)..north.max(south)).contains(&y) {
+        return None;
     }
-    (intersections >= 2).then_some((left, right))
+
+    // Half-open edges count shared vertices once. A convex mask has two crossings.
+    let mut edges = vertices
+        .array_windows()
+        .copied()
+        .filter(|&[[_, a], [_, b]]| (a..b).contains(&y) || (b..a).contains(&y));
+    let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
+    for _ in 0..2 {
+        let [[x1, y1], [x2, y2]] = edges.next()?;
+        let fraction = (y - y1) / (y2 - y1);
+        let x = x1 + (x2 - x1) * fraction;
+        left = left.min(x);
+        right = right.max(x);
+    }
+    Some((left, right))
 }
 
 pub(super) fn darkness_enabled(game: &Game) -> bool {
@@ -121,7 +108,6 @@ pub(super) fn scene_lights_in_view(
     presentation_view: Option<(Vec2, Viewport)>,
 ) -> Vec<Light> {
     let game = game.presentation();
-    let presentation_view = presentation_view.filter(|(_, view)| !view.has_canonical_extent());
     let player = interpolated_move_to(game.player.previous_pos, game.player.pos, alpha);
     let darkness = game
         .data
@@ -146,36 +132,36 @@ pub(super) fn scene_lights_in_view(
         radius: 96.0 - 64.0 * darkness,
         tint,
     }];
-    let world_width = game.world.width.max(1);
+    let width = game.world.width.max(1);
+    let tile_light = |(index, tile): (usize, &Tile)| {
+        let (radius, dx, dy) = source_light(&tile.object)?;
+        let position = super::tile_origin(index, width) + Vec2::new(dx, dy);
+        Some(Light {
+            position,
+            radius,
+            tint,
+        })
+    };
     lights.extend(
-        game.world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && entity.engine_active)
+        super::active_entities(game)
             .filter_map(|entity| Light::from_entity(game, entity, alpha, false, tint)),
     );
     if let Some((camera, view)) = presentation_view {
+        let mut visible = FxHashSet::default();
+        let (actors, tiles) = super::frozen_instances(game, view, &mut visible);
+        let actors = actors
+            .filter(|entity| !entity.engine_active)
+            .filter_map(|entity| Light::from_entity(game, entity, alpha, true, tint));
+        let tiles = tiles
+            .filter(|(_, tile)| !tile.engine_active)
+            .filter_map(tile_light);
         lights.extend(
-            super::extra_entities(game, view, &mut FxHashSet::default())
-                .filter(|entity| entity.alive && !entity.engine_active)
-                .filter_map(|entity| Light::from_entity(game, entity, alpha, true, tint))
-                .filter(|light| light.intersects_view(camera, view)),
-        );
-        lights.extend(
-            super::extra_tiles(game, view)
-                .filter(|(_, tile)| !tile.engine_active)
-                .filter_map(|(index, tile)| Light::from_tile(tile, index, world_width, tint))
+            actors
+                .chain(tiles)
                 .filter(|light| light.intersects_view(camera, view)),
         );
     }
-    lights.extend(
-        game.world
-            .tiles
-            .iter()
-            .enumerate()
-            .filter(|(_, tile)| tile.engine_active)
-            .filter_map(|(index, tile)| Light::from_tile(tile, index, world_width, tint)),
-    );
+    lights.extend(super::active_tiles(game).filter_map(tile_light));
     lights
 }
 
@@ -251,6 +237,7 @@ pub(super) fn darkness_in_view(
     let lights = scene_lights_in_view(game, alpha, Some((camera, view)));
     let tint = lights[0].tint.map(|channel| channel as f32);
     let mut intervals: Vec<(i32, i32)> = Vec::with_capacity(lights.len());
+    let column = |x: f64| (x - camera.x - 0.5).ceil().clamp(0.0, f64::from(columns)) as i32;
     let circles: Vec<_> = lights.iter().map(source_circle_vertices).collect();
     // oScreen builds one colored union of filled circles, then multiplies that
     // mask into the scene. Intersections must not multiply the scene twice.
@@ -264,32 +251,21 @@ pub(super) fn darkness_in_view(
             let Some((left, right)) = source_circle_scanline_span(vertices, sample_y) else {
                 continue;
             };
-            let left = left - camera.x;
-            let right = right - camera.x;
-            let start = (left - 0.5).ceil().clamp(0.0, f64::from(columns)) as i32;
-            let end = (right - 0.5).ceil().clamp(0.0, f64::from(columns)) as i32;
+            let (start, end) = (column(left), column(right));
             if start < end {
                 intervals.push((start, end));
             }
         }
         intervals.sort_unstable();
+        let mut runs = intervals.iter().copied().peekable();
         let mut cursor = 0;
-        let mut active: Option<(i32, i32)> = None;
-        for (start, end) in intervals
-            .iter()
-            .copied()
-            .chain(std::iter::once((columns + 1, columns + 1)))
-        {
-            if let Some((left, right)) = active {
-                if start <= right {
-                    active = Some((left, right.max(end)));
-                    continue;
-                }
-                mask_run(quads, cursor, left, y, [0.0; 3]);
-                mask_run(quads, left, right, y, tint);
-                cursor = right;
+        while let Some((left, mut right)) = runs.next() {
+            while let Some((_, end)) = runs.next_if(|&(start, _)| start <= right) {
+                right = right.max(end);
             }
-            active = (start < columns).then_some((start, end));
+            mask_run(quads, cursor, left, y, [0.0; 3]);
+            mask_run(quads, left, right, y, tint);
+            cursor = right;
         }
         mask_run(quads, cursor, columns, y, [0.0; 3]);
     }

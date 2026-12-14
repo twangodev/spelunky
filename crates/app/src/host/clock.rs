@@ -4,6 +4,7 @@ use spelunky_core::Game;
 
 /// Presentation history becomes usable only after a tick in the current room.
 /// A frame sampled before a menu action must not advance a newly resumed game.
+#[derive(Default)]
 pub(super) struct HostTiming {
     clock: FixedClock,
     last_frame: f64,
@@ -12,18 +13,7 @@ pub(super) struct HostTiming {
     alpha_sample: Option<f64>,
     history_ready: bool,
 }
-impl Default for HostTiming {
-    fn default() -> Self {
-        Self {
-            clock: FixedClock::new(),
-            last_frame: 0.,
-            generation: 0,
-            alpha: 0.,
-            alpha_sample: None,
-            history_ready: false,
-        }
-    }
-}
+
 #[derive(Clone, Copy)]
 pub(super) struct HostFrame {
     pub(super) sampled_at: f64,

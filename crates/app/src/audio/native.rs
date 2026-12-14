@@ -2,7 +2,7 @@
 
 use super::{
     assets::{AssetKind, AudioAsset, asset, effect_assets},
-    mix::{PlaybackMix, VolumeScope, pan},
+    mix::{PlaybackMix, pan},
 };
 use rodio::{Decoder, OutputStream, OutputStreamBuilder, Sink, Source};
 use std::{collections::HashMap, io::Cursor, sync::Arc};
@@ -10,16 +10,22 @@ use std::{collections::HashMap, io::Cursor, sync::Arc};
 mod stereo;
 use stereo::{PanGains, PanSource};
 
-struct Track {
-    name: &'static str,
+pub(super) struct Playback {
+    pub(super) asset: &'static AudioAsset,
     sink: Sink,
     pan: Arc<PanGains>,
 }
-struct Effect {
-    asset: &'static AudioAsset,
-    sink: Sink,
-    pan: Arc<PanGains>,
+
+impl Playback {
+    pub(super) fn set_gain(&self, gain: f32) {
+        self.sink.set_volume(gain);
+    }
+
+    pub(super) fn set_rate(&self, rate: f32) {
+        self.sink.set_speed(rate);
+    }
 }
+
 type NativeEffectSource = rodio::source::Buffered<Decoder<Cursor<&'static [u8]>>>;
 
 fn native_effect_sources() -> &'static HashMap<&'static str, NativeEffectSource> {
@@ -42,15 +48,10 @@ fn native_effect_sources() -> &'static HashMap<&'static str, NativeEffectSource>
 
 pub struct Audio {
     stream: Option<OutputStream>,
-    effects: Vec<Effect>,
-    tracks: Vec<Track>,
+    pub(super) effects: Vec<Playback>,
+    pub(super) tracks: Vec<Playback>,
     pub(super) mix: PlaybackMix,
     paused: bool,
-}
-impl Default for Audio {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 impl Audio {
     pub fn new() -> Self {
@@ -76,18 +77,10 @@ impl Audio {
         let _ = native_effect_sources();
         true
     }
-    pub fn play(&mut self, name: &str, position: f32) {
-        let Some(mixer) = self.stream.as_ref().map(|stream| stream.mixer().clone()) else {
-            return;
-        };
-        self.play_with_mixer(&mixer, name, position, false);
-    }
-    /// Source `SS_IsSoundPlaying` gate, based on actual mixer completion.
-    pub fn play_if_idle(&mut self, name: &str, position: f32) {
-        let Some(mixer) = self.stream.as_ref().map(|stream| stream.mixer().clone()) else {
-            return;
-        };
-        self.play_with_mixer(&mixer, name, position, true);
+    pub(super) fn play_resource(&mut self, name: &str, position: f32, only_if_idle: bool) {
+        if let Some(stream) = &self.stream {
+            self.play_with_mixer(&stream.mixer().clone(), name, position, only_if_idle);
+        }
     }
     fn play_with_mixer(
         &mut self,
@@ -109,13 +102,12 @@ impl Audio {
                 || self
                     .tracks
                     .iter()
-                    .any(|track| track.name == name && !track.sink.empty()))
+                    .any(|track| track.asset.name == name && !track.sink.empty()))
         {
             return;
         }
         if !only_if_idle {
-            self.stop_effect_voices(name);
-            self.stop_named_track(name);
+            self.stop_voices(name);
         }
         let is_music = asset.kind == AssetKind::Music;
         let source = if is_music {
@@ -138,72 +130,32 @@ impl Audio {
         } else if let Ok(source) = Decoder::try_from(Cursor::new(asset.bytes)) {
             sink.append(PanSource::new(source, pan.clone()));
         }
-        self.effects.push(Effect { asset, sink, pan });
+        self.effects.push(Playback { asset, sink, pan });
     }
-    fn stop_effect_voices(&mut self, name: &'static str) {
-        self.effects.retain(|effect| {
-            if effect.asset.name == name {
-                effect.sink.stop();
-                false
-            } else {
-                true
+    fn stop_voices(&mut self, name: &str) {
+        for lane in [&mut self.effects, &mut self.tracks] {
+            for voice in lane.extract_if(.., |voice| voice.asset.name == name) {
+                voice.sink.stop();
             }
-        });
-    }
-    fn stop_named_track(&mut self, name: &'static str) {
-        self.tracks.retain(|track| {
-            if track.name == name {
-                track.sink.stop();
-                false
-            } else {
-                true
-            }
-        });
+        }
     }
     /// Stop the named loaded resource across both playback paths.
     pub fn stop_sound(&mut self, name: &str) {
-        let Some(asset) = asset(name) else {
-            return;
-        };
-        self.stop_effect_voices(asset.name);
-        self.stop_named_track(asset.name);
-    }
-    /// Source SS_SetSoundPan updates the single loaded voice for this handle.
-    pub fn set_sound_pan(&mut self, name: &str, position: f32) {
         if let Some(asset) = asset(name) {
-            let name = asset.name;
-            let position = self.mix.set_position(name, position);
-            for effect in &self.effects {
-                if effect.asset.name == name {
-                    effect.pan.set(position);
-                }
-            }
-            for track in &self.tracks {
-                if track.name == name {
-                    track.pan.set(position);
-                }
-            }
+            self.stop_voices(asset.name);
         }
     }
-    pub(super) fn apply_music_rate(&self, name: &str, rate: f32, include_literal_music: bool) {
-        for track in &self.tracks {
-            if track.name == name {
-                track.sink.set_speed(rate);
-            }
-        }
-        if include_literal_music {
-            for effect in &self.effects {
-                if effect.asset.name == name {
-                    effect.sink.set_speed(rate);
-                }
+    pub(super) fn apply_pan(&mut self, asset: &AudioAsset, position: f32) {
+        for voice in self.effects.iter().chain(&self.tracks) {
+            if voice.asset.name == asset.name {
+                voice.pan.set(position);
             }
         }
     }
     pub fn source_music(&mut self, name: &str, looping: bool, if_idle: bool) {
-        let Some(mixer) = self.stream.as_ref().map(|stream| stream.mixer().clone()) else {
-            return;
-        };
-        self.source_music_with_mixer(&mixer, name, looping, if_idle);
+        if let Some(stream) = &self.stream {
+            self.source_music_with_mixer(&stream.mixer().clone(), name, looping, if_idle);
+        }
     }
     fn source_music_with_mixer(
         &mut self,
@@ -224,11 +176,8 @@ impl Audio {
         if self
             .effects
             .iter()
-            .any(|effect| effect.asset.name == name && !effect.sink.empty())
-            || self
-                .tracks
-                .iter()
-                .any(|track| track.name == name && !track.sink.empty())
+            .chain(&self.tracks)
+            .any(|voice| voice.asset.name == name && !voice.sink.empty())
         {
             return;
         }
@@ -244,19 +193,24 @@ impl Audio {
             else {
                 return;
             };
-            self.start_music_source(mixer, name, source);
+            self.start_music_source(mixer, asset, source);
         } else if let Ok(source) = Decoder::try_from(Cursor::new(asset.bytes)) {
-            self.start_music_source(mixer, name, source);
+            self.start_music_source(mixer, asset, source);
         }
     }
-    fn start_music_source<S>(&mut self, mixer: &rodio::mixer::Mixer, name: &'static str, source: S)
-    where
+    fn start_music_source<S>(
+        &mut self,
+        mixer: &rodio::mixer::Mixer,
+        asset: &'static AudioAsset,
+        source: S,
+    ) where
         S: Source<Item = f32> + Send + 'static,
     {
         // Rapid transitions should not accumulate an unbounded number of decoders.
         while self.tracks.len() >= 3 {
             self.tracks.remove(0).sink.stop();
         }
+        let name = asset.name;
         let sink = Sink::connect_new(mixer);
         sink.set_speed(self.mix.playback_rate(name));
         sink.set_volume(self.mix.music_gain());
@@ -266,38 +220,20 @@ impl Audio {
         if self.paused {
             sink.pause();
         }
-        self.tracks.push(Track { name, sink, pan });
+        self.tracks.push(Playback { asset, sink, pan });
     }
     pub fn stop_music(&mut self) {
         for track in self.tracks.drain(..) {
             track.sink.stop();
         }
     }
-    pub(super) fn refresh_playback_volumes(&self, scope: VolumeScope) {
-        if scope.includes_tracks() {
-            let gain = self.mix.music_gain();
-            for track in &self.tracks {
-                track.sink.set_volume(gain);
-            }
-        }
-        for effect in &self.effects {
-            if scope.includes_effect(effect.asset) {
-                effect.sink.set_volume(self.mix.resource_gain(effect.asset));
-            }
-        }
-    }
     pub fn pause(&mut self, paused: bool) {
         self.paused = paused;
-        for sink in self
-            .tracks
-            .iter()
-            .map(|track| &track.sink)
-            .chain(self.effects.iter().map(|effect| &effect.sink))
-        {
+        for voice in self.tracks.iter().chain(&self.effects) {
             if paused {
-                sink.pause();
+                voice.sink.pause();
             } else {
-                sink.play();
+                voice.sink.play();
             }
         }
     }

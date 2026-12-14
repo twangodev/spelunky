@@ -68,7 +68,7 @@ export const reviewedCallbacks: ReviewedCallback[] = [
   { module: 'crates/core/src/hub/challenges.rs', symbol: 'challenge_alarm', objects: ['oMoonRoom', 'oSunRoom', 'oStarsRoom'], kind: stateAdapter },
   {
     module: 'crates/app/src/scene.rs',
-    symbol: 'entity_sprite',
+    symbol: 'actor_sprite',
     objects: ['oBlack', 'oCaveBG2', 'oCaveBGEntrance', 'oEnd2BG', 'oEndWall', 'oLevel9Sign', 'oLevel13Sign', 'oMultiTrophy', 'oNew', 'oPalmTree', 'oPalmTreeDark', 'oShrub', 'oShrubDark', 'oTrophy'],
     kind: 'generic_entity_sprite_renderer',
   },

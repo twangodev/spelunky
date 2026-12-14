@@ -7,6 +7,7 @@ edition.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+better_default.workspace = true
 spelunky-core.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true

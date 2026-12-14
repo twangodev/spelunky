@@ -1,227 +1,128 @@
 //! Campaign inventory and status, challenge counters, and the records room.
 use spelunky_core::{Game, PlayerState, Vec2, catalog, items};
 
-use crate::{atlas::Atlas, renderer::DrawQuad, viewport::Viewport};
+use crate::viewport::Viewport;
+#[cfg(test)]
+use crate::{atlas::Atlas, renderer::DrawQuad};
 
-use super::primitives::{WHITE, YELLOW, centered_text_x, font, sprite, sprite_in_view, text};
+use super::primitives::{ElapsedSeconds, Panel, Sprites, WHITE, YELLOW, centered_text_x};
 
 pub(super) fn hub_value(game: &Game, key: &str) -> f64 {
-    game.data
-        .get(key)
-        .copied()
-        .filter(|value| value.is_finite())
-        .unwrap_or(0.0)
-        .max(0.0)
+    let value = game.value(key);
+    if value.is_finite() {
+        value.max(0.0)
+    } else {
+        0.0
+    }
 }
 
-pub(super) fn hub_hud(
-    quads: &mut Vec<DrawQuad>,
-    game: &Game,
-    camera: Vec2,
-    atlas: &Atlas,
-    view: Viewport,
-) {
-    let (challenge, first_icon, first_value, second_icon, second_value) =
-        if game.flags.contains("hub_sun") {
-            (
-                "DAMSEL",
-                "sHeart",
-                game.player.health.max(0.0) as f64,
-                "sDamselIcon",
-                hub_value(game, "points"),
-            )
-        } else if game.flags.contains("hub_moon") {
-            (
-                "ARCHERY",
-                "sHoopsIcon",
-                hub_value(game, "baskets"),
-                "sTimerIcon",
-                hub_value(game, "timer"),
-            )
-        } else if game.flags.contains("hub_stars") {
-            (
-                "SHOTGUN",
-                "sHeart",
-                game.player.health.max(0.0) as f64,
-                "sShopkeeperIcon",
-                hub_value(game, "stars_kills"),
-            )
-        } else {
-            ("", "", 0.0, "", 0.0)
-        };
-    if !challenge.is_empty() {
-        let hud_start = quads.len();
-        for (icon, value, x) in [
-            (first_icon, first_value, 8.0),
-            (second_icon, second_value, 64.0),
-        ] {
-            draw_counter(quads, atlas, icon, &(value as u32).to_string(), x);
-        }
-        // The countdown stays centered while the counters follow the viewport.
-        anchor_to_view(&mut quads[hud_start..], view);
+pub(super) fn challenge(game: &Game) -> Option<(&str, &str, &str, &str)> {
+    [
+        ("hub_sun", "DAMSEL", "sDamselIcon", "points"),
+        ("hub_moon", "ARCHERY", "sTimerIcon", "timer"),
+        ("hub_stars", "SHOTGUN", "sShopkeeperIcon", "stars_kills"),
+    ]
+    .into_iter()
+    .find(|(flag, ..)| game.flags.contains(*flag))
+}
+
+pub(super) fn hub_hud(room: &mut Panel<'_>, game: &Game, camera: Vec2, view: Viewport) {
+    if let Some((flag, title, icon, key)) = challenge(game) {
+        room.anchored_hud(view, |panel| {
+            if flag == "hub_moon" {
+                panel.counter(0, "sHoopsIcon", hub_value(game, "baskets") as u32);
+            } else {
+                panel.counter(0, "sHeart", game.player.health.max(0.0) as u32);
+            }
+            panel.counter(1, icon, hub_value(game, key) as u32);
+        });
         let status = hub_value(game, "hub_draw_status") as u32;
         if status < 3 {
-            let message = format!("{challenge} CHALLENGE BEGINS IN {}...", 3 - status);
-            text(
-                quads,
-                atlas,
-                &message,
-                centered_text_x(message.len()),
-                216.0,
-                1.0,
-                YELLOW,
-            );
+            let message = format!("{title} CHALLENGE BEGINS IN {}...", 3 - status);
+            room.centered(&message, 216.0, YELLOW);
         }
         return;
     }
+    let mut room_label = |value: &str, [x, y]: [f32; 2], color| {
+        room.label(value, [x - camera.x as f32, y - camera.y as f32], color);
+    };
     if !game.flags.contains("hub_scores") {
         if game.flags.contains("hub_title")
-            && game.player.data.get("hidden") != Some(&1.0)
+            && game.player.value("hidden") != 1.0
             && game.player.pos.x < 256.0
             && game.camera.x <= 1.0
         {
             let message = "WELCOME TO THE SHORTCUT HOUSE!";
-            text(
-                quads,
-                atlas,
-                message,
-                centered_text_x(message.len()) - camera.x as f32,
-                224.0 - camera.y as f32,
-                1.0,
-                WHITE,
-            );
+            room_label(message, [centered_text_x(message.len()), 224.0], WHITE);
         }
         return;
     }
-    let text_in_scores_room =
-        |quads: &mut Vec<DrawQuad>, label: &str, x: f32, y: f32, scale: f32, color| {
-            text(
-                quads,
-                atlas,
-                label,
-                x - camera.x as f32,
-                y - camera.y as f32,
-                scale,
-                color,
-            );
-        };
     if game.player.pos.y < 156.0 {
-        text_in_scores_room(quads, "SECRET CHALLENGES", 144.0, 32.0, 1.0, YELLOW);
+        room_label("SECRET CHALLENGES", [144.0, 32.0], YELLOW);
         for (label, key, y) in [
-            ("SUN", "best_mini1", 48.0),
-            ("MOON", "best_mini2", 64.0),
-            ("STARS", "best_mini3", 80.0),
+            ("SUN:", "best_mini1", 48.0),
+            ("MOON:", "best_mini2", 64.0),
+            ("STARS:", "best_mini3", 80.0),
         ] {
-            text_in_scores_room(
-                quads,
-                &format!("{:<7}{}", format!("{label}:"), hub_value(game, key) as u32),
-                128.0,
-                y,
-                1.0,
-                WHITE,
-            );
+            let value = hub_value(game, key) as u32;
+            room_label(&format!("{label:<7}{value}"), [128.0, y], WHITE);
         }
-        let (title, flag, detail): (&str, &str, &[&str]) = if game.player.pos.y < 64.0 {
+        let (title, title_x, flag, detail) = if game.player.pos.y < 64.0 {
             (
                 "SUN ROOM",
+                168.0,
                 "unlock_sun",
-                &[
-                    "KEEP YOURSELF AND",
-                    "THE DAMSEL ALIVE",
-                    "FOR AS LONG AS",
-                    "POSSIBLE!",
-                ],
+                "KEEP YOURSELF AND\nTHE DAMSEL ALIVE\nFOR AS LONG AS\nPOSSIBLE!",
             )
         } else if game.player.pos.y < 96.0 {
             (
                 "MOON ROOM",
+                168.0,
                 "unlock_moon",
-                &["SHOOT THE MOVING", "TARGETS WITH YOUR", "BOW AND ARROWS!"],
+                "SHOOT THE MOVING\nTARGETS WITH YOUR\nBOW AND ARROWS!",
             )
         } else if game.player.pos.y < 128.0 {
             (
                 "STARS ROOM",
+                168.0,
                 "unlock_stars",
-                &[
-                    "KILL AS MANY ANGRY",
-                    "SHOPKEEPS AS YOU CAN",
-                    "BEFORE THEY GET YOU!",
-                ],
+                "KILL AS MANY ANGRY\nSHOPKEEPS AS YOU CAN\nBEFORE THEY GET YOU!",
             )
         } else {
-            ("CHANGING ROOM", "unlock_damsel", &["LADY IN RED..."])
+            ("CHANGING ROOM", 160.0, "unlock_damsel", "LADY IN RED...")
         };
-        text_in_scores_room(
-            quads,
-            title,
-            if flag == "unlock_damsel" {
-                160.0
-            } else {
-                168.0
-            },
-            96.0,
-            1.0,
-            YELLOW,
-        );
-        if game.flags.contains(flag) && !game.flags.contains("hub_records_erased") {
-            for (line, value) in detail.iter().enumerate() {
-                text_in_scores_room(quads, value, 128.0, 112.0 + line as f32 * 16.0, 1.0, WHITE);
-            }
-        } else {
-            text_in_scores_room(quads, "LOCKED.", 128.0, 112.0, 1.0, WHITE);
+        room_label(title, [title_x, 96.0], YELLOW);
+        let unlocked = game.flags.contains(flag) && !game.flags.contains("hub_records_erased");
+        let description = if unlocked { detail } else { "LOCKED." };
+        for (line, value) in description.lines().enumerate() {
+            room_label(value, [128.0, 112.0 + line as f32 * 16.0], WHITE);
         }
     } else {
-        text_in_scores_room(quads, "TOP DEFILERS", 160.0, 32.0, 1.0, YELLOW);
+        let record = |label: &str, key| format!("{label:<8}{}", hub_value(game, key) as u64);
+        room_label("TOP DEFILERS", [160.0, 32.0], YELLOW);
         for (label, key, y) in [
-            ("MONEY", "best_money", 48.0),
-            ("KILLS", "best_kills", 64.0),
-            ("SAVES", "best_saves", 80.0),
+            ("MONEY:", "best_money", 48.0),
+            ("KILLS:", "best_kills", 64.0),
+            ("SAVES:", "best_saves", 80.0),
         ] {
-            text_in_scores_room(
-                quads,
-                &format!("{:<8}{}", format!("{label}:"), hub_value(game, key) as u64),
-                128.0,
-                y,
-                1.0,
-                WHITE,
-            );
+            room_label(&record(label, key), [128.0, y], WHITE);
         }
-        let seconds = hub_value(game, "best_time") as u64;
         if hub_value(game, "total_wins") > 0.0 {
-            text_in_scores_room(
-                quads,
-                &format!("TIME:   {}:{:02}", seconds / 60, seconds % 60),
-                128.0,
-                96.0,
-                1.0,
-                WHITE,
-            );
+            let best = ElapsedSeconds(hub_value(game, "best_time") as u64);
+            room_label(&format!("TIME:   {best}"), [128.0, 96.0], WHITE);
         }
-        text_in_scores_room(quads, "STATISTICS", 168.0, 112.0, 1.0, YELLOW);
+        room_label("STATISTICS", [168.0, 112.0], YELLOW);
         for (label, key, y) in [
-            ("PLAYS", "total_plays", 128.0),
-            ("DEATHS", "total_deaths", 144.0),
-            ("WINS", "total_wins", 160.0),
+            ("PLAYS:", "total_plays", 128.0),
+            ("DEATHS:", "total_deaths", 144.0),
+            ("WINS:", "total_wins", 160.0),
         ] {
-            text_in_scores_room(
-                quads,
-                &format!("{:<8}{}", format!("{label}:"), hub_value(game, key) as u64),
-                128.0,
-                y,
-                1.0,
-                WHITE,
-            );
+            room_label(&record(label, key), [128.0, y], WHITE);
         }
-        let clear_button = game.world.entities.iter().find(|entity| {
-            entity.alive && entity.engine_active && entity.object == "oButtonHighscore"
-        });
-        let block = game
-            .world
-            .entities
-            .iter()
-            .filter(|entity| {
-                entity.alive && entity.engine_active && catalog::is_a(&entity.object, "oPushBlock")
-            })
+        let clear_button =
+            super::active_entities(game).find(|entity| entity.object == "oButtonHighscore");
+        let block = super::active_entities(game)
+            .filter(|entity| catalog::is_a(&entity.object, "oPushBlock"))
             .min_by(|left, right| {
                 left.pos
                     .distance(Vec2::new(160.0, 240.0))
@@ -231,30 +132,22 @@ pub(super) fn hub_hud(
             && block.is_some_and(|block| block.pos.x > 160.0)
         {
             let message = "THIS WILL CLEAR EVERYTHING!";
-            text_in_scores_room(
-                quads,
-                message,
-                centered_text_x(message.len()),
-                216.0,
-                1.0,
-                YELLOW,
-            );
+            room_label(message, [centered_text_x(message.len()), 216.0], YELLOW);
         }
     }
 }
 
 #[cfg(test)]
 pub(super) fn hud(quads: &mut Vec<DrawQuad>, game: &Game, camera: Vec2, atlas: &Atlas) {
-    hud_in_view(quads, game, camera, atlas, Viewport::canonical());
+    hud_in_view(
+        &mut Panel::new(quads, atlas),
+        game,
+        camera,
+        Viewport::canonical(),
+    );
 }
 
-pub(super) fn hud_in_view(
-    quads: &mut Vec<DrawQuad>,
-    game: &Game,
-    camera: Vec2,
-    atlas: &Atlas,
-    view: Viewport,
-) {
+pub(super) fn hud_in_view(ui: &mut Panel<'_>, game: &Game, camera: Vec2, view: Viewport) {
     if game.opening.as_ref().is_some_and(|opening| {
         opening.kind == spelunky_core::opening::OpeningKind::Intro || !opening.player_present
     }) {
@@ -266,7 +159,7 @@ pub(super) fn hud_in_view(
         return;
     }
     if game.flags.contains("hub") {
-        hub_hud(quads, game, camera, atlas, view);
+        hub_hud(ui, game, camera, view);
         return;
     }
     // scrDrawHUD is gated by global.drawHUD independently of the player's
@@ -281,103 +174,62 @@ pub(super) fn hud_in_view(
         return;
     }
     let player = &game.player;
-    // Original Classic HUD positions and 16-pixel bitmap font.
-    let status_start = quads.len();
-    for (icon, value, x) in [
-        ("sHeart", player.health.max(0.0).to_string(), 8.0),
-        (
-            if player.has("Paste") {
-                "sStickyBombIcon"
-            } else {
-                "sBombIcon"
-            },
-            player.bombs.to_string(),
-            64.0,
-        ),
-        ("sRopeIcon", player.ropes.to_string(), 120.0),
-        ("sDollarSign", player.money.to_string(), 176.0),
-    ] {
-        draw_counter(quads, atlas, icon, &value, x);
-    }
-    anchor_to_view(&mut quads[status_start..], view);
-    if player.has("Compass") {
-        draw_compass(quads, game, camera, atlas, view);
-    }
-    draw_inventory(quads, game, atlas, view);
+    let bomb_icon = if player.has("Paste") {
+        "sStickyBombIcon"
+    } else {
+        "sBombIcon"
+    };
+    ui.anchored_hud(view, |panel| {
+        panel.counter(0, "sHeart", player.health.max(0.0));
+        panel.counter(1, bomb_icon, player.bombs);
+        panel.counter(2, "sRopeIcon", player.ropes);
+        panel.counter(3, "sDollarSign", player.money);
+        if player.has("Compass") {
+            draw_compass(panel, game, camera, view);
+        }
+        draw_inventory(panel, game);
+    });
 }
 
-fn draw_compass(
-    quads: &mut Vec<DrawQuad>,
-    game: &Game,
-    camera: Vec2,
-    atlas: &Atlas,
-    view: Viewport,
-) {
+fn draw_compass(panel: &mut Panel<'_>, game: &Game, camera: Vec2, view: Viewport) {
     let [ox, oy] = view.ui_origin();
     // World exits are stored at the 16x16 door center. Classic's global
     // exitX/exitY and compass Draw use the door's top-left tile origin.
     let exit_x = (game.world.exit.x - 8.0 - camera.x) as f32 + ox;
     let exit_y = (game.world.exit.y - 8.0 - camera.y) as f32 + oy;
     let below_view = exit_y > view.height;
-    let direction = if below_view {
-        if exit_x < 0.0 {
-            "LL"
-        } else if exit_x > view.width - 16.0 {
-            "LR"
-        } else {
-            "Down"
-        }
-    } else if exit_x < 0.0 {
-        "Left"
-    } else if exit_x > view.width - 16.0 {
-        "Right"
-    } else {
-        ""
+    let right = view.width - 16.0;
+    // scrDrawHUD uses smaller artwork during messages, with the same 16px geometry.
+    let (regular, small) = match (exit_x, below_view) {
+        (x, true) if x < 0.0 => ("sCompassLL", "sCompassSmallLL"),
+        (x, true) if x > right => ("sCompassLR", "sCompassSmallLR"),
+        (_, true) => ("sCompassDown", "sCompassSmallDown"),
+        (x, false) if x < 0.0 => ("sCompassLeft", "sCompassSmallLeft"),
+        (x, false) if x > right => ("sCompassRight", "sCompassSmallRight"),
+        _ => return,
     };
-    // scrDrawHUD uses smaller occupied artwork during source messages.
-    // Both variants retain their original 16-pixel sprite geometry.
-    let name = if direction.is_empty() {
-        String::new()
+    let message_active = game
+        .data
+        .get("source_message_begin_timer")
+        .or_else(|| game.data.get("message_timer"))
+        .is_some_and(|&timer| timer > 0.0);
+    let name = if message_active { small } else { regular };
+    let x = exit_x.clamp(0.0, right);
+    let y = if below_view {
+        view.height - 16.0
     } else {
-        format!(
-            "sCompass{}{direction}",
-            if game
-                .data
-                .get("source_message_begin_timer")
-                .or_else(|| game.data.get("message_timer"))
-                .copied()
-                .unwrap_or(0.0)
-                > 0.0
-            {
-                "Small"
-            } else {
-                ""
-            }
-        )
+        exit_y
     };
-    let start = quads.len();
-    sprite_in_view(
-        quads,
-        atlas,
-        &name,
-        0.0,
-        exit_x.clamp(0.0, view.width - 16.0),
-        if below_view {
-            view.height - 16.0
-        } else {
-            exit_y
-        },
-        false,
-        WHITE,
+    Sprites {
+        atlas: panel.atlas,
         view,
-    );
-    anchor_to_view(&mut quads[start..], view);
+    }
+    .draw(panel.quads, name, 0.0, [x, y]);
 }
 
-fn draw_inventory(quads: &mut Vec<DrawQuad>, game: &Game, atlas: &Atlas, view: Viewport) {
+fn draw_inventory(panel: &mut Panel<'_>, game: &Game) {
     let player = &game.player;
-    let inventory_start = quads.len();
-    sprite(quads, atlas, "sHoldItemIcon", 0.0, 8.0, 24.0, false, WHITE);
+    panel.icon("sHoldItemIcon", 0.0, [8.0, 24.0]);
     // Canonical scrDrawHUD reads the remembered type, including while a
     // Bomb/Rope reservation occupies the hand. Actor frames/facing do not apply.
     let item = items::inventory_object(game);
@@ -386,104 +238,75 @@ fn draw_inventory(quads: &mut Vec<DrawQuad>, game: &Game, atlas: &Atlas, view: V
         _ => item.and_then(catalog::sprite),
     };
     if let Some(icon) = icon {
-        sprite(quads, atlas, icon, 0.0, 16.0, 32.0, false, WHITE);
+        panel.icon(icon, 0.0, [16.0, 32.0]);
     }
+    const KAPALA_ICON: &str = "sKapalaIcon";
+    let eye_icon = if game.flags.contains("udjat_blink") {
+        "sUdjatEyeIcon2"
+    } else {
+        "sUdjatEyeIcon"
+    };
+    let slots: &[(&[&str], &str)] = &[
+        (&["UdjatEye", "Udjat Eye"], eye_icon),
+        (&["Ankh"], "sAnkhIcon"),
+        (&["Crown"], "sCrownIcon"),
+        (&["Kapala"], KAPALA_ICON),
+        (&["Spectacles"], "sSpectaclesIcon"),
+        (&["Gloves", "Climbing Gloves"], "sGlovesIcon"),
+        (&["Mitt"], "sMittIcon"),
+        (&["SpringShoes", "Spring Shoes"], "sSpringShoesIcon"),
+        (&["SpikeShoes", "Spike Shoes"], "sSpikeShoesIcon"),
+        (&["Cape"], "sCapeIcon"),
+        (&["Jetpack"], "sJetpackIcon"),
+        (&["Compass"], "sCompassIcon"),
+        (&["Parachute"], "sParachuteIcon"),
+    ];
     let mut x = 28.0;
-    for name in [
-        "UdjatEye",
-        "Ankh",
-        "Crown",
-        "Kapala",
-        "Spectacles",
-        "Gloves",
-        "Mitt",
-        "SpringShoes",
-        "SpikeShoes",
-        "Cape",
-        "Jetpack",
-        "Compass",
-        "Parachute",
-    ] {
-        let spaced = match name {
-            "SpringShoes" => "Spring Shoes",
-            "SpikeShoes" => "Spike Shoes",
-            "UdjatEye" => "Udjat Eye",
-            "Gloves" => "Climbing Gloves",
-            _ => name,
-        };
-        if player.has(name) || player.has(spaced) {
-            let frame = if name == "Kapala" {
-                let blood = game.data.get("bloodLevel").copied().unwrap_or(0.0);
-                if blood == 0.0 {
-                    0.0
-                } else if blood <= 2.0 {
-                    1.0
-                } else if blood <= 4.0 {
-                    2.0
-                } else if blood <= 6.0 {
-                    3.0
-                } else if blood <= 8.0 {
-                    4.0
-                } else {
-                    // The source still advances the equipment slot if no
-                    // Kapala frame matches (natural collection resets at 9).
-                    x += 20.0;
-                    continue;
-                }
-            } else {
-                0.0
-            };
-            sprite(
-                quads,
-                atlas,
-                &if name == "UdjatEye" && game.flags.contains("udjat_blink") {
-                    "sUdjatEyeIcon2".into()
-                } else {
-                    format!("s{name}Icon")
-                },
-                frame,
-                x,
-                24.0,
-                false,
-                WHITE,
-            );
-            x += 20.0;
+    for &(names, icon) in slots {
+        if !names.iter().any(|name| player.has(name)) {
+            continue;
         }
+        // Even an out-of-range Kapala fill occupies its equipment slot.
+        let slot = x;
+        x += 20.0;
+        let frame = if icon == KAPALA_ICON {
+            match game.value("bloodLevel") {
+                0.0 => 0.0,
+                ..=2.0 => 1.0,
+                ..=4.0 => 2.0,
+                ..=6.0 => 3.0,
+                ..=8.0 => 4.0,
+                _ => continue,
+            }
+        } else {
+            0.0
+        };
+        panel.icon(icon, frame, [slot, 24.0]);
     }
     // Source bow HUD displays ammunition, not the animated world bow's charge.
     if item == Some("oBow") {
-        let mut arrows = game.data.get("arrows").copied().unwrap_or(0.0);
+        let mut arrows = game.value("arrows");
         while arrows > 0.0 {
-            sprite(quads, atlas, "sArrowIcon", 0.0, x, 24.0, false, WHITE);
+            panel.icon("sArrowIcon", 0.0, [x, 24.0]);
             x += 4.0;
             arrows -= 1.0;
         }
     }
-    let collect = game.data.get("collect").copied().unwrap_or(0.0);
+    let collect = game.value("collect");
     if collect > 0.0 {
-        text(
-            quads,
-            atlas,
-            &format!("+{collect}"),
-            176.0,
-            24.0,
-            1.0,
-            YELLOW,
-        );
+        panel.label(&format!("+{collect}"), [176.0, 24.0], YELLOW);
     }
-    anchor_to_view(&mut quads[inventory_start..], view);
 }
 
-fn draw_counter(quads: &mut Vec<DrawQuad>, atlas: &Atlas, icon: &str, value: &str, x: f32) {
-    sprite(quads, atlas, icon, 0.0, x, 8.0, false, WHITE);
-    font(quads, atlas, value, x + 16.0, 8.0, 1.0, WHITE, "sFont");
-}
+impl Panel<'_> {
+    fn counter(&mut self, slot: u8, icon: &str, value: impl ToString) {
+        let x = 8.0 + f32::from(slot) * 56.0;
+        self.icon(icon, 0.0, [x, 8.0]);
+        self.heading(&value.to_string(), [x + 16.0, 8.0], WHITE);
+    }
 
-// Counteract the authored panel offset for HUD elements already in view coordinates.
-fn anchor_to_view(quads: &mut [DrawQuad], view: Viewport) {
-    let [x, y] = view.ui_origin();
-    for quad in quads {
-        quad.rect[0] -= x;
-        quad.rect[1] -= y;
+    fn anchored_hud(&mut self, view: Viewport, draw: impl FnOnce(&mut Self)) {
+        // Cancel the authored panel offset for the HUD that follows the viewport.
+        self.translated(view.ui_origin().map(|v| -v), draw);
     }
 }

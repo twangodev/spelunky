@@ -1,4 +1,4 @@
-use super::level_selector::visible_custom_level_names;
+use super::{diagnostics::frame_snapshot, level_selector::visible_custom_level_names};
 use crate::atlas::quad_matches_sprite_frame;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -266,7 +266,7 @@ fn title_credits_completion_ends_the_session_and_keeps_final_stats() {
         .lifetime_stats
         .increment(LifetimeCounter::TotalChests);
 
-    assert!(app.finish_cinematic());
+    assert!(app.handle_room_exit());
 
     assert_eq!(app.exit_requested, cfg!(not(target_arch = "wasm32")));
     assert_eq!(app.browser_ended, cfg!(target_arch = "wasm32"));
@@ -356,7 +356,7 @@ fn returning_from_pause_to_title_clears_campaign_gear_before_challenge_routes() 
     app.game = game;
     app.screen = Screen::Pause;
     app.selection = 2;
-    app.menu_key(KeyCode::Enter, None, false);
+    app.menu_key(KeyCode::Enter);
     assert_eq!(app.screen, Screen::Title);
     let game = &mut app.game;
     game.load_hub(HubKind::Title);
@@ -381,7 +381,7 @@ fn returning_from_pause_to_title_clears_campaign_gear_before_challenge_routes() 
     for (selection, expected) in [(2, Screen::Editor), (3, Screen::Title)] {
         app.screen = Screen::Pause;
         app.selection = selection;
-        app.menu_key(KeyCode::Enter, None, false);
+        app.menu_key(KeyCode::Enter);
         assert_eq!(app.screen, expected);
         assert!(!app.game.flags.contains("reset_run_on_hub"));
     }
@@ -402,6 +402,23 @@ fn settings_opened_from_pause_preserves_room_music_and_suppresses_slider_actions
             Some(action)
         );
     }
+}
+
+#[test]
+fn record_rows_use_whole_seconds_and_reserve_the_win_column() {
+    use spelunky_core::RulesPreset;
+    let mut game = Game::shell(7, RulesPreset::Classic);
+    game.state = RunState::Dead;
+    let mut run = campaign_record(&game).unwrap();
+    run.score = 500;
+    run.level = 8;
+    run.elapsed_ms = Some(12_999);
+    run.kills = 1;
+    run.rescues = 2;
+    assert_eq!(record_line(&run), "$500     L08  12.0S K001 R02 CLASSIC ");
+    run.rules = RulesPreset::Assisted;
+    run.won = true;
+    assert_eq!(record_line(&run), "$500     L08  12.0S K001 R02 ASSIST WIN");
 }
 
 #[test]
@@ -623,8 +640,8 @@ fn host_input_audit_attack_binding_reaches_title_confirm() {
         let active = binding != "";
         assert_eq!(input.take_tick().attack_pressed, active);
         let expected = if active { KeyCode::Enter } else { key };
-        assert_eq!(source_confirm_key(Screen::Title, &input, key), expected);
-        assert_eq!(source_confirm_key(Screen::Pause, &input, key), key);
+        assert_eq!(menu_navigation_key(Screen::Title, &input, key), expected);
+        assert_eq!(menu_navigation_key(Screen::Pause, &input, key), key);
     }
 }
 
@@ -657,8 +674,8 @@ fn title_menu_confirmation_matches_classic_enter_attack_and_start_routes() {
     for jump_key in [KeyCode::KeyZ] {
         input.key(jump_key, true, false);
         assert!(input.take_tick().jump_pressed, "{jump_key:?} is a jump key");
-        let mapped = source_confirm_key(Screen::Title, &input, jump_key);
-        assert!(!menu_confirm_requested(Screen::Title, mapped));
+        let mapped = menu_navigation_key(Screen::Title, &input, jump_key);
+        assert_eq!(mapped, jump_key);
         input.key(jump_key, false, false);
         input.take_tick();
     }
@@ -668,15 +685,16 @@ fn title_menu_confirmation_matches_classic_enter_attack_and_start_routes() {
         !space_tick.jump_pressed,
         "Space is not a Classic jump default"
     );
-    assert!(!menu_confirm_requested(
-        Screen::Title,
-        source_confirm_key(Screen::Title, &input, KeyCode::Space)
-    ));
+    assert_eq!(
+        menu_navigation_key(Screen::Title, &input, KeyCode::Space),
+        KeyCode::Space,
+    );
     input.key(KeyCode::Space, false, false);
     input.take_tick();
 
-    assert!(menu_confirm_requested(Screen::Title, KeyCode::Enter));
-    assert!(!menu_confirm_requested(Screen::Title, KeyCode::Escape));
+    for key in [KeyCode::Enter, KeyCode::Escape] {
+        assert_eq!(menu_navigation_key(Screen::Title, &input, key), key);
+    }
     let mut app = App::new_for_test(Store::fresh_for_test());
     app.screen = Screen::Title;
     app.input
@@ -703,19 +721,67 @@ fn title_menu_confirmation_matches_classic_enter_attack_and_start_routes() {
         Some(MenuAction::Open(Screen::Playing))
     );
     input.key(KeyCode::KeyX, true, false);
-    let mapped_attack = source_confirm_key(Screen::Title, &input, KeyCode::KeyX);
+    let mapped_attack = menu_navigation_key(Screen::Title, &input, KeyCode::KeyX);
     assert_eq!(mapped_attack, KeyCode::Enter);
-    assert!(menu_confirm_requested(Screen::Title, mapped_attack));
+    app.screen = Screen::Title;
+    app.selection = 8;
+    assert_eq!(
+        app.menu_action(mapped_attack),
+        Some(MenuAction::Open(Screen::Stats))
+    );
     for button in [UiButton::Confirm, UiButton::Pause] {
         let mapped = controller_menu_key(Screen::Title, button, false).unwrap();
         assert_eq!(mapped, KeyCode::Enter);
-        assert!(menu_confirm_requested(Screen::Title, mapped));
+        assert_eq!(
+            app.menu_action(mapped),
+            Some(MenuAction::Open(Screen::Stats))
+        );
     }
     assert_eq!(
         controller_menu_key(Screen::Title, UiButton::Cancel, false),
         None,
         "Classic has no controller Cancel/East title activation"
     );
+}
+
+#[test]
+fn title_attack_precedes_arrows_and_only_auxiliary_menus_accept_space_or_z() {
+    let mut app = App::new_for_test(Store::fresh_for_test());
+    app.input.set_bindings(&BTreeMap::from([(
+        "attack".into(),
+        "ArrowDown,ArrowUp".into(),
+    )]));
+    app.screen = Screen::Title;
+    app.selection = 8;
+    for key in [KeyCode::ArrowUp, KeyCode::ArrowDown] {
+        assert_eq!(app.menu_action(key), Some(MenuAction::Open(Screen::Stats)));
+    }
+    for key in [KeyCode::Space, KeyCode::KeyZ] {
+        for screen in [Screen::Title, Screen::Pause] {
+            app.screen = screen;
+            app.selection = 0;
+            assert_eq!(app.menu_action(key), None);
+        }
+        app.screen = Screen::Stats;
+        app.selection = 2;
+        assert_eq!(
+            app.menu_action(key),
+            Some(MenuAction::Open(Screen::Records))
+        );
+    }
+}
+
+#[test]
+fn settings_back_returns_to_the_opening_screen() {
+    let mut app = App::new_for_test(Store::fresh_for_test());
+    for (origin, parent) in [
+        (SettingsOrigin::Title, Screen::Title),
+        (SettingsOrigin::Pause, Screen::Pause),
+    ] {
+        app.screen(Screen::Settings(origin));
+        app.key(KeyCode::Escape, None, None);
+        assert_eq!(app.screen, parent);
+    }
 }
 
 #[test]
@@ -731,16 +797,16 @@ fn title_high_scores_and_run_history_keep_their_distinct_destinations() {
     app.selection = 11;
     assert_eq!(app.menu_action(KeyCode::Enter), None);
     app.selection = 8;
-    app.menu_key(KeyCode::Enter, None, false);
+    app.menu_key(KeyCode::Enter);
     assert_eq!(app.screen, Screen::Stats);
     assert_eq!(STATS_MENU[2].0, "RUN HISTORY");
     app.selection = 2;
-    app.menu_key(KeyCode::Enter, None, false);
+    app.menu_key(KeyCode::Enter);
     assert_eq!(app.screen, Screen::Records);
-    app.menu_key(KeyCode::Escape, None, false);
+    app.menu_key(KeyCode::Escape);
     assert_eq!(app.screen, Screen::Stats);
     app.selection = 3;
-    app.menu_key(KeyCode::Enter, None, false);
+    app.menu_key(KeyCode::Enter);
     assert_eq!(app.screen, Screen::Title);
 }
 
@@ -774,14 +840,33 @@ fn game_over_hints_use_classic_numbered_controller_buttons() {
 }
 
 #[test]
+fn title_menu_dispatches_tutorial_adventure_and_shortcut_with_distinct_start_rules() {
+    let mut app = App::new_for_test(Store::fresh_for_test());
+    for (selection, level, first_time) in [(1, 0, true), (0, 0, false), (0, 1, false)] {
+        app.screen(Screen::Title);
+        app.selection = selection;
+        app.key(KeyCode::Enter, None, None);
+        assert_eq!(app.screen, Screen::Playing);
+        assert_eq!(app.game.world.level, level);
+        assert_eq!(app.game.flags.contains("tutorial"), level == 0);
+        assert_eq!(app.game.flags.contains("first_time"), first_time);
+        assert_eq!(app.store.data.first_time, first_time);
+    }
+    app.screen(Screen::Shortcuts);
+    let before = app.timing.generation_for_test();
+    app.key(KeyCode::Enter, None, None);
+    assert_eq!(app.game.world.level, 5);
+    assert_eq!(app.timing.generation_for_test(), before + 2);
+}
+
+#[test]
 fn title_start_consumes_onboarding_but_explicit_tutorial_preserves_it() {
     let mut fresh = crate::storage::SaveData::default();
-    let mut first_run =
-        if CampaignEntry::for_title_adventure(fresh.first_time) == CampaignEntry::Tutorial {
-            Game::tutorial(42, fresh.settings.rules)
-        } else {
-            Game::new(42, fresh.settings.rules)
-        };
+    let mut first_run = if CampaignEntry::Adventure.for_profile(&fresh) == CampaignEntry::Tutorial {
+        Game::tutorial(42, fresh.settings.rules)
+    } else {
+        Game::new(42, fresh.settings.rules)
+    };
     hydrate_run(&mut first_run, &fresh);
     assert!(first_run.flags.contains("tutorial"));
     assert!(first_run.flags.contains("first_time"));
@@ -808,7 +893,7 @@ fn title_start_consumes_onboarding_but_explicit_tutorial_preserves_it() {
     assert!(first_run.flags.contains("hub_destination:title"));
     first_run.load_hub(spelunky_core::hub::HubKind::Title);
     assert_eq!(
-        CampaignEntry::for_title_adventure(fresh.first_time),
+        CampaignEntry::Adventure.for_profile(&fresh),
         CampaignEntry::Adventure
     );
     let mut next_adventure = Game::new(43, fresh.settings.rules);
@@ -829,7 +914,7 @@ fn title_start_consumes_onboarding_but_explicit_tutorial_preserves_it() {
     let mut established = crate::storage::SaveData::default();
     established.first_time = false;
     let mut campaign =
-        if CampaignEntry::for_title_adventure(established.first_time) == CampaignEntry::Tutorial {
+        if CampaignEntry::Adventure.for_profile(&established) == CampaignEntry::Tutorial {
             Game::tutorial(43, established.settings.rules)
         } else {
             Game::new(43, established.settings.rules)
@@ -865,7 +950,13 @@ fn host_input_audit_saved_pause_binding_resumes_and_preserves_source_priority() 
         let start = configured_pause_key(&loaded.settings.bindings, key);
         assert!(start, "the key that pauses must remain a resume key");
         assert_eq!(
-            source_paused_control(&game, &Default::default(), start),
+            source_paused_control(
+                &game,
+                SourceScreenActionEdges {
+                    start_pressed: start,
+                    ..Default::default()
+                }
+            ),
             Some(SourcePausedControl::Resume)
         );
     }
@@ -885,8 +976,11 @@ fn host_input_audit_saved_pause_binding_resumes_and_preserves_source_priority() 
         assert_eq!(
             source_paused_control(
                 &game,
-                &input.take_tick(),
-                configured_pause_key(&bindings, KeyCode::KeyQ)
+                screen_controls(
+                    input.take_tick().into(),
+                    Default::default(),
+                    configured_pause_key(&bindings, KeyCode::KeyQ),
+                )
             ),
             Some(expected)
         );
@@ -899,23 +993,15 @@ fn host_input_audit_saved_pause_binding_resumes_and_preserves_source_priority() 
 
 #[test]
 fn paused_host_shortcuts_wait_for_source_control_and_keep_keydown_order() {
-    let mut pending = Vec::new();
-    assert!(!queue_paused_host_key(
-        Screen::Playing,
-        KeyCode::F10,
-        &mut pending
-    ));
-    assert!(queue_paused_host_key(
-        Screen::Pause,
-        KeyCode::F10,
-        &mut pending
-    ));
-    assert!(queue_paused_host_key(
-        Screen::Pause,
-        KeyCode::F1,
-        &mut pending
-    ));
-    assert_eq!(pending, [KeyCode::F10, KeyCode::F1]);
+    let mut pause = PauseInput::default();
+    assert!(!pause.queue_host_key(Screen::Playing, KeyCode::F10));
+    assert!(pause.queue_host_key(Screen::Pause, KeyCode::F10));
+    assert!(pause.queue_host_key(Screen::Pause, KeyCode::F1));
+    let ready = pause.take_ready_host_keys(&InputState::default());
+    assert_eq!(ready, [KeyCode::F10, KeyCode::F1]);
+    for key in ready {
+        assert!(pause.queue_host_key(Screen::Pause, key));
+    }
 
     let mut bindings = crate::storage::Settings::default().bindings;
     bindings.insert("bomb".into(), "KeyB".into());
@@ -923,30 +1009,28 @@ fn paused_host_shortcuts_wait_for_source_control_and_keep_keydown_order() {
     input.set_bindings(&bindings);
     input.key(KeyCode::KeyB, true, false);
     let (_, keyboard, controller_edges) = input.take_source_tick_phased();
-    let mut controller = SourceControllerStep::default();
-    let source_input = source_screen_control_input(keyboard, controller.advance(controller_edges));
+
+    let source_input = screen_controls(keyboard, pause.controller.advance(controller_edges), false);
 
     // Classic handles Bomb in Begin Step before its queued F10 key event.
     let game = Game::shell(7, spelunky_core::RulesPreset::Classic);
     assert_eq!(
-        source_paused_control(&game, &source_input, false),
+        source_paused_control(&game, source_input),
         Some(SourcePausedControl::Suicide)
     );
-    let ready = take_ready_pause_actions(Screen::Playing, &input, &controller, false, &mut pending);
-    assert!(ready.is_empty(), "leaving Pause drops later host shortcuts");
-    assert!(pending.is_empty());
+    pause.screen_changing(Screen::Pause, Screen::Playing);
+    assert!(
+        pause.take_ready_host_keys(&input).is_empty(),
+        "leaving Pause drops later host shortcuts"
+    );
 }
 
 #[test]
 fn paused_host_shortcut_runs_after_a_blocked_source_action() {
     let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
     game.player.health = 0.0;
-    let mut pending = Vec::new();
-    assert!(queue_paused_host_key(
-        Screen::Pause,
-        KeyCode::F10,
-        &mut pending
-    ));
+    let mut pause = PauseInput::default();
+    assert!(pause.queue_host_key(Screen::Pause, KeyCode::F10));
 
     let mut bindings = crate::storage::Settings::default().bindings;
     bindings.insert("bomb".into(), "KeyB".into());
@@ -954,14 +1038,14 @@ fn paused_host_shortcut_runs_after_a_blocked_source_action() {
     input.set_bindings(&bindings);
     input.key(KeyCode::KeyB, true, false);
     let (_, keyboard, controller_edges) = input.take_source_tick_phased();
-    let mut controller = SourceControllerStep::default();
-    let source_input = source_screen_control_input(keyboard, controller.advance(controller_edges));
+
+    let source_input = screen_controls(keyboard, pause.controller.advance(controller_edges), false);
     assert_eq!(
-        source_paused_control(&game, &source_input, false),
+        source_paused_control(&game, source_input),
         Some(SourcePausedControl::Blocked)
     );
 
-    let ready = take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut pending);
+    let ready = pause.take_ready_host_keys(&input);
     assert_eq!(ready, [KeyCode::F10]);
     assert_eq!(
         source_host_control(Screen::Pause, &game, ready[0]),
@@ -972,42 +1056,29 @@ fn paused_host_shortcut_runs_after_a_blocked_source_action() {
 #[test]
 fn paused_host_shortcut_waits_for_latched_controller_start() {
     let game = Game::shell(7, spelunky_core::RulesPreset::Classic);
-    let mut pending = Vec::new();
-    queue_paused_host_key(Screen::Pause, KeyCode::F10, &mut pending);
+    let mut pause = PauseInput::default();
+    pause.queue_host_key(Screen::Pause, KeyCode::F10);
     let mut input = InputState::default();
     input.sample_controller_buttons_for_test(0);
     input.take_source_tick_phased();
-    let mut controller = SourceControllerStep::default();
+
     input.sample_controller_buttons_for_test(crate::controller::Button::Start.mask());
 
-    assert!(
-        take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut pending,)
-            .is_empty()
-    );
+    assert!(pause.take_ready_host_keys(&input).is_empty());
 
     let (_, _, sampled) = input.take_source_tick_phased();
-    let first = controller.advance(sampled);
-    assert!(!source_screen_start_pressed(false, first));
-    assert!(
-        take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut pending,)
-            .is_empty()
-    );
+    let first = pause.controller.advance(sampled);
+    assert!(!first.start_pressed);
+    assert!(pause.take_ready_host_keys(&input).is_empty());
 
     let (_, _, sampled) = input.take_source_tick_phased();
-    let visible = controller.advance(sampled);
-    let source_input = source_screen_control_input(SourceScreenActionEdges::default(), visible);
+    let visible = pause.controller.advance(sampled);
     assert_eq!(
-        source_paused_control(
-            &game,
-            &source_input,
-            source_screen_start_pressed(false, visible)
-        ),
+        source_paused_control(&game, visible),
         Some(SourcePausedControl::Resume)
     );
-    assert!(
-        take_ready_pause_actions(Screen::Playing, &input, &controller, false, &mut pending,)
-            .is_empty()
-    );
+    pause.screen_changing(Screen::Pause, Screen::Playing);
+    assert!(pause.take_ready_host_keys(&input).is_empty());
 }
 
 #[test]
@@ -1017,18 +1088,16 @@ fn paused_f1_f10_precede_deferred_port_transitions_in_either_key_order() {
         [KeyCode::F10, KeyCode::Enter],
         [KeyCode::Enter, KeyCode::F10],
     ] {
-        let mut host_keys = Vec::new();
-        let mut port_actions = Vec::new();
+        let mut pause = PauseInput::default();
         for key in order {
-            if !queue_paused_host_key(Screen::Pause, key, &mut host_keys) {
-                queue_paused_menu_key(Screen::Pause, key, &mut port_actions);
+            if !pause.queue_host_key(Screen::Pause, key) {
+                pause.queue_menu_key(Screen::Pause, key);
             }
         }
 
         let input = InputState::default();
-        let controller = SourceControllerStep::default();
-        let ready_host =
-            take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut host_keys);
+
+        let ready_host = pause.take_ready_host_keys(&input);
         assert_eq!(ready_host, [KeyCode::F10]);
         assert_eq!(
             source_host_control(Screen::Pause, &game, ready_host[0]),
@@ -1036,38 +1105,31 @@ fn paused_f1_f10_precede_deferred_port_transitions_in_either_key_order() {
         );
         // Quit terminates the pause update before its host-only Resume
         // key is applied, independent of Winit keydown order.
-        assert!(port_actions.contains(&PausePortAction::MenuKey(KeyCode::Enter)));
+        assert_eq!(
+            pause.take_ready_port_actions(&input),
+            [PausePortAction::MenuKey(KeyCode::Enter)]
+        );
     }
 
     for order in [[KeyCode::F1, KeyCode::Space], [KeyCode::Space, KeyCode::F1]] {
-        let mut host_keys = Vec::new();
-        let mut port_actions = Vec::new();
+        let mut pause = PauseInput::default();
         for key in order {
-            if !queue_paused_host_key(Screen::Pause, key, &mut host_keys) {
-                queue_paused_menu_key(Screen::Pause, key, &mut port_actions);
+            if !pause.queue_host_key(Screen::Pause, key) {
+                pause.queue_menu_key(Screen::Pause, key);
             }
         }
 
         let input = InputState::default();
-        let controller = SourceControllerStep::default();
+
         let game = Game::shell(7, spelunky_core::RulesPreset::Classic);
-        let ready_host =
-            take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut host_keys);
+        let ready_host = pause.take_ready_host_keys(&input);
         assert_eq!(ready_host, [KeyCode::F1]);
         assert_eq!(
             source_host_control(Screen::Pause, &game, ready_host[0]),
             Some(SourceHostControl::Suicide)
         );
-        assert!(
-            take_ready_pause_actions(
-                Screen::Playing,
-                &input,
-                &controller,
-                false,
-                &mut port_actions,
-            )
-            .is_empty()
-        );
+        pause.screen_changing(Screen::Pause, Screen::Playing);
+        assert!(pause.take_ready_port_actions(&input).is_empty());
     }
 
     // F6 opens the host cheat panel, but Classic's F1/F10 key events run
@@ -1078,58 +1140,44 @@ fn paused_f1_f10_precede_deferred_port_transitions_in_either_key_order() {
         (KeyCode::F10, SourceHostControl::Quit),
     ] {
         for order in [[shortcut, KeyCode::F6], [KeyCode::F6, shortcut]] {
-            let mut host_keys = Vec::new();
-            let mut port_actions = Vec::new();
+            let mut pause = PauseInput::default();
             for key in order {
-                if !queue_paused_host_key(Screen::Pause, key, &mut host_keys)
-                    && !(key == KeyCode::F6
-                        && queue_paused_cheats_key(Screen::Pause, &mut port_actions))
+                if !pause.queue_host_key(Screen::Pause, key)
+                    && !(key == KeyCode::F6 && pause.queue_cheats(Screen::Pause))
                 {
-                    queue_paused_menu_key(Screen::Pause, key, &mut port_actions);
+                    pause.queue_menu_key(Screen::Pause, key);
                 }
             }
 
             let input = InputState::default();
-            let controller = SourceControllerStep::default();
+
             let game = Game::shell(7, spelunky_core::RulesPreset::Classic);
-            let ready_host =
-                take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut host_keys);
+            let ready_host = pause.take_ready_host_keys(&input);
             assert_eq!(
                 source_host_control(Screen::Pause, &game, ready_host[0]),
                 Some(expected)
             );
-            assert_eq!(port_actions, [PausePortAction::Cheats]);
-            assert!(
-                take_ready_pause_actions(
-                    Screen::Playing,
-                    &input,
-                    &controller,
-                    false,
-                    &mut port_actions,
-                )
-                .is_empty()
+            assert_eq!(
+                pause.take_ready_port_actions(&input),
+                [PausePortAction::Cheats]
             );
-            assert!(port_actions.is_empty());
+            assert!(pause.queue_cheats(Screen::Pause));
+            pause.screen_changing(Screen::Pause, Screen::Playing);
+            assert!(pause.take_ready_port_actions(&input).is_empty());
         }
     }
 
     for order in [[KeyCode::F6, KeyCode::Enter], [KeyCode::Enter, KeyCode::F6]] {
-        let mut port_actions = Vec::new();
+        let mut pause = PauseInput::default();
         for key in order {
             if key == KeyCode::F6 {
-                assert!(queue_paused_cheats_key(Screen::Pause, &mut port_actions));
+                assert!(pause.queue_cheats(Screen::Pause));
             } else {
-                assert!(queue_paused_menu_key(Screen::Pause, key, &mut port_actions));
+                assert!(pause.queue_menu_key(Screen::Pause, key));
             }
         }
         assert_eq!(
-            take_ready_pause_actions(
-                Screen::Pause,
-                &InputState::default(),
-                &SourceControllerStep::default(),
-                false,
-                &mut port_actions,
-            ),
+            pause.take_ready_port_actions(&InputState::default()),
             order.map(|key| {
                 if key == KeyCode::F6 {
                     PausePortAction::Cheats
@@ -1140,59 +1188,79 @@ fn paused_f1_f10_precede_deferred_port_transitions_in_either_key_order() {
         );
     }
 
-    let mut port_actions = Vec::new();
+    let mut pause = PauseInput::default();
     let confirm = controller_menu_key(Screen::Pause, UiButton::Confirm, false).unwrap();
     assert_eq!(confirm, KeyCode::Enter);
-    assert!(queue_paused_menu_key(
-        Screen::Pause,
-        confirm,
-        &mut port_actions
-    ));
+    assert!(pause.queue_menu_key(Screen::Pause, confirm));
     assert_eq!(
         controller_menu_key(Screen::Pause, UiButton::Cancel, false),
         None,
         "gamepad East/Cancel must not resume the Classic pause screen"
     );
-    assert_eq!(port_actions, vec![PausePortAction::MenuKey(KeyCode::Enter)]);
+    assert_eq!(
+        pause.take_ready_port_actions(&InputState::default()),
+        vec![PausePortAction::MenuKey(KeyCode::Enter)]
+    );
 }
 
 #[test]
 fn pause_menu_transition_keys_wait_for_source_controls() {
-    let mut port_actions = Vec::new();
+    let mut pause = PauseInput::default();
+    let input = InputState::default();
     for key in [KeyCode::Enter, KeyCode::Escape] {
-        assert!(queue_paused_menu_key(Screen::Pause, key, &mut port_actions));
+        assert!(pause.queue_menu_key(Screen::Pause, key));
     }
     for key in [KeyCode::Space, KeyCode::KeyZ] {
-        assert!(!queue_paused_menu_key(
-            Screen::Pause,
+        assert!(!pause.queue_menu_key(Screen::Pause, key));
+        assert_eq!(
+            menu_navigation_key(Screen::Pause, &input, key),
             key,
-            &mut port_actions
-        ));
-        assert!(
-            !menu_confirm_requested(Screen::Pause, key),
             "{key:?} is gameplay Jump and must not confirm the pause menu"
         );
     }
-    assert!(menu_confirm_requested(Screen::Pause, KeyCode::Enter));
-    assert!(!queue_paused_menu_key(
-        Screen::Pause,
-        KeyCode::ArrowDown,
-        &mut port_actions
-    ));
-
-    let input = InputState::default();
-    let controller = SourceControllerStep::default();
-    assert!(
-        take_ready_pause_actions(Screen::Pause, &input, &controller, true, &mut port_actions,)
-            .is_empty()
-    );
     assert_eq!(
-        take_ready_pause_actions(Screen::Pause, &input, &controller, false, &mut port_actions,),
+        menu_navigation_key(Screen::Pause, &input, KeyCode::Enter),
+        KeyCode::Enter
+    );
+    assert!(!pause.queue_menu_key(Screen::Pause, KeyCode::ArrowDown));
+
+    pause.request_start(true);
+    assert!(pause.take_ready_port_actions(&input).is_empty());
+    pause.clear_start();
+    assert_eq!(
+        pause.take_ready_port_actions(&input),
         vec![
             PausePortAction::MenuKey(KeyCode::Enter),
             PausePortAction::MenuKey(KeyCode::Escape),
         ]
     );
+}
+
+#[test]
+fn gameplay_bindings_block_host_shortcuts_only_on_play_and_pause() {
+    let mut app = App::new_for_test(Store::fresh_for_test());
+    app.game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+    for action in crate::input::CLASSIC_KEY_ORDER {
+        app.input
+            .set_bindings(&BTreeMap::from([(action.into(), "F4,F6,F7".into())]));
+        for screen in [Screen::Playing, Screen::Pause] {
+            app.screen = screen;
+            for key in [KeyCode::F4, KeyCode::F6, KeyCode::F7] {
+                assert!(
+                    !app.port_shortcut_available(key),
+                    "{screen:?} {action} {key:?}"
+                );
+            }
+        }
+    }
+    app.screen = Screen::Playing;
+    app.key(KeyCode::F6, None, None);
+    assert_eq!(app.screen, Screen::Playing);
+    app.key(KeyCode::F7, None, None);
+    assert!(!app.profiler.enabled);
+    app.screen = Screen::Stats;
+    app.key(KeyCode::F7, None, None);
+    assert!(app.profiler.enabled);
 }
 
 #[test]
@@ -1253,7 +1321,10 @@ fn paused_source_actions_precede_hardcoded_f1_and_f10_routes() {
             }
             let start = action == "pause";
             assert_eq!(
-                source_paused_control(&game, &input.take_tick(), start),
+                source_paused_control(
+                    &game,
+                    screen_controls(input.take_tick().into(), Default::default(), start)
+                ),
                 Some(expected),
                 "{action} mapped to {key:?}"
             );
@@ -1283,21 +1354,21 @@ fn pending_controller_pause_actions_precede_hardcoded_f1_and_f10_routes() {
     for key in [KeyCode::F1, KeyCode::F10] {
         for (edge, expected) in [
             (
-                SourceControllerBeginStep {
+                SourceScreenActionEdges {
                     bomb_pressed: true,
                     ..Default::default()
                 },
                 SourcePausedControl::Blocked,
             ),
             (
-                SourceControllerBeginStep {
+                SourceScreenActionEdges {
                     rope_pressed: true,
                     ..Default::default()
                 },
                 SourcePausedControl::Quit,
             ),
             (
-                SourceControllerBeginStep {
+                SourceScreenActionEdges {
                     start_pressed: true,
                     ..Default::default()
                 },
@@ -1315,14 +1386,8 @@ fn pending_controller_pause_actions_precede_hardcoded_f1_and_f10_routes() {
             ));
 
             let visible = controller_step.advance(SourceScreenActionEdges::default());
-            let source_input =
-                source_screen_control_input(SourceScreenActionEdges::default(), visible);
             assert_eq!(
-                source_paused_control(
-                    &game,
-                    &source_input,
-                    source_screen_start_pressed(false, visible),
-                ),
+                source_paused_control(&game, visible),
                 Some(expected),
                 "pending controller edge {edge:?} must win over {key:?}"
             );
@@ -1339,11 +1404,7 @@ fn pending_controller_pause_actions_precede_hardcoded_f1_and_f10_routes() {
         assert!(sampled.start_pressed);
         let first = controller_step.advance(sampled);
         assert_eq!(
-            source_paused_control(
-                &game,
-                &source_screen_control_input(SourceScreenActionEdges::default(), first),
-                source_screen_start_pressed(false, first),
-            ),
+            source_paused_control(&game, first),
             None,
             "Start remains queued until its source Begin Step"
         );
@@ -1358,11 +1419,7 @@ fn pending_controller_pause_actions_precede_hardcoded_f1_and_f10_routes() {
         let (_, _, sampled) = start_input.take_source_tick_phased();
         let visible = controller_step.advance(sampled);
         assert_eq!(
-            source_paused_control(
-                &game,
-                &source_screen_control_input(SourceScreenActionEdges::default(), visible),
-                source_screen_start_pressed(false, visible),
-            ),
+            source_paused_control(&game, visible),
             Some(SourcePausedControl::Resume),
             "queued Start must resolve before {key:?}"
         );
@@ -1421,7 +1478,7 @@ fn polled_controller_pause_edges_precede_f1_and_f10_until_the_source_tick() {
         // source Begin Step; the hardcoded route stays deferred.
         assert_eq!(
             controller_step.advance(sampled),
-            SourceControllerBeginStep::default()
+            SourceScreenActionEdges::default()
         );
         assert!(source_pause_control_precedes_hardcoded_key(
             Screen::Pause,
@@ -1434,13 +1491,8 @@ fn polled_controller_pause_edges_precede_f1_and_f10_until_the_source_tick() {
 
         let (_, _, sampled) = input.take_source_tick_phased();
         let visible = controller_step.advance(sampled);
-        let source_input = source_screen_control_input(SourceScreenActionEdges::default(), visible);
         assert_eq!(
-            source_paused_control(
-                &game,
-                &source_input,
-                source_screen_start_pressed(false, visible),
-            ),
+            source_paused_control(&game, visible),
             Some(expected),
             "controller {:?} must resolve before F1/F10",
             button
@@ -1473,12 +1525,7 @@ fn pause_controller_bomb_or_rope_action_suppresses_its_cancel_menu_edge() {
         let mut buttons = input.ui_pressed();
         assert_eq!(buttons, [UiButton::Cancel], "East must produce Cancel");
 
-        suppress_pause_menu_screen_transition_edges(
-            &mut buttons,
-            &input,
-            &SourceControllerStep::default(),
-            false,
-        );
+        PauseInput::default().suppress_menu_edges(&input, &mut buttons);
         assert!(buttons.is_empty(), "{action} must win over Cancel");
 
         let (_, _, sampled) = input.take_source_tick_phased();
@@ -1493,11 +1540,11 @@ fn pause_resume_reuses_the_exact_source_tick_input_snapshot() {
     let mut input = InputState::default();
     input.set_bindings(&bindings);
     input.sample_controller_buttons_for_test(0);
-    let mut controller_step = SourceControllerStep::default();
+    let mut pause = PauseInput::default();
     let (_, _, initial_edges) = input.take_source_tick_phased();
     assert_eq!(
-        controller_step.advance(initial_edges),
-        SourceControllerBeginStep::default()
+        pause.controller.advance(initial_edges),
+        SourceScreenActionEdges::default()
     );
 
     input.sample_controller_buttons_for_test(crate::controller::Button::East.mask());
@@ -1508,33 +1555,39 @@ fn pause_resume_reuses_the_exact_source_tick_input_snapshot() {
     // edge published after the preceding Player Step. Escape resolves in
     // Begin Step, and Player receives this exact input snapshot on resume.
     input.key(KeyCode::Escape, true, false);
+    input.sample_controller_buttons_for_test(
+        crate::controller::Button::East.mask() | crate::controller::Button::Start.mask(),
+    );
     let (paused_frame, keyboard_edges, controller_edges) = input.take_source_tick_phased();
     assert!(paused_frame.jump && paused_frame.jump_pressed);
-    let visible_controller = controller_step.advance(controller_edges);
-    assert_eq!(visible_controller, SourceControllerBeginStep::default());
+    let visible_controller = pause.controller.advance(controller_edges);
+    assert_eq!(visible_controller, SourceScreenActionEdges::default());
     let start = source_keyboard_pause_requested(&game, KeyCode::Escape, &bindings);
     assert_eq!(
         source_paused_control(
             &game,
-            &source_screen_control_input(keyboard_edges, visible_controller),
-            start,
+            screen_controls(keyboard_edges, visible_controller, start)
         ),
         Some(SourcePausedControl::Resume)
     );
 
-    let mut resume_input = Some(paused_frame);
+    pause.resume_with(paused_frame);
     input.clear_gameplay_preserving_levels();
-    let (resumed_frame, resumed_keyboard, resumed_controller, same_snapshot) =
-        take_playing_source_tick(&mut input, &mut controller_step, &mut resume_input);
-    assert!(same_snapshot);
+    let (resumed_frame, pause_requested) = pause.playing_tick(&mut input);
+    assert!(!pause_requested);
     assert_eq!(resumed_frame, paused_frame);
-    assert_eq!(resumed_keyboard, SourceScreenActionEdges::default());
-    assert_eq!(resumed_controller, SourceControllerBeginStep::default());
+    assert_eq!(
+        input.pending_keyboard_source_edges(),
+        SourceScreenActionEdges::default()
+    );
+    assert!(pause.controller.previous.start_pressed);
     assert!(resumed_frame.jump && resumed_frame.jump_pressed);
 
-    let (following_frame, _, _, same_snapshot) =
-        take_playing_source_tick(&mut input, &mut controller_step, &mut resume_input);
-    assert!(!same_snapshot);
+    let (following_frame, pause_requested) = pause.playing_tick(&mut input);
+    assert!(
+        pause_requested,
+        "a fresh Start edge waits until the next source tick"
+    );
     assert!(following_frame.jump && !following_frame.jump_pressed);
 }
 
@@ -1546,7 +1599,8 @@ fn custom_constructor_starts_from_shell_and_loads_only_selected_lush() {
     let mut level = spelunky_core::level::Level::default();
     level.music = "LUSH".into();
     level.set_tile(1, 1, '@').unwrap();
-    let mut custom = new_custom_game(42, rules, &session, true);
+    let previous = Game::shell_with_music(41, rules, session.session_state());
+    let mut custom = direct_level_shell(42, &SaveData::default(), &previous);
     let shell = Game::shell_with_music(42, rules, session.session_state());
     assert!(custom.source_music.pending.is_empty());
     assert_eq!(custom.source_music.frequency("musCave"), 34_100);
@@ -2231,18 +2285,18 @@ fn source_custom_selector_return_clears_session_markers_and_loads_title_start_tw
 #[test]
 fn source_paused_bomb_consumes_rope_and_start_even_when_life_or_room_blocks_suicide() {
     let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
-    let all = spelunky_core::InputFrame {
+    let all = SourceScreenActionEdges {
         bomb_pressed: true,
         rope_pressed: true,
-        ..Default::default()
+        start_pressed: true,
     };
     assert_eq!(
-        source_paused_control(&game, &all, true),
+        source_paused_control(&game, all),
         Some(SourcePausedControl::Suicide)
     );
     game.player.health = 0.0;
     assert_eq!(
-        source_paused_control(&game, &all, true),
+        source_paused_control(&game, all),
         Some(SourcePausedControl::Blocked)
     );
     game.player.health = 4.0;
@@ -2258,7 +2312,7 @@ fn source_paused_bomb_consumes_rope_and_start_even_when_life_or_room_blocks_suic
     ] {
         game.world.name = room.into();
         assert_eq!(
-            source_paused_control(&game, &all, true),
+            source_paused_control(&game, all),
             Some(SourcePausedControl::Blocked),
             "{room}"
         );
@@ -2273,27 +2327,30 @@ fn source_paused_bomb_consumes_rope_and_start_even_when_life_or_room_blocks_suic
     ] {
         game.world.name = room.into();
         assert_eq!(
-            source_paused_control(&game, &all, true),
+            source_paused_control(&game, all),
             Some(SourcePausedControl::Suicide),
             "{room}"
         );
     }
-    let rope = spelunky_core::InputFrame {
-        rope_pressed: true,
-        ..Default::default()
+    let rope = SourceScreenActionEdges {
+        bomb_pressed: false,
+        ..all
     };
     assert_eq!(
-        source_paused_control(&game, &rope, true),
+        source_paused_control(&game, rope),
         Some(SourcePausedControl::Quit)
     );
     assert_eq!(
-        source_paused_control(&game, &Default::default(), true),
+        source_paused_control(
+            &game,
+            SourceScreenActionEdges {
+                start_pressed: true,
+                ..Default::default()
+            }
+        ),
         Some(SourcePausedControl::Resume)
     );
-    assert_eq!(
-        source_paused_control(&game, &Default::default(), false),
-        None
-    );
+    assert_eq!(source_paused_control(&game, Default::default()), None);
 }
 fn mines_with_room_music_started() -> Game {
     let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
@@ -2363,23 +2420,20 @@ fn source_paused_bound_actions_keep_validated_aliases_and_require_a_fresh_edge()
     input.key(KeyCode::Enter, true, false);
     let game = Game::shell(7, spelunky_core::RulesPreset::Classic);
     assert_eq!(
-        source_paused_control(&game, &input.take_tick(), true),
+        source_paused_control(
+            &game,
+            screen_controls(input.take_tick().into(), Default::default(), true)
+        ),
         Some(SourcePausedControl::Suicide)
     );
-    assert_eq!(
-        source_paused_control(&game, &input.take_tick(), false),
-        None
-    );
+    assert_eq!(source_paused_control(&game, input.take_tick().into()), None);
     input.key(KeyCode::Enter, true, true);
-    assert_eq!(
-        source_paused_control(&game, &input.take_tick(), false),
-        None
-    );
+    assert_eq!(source_paused_control(&game, input.take_tick().into()), None);
     input.key(KeyCode::Enter, false, false);
     input.take_tick();
     input.key(KeyCode::Enter, true, false);
     assert_eq!(
-        source_paused_control(&game, &input.take_tick(), false),
+        source_paused_control(&game, input.take_tick().into()),
         Some(SourcePausedControl::Suicide)
     );
     bindings.insert("bomb".into(), "invalid".into());
@@ -2474,10 +2528,13 @@ fn shortcut_menu_includes_the_always_open_source_level_five_portal() {
             .collect::<Vec<_>>()
     };
     let back = MenuAction::Open(Screen::Title);
-    assert_eq!(choices(&app), [MenuAction::Shortcut(5), back]);
-    app.menu_key(KeyCode::ArrowUp, None, false);
+    assert_eq!(
+        choices(&app),
+        [MenuAction::Start(CampaignEntry::Shortcut(5)), back]
+    );
+    app.menu_key(KeyCode::ArrowUp);
     assert_eq!(app.menu_action(KeyCode::Enter), Some(back));
-    app.menu_key(KeyCode::ArrowDown, None, false);
+    app.menu_key(KeyCode::ArrowDown);
     assert_eq!(app.selection, 0);
 
     app.store
@@ -2487,15 +2544,15 @@ fn shortcut_menu_includes_the_always_open_source_level_five_portal() {
     assert_eq!(
         choices(&app),
         [
-            MenuAction::Shortcut(5),
-            MenuAction::Shortcut(9),
-            MenuAction::Shortcut(13),
+            MenuAction::Start(CampaignEntry::Shortcut(5)),
+            MenuAction::Start(CampaignEntry::Shortcut(9)),
+            MenuAction::Start(CampaignEntry::Shortcut(13)),
             back
         ]
     );
-    app.menu_key(KeyCode::ArrowUp, None, false);
+    app.menu_key(KeyCode::ArrowUp);
     assert_eq!(app.selection, 3);
-    app.menu_key(KeyCode::Enter, None, false);
+    app.menu_key(KeyCode::Enter);
     assert_eq!(app.screen, Screen::Title);
 }
 
@@ -2536,6 +2593,17 @@ fn fresh_title_editor_entry_discards_the_old_draft_and_preserves_game_rng() {
     assert_ne!(text, authored.to_text());
 }
 
+fn open_saved_editor_level(editor: &mut EditorUi, saved: &BTreeMap<String, String>, name: &str) {
+    open_editor_level_name(
+        editor,
+        name,
+        saved,
+        #[cfg(not(target_arch = "wasm32"))]
+        &mut BTreeMap::new(),
+    )
+    .unwrap();
+}
+
 #[test]
 fn f2_filename_prompt_loads_existing_catalog_entries_or_starts_a_named_blank() {
     let mut known = spelunky_core::level::Level::default();
@@ -2553,7 +2621,7 @@ fn f2_filename_prompt_loads_existing_catalog_entries_or_starts_a_named_blank() {
     let EditorCommand::OpenLevel { name } = existing.key(KeyCode::Enter, None, false) else {
         panic!("Enter on a filename should ask the host to open it");
     };
-    open_editor_level_name(&mut existing, &catalog, &name);
+    open_saved_editor_level(&mut existing, &catalog, &name);
     assert_eq!(existing.level_name(), "known.lvl");
     let EditorCommand::Play(playtest) = existing.key(KeyCode::F5, None, false) else {
         panic!("loaded editor document should remain playable");
@@ -2561,7 +2629,7 @@ fn f2_filename_prompt_loads_existing_catalog_entries_or_starts_a_named_blank() {
     assert_eq!(playtest.level.get_tile(3, 4), Some('1'));
 
     let mut suffixed = EditorUi::new();
-    open_editor_level_name(&mut suffixed, &catalog, "ROOM.LVL");
+    open_saved_editor_level(&mut suffixed, &catalog, "ROOM.LVL");
     assert_eq!(suffixed.level_name(), "room.lvl.lvl");
     let EditorCommand::Play(playtest) = suffixed.key(KeyCode::F5, None, false) else {
         panic!("double-extension catalog entry should load into the editor");
@@ -2569,7 +2637,7 @@ fn f2_filename_prompt_loads_existing_catalog_entries_or_starts_a_named_blank() {
     assert_eq!(playtest.level.get_tile(5, 6), Some('X'));
 
     let mut missing = EditorUi::new();
-    open_editor_level_name(&mut missing, &catalog, "Fresh");
+    open_saved_editor_level(&mut missing, &catalog, "Fresh");
     assert_eq!(missing.level_name(), "fresh.lvl");
     let EditorCommand::Play(playtest) = missing.key(KeyCode::F5, None, false) else {
         panic!("missing filename should create a blank editable document");
@@ -2592,7 +2660,7 @@ fn f2_filename_prompt_loads_existing_catalog_entries_or_starts_a_named_blank() {
     let EditorCommand::OpenLevel { name } = restarted.key(KeyCode::Enter, None, false) else {
         panic!("Classic New restart must use the open-or-create filename prompt");
     };
-    open_editor_level_name(&mut restarted, &catalog, &name);
+    open_saved_editor_level(&mut restarted, &catalog, &name);
     assert_eq!(restarted.level_name(), "known.lvl");
     let EditorCommand::Play(playtest) = restarted.key(KeyCode::F5, None, false) else {
         panic!("New restart should load the existing level, not retain a blank draft");
@@ -3161,7 +3229,7 @@ fn sfx_warmup_freezes_the_initial_intro_without_replaying_time_or_input() {
     let mut input = InputState::default();
     input.key(KeyCode::KeyZ, true, false);
     let mut source_controller_step = SourceControllerStep {
-        previous: SourceControllerBeginStep {
+        previous: SourceScreenActionEdges {
             start_pressed: true,
             ..Default::default()
         },
@@ -3178,7 +3246,7 @@ fn sfx_warmup_freezes_the_initial_intro_without_replaying_time_or_input() {
     );
     assert_eq!(
         source_controller_step.advance(SourceScreenActionEdges::default()),
-        SourceControllerBeginStep::default(),
+        SourceScreenActionEdges::default(),
         "SFX warmup must discard queued controller screen edges"
     );
     assert!(!simulation_clock_running(
@@ -3309,25 +3377,22 @@ fn custom_selector_controller_start_confirms_the_selected_level() {
 #[test]
 fn configured_attack_runs_after_the_physical_editor_key_event() {
     let input = InputState::default();
-    let mut editor = EditorUi::new();
-    let cursor = [160.0, 120.0];
-    assert!(matches!(
-        editor.key(KeyCode::KeyX, None, false),
-        EditorCommand::None
-    ));
-    assert_eq!(
-        source_editor_key(&input, &editor, KeyCode::KeyX, false, cursor),
-        KeyCode::F5
-    );
-    assert_eq!(
-        source_editor_key(&input, &editor, KeyCode::KeyX, true, cursor),
-        KeyCode::F5,
-        "a modifier must not suppress Classic's configured Attack action"
-    );
-    assert!(matches!(
-        editor.key(KeyCode::F5, None, false),
-        EditorCommand::Play(_)
-    ));
+    let key = EditorKey::new(&input, KeyCode::KeyX, [160.0, 120.0]);
+    for control in [false, true] {
+        let mut editor = EditorUi::new();
+        assert!(matches!(
+            key.dispatch(&mut editor, None, control),
+            EditorCommand::None
+        ));
+        assert!(
+            key.requests_playtest(&editor),
+            "a modifier must not suppress Classic's configured Attack action"
+        );
+        assert!(matches!(
+            editor.key(KeyCode::F5, None, false),
+            EditorCommand::Play(_)
+        ));
+    }
 }
 
 #[test]
@@ -3340,20 +3405,13 @@ fn configured_attack_wins_over_a_conflicting_control_shortcut_after_source_key_e
     let mut editor = EditorUi::new();
     let cursor = [160.0, 120.0];
 
-    assert!(source_editor_attack_key(
-        &input,
-        &editor,
-        KeyCode::KeyS,
-        cursor
-    ));
+    let key = EditorKey::new(&input, KeyCode::KeyS, cursor);
+    assert!(key.requests_playtest(&editor));
     assert!(matches!(
-        source_editor_key_event(&mut editor, KeyCode::KeyS, None),
+        key.dispatch(&mut editor, None, true),
         EditorCommand::None
     ));
-    assert_eq!(
-        source_editor_key(&input, &editor, KeyCode::KeyS, true, cursor),
-        KeyCode::F5
-    );
+    assert!(key.requests_playtest(&editor));
     assert!(matches!(
         editor.key(KeyCode::F5, None, false),
         EditorCommand::Play(_)
@@ -3375,23 +3433,18 @@ fn configured_attack_still_applies_classic_e_before_a_control_shortcut() {
     let cursor = [4.0, 40.0];
     editor.pointer(cursor[0], cursor[1], false, false);
 
-    assert!(source_editor_attack_key(
-        &input,
-        &editor,
-        KeyCode::KeyE,
-        cursor
-    ));
+    let key = EditorKey::new(&input, KeyCode::KeyE, cursor);
+    assert!(key.requests_playtest(&editor));
     assert!(matches!(
-        source_editor_key_event(&mut editor, KeyCode::KeyE, None),
+        key.dispatch(&mut editor, None, true),
         EditorCommand::None
     ));
     assert!(
         !editor.can_playtest_action(),
         "Classic E enters the door editor before its Step checks Attack"
     );
-    assert_eq!(
-        source_editor_key(&input, &editor, KeyCode::KeyE, true, cursor),
-        KeyCode::KeyE,
+    assert!(
+        !key.requests_playtest(&editor),
         "text entry suppresses the later test action"
     );
 }
@@ -3410,11 +3463,10 @@ fn configured_attack_preempts_port_only_editor_shortcuts() {
         )]));
         let mut editor = EditorUi::new();
 
-        let routed_key =
-            source_editor_key_before_port_shortcut(&input, &editor, key, false, [160.0, 120.0]);
-        assert_eq!(routed_key, KeyCode::F5, "{binding}");
+        let event = EditorKey::new(&input, key, [160.0, 120.0]);
+        assert!(event.requests_playtest(&editor), "{binding}");
         assert!(matches!(
-            editor.key(routed_key, None, false),
+            event.dispatch(&mut editor, None, false),
             EditorCommand::Play(_)
         ));
         assert!(
@@ -3464,18 +3516,9 @@ fn configured_editor_attack_uses_strict_centered_logical_view_bounds() {
         "KeyX".into(),
     )]));
     let editor = EditorUi::new();
-    assert_eq!(
-        source_editor_key(&input, &editor, KeyCode::KeyX, false, left_edge),
-        KeyCode::KeyX
-    );
-    assert_eq!(
-        source_editor_key(&input, &editor, KeyCode::KeyX, false, center),
-        KeyCode::F5
-    );
-    assert_eq!(
-        source_editor_key(&input, &editor, KeyCode::KeyX, false, right_edge),
-        KeyCode::KeyX
-    );
+    assert!(!EditorKey::new(&input, KeyCode::KeyX, left_edge).requests_playtest(&editor));
+    assert!(EditorKey::new(&input, KeyCode::KeyX, center).requests_playtest(&editor));
+    assert!(!EditorKey::new(&input, KeyCode::KeyX, right_edge).requests_playtest(&editor));
 }
 
 #[test]
@@ -3489,9 +3532,8 @@ fn editor_attack_is_not_routed_from_the_stale_cursor_after_window_leave() {
         "KeyX".into(),
     )]));
 
-    assert_eq!(
-        source_editor_key(&app.input, &app.editor, KeyCode::KeyX, false, app.cursor,),
-        KeyCode::F5,
+    assert!(
+        EditorKey::new(&app.input, KeyCode::KeyX, app.cursor).requests_playtest(&app.editor),
         "Attack tests a level while the pointer is inside the authored view"
     );
 
@@ -3500,9 +3542,8 @@ fn editor_attack_is_not_routed_from_the_stale_cursor_after_window_leave() {
 
     assert_eq!(app.cursor, [-1.0, -1.0]);
     assert_eq!(app.cursor_physical, None);
-    assert_eq!(
-        source_editor_key(&app.input, &app.editor, KeyCode::KeyX, false, app.cursor,),
-        KeyCode::KeyX,
+    assert!(
+        !EditorKey::new(&app.input, KeyCode::KeyX, app.cursor).requests_playtest(&app.editor),
         "Classic's Step does not test when mouse_x/y are outside the view"
     );
 }
@@ -3524,9 +3565,8 @@ fn attack_rebound_to_escape_opens_exit_confirmation_before_editor_step() {
         !editor.can_playtest_action(),
         "Escape opens the save/exit confirmation"
     );
-    assert_eq!(
-        source_editor_key(&input, &editor, KeyCode::Escape, false, [160.0, 120.0]),
-        KeyCode::Escape,
+    assert!(
+        !EditorKey::new(&input, KeyCode::Escape, [160.0, 120.0]).requests_playtest(&editor),
         "the source Step no longer sees an editable room"
     );
 }
@@ -3564,9 +3604,8 @@ fn attack_rebound_to_e_enters_sign_or_door_editing_before_editor_step() {
             !editor.can_playtest_action(),
             "E opens {label} text editing"
         );
-        assert_eq!(
-            source_editor_key(&input, &editor, KeyCode::KeyE, false, [160.0, 120.0]),
-            KeyCode::KeyE,
+        assert!(
+            !EditorKey::new(&input, KeyCode::KeyE, [160.0, 120.0]).requests_playtest(&editor),
             "after E opens {label} editing, the source Step no longer sees an editable room"
         );
     }
@@ -3574,7 +3613,6 @@ fn attack_rebound_to_e_enters_sign_or_door_editing_before_editor_step() {
 
 #[test]
 fn shortcut_menu_start_matches_direct_destination_room_create() {
-    use super::new_shortcut_game;
     use spelunky_core::{Game, SourceMusicCommand, SourceMusicState};
 
     let seed = 0x0bad_cafe;
@@ -3591,7 +3629,9 @@ fn shortcut_menu_start_matches_direct_destination_room_create() {
     // Classic's xSHORTCUT5 portal sets currLevel=5 and enters rLevel
     // directly (oPlayer1 Animation end.xml:152-158); its exit stops all
     // music before room Create (oPlayer1 Step.xml:793).
-    let shortcut = new_shortcut_game(seed, rules, music.session_state(), false, &save, None, 5);
+    save.settings.graphics_high = false;
+    let previous = Game::shell_with_music(41, rules, music.session_state());
+    let shortcut = CampaignEntry::Shortcut(5).start(seed, &save, &previous);
     let mut direct = Game::shell_with_music(seed, rules, music.session_state());
     direct.set_graphics_high(false);
     hydrate_run(&mut direct, &save);
@@ -3745,7 +3785,6 @@ fn tunnel_session_state_survives_saved_profile_hydration_on_game_replacement() {
     previous.data.insert("tunnel2_remaining".into(), 137_000.);
     previous.data.insert("tunnel3_remaining".into(), 284_000.);
     previous.flags.insert("shortcut_5".into());
-    let session = tunnel_session_state(&previous);
 
     let mut save = crate::storage::SaveData::default();
     save.tunnel_remaining = std::collections::BTreeMap::from([
@@ -3754,7 +3793,7 @@ fn tunnel_session_state_survives_saved_profile_hydration_on_game_replacement() {
         ("tunnel3_remaining".into(), 300_000),
     ]);
     let mut next = Game::shell(8, save.settings.rules);
-    hydrate_run_with_session(&mut next, &save, Some(session));
+    hydrate_run_with_session(&mut next, &save, &previous);
 
     assert_eq!(next.data["tunnel1_remaining"], 0.);
     assert_eq!(next.data["tunnel2_remaining"], 137_000.);
@@ -4284,7 +4323,7 @@ fn host_classic_stats_import_replaces_once_and_persists_the_legacy_marker() {
     apply_classic_stats_import(&mut save, &mut current_game, &report).unwrap();
     assert!(save.first_time);
     assert_eq!(
-        CampaignEntry::for_title_adventure(save.first_time),
+        CampaignEntry::Adventure.for_profile(&save),
         CampaignEntry::Tutorial
     );
     assert_eq!(save.lifetime_stats, legacy);
@@ -4298,6 +4337,11 @@ fn host_classic_stats_import_replaces_once_and_persists_the_legacy_marker() {
     assert_eq!(save.lifetime_stats, legacy);
     assert_eq!(current_game.lifetime_stats, legacy);
 }
+
+fn test_snapshot(screen: Screen, game: &Game, alpha: f64, pixel_snap: bool) -> serde_json::Value {
+    frame_snapshot(screen, game, alpha, pixel_snap, Viewport::canonical())
+}
+
 #[test]
 fn browser_snapshot_reports_cinematic_gates_without_advancing_them() {
     use spelunky_core::ending::{EndingKind, EndingStage, EndingState};
@@ -4591,7 +4635,7 @@ fn host_suspension_reset_discards_keyboard_state_and_elapsed_time() {
     timing.reset(10.0);
     let sampled_before_resume = timing.begin_frame(50.0);
     let mut source_controller_step = SourceControllerStep {
-        previous: SourceControllerBeginStep {
+        previous: SourceScreenActionEdges {
             start_pressed: true,
             ..Default::default()
         },
@@ -4599,7 +4643,7 @@ fn host_suspension_reset_discards_keyboard_state_and_elapsed_time() {
     timing.reset_for_suspension(50.0, &mut input, &mut source_controller_step);
     assert_eq!(
         source_controller_step.advance(SourceScreenActionEdges::default()),
-        SourceControllerBeginStep::default()
+        SourceScreenActionEdges::default()
     );
     assert_eq!(timing.advance(sampled_before_resume).ticks, 0);
 
@@ -4986,12 +5030,15 @@ fn source_start_acknowledges_game_over_after_hastening_without_a_death_aggregate
 
 #[test]
 fn source_game_over_start_uses_escape_without_inventing_an_enter_attack() {
-    assert!(source_start_key(KeyCode::Escape, false));
-    assert!(!source_start_key(KeyCode::Enter, false));
-    assert!(!source_start_key(KeyCode::KeyP, false));
-    assert!(source_start_key(KeyCode::Enter, true));
+    let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+    game.state = RunState::Dead;
+    let controls = cinematic_controls(&game).unwrap();
+    assert!(controls.accepts_start(KeyCode::Escape));
+    assert!(!controls.accepts_start(KeyCode::Enter));
+    assert!(!controls.accepts_start(KeyCode::KeyP));
+    assert!(CinematicControls::EnterOrEscape.accepts_start(KeyCode::Enter));
     let mut input = spelunky_core::InputFrame::default();
-    let mut pending = source_start_key(KeyCode::Escape, false);
+    let mut pending = controls.accepts_start(KeyCode::Escape);
     apply_cinematic_start(&mut input, &mut pending);
     assert!(input.start_pressed);
     assert!(!input.attack_pressed);
@@ -5001,17 +5048,23 @@ fn source_game_over_start_uses_escape_without_inventing_an_enter_attack() {
 #[test]
 fn source_transition_cinematic_does_not_accept_enter_as_start() {
     let mut game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+    game.state = RunState::Ending;
     game.ending = Some(spelunky_core::ending::EndingState::new(
         &game,
         spelunky_core::ending::EndingKind::Campaign,
         spelunky_core::ending::EndingStage::Transition,
     ));
 
-    assert!(!source_ending_start_key(KeyCode::Enter, &game));
-    assert!(source_ending_start_key(KeyCode::Escape, &game));
+    let controls = cinematic_controls(&game).unwrap();
+    assert!(!controls.accepts_start(KeyCode::Enter));
+    assert!(controls.accepts_start(KeyCode::Escape));
 
     game.ending.as_mut().unwrap().stage = spelunky_core::ending::EndingStage::Summary;
-    assert!(source_ending_start_key(KeyCode::Enter, &game));
+    assert!(
+        cinematic_controls(&game)
+            .unwrap()
+            .accepts_start(KeyCode::Enter)
+    );
 }
 
 #[test]
@@ -5070,19 +5123,19 @@ fn gameplay_bomb_and_rope_edges_take_priority_over_escape_before_a_host_tick() {
             game.player.vel = spelunky_core::Vec2::default();
             game.player.data.insert("active".into(), 1.0);
             let mut input = InputState::default();
-            let mut pending_start = false;
+            let mut pause = PauseInput::default();
 
             // Model two Winit key-down events arriving before update's
             // first fixed tick. InputState retains the action edge while
             // App.key queues Escape for priority resolution on that tick.
             for key in keys {
                 input.key(key, true, false);
-                pending_start |= source_keyboard_pause_requested(&game, key, &bindings);
+                pause.request_start(source_keyboard_pause_requested(&game, key, &bindings));
             }
 
-            let frame = input.take_tick();
+            let (frame, requested) = pause.playing_tick(&mut input);
             let mut screen = Screen::Playing;
-            if take_playing_pause_request(&frame, &mut pending_start) {
+            if requested {
                 screen = Screen::Pause;
             } else {
                 game.step(&frame);
@@ -5109,7 +5162,10 @@ fn gameplay_bomb_and_rope_edges_take_priority_over_escape_before_a_host_tick() {
                 }
                 _ => unreachable!(),
             }
-            assert!(!pending_start, "the Start edge is consumed with the tick");
+            assert!(
+                !pause.playing_tick(&mut input).1,
+                "the Start edge is consumed with the tick"
+            );
         }
     }
 }
@@ -5147,10 +5203,7 @@ fn controller_start_uses_previous_source_tick_edges_for_priority() {
             button == crate::controller::Button::RightTrigger
         );
         let before_start_is_visible = source_step.advance(sampled);
-        assert_eq!(
-            before_start_is_visible,
-            SourceControllerBeginStep::default()
-        );
+        assert_eq!(before_start_is_visible, SourceScreenActionEdges::default());
 
         // The just-sampled fixed-tick edges become visible together at
         // the next source Begin Step, preserving Bomb/Rope priority.
@@ -5165,16 +5218,8 @@ fn controller_start_uses_previous_source_tick_edges_for_priority() {
             visible.rope_pressed,
             button == crate::controller::Button::RightTrigger
         );
-        let screen_input = source_screen_control_input(SourceScreenActionEdges::default(), visible);
-        let mut pending_start = source_screen_start_pressed(false, visible);
-        assert!(!take_playing_pause_request(
-            &screen_input,
-            &mut pending_start
-        ));
-        assert_eq!(
-            source_paused_control(&game, &screen_input, visible.start_pressed),
-            Some(expected)
-        );
+        assert!(!pause_requested(visible));
+        assert_eq!(source_paused_control(&game, visible), Some(expected));
     }
 }
 
@@ -5189,10 +5234,10 @@ fn source_controller_screen_edges_wait_one_tick_while_keyboard_is_immediate() {
     let mut source_step = SourceControllerStep::default();
     let (_, keyboard, sampled) = input.take_source_tick_phased();
     let first = source_step.advance(sampled);
-    assert_eq!(first, SourceControllerBeginStep::default());
+    assert_eq!(first, SourceScreenActionEdges::default());
     assert_eq!(
-        source_screen_control_input(keyboard, first),
-        spelunky_core::InputFrame {
+        screen_controls(keyboard, first, false),
+        SourceScreenActionEdges {
             bomb_pressed: true,
             ..Default::default()
         }
@@ -5220,10 +5265,7 @@ fn source_controller_pause_priority_is_stable_at_60_and_240_hz() {
             for _ in 0..clock.advance(1. / f64::from(rate)).ticks {
                 let (_, _, sampled) = input.take_source_tick_phased();
                 let visible = source_step.advance(sampled);
-                let screen_input =
-                    source_screen_control_input(SourceScreenActionEdges::default(), visible);
-                let mut start = source_screen_start_pressed(false, visible);
-                let pauses = take_playing_pause_request(&screen_input, &mut start);
+                let pauses = pause_requested(visible);
                 tick_outcomes.push((pauses, visible.start_pressed, visible.bomb_pressed));
                 if pauses {
                     break;
@@ -5269,53 +5311,44 @@ fn paused_controller_start_bomb_and_rope_follow_source_tick_order() {
 
         let (_, _, sampled) = input.take_source_tick_phased();
         let before_controller_step = source_step.advance(sampled);
-        assert_eq!(before_controller_step, SourceControllerBeginStep::default());
-        let first_input =
-            source_screen_control_input(SourceScreenActionEdges::default(), before_controller_step);
-        assert_eq!(
-            source_paused_control(
-                &game,
-                &first_input,
-                source_screen_start_pressed(false, before_controller_step),
-            ),
-            None
-        );
+        assert_eq!(before_controller_step, SourceScreenActionEdges::default());
+        assert_eq!(source_paused_control(&game, before_controller_step), None);
 
         let (_, _, sampled) = input.take_source_tick_phased();
         let visible = source_step.advance(sampled);
         assert!(visible.start_pressed);
-        let input = source_screen_control_input(SourceScreenActionEdges::default(), visible);
-        assert_eq!(
-            source_paused_control(&game, &input, source_screen_start_pressed(false, visible),),
-            Some(expected)
-        );
+        assert_eq!(source_paused_control(&game, visible), Some(expected));
     }
 }
 
 #[test]
 fn credits_keyboard_skip_stays_distinct_from_generic_controller_start() {
-    assert!(source_credits_skip_key(KeyCode::Enter));
-    assert!(source_credits_skip_key(KeyCode::Escape));
-    assert!(!source_credits_skip_key(KeyCode::KeyP));
-
-    let mut pending = source_credits_skip_key(KeyCode::Escape);
-    let mut input = spelunky_core::InputFrame {
-        start_pressed: true,
-        ..Default::default()
-    };
-    apply_credits_keyboard_skip(&mut input, &mut pending);
-    assert!(
-        input.start_pressed,
-        "controller Start remains a separate edge"
-    );
-    assert!(input.credits_keyboard_skip_pressed);
-    assert!(!pending);
-
-    let mut pending = source_credits_skip_key(KeyCode::KeyP);
-    let mut input = spelunky_core::InputFrame::default();
-    apply_credits_keyboard_skip(&mut input, &mut pending);
-    assert!(!input.credits_keyboard_skip_pressed);
-    assert!(!pending);
+    let mut app = App::new_for_test(Store::fresh_for_test());
+    app.game = Game::shell(7, spelunky_core::RulesPreset::Classic);
+    app.game.state = RunState::Ending;
+    app.game.ending = Some(spelunky_core::ending::EndingState::new(
+        &app.game,
+        EndingKind::Campaign,
+        EndingStage::Credits,
+    ));
+    for key in [KeyCode::Enter, KeyCode::Escape, KeyCode::KeyP] {
+        app.key(key, None, None);
+        assert_eq!(
+            std::mem::take(&mut app.cinematic_action),
+            key != KeyCode::KeyP
+        );
+        let mut input = spelunky_core::InputFrame {
+            start_pressed: true,
+            ..Default::default()
+        };
+        apply_credits_keyboard_skip(&mut input, &mut app.credits_keyboard_skip);
+        assert!(
+            input.start_pressed,
+            "controller Start remains a separate edge"
+        );
+        assert_eq!(input.credits_keyboard_skip_pressed, key != KeyCode::KeyP);
+        assert!(!app.credits_keyboard_skip);
+    }
 }
 
 #[test]
@@ -5971,7 +6004,7 @@ fn editor_retest_uses_classic_previous_level_until_a_new_editor_session() {
     test_level(&mut app);
     app.game.state = RunState::Transition;
     app.game.game_over.destination = Some(spelunky_core::progression::GameOverDestination::Editor);
-    assert!(app.finish_game_over());
+    assert!(app.handle_room_exit());
     assert!(app.editor_test_previous_level.is_empty());
     test_level(&mut app);
     assert_eq!(app.game.player.pos, Vec2::new(40.0, 40.0));
@@ -6439,7 +6472,7 @@ fn imported_nested_levels_survive_storage_and_keep_editor_save_path() {
     assert!(restored.custom_levels.contains_key("sub/next"));
 
     let mut editor = EditorUi::new();
-    open_editor_level_name(&mut editor, &restored.custom_levels, "sub/next");
+    open_saved_editor_level(&mut editor, &restored.custom_levels, "sub/next");
     assert_eq!(editor.level_name(), "sub/next.lvl");
     let EditorCommand::Save { name, .. } = editor.key(KeyCode::KeyS, None, true) else {
         panic!("nested editor level should save");
@@ -6464,7 +6497,11 @@ fn imported_nested_levels_survive_storage_and_keep_editor_save_path() {
 fn editing_a_level_named_with_lvl_keeps_the_double_extension_save_target() {
     let mut editor = EditorUi::new();
     let source = spelunky_core::level::Level::default().to_text();
-    open_editor_level_contents(&mut editor, "room.lvl", &source);
+    open_saved_editor_level(
+        &mut editor,
+        &BTreeMap::from([("room.lvl".into(), source)]),
+        "room.lvl",
+    );
     assert_eq!(editor.level_name(), "room.lvl.lvl");
 
     editor.stage_pointer(20.0, 212.0, true, false);
@@ -6579,10 +6616,10 @@ fn challenge_death_returns_to_its_scores_door() {
             ..Default::default()
         };
         app.game.step(&attack);
-        assert!(!app.finish_game_over());
+        assert!(!app.handle_room_exit());
         app.game.step(&InputFrame::default());
         app.game.step(&attack);
-        assert!(app.finish_game_over());
+        assert!(app.handle_room_exit());
         assert_eq!(app.screen, Screen::Playing);
         assert_eq!(app.game.state, RunState::Playing);
         assert!(app.game.flags.contains("hub_scores"));
@@ -6820,9 +6857,7 @@ fn viewport_diagnostics_match_actual_player_projection_without_mutating_core() {
         let viewport = Viewport::from_surface(width, height);
         for alpha in [0., 0.25, 0.5, 1.] {
             for pixel_snap in [false, true] {
-                let mut snapshot = test_snapshot(Screen::Playing, &game, alpha, pixel_snap);
-                let source_camera = snapshot["camera"]["authoritativeX"].clone();
-                apply_viewport_snapshot(&mut snapshot, &game, viewport, pixel_snap);
+                let snapshot = frame_snapshot(Screen::Playing, &game, alpha, pixel_snap, viewport);
                 let anchor =
                     drawn_player_anchor_in_view(&game, alpha, &atlas, viewport, pixel_snap);
                 for (index, key) in ["screenX", "screenY"].into_iter().enumerate() {
@@ -6832,7 +6867,8 @@ fn viewport_diagnostics_match_actual_player_projection_without_mutating_core() {
                         "{width}x{height}, alpha={alpha}, pixel_snap={pixel_snap}, {key}"
                     );
                 }
-                assert_eq!(snapshot["camera"]["authoritativeX"], source_camera);
+                assert_eq!(snapshot["camera"]["authoritativeX"], game.camera.x);
+                assert_eq!(snapshot["camera"]["authoritativeY"], game.camera.y);
                 assert_eq!(snapshot["viewport"]["surfaceWidth"], width);
                 assert_eq!(snapshot["viewport"]["surfaceHeight"], height);
             }
@@ -7230,14 +7266,11 @@ fn canonical_viewport_keeps_small_room_authored_camera_in_diagnostics_and_scene(
         let viewport = Viewport::from_surface(width, height);
         assert_eq!([viewport.width, viewport.height], [320., 240.]);
         for alpha in [0., 0.5, 1.] {
-            let mut snapshot = test_snapshot(Screen::Playing, &game, alpha, false);
-            let authored_camera = [
-                snapshot["camera"]["renderedX"].clone(),
-                snapshot["camera"]["renderedY"].clone(),
-            ];
-            apply_viewport_snapshot(&mut snapshot, &game, viewport, false);
-            assert_eq!(snapshot["camera"]["renderedX"], authored_camera[0]);
-            assert_eq!(snapshot["camera"]["renderedY"], authored_camera[1]);
+            let authored_camera =
+                scene::interpolated_move_to(game.previous_camera, game.camera, alpha);
+            let snapshot = frame_snapshot(Screen::Playing, &game, alpha, false, viewport);
+            assert_eq!(snapshot["camera"]["renderedX"], authored_camera.x);
+            assert_eq!(snapshot["camera"]["renderedY"], authored_camera.y);
             let anchor = drawn_player_anchor_in_view(&game, alpha, &atlas, viewport, false);
             for (index, key) in ["screenX", "screenY"].into_iter().enumerate() {
                 assert!(
@@ -7299,7 +7332,7 @@ fn editor_exit_save_failure_keeps_the_draft_until_success_then_returns_to_author
         Some('1')
     );
     assert!(matches!(
-        complete_editor_save(&mut editor, &name, Err("quota exhausted".into())),
+        EditorSave::ProfileOnly.complete(&mut editor, &name, Err("quota exhausted".into())),
         EditorCommand::None
     ));
     let EditorCommand::Save {
@@ -7315,7 +7348,7 @@ fn editor_exit_save_failure_keeps_the_draft_until_success_then_returns_to_author
     let restored = crate::storage::SaveData::from_json(&save.to_json().unwrap()).unwrap();
     assert_eq!(restored.custom_levels["savedroom"], text);
     assert!(matches!(
-        complete_editor_save(&mut editor, &name, Ok(())),
+        EditorSave::ProfileOnly.complete(&mut editor, &name, Ok(())),
         EditorCommand::Back
     ));
     let mut game = Game::shell(19, spelunky_core::RulesPreset::Classic);
@@ -7343,7 +7376,11 @@ fn native_editor_continues_exit_and_new_after_profile_save_failure() {
         panic!("source Y must request saving before leaving");
     };
     assert!(matches!(
-        complete_native_editor_save(&mut exit_editor, &name, Err("profile locked".into())),
+        EditorSave::NativeFileWritten.complete(
+            &mut exit_editor,
+            &name,
+            Err("profile locked".into())
+        ),
         EditorCommand::Back
     ));
 
@@ -7353,7 +7390,11 @@ fn native_editor_continues_exit_and_new_after_profile_save_failure() {
         panic!("source NEW/Y must save before creating another level");
     };
     assert!(matches!(
-        complete_native_editor_save(&mut new_editor, &name, Err("profile locked".into())),
+        EditorSave::NativeFileWritten.complete(
+            &mut new_editor,
+            &name,
+            Err("profile locked".into())
+        ),
         EditorCommand::None
     ));
     new_editor.key(KeyCode::KeyF, Some("fresh"), false);
@@ -7379,13 +7420,13 @@ fn editor_new_save_failure_does_not_clear_old_level_and_success_restarts_source_
         panic!("source New/Y must save the old document first");
     };
     assert_eq!(spelunky_core::level::Level::parse(&text).unwrap(), old);
-    complete_editor_save(&mut editor, &name, Err("write failed".into()));
+    EditorSave::ProfileOnly.complete(&mut editor, &name, Err("write failed".into()));
     let EditorCommand::Save { text: retry, .. } = editor.key(KeyCode::KeyY, None, false) else {
         panic!("retry");
     };
     assert_eq!(retry, text);
     assert!(matches!(
-        complete_editor_save(&mut editor, &name, Ok(())),
+        EditorSave::ProfileOnly.complete(&mut editor, &name, Ok(())),
         EditorCommand::None
     ));
     editor.key(KeyCode::KeyF, Some("fresh"), false);
@@ -7393,7 +7434,7 @@ fn editor_new_save_failure_does_not_clear_old_level_and_success_restarts_source_
     else {
         panic!("successful New save restarts into the open-or-create prompt");
     };
-    open_editor_level_name(&mut editor, &std::collections::BTreeMap::new(), &fresh_name);
+    open_saved_editor_level(&mut editor, &std::collections::BTreeMap::new(), &fresh_name);
     let EditorCommand::Save { name, text } = editor.key(KeyCode::KeyS, None, true) else {
         panic!("fresh save");
     };

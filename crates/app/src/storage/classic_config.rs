@@ -1,65 +1,42 @@
 //! Native imports of Classic settings and lifetime statistics.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::{
     Settings, classic_volume,
-    native::{legacy_profile_path, profile_path, read_optional_file},
+    native::{ProfileLayout, read_first_file},
 };
 use crate::input::classic_key_binding;
 
 pub(super) fn read_classic_stats_file() -> Result<Option<String>, String> {
-    read_optional_file(Path::new("stats.txt"))
+    read_first_file(["stats.txt"])
         .map_err(|error| format!("Cannot read classic stats.txt: {error}"))
-}
-
-pub(super) fn read_classic_settings() -> Result<Option<Settings>, String> {
-    read_classic_settings_from_dirs(&classic_settings_directories())
 }
 
 /// Classic resolves its three configuration files relative to the process
 /// working directory. Also inspect the native save roots so an install that
 /// kept these files beside `save.json` can migrate them after the port moved
 /// its save into the platform's user-data directory.
-fn classic_settings_directories() -> Vec<PathBuf> {
-    let mut directories = Vec::new();
-    if let Ok(directory) = std::env::current_dir() {
-        directories.push(directory);
-    }
-    for save_path in [profile_path().ok(), legacy_profile_path().ok()]
-        .into_iter()
-        .flatten()
-    {
-        if let Some(directory) = save_path.parent() {
-            directories.push(directory.to_owned());
-        }
-    }
+pub(super) fn read_classic_settings() -> Result<Option<Settings>, String> {
+    let mut directories = Vec::from_iter(std::env::current_dir());
+    directories.extend(ProfileLayout::CURRENT.directory());
+    directories.extend(ProfileLayout::Legacy.directory());
     directories.dedup();
-    directories
+    read_classic_settings_from_dirs(&directories)
 }
 
 pub(super) fn read_classic_settings_from_dirs(
     directories: &[PathBuf],
 ) -> Result<Option<Settings>, String> {
-    fn first_file(directories: &[PathBuf], name: &str) -> Result<Option<String>, String> {
-        for directory in directories {
-            if let Some(contents) = read_optional_file(&directory.join(name))
-                .map_err(|error| format!("Cannot read Classic {name}: {error}"))?
-            {
-                return Ok(Some(contents));
-            }
-        }
-        Ok(None)
-    }
-
-    let settings_file = first_file(directories, "settings.cfg")?;
-    let keys_file = first_file(directories, "keys.cfg")?;
-    let gamepad_file = first_file(directories, "gamepad.cfg")?;
+    let first_file = |name: &str| {
+        read_first_file(directories.iter().map(|dir| dir.join(name)))
+            .map_err(|error| format!("Cannot read Classic {name}: {error}"))
+    };
     Ok(apply_classic_settings_files(
-        settings_file.as_deref(),
-        keys_file.as_deref(),
-        gamepad_file.as_deref(),
+        first_file("settings.cfg")?.as_deref(),
+        first_file("keys.cfg")?.as_deref(),
+        first_file("gamepad.cfg")?.as_deref(),
     ))
 }
 
@@ -69,30 +46,27 @@ pub(super) fn apply_classic_settings_files(
     gamepad_file: Option<&str>,
 ) -> Option<Settings> {
     let mut settings = Settings::default();
-    let mut imported = false;
-    if let Some(contents) = settings_file {
-        imported |= import_classic_settings_cfg(&mut settings, contents);
-    }
-    if let Some(contents) = keys_file {
-        imported |= import_classic_keys_cfg(&mut settings, contents);
-    }
-    if let Some(contents) = gamepad_file {
-        imported |= import_classic_gamepad_cfg(&mut settings, contents);
-    }
+    let mut imported =
+        import_classic_settings_cfg(&mut settings, settings_file.unwrap_or_default());
+    imported |= import_classic_bindings(
+        &mut settings.bindings,
+        keys_file.unwrap_or_default(),
+        crate::input::CLASSIC_KEY_ORDER,
+        classic_key_binding,
+    );
+    imported |= import_classic_bindings(
+        &mut settings.controller_bindings,
+        gamepad_file.unwrap_or_default(),
+        crate::controller::ACTIONS.map(|(action, _, _)| action),
+        classic_gamepad_binding,
+    );
     imported.then_some(settings)
 }
 
-fn config_line(contents: &str, index: usize) -> Option<&str> {
-    contents.lines().nth(index).map(str::trim)
-}
-
-fn classic_config_number(value: &str) -> Option<i32> {
-    let value = value.parse::<f64>().ok()?;
-    (value.is_finite()
-        && value.fract() == 0.0
-        && value >= i32::MIN as f64
-        && value <= i32::MAX as f64)
-        .then_some(value as i32)
+fn classic_config_integer(value: &str) -> Option<i32> {
+    let number = value.parse::<f64>().ok()?;
+    let integer = number as i32;
+    (f64::from(integer) == number).then_some(integer)
 }
 
 fn import_classic_settings_cfg(settings: &mut Settings, contents: &str) -> bool {
@@ -103,46 +77,25 @@ fn import_classic_settings_cfg(settings: &mut Settings, contents: &str) -> bool 
         &mut settings.down_to_run,
         &mut settings.controller_enabled,
     ];
-    for (target, line) in toggles.into_iter().zip(contents.lines()) {
-        if let Some(value) = classic_config_number(line.trim()) {
+    let mut lines = contents.lines().map(str::trim);
+    for (target, line) in toggles.into_iter().zip(&mut lines) {
+        if let Some(value) = classic_config_integer(line) {
             *target = value != 0;
             imported = true;
         }
     }
 
     // The port uses an adaptive viewport and skips Classic's scale entry.
-    for (index, target) in [
-        (5, &mut settings.music_volume),
-        (6, &mut settings.effects_volume),
-    ] {
-        let level = config_line(contents, index)
-            .and_then(|value| value.parse::<f32>().ok())
-            .filter(|level| level.is_finite());
-        if let Some(level) = level {
-            let level = level.clamp(0.0, 17.0);
-            *target = classic_volume::value_from_level(level);
+    let volumes = [&mut settings.music_volume, &mut settings.effects_volume];
+    for (target, line) in volumes.into_iter().zip(lines.skip(1)) {
+        if let Ok(level) = line.parse::<f32>()
+            && level.is_finite()
+        {
+            *target = classic_volume::value_from_level(level.clamp(0.0, 17.0));
             imported = true;
         }
     }
     imported
-}
-
-fn import_classic_keys_cfg(settings: &mut Settings, contents: &str) -> bool {
-    import_classic_bindings(
-        &mut settings.bindings,
-        contents,
-        crate::input::CLASSIC_KEY_ORDER,
-        classic_key_binding,
-    )
-}
-
-fn import_classic_gamepad_cfg(settings: &mut Settings, contents: &str) -> bool {
-    import_classic_bindings(
-        &mut settings.controller_bindings,
-        contents,
-        crate::controller::ACTIONS.map(|(action, _, _)| action),
-        |code| classic_gamepad_binding(code).map(|binding| binding.name().into()),
-    )
 }
 
 fn import_classic_bindings(
@@ -153,8 +106,7 @@ fn import_classic_bindings(
 ) -> bool {
     let mut imported = false;
     for (action, line) in actions.into_iter().zip(contents.lines()) {
-        let binding = classic_config_number(line.trim()).and_then(&parse_binding);
-        if let Some(binding) = binding {
+        if let Some(binding) = classic_config_integer(line.trim()).and_then(&parse_binding) {
             bindings.insert(action.into(), binding);
             imported = true;
         }
@@ -162,19 +114,17 @@ fn import_classic_bindings(
     imported
 }
 
-fn classic_gamepad_binding(value: i32) -> Option<crate::controller::Binding> {
+fn classic_gamepad_binding(value: i32) -> Option<String> {
     use crate::controller::{Binding, TriggerAxis};
 
-    match value {
-        0 => Some(Binding::Unbound),
+    let binding = match value {
+        0 => Binding::Unbound,
         // Keep Classic's signed Z-axis bindings distinct from physical
         // buttons 7 and 8 when importing its controller configuration.
-        -1 => Some(Binding::TriggerAxis(TriggerAxis::Left)),
-        -2 => Some(Binding::TriggerAxis(TriggerAxis::Right)),
-        1.. => crate::controller::ALL
-            .get((value - 1) as usize)
-            .copied()
-            .map(Binding::Button),
-        _ => None,
-    }
+        -1 => Binding::TriggerAxis(TriggerAxis::Left),
+        -2 => Binding::TriggerAxis(TriggerAxis::Right),
+        1.. => Binding::Button(*crate::controller::ALL.get((value - 1) as usize)?),
+        _ => return None,
+    };
+    Some(binding.name().into())
 }

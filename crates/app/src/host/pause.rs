@@ -3,7 +3,8 @@ use super::{
     UiFrame, custom_level_source, source_host_control, truncate,
 };
 use crate::input::{InputState, SourceScreenActionEdges, UiButton};
-use spelunky_core::{Game, InputFrame};
+use spelunky_core::{Game, InputFrame, RunStats};
+use std::collections::BTreeMap;
 use winit::keyboard::KeyCode;
 
 #[derive(Default)]
@@ -42,36 +43,71 @@ impl PauseInput {
     }
 
     pub(super) fn queue_host_key(&mut self, screen: Screen, key: KeyCode) -> bool {
-        queue_paused_host_key(screen, key, &mut self.host_keys)
+        if screen != Screen::Pause || !matches!(key, KeyCode::F1 | KeyCode::F10) {
+            return false;
+        }
+        self.host_keys.push(key);
+        true
     }
 
     pub(super) fn queue_cheats(&mut self, screen: Screen) -> bool {
-        queue_paused_cheats_key(screen, &mut self.port_actions)
+        if screen != Screen::Pause {
+            return false;
+        }
+        self.port_actions.push(PausePortAction::Cheats);
+        true
     }
 
     pub(super) fn queue_menu_key(&mut self, screen: Screen, key: KeyCode) -> bool {
-        queue_paused_menu_key(screen, key, &mut self.port_actions)
+        if screen != Screen::Pause || !matches!(key, KeyCode::Enter | KeyCode::Escape) {
+            return false;
+        }
+        self.port_actions.push(PausePortAction::MenuKey(key));
+        true
+    }
+
+    fn source_control_pending(&self, input: &InputState) -> bool {
+        self.controller.pause_pending(input, self.start_requested)
     }
 
     pub(super) fn suppress_menu_edges(&self, input: &InputState, buttons: &mut Vec<UiButton>) {
-        suppress_pause_menu_screen_transition_edges(
-            buttons,
-            input,
-            &self.controller,
-            self.start_requested,
-        );
+        if self.source_control_pending(input) {
+            buttons.retain(|button| !matches!(button, UiButton::Confirm | UiButton::Cancel));
+        }
+    }
+
+    pub(super) fn take_ready_host_keys(&mut self, input: &InputState) -> Vec<KeyCode> {
+        if self.source_control_pending(input) {
+            return Vec::new();
+        }
+        std::mem::take(&mut self.host_keys)
+    }
+
+    pub(super) fn take_ready_port_actions(&mut self, input: &InputState) -> Vec<PausePortAction> {
+        if self.source_control_pending(input) {
+            return Vec::new();
+        }
+        std::mem::take(&mut self.port_actions)
+    }
+
+    pub(super) fn resume_with(&mut self, input: InputFrame) {
+        self.resumed_input = Some(input);
     }
 
     pub(super) fn playing_tick(&mut self, input: &mut InputState) -> (InputFrame, bool) {
-        let (input, keyboard_edges, controller, resumed) =
-            take_playing_source_tick(input, &mut self.controller, &mut self.resumed_input);
-        if resumed {
-            return (input, false);
+        // Pause already advanced the controller latch for this Begin Step.
+        if let Some(frame) = self.resumed_input.take() {
+            return (frame, false);
         }
-        let source_input = source_screen_control_input(keyboard_edges, controller);
-        let mut start =
-            source_screen_start_pressed(std::mem::take(&mut self.start_requested), controller);
-        (input, take_playing_pause_request(&source_input, &mut start))
+        let (player, controls) = self.sample_tick(input);
+        (player, pause_requested(controls))
+    }
+
+    fn sample_tick(&mut self, input: &mut InputState) -> (InputFrame, SourceScreenActionEdges) {
+        let (player, keyboard, sampled) = input.take_source_tick_phased();
+        let controller = self.controller.advance(sampled);
+        let start = std::mem::take(&mut self.start_requested);
+        (player, screen_controls(keyboard, controller, start))
     }
 }
 
@@ -93,35 +129,25 @@ pub(super) fn screen_transition_preserves_gameplay_levels(previous: Screen, next
     )
 }
 
-#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct SourceControllerBeginStep {
-    pub(super) bomb_pressed: bool,
-    pub(super) rope_pressed: bool,
-    pub(super) start_pressed: bool,
-}
-
 #[derive(Default)]
 pub(super) struct SourceControllerStep {
-    pub(super) previous: SourceControllerBeginStep,
+    pub(super) previous: SourceScreenActionEdges,
 }
 
 impl SourceControllerStep {
-    fn has_pending_pause_action(&self) -> bool {
-        self.previous.bomb_pressed || self.previous.rope_pressed || self.previous.start_pressed
+    fn pause_pending(&self, input: &InputState, keyboard_start: bool) -> bool {
+        let mut keyboard = input.pending_keyboard_source_edges();
+        keyboard.start_pressed = keyboard_start;
+        let sampled = input.pending_source_tick_controller_edges();
+        [keyboard, self.previous, sampled]
+            .into_iter()
+            .any(|edge| edge.bomb_pressed || edge.rope_pressed || edge.start_pressed)
     }
 
     /// Return the gamepad state visible to this source Begin Step, then retain
     /// the just-sampled edges for the next fixed source tick.
-    pub(super) fn advance(
-        &mut self,
-        sampled: SourceScreenActionEdges,
-    ) -> SourceControllerBeginStep {
-        let next = SourceControllerBeginStep {
-            bomb_pressed: sampled.bomb_pressed,
-            rope_pressed: sampled.rope_pressed,
-            start_pressed: sampled.start_pressed,
-        };
-        std::mem::replace(&mut self.previous, next)
+    pub(super) fn advance(&mut self, sampled: SourceScreenActionEdges) -> SourceScreenActionEdges {
+        std::mem::replace(&mut self.previous, sampled)
     }
 
     pub(super) fn clear(&mut self) {
@@ -129,47 +155,16 @@ impl SourceControllerStep {
     }
 }
 
-pub(super) fn source_screen_control_input(
+pub(super) fn screen_controls(
     keyboard: SourceScreenActionEdges,
-    controller: SourceControllerBeginStep,
-) -> spelunky_core::InputFrame {
-    spelunky_core::InputFrame {
+    controller: SourceScreenActionEdges,
+    keyboard_start: bool,
+) -> SourceScreenActionEdges {
+    SourceScreenActionEdges {
         bomb_pressed: keyboard.bomb_pressed || controller.bomb_pressed,
         rope_pressed: keyboard.rope_pressed || controller.rope_pressed,
-        ..Default::default()
+        start_pressed: keyboard_start || controller.start_pressed,
     }
-}
-
-pub(super) fn source_screen_start_pressed(
-    keyboard: bool,
-    controller: SourceControllerBeginStep,
-) -> bool {
-    keyboard || controller.start_pressed
-}
-
-pub(super) fn take_playing_source_tick(
-    input: &mut InputState,
-    source_controller_step: &mut SourceControllerStep,
-    resume_input: &mut Option<InputFrame>,
-) -> (
-    InputFrame,
-    SourceScreenActionEdges,
-    SourceControllerBeginStep,
-    bool,
-) {
-    if let Some(input) = resume_input.take() {
-        // Pause's Begin Step already advanced controller edges for this source
-        // tick. Reuse its exact Player input and do not advance the latch twice.
-        return (
-            input,
-            SourceScreenActionEdges::default(),
-            SourceControllerBeginStep::default(),
-            true,
-        );
-    }
-    let (input, keyboard_edges, controller_edges) = input.take_source_tick_phased();
-    let controller = source_controller_step.advance(controller_edges);
-    (input, keyboard_edges, controller, false)
 }
 
 pub(super) fn reactivate_instances_after_pause(previous: Screen, next: Screen, game: &mut Game) {
@@ -209,94 +204,19 @@ pub(super) fn pause_menu(editor_play: bool) -> &'static [MenuRow] {
     }
 }
 
-pub(super) fn configured_pause_key(
-    bindings: &std::collections::BTreeMap<String, String>,
-    key: KeyCode,
-) -> bool {
+pub(super) fn configured_pause_key(bindings: &BTreeMap<String, String>, key: KeyCode) -> bool {
     key == KeyCode::Escape
         || bindings.get("pause").is_some_and(|keys| {
-            keys.split(',')
-                .any(|name| name.trim() == format!("{key:?}"))
+            let key = format!("{key:?}");
+            keys.split(',').any(|name| name.trim() == key)
         })
-}
-
-pub(super) fn queue_paused_host_key(
-    screen: Screen,
-    key: KeyCode,
-    pending: &mut Vec<KeyCode>,
-) -> bool {
-    if screen == Screen::Pause && matches!(key, KeyCode::F1 | KeyCode::F10) {
-        pending.push(key);
-        true
-    } else {
-        false
-    }
-}
-
-pub(super) fn queue_paused_cheats_key(screen: Screen, pending: &mut Vec<PausePortAction>) -> bool {
-    if screen == Screen::Pause {
-        pending.push(PausePortAction::Cheats);
-        true
-    } else {
-        false
-    }
-}
-
-fn pause_menu_transition_key(key: KeyCode) -> bool {
-    matches!(key, KeyCode::Enter | KeyCode::Escape)
-}
-
-pub(super) fn queue_paused_menu_key(
-    screen: Screen,
-    key: KeyCode,
-    pending: &mut Vec<PausePortAction>,
-) -> bool {
-    if screen == Screen::Pause && pause_menu_transition_key(key) {
-        pending.push(PausePortAction::MenuKey(key));
-        true
-    } else {
-        false
-    }
-}
-
-fn pause_source_control_pending(
-    input: &InputState,
-    controller_step: &SourceControllerStep,
-    keyboard_start_pending: bool,
-) -> bool {
-    let keyboard_edges = input.pending_keyboard_source_edges();
-    let controller_edges = input.pending_source_tick_controller_edges();
-    controller_step.has_pending_pause_action()
-        || keyboard_start_pending
-        || keyboard_edges.bomb_pressed
-        || keyboard_edges.rope_pressed
-        || controller_edges.bomb_pressed
-        || controller_edges.rope_pressed
-        || controller_edges.start_pressed
-}
-
-pub(super) fn take_ready_pause_actions<T>(
-    screen: Screen,
-    input: &InputState,
-    controller_step: &SourceControllerStep,
-    keyboard_start_pending: bool,
-    pending: &mut Vec<T>,
-) -> Vec<T> {
-    if screen != Screen::Pause {
-        pending.clear();
-        return Vec::new();
-    }
-    if pause_source_control_pending(input, controller_step, keyboard_start_pending) {
-        return Vec::new();
-    }
-    std::mem::take(pending)
 }
 
 #[cfg(test)]
 pub(super) fn source_pause_control_precedes_hardcoded_key(
     screen: Screen,
     input: &InputState,
-    bindings: &std::collections::BTreeMap<String, String>,
+    bindings: &BTreeMap<String, String>,
     controller_step: &SourceControllerStep,
     keyboard_start_pending: bool,
     key: KeyCode,
@@ -310,38 +230,20 @@ pub(super) fn source_pause_control_precedes_hardcoded_key(
     input.action_key("bomb", key)
         || input.action_key("rope", key)
         || configured_pause_key(bindings, key)
-        || pause_source_control_pending(input, controller_step, keyboard_start_pending)
-}
-
-pub(super) fn suppress_pause_menu_screen_transition_edges(
-    buttons: &mut Vec<UiButton>,
-    input: &InputState,
-    controller_step: &SourceControllerStep,
-    keyboard_start_pending: bool,
-) {
-    if pause_source_control_pending(input, controller_step, keyboard_start_pending) {
-        // Classic resolves its pause Begin Step actions before the host's
-        // additional menu. Confirm/Cancel can leave Pause and clear the source
-        // edge, so defer those edges until the source control gets its tick.
-        buttons.retain(|button| !matches!(button, UiButton::Confirm | UiButton::Cancel));
-    }
+        || controller_step.pause_pending(input, keyboard_start_pending)
 }
 
 pub(super) fn source_keyboard_pause_requested(
     game: &Game,
     key: KeyCode,
-    bindings: &std::collections::BTreeMap<String, String>,
+    bindings: &BTreeMap<String, String>,
 ) -> bool {
     configured_pause_key(bindings, key)
         && spelunky_core::opening::source_pause_allowed(game.opening.as_ref())
 }
 
-pub(super) fn take_playing_pause_request(
-    input: &spelunky_core::InputFrame,
-    pending: &mut bool,
-) -> bool {
-    let start = std::mem::take(pending);
-    start && !input.bomb_pressed && !input.rope_pressed
+pub(super) fn pause_requested(controls: SourceScreenActionEdges) -> bool {
+    controls.start_pressed && !controls.bomb_pressed && !controls.rope_pressed
 }
 
 pub(super) fn source_controller_pause_requested(game: &Game, button: UiButton) -> bool {
@@ -350,21 +252,19 @@ pub(super) fn source_controller_pause_requested(game: &Game, button: UiButton) -
 
 pub(super) fn source_paused_control(
     game: &Game,
-    input: &spelunky_core::InputFrame,
-    start: bool,
+    controls: SourceScreenActionEdges,
 ) -> Option<SourcePausedControl> {
-    if input.bomb_pressed {
-        Some(if can_source_suicide(game) {
-            SourcePausedControl::Suicide
-        } else {
-            SourcePausedControl::Blocked
-        })
-    } else if input.rope_pressed {
-        Some(SourcePausedControl::Quit)
-    } else if start {
-        Some(SourcePausedControl::Resume)
-    } else {
-        None
+    use SourcePausedControl::{Blocked, Quit, Resume, Suicide};
+    match (
+        controls.bomb_pressed,
+        controls.rope_pressed,
+        controls.start_pressed,
+    ) {
+        (true, ..) if can_source_suicide(game) => Some(Suicide),
+        (true, ..) => Some(Blocked),
+        (_, true, _) => Some(Quit),
+        (_, _, true) => Some(Resume),
+        _ => None,
     }
 }
 pub(super) fn source_pause_summary<'a>(
@@ -373,7 +273,8 @@ pub(super) fn source_pause_summary<'a>(
     custom_levels: impl Into<CustomLevelSources<'a>>,
 ) -> Vec<String> {
     let mut lines = Vec::new();
-    if game.is_level() {
+    let in_level = game.is_level();
+    if in_level {
         let custom = game.flags.contains("custom") || game.flags.contains("custom_level");
         if game.flags.contains("tutorial") {
             lines.push("TUTORIAL CAVE".into());
@@ -392,34 +293,23 @@ pub(super) fn source_pause_summary<'a>(
         }
         let depth = 174.8 * (f64::from(game.world.level) - 1.0) + (game.player.pos.y + 8.0) * 0.34;
         lines.push(format!("DEPTH: {depth:.2} FEET"));
-        lines.push(format!("MONEY: {}", game.player.money));
-        lines.push(format!(
-            "KILLS: {}",
-            game.data.get("kills").copied().unwrap_or(0.0) as u32
-        ));
-        let level_time = game.data.get("xtime").copied().unwrap_or(0.0);
-        let run_time = game.data.get("time").copied().unwrap_or(0.0);
+        let stats = RunStats::capture(game);
+        lines.push(format!("MONEY: {}", stats.money));
+        lines.push(format!("KILLS: {}", stats.kills));
         lines.push(format!(
             "TIME:  {} / {}",
-            source_pause_clock(level_time),
-            source_pause_clock(run_time)
+            source_pause_clock(game.value("xtime")),
+            source_pause_clock(game.value("time"))
         ));
-        lines.push(format!(
-            "SAVES: {}",
-            game.data.get("damsels").copied().unwrap_or(0.0) as u32
-        ));
+        lines.push(format!("SAVES: {}", stats.saves));
     }
-    lines.push(if controller_enabled {
-        if game.is_level() {
-            "START-RETURN  BOMB-DIE  ROPE-QUIT".into()
-        } else {
-            "START-RETURN  ROPE-QUIT".into()
-        }
-    } else if game.is_level() {
-        "ESC-RETURN  F1-DIE  F10-QUIT".into()
-    } else {
-        "ESC-RETURN  F10-QUIT".into()
-    });
+    let controls = match (controller_enabled, in_level) {
+        (true, true) => "START-RETURN  BOMB-DIE  ROPE-QUIT",
+        (true, false) => "START-RETURN  ROPE-QUIT",
+        (false, true) => "ESC-RETURN  F1-DIE  F10-QUIT",
+        (false, false) => "ESC-RETURN  F10-QUIT",
+    };
+    lines.push(controls.into());
     lines
 }
 fn source_pause_clock(milliseconds: f64) -> String {
@@ -463,21 +353,18 @@ impl App {
         {
             return;
         }
-        if queue_paused_menu_key(self.screen, key, &mut self.pause_input.port_actions) {
-            return;
+        self.pause_menu_key(key);
+    }
+
+    pub(super) fn pause_menu_key(&mut self, key: KeyCode) {
+        if !self.pause_input.queue_menu_key(self.screen, key) {
+            self.menu_key(key);
         }
-        self.menu_key(key, None, self.control);
     }
 
     pub(super) fn paused_tick(&mut self) -> UiFrame {
-        let (tick_input, keyboard_edges, controller_edges) = self.input.take_source_tick_phased();
-        let controller = self.pause_input.controller.advance(controller_edges);
-        let source_input = source_screen_control_input(keyboard_edges, controller);
-        let start = source_screen_start_pressed(
-            std::mem::take(&mut self.pause_input.start_requested),
-            controller,
-        );
-        if let Some(control) = source_paused_control(&self.game, &source_input, start) {
+        let (player, controls) = self.pause_input.sample_tick(&mut self.input);
+        if let Some(control) = source_paused_control(&self.game, controls) {
             // Even a blocked Bomb consumes the parallel menu edge.
             self.pause_input.port_actions.clear();
             match control {
@@ -488,7 +375,7 @@ impl App {
                 }
                 SourcePausedControl::Suicide | SourcePausedControl::Resume => {
                     // The player Step resumes with this same Begin Step's input.
-                    self.pause_input.resumed_input = Some(tick_input);
+                    self.pause_input.resume_with(player);
                     let stop_music = control == SourcePausedControl::Suicide
                         && apply_source_pause_suicide(&mut self.game);
                     self.screen(Screen::Playing);
@@ -501,19 +388,12 @@ impl App {
         }
 
         // Classic's Begin Step precedes F1/F10, which precede port menu actions.
-        let ready_host_keys = take_ready_pause_actions(
-            self.screen,
-            &self.input,
-            &self.pause_input.controller,
-            self.pause_input.start_requested,
-            &mut self.pause_input.host_keys,
-        );
-        for key in ready_host_keys {
+        for key in self.pause_input.take_ready_host_keys(&self.input) {
             self.flush_source_music();
             if let Some(control) = source_host_control(self.screen, &self.game, key) {
                 let resumes_source_tick = control == SourceHostControl::Suicide;
                 if resumes_source_tick {
-                    self.pause_input.resumed_input = Some(tick_input);
+                    self.pause_input.resume_with(player);
                 }
                 self.dispatch_source_host_control(control);
                 if resumes_source_tick {
@@ -525,17 +405,10 @@ impl App {
             }
         }
 
-        let ready_port_actions = take_ready_pause_actions(
-            self.screen,
-            &self.input,
-            &self.pause_input.controller,
-            self.pause_input.start_requested,
-            &mut self.pause_input.port_actions,
-        );
-        for action in ready_port_actions {
+        for action in self.pause_input.take_ready_port_actions(&self.input) {
             match action {
                 PausePortAction::Cheats => self.open_cheats(),
-                PausePortAction::MenuKey(key) => self.menu_key(key, None, false),
+                PausePortAction::MenuKey(key) => self.menu_key(key),
             }
             if self.screen != Screen::Pause || self.exit_requested {
                 break;

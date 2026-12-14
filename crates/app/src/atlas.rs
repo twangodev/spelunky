@@ -127,6 +127,9 @@ fn fits([x, y, w, h]: [u32; 4], [width, height]: [u32; 2]) -> bool {
 }
 
 pub(super) fn subimage(frames: &[AtlasFrame], frame: f64) -> Option<&AtlasFrame> {
+    if frame == 0.0 {
+        return frames.first();
+    }
     let index = sprite_frame_index(frame, frames.len()).unwrap_or(0);
     frames.get(index)
 }

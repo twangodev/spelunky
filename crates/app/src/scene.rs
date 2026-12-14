@@ -3,7 +3,7 @@ use rustc_hash::FxHashSet;
 #[cfg(test)]
 use spelunky_core::PlayerState;
 use spelunky_core::items::collectibles::embedded_treasure_object;
-use spelunky_core::{Area, Entity, Game, Tile, Vec2, catalog, items};
+use spelunky_core::{Area, Entity, Game, GenerationRevision, Tile, Vec2, catalog, items};
 
 #[cfg(test)]
 use crate::renderer::QuadBlend;
@@ -19,18 +19,16 @@ mod lighting;
 mod overlay;
 mod primitives;
 
-use layers::{InstanceDrawOrder, SceneLayers};
+use layers::{LayerSource, SceneLayers};
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use lighting::lighting_diagnostics;
 #[cfg(test)]
 use lighting::{darkness, illumination, red_lamp_distances, scene_lights};
 use lighting::{darkness_enabled, darkness_in_view, source_mask_rgb};
 pub use overlay::{game_over_overlay, source_message};
-#[cfg(test)]
-use primitives::sprite;
+pub use primitives::rect;
 pub(crate) use primitives::{Panel, translate_quads};
-use primitives::{WHITE, sprite_frame_in_view, sprite_in_view};
-pub use primitives::{rect, text};
+use primitives::{Sprites, WHITE};
 
 fn interpolated(previous: Vec2, current: Vec2, alpha: f64) -> Vec2 {
     // Normal teleports reset previous positions in core. This also protects
@@ -85,17 +83,47 @@ fn screen_position(point: Vec2, camera: Vec2, pixel_snap: bool) -> [f32; 2] {
     }
 }
 
-fn entity_sprite<'a>(
+fn actor_sprite<'a>(
+    game: &Game,
     atlas: &'a Atlas,
-    name: &'a str,
-    definition: Option<&'a catalog::ObjectDef>,
-) -> Option<(&'a str, &'a [AtlasFrame])> {
-    if let Some(frames @ [_, ..]) = atlas.frames(name) {
-        return Some((name, frames));
+    entity: &'a Entity,
+) -> Option<(&'a str, &'a [AtlasFrame], i32)> {
+    if entity.object == "oTerrainMetadata" || entity.value("hidden") == 1.0 {
+        return None;
     }
-    // A named fallback can still draw its attachments without body artwork.
-    let name = definition?.sprite_name()?;
-    Some((name, atlas.frames(name).unwrap_or_default()))
+    let definition = catalog::object(&entity.object);
+    let default_visible = definition.is_none_or(|def| def.visible);
+    if entity.value_or("visible", f64::from(default_visible)) == 0.0 {
+        return None;
+    }
+    let (name, frames) = if let Some(frames @ [_, ..]) = atlas.frames(&entity.sprite) {
+        (entity.sprite.as_str(), frames)
+    } else {
+        // A named fallback can still draw its attachments without body artwork.
+        let name = definition?.sprite_name()?;
+        (name, atlas.frames(name).unwrap_or_default())
+    };
+    let depth = if let Some(&depth) = entity.data.get("depth") {
+        depth as i32
+    } else if entity.object == "oGenerationDecoration" {
+        match name {
+            "bgKaliBody" => 10001,
+            "bgLadyXoc" => 99,
+            "bgDiceSign" => 9004,
+            _ => 9005,
+        }
+    } else if game.generation_revision == GenerationRevision::SourceClassicV2
+        && catalog::is_a(&entity.object, "oItem")
+    {
+        if game.player.has("Spectacles") {
+            51
+        } else {
+            101
+        }
+    } else {
+        definition.map_or(60, |def| def.depth)
+    };
+    Some((name, frames, depth))
 }
 
 fn entity_position(game: &Game, entity: &Entity, alpha: f64) -> Vec2 {
@@ -162,158 +190,196 @@ fn entity_sprite_placement(entity: &Entity, x: f32) -> (f32, bool) {
         _ if enemy => spelunky_core::enemies::source_facing(entity) > 0,
         // Ordinary instances retain their image_xscale. Their direction or
         // chosen sprite (for example, a left muzzle flash) doesn't set it.
-        _ => entity
-            .data
-            .get("image_xscale")
-            .is_some_and(|scale| *scale < 0.0),
+        _ => entity.value("image_xscale") < 0.0,
     };
     // Inherited oEnemy Draw compensates for the origin flip by exactly 16 pixels.
     let draw_x = if mirrored && enemy { x + 16.0 } else { x };
     (draw_x, mirrored)
 }
 
-fn entity_draw_depth(game: &Game, entity: &Entity, fallback: i32) -> i32 {
-    if let Some(depth) = entity.data.get("depth") {
-        return *depth as i32;
+fn entity_opacity(game: &Game, entity: &Entity, alpha: f64) -> f32 {
+    let current = entity.value_or("image_alpha", 1.0).clamp(0.0, 1.0);
+    if entity.object != "oWeb" {
+        return current as f32;
     }
-    if game.generation_revision == spelunky_core::GenerationRevision::SourceClassicV2
-        && catalog::is_a(&entity.object, "oItem")
-    {
-        return if game.player.has("Spectacles") {
-            51
-        } else {
-            101
-        };
+    let previous = game
+        .render_history
+        .web_alpha
+        .get(&entity.id)
+        .map_or(current, |sample| sample.clamp(0.0, 1.0));
+    match alpha {
+        _ if !previous.is_finite() || !current.is_finite() => current as f32,
+        0.0 => previous as f32,
+        1.0 => current as f32,
+        _ => (previous + (current - previous) * alpha).clamp(0.0, 1.0) as f32,
     }
-    fallback
 }
 
-fn entity_draw_extras(
-    layer: &mut Vec<DrawQuad>,
-    game: &Game,
+fn entity_rotation(game: &Game, entity: &Entity, alpha: f64) -> f64 {
+    // Fish Bone inherits oItem Draw's zero angle while its collision mask rotates.
+    if entity.object == "oFishBone" {
+        return 0.0;
+    }
+    let current = entity.value("rotation");
+    if entity.object != "oArrow" {
+        return current;
+    }
+    let history = &game.render_history;
+    let key = (entity.id, entity.creation_serial);
+    let previous = if game.level_tick == history.arrow_level_tick.saturating_add(1)
+        && let Some(&angle) = history.arrow_rotation.get(&key)
+    {
+        angle
+    } else {
+        current
+    };
+    interpolated_angle(previous, current, alpha)
+}
+
+impl Sprites<'_> {
+    fn player(&self, layer: &mut Vec<DrawQuad>, game: &Game, [x, y]: [f32; 2], alpha: f64) -> i32 {
+        let player = &game.player;
+        let jetpack = player.has("Jetpack") || player.has("jetpack");
+        let climbing = spelunky_core::player::source_climbing(game) || player.is_exiting();
+        // characterDrawEvent's early back-jetpack branch bypasses redColor.
+        // Whipping uses the ordinary tinted character and side jetpack instead.
+        let back_jetpack = jetpack && climbing && player.attack_timer == 0;
+        if jetpack && !back_jetpack {
+            let (pack, offset) = if player.facing > 0 {
+                ("sJetpackRight", 4.0)
+            } else {
+                ("sJetpackLeft", -4.0)
+            };
+            self.draw(layer, pack, 0.0, [x - offset, y - 1.0]);
+        }
+        let frame = self
+            .atlas
+            .sprite(&player.sprite, player.animation)
+            .or_else(|| self.atlas.sprite("sStandLeft", player.animation));
+        if let Some(frame) = frame {
+            let color = if back_jetpack {
+                WHITE
+            } else {
+                player_color(game, alpha as f32)
+            };
+            self.draw_frame(layer, &frame, [x, y], player.facing > 0, color);
+        }
+        if back_jetpack {
+            // characterDrawEvent draws the back-facing jetpack immediately
+            // after the character, before its held-arrow decoration.
+            self.draw(layer, "sJetpackBack", 0.0, [x, y]);
+        }
+        let held_arrow = player.value("hold_arrow");
+        if held_arrow > 0.0 {
+            let bomb = held_arrow == 2.0;
+            let (name, dx, dy) = match (bomb, player.facing > 0) {
+                (false, false) => ("sArrowLeft", -4.0, 1.0),
+                (false, true) => ("sArrowRight", 4.0, 1.0),
+                (true, false) => ("sBombArrowLeft", -4.0, 2.0),
+                (true, true) => ("sBombArrowRight", 4.0, 2.0),
+            };
+            let frame = f64::from(bomb && player.value("bow_arrow_toggle") == 0.0);
+            self.draw(layer, name, frame, [x + dx, y + dy]);
+        }
+        match player.data.get("depth") {
+            Some(&depth) => depth as i32,
+            None if player.value("burning") > 0.0 => 999,
+            None => 50,
+        }
+    }
+
+    /// Draw equipment behind the actor and return the foreground sprite, if any.
+    fn prepare_attachments(
+        &self,
+        layer: &mut Vec<DrawQuad>,
+        game: &Game,
+        actor: &Entity,
+        [x, y]: [f32; 2],
+    ) -> Option<(&'static str, f64, [f32; 2])> {
+        Some(match actor.object.as_str() {
+            "oJaws" => {
+                let (parts, offset) = match actor.sprite.as_str() {
+                    "sJawsLeft" => (["sJawsBody1L", "sJawsBody2L", "sJawsBody3L"], 16.0),
+                    "sJawsRight" => (["sJawsBody1R", "sJawsBody2R", "sJawsBody3R"], -48.0),
+                    _ => return None, // The turn animation already contains the body.
+                };
+                let damage = match actor.health {
+                    ..10 => 2,
+                    10..20 => 1,
+                    _ => 0,
+                };
+                (parts[damage], 0.0, [x + offset, y])
+            }
+            "oShopkeeper" | "oShopkeeper2"
+                if actor.value("has_gun") > 0.0 && !matches!(actor.state, 0 | 5) =>
+            {
+                let (gun, offset) = if actor.facing > 0 {
+                    ("sShotgunRight", 10.0)
+                } else {
+                    ("sShotgunLeft", 6.0)
+                };
+                (gun, 0.0, [x + offset, y + 10.0])
+            }
+            "oDice" if actor.value("rolled") == 0.0 && game.player.value("bet") > 0.0 => {
+                ("sRedArrowDown", 0.0, [x, y - 12.0])
+            }
+            "oPDummy" | "oPDummy2" => {
+                // Cinematic equipment follows the dummy, not the frozen gameplay character.
+                let jetpack = game.player.has("Jetpack");
+                if matches!(
+                    actor.sprite.as_str(),
+                    "sPExit" | "sDamselExit" | "sTunnelExit"
+                ) {
+                    return jetpack.then_some(("sJetpackBack", 0.0, [x, y]));
+                }
+                if jetpack {
+                    self.draw(layer, "sJetpackRight", 0.0, [x - 4.0, y - 1.0]);
+                }
+                // The old held instance ID can point at an unrelated actor in the new room.
+                let held = items::carried_object(actor.text.get("pickup_item")?)?;
+                (catalog::sprite(held)?, actor.animation, [x + 4.0, y + 2.0])
+            }
+            object if items::draws_price_marker(object) && actor.value("cost") > 0.0 => {
+                let history = &game.render_history;
+                let key = (actor.id, actor.creation_serial);
+                let frame = if history.price_marker_tick == Some(game.tick)
+                    && let Some(&drawn) = history.price_marker_frames.get(&key)
+                {
+                    drawn
+                } else {
+                    actor.value("cimg")
+                };
+                ("sSmallCollect", frame, [x, y - 12.0])
+            }
+            _ => return None,
+        })
+    }
+}
+
+fn decoration_frame(
     entity: &Entity,
     atlas: &Atlas,
-    [x, y]: [f32; 2],
-    view: Viewport,
-) {
-    let sprite =
-        |quads: &mut Vec<DrawQuad>, atlas: &Atlas, name: &str, frame, x, y, mirrored, color| {
-            sprite_in_view(quads, atlas, name, frame, x, y, mirrored, color, view);
-        };
-    if matches!(entity.object.as_str(), "oPDummy" | "oPDummy2") {
-        // These source actors have their own Draw event. Equipment follows the
-        // cinematic actor rather than the frozen gameplay character.
-        let exiting = matches!(
-            entity.sprite.as_str(),
-            "sPExit" | "sDamselExit" | "sTunnelExit"
-        );
-        if game.player.has("Jetpack") && exiting {
-            sprite(layer, atlas, "sJetpackBack", 0.0, x, y, false, WHITE);
+    name: &str,
+    frames: &[AtlasFrame],
+) -> Option<AtlasFrame> {
+    let frame = *frames.first()?;
+    if entity.data.contains_key("source_x") || entity.data.contains_key("source_y") {
+        let crop = [
+            entity.value("source_x"),
+            entity.value("source_y"),
+            entity.value_or("source_w", 16.0),
+            entity.value_or("source_h", 16.0),
+        ];
+        if crop.iter().any(|&value| !value.is_finite() || value < 0.0) {
+            return None;
         }
-        if !exiting {
-            // The gameplay world has been replaced. Its old held ID must not
-            // resolve to an unrelated authored cinematic instance.
-            let held_sprite = entity
-                .text
-                .get("pickup_item")
-                .and_then(|name| items::carried_object(name))
-                .and_then(catalog::sprite);
-            if let Some(held_sprite) = held_sprite {
-                sprite(
-                    layer,
-                    atlas,
-                    held_sprite,
-                    entity.animation,
-                    x + 4.0,
-                    y + 2.0,
-                    false,
-                    WHITE,
-                );
-            }
-        }
+        return atlas.crop(frame, crop.map(|v| v as u32));
     }
-    if entity.object == "oJaws" {
-        let damage = if entity.health < 10 {
-            3
-        } else if entity.health < 20 {
-            2
-        } else {
-            1
-        };
-        let (side, offset) = match entity.sprite.as_str() {
-            "sJawsLeft" => ("L", 16.0),
-            "sJawsRight" => ("R", -48.0),
-            _ => ("", 0.0), // The turn animation already contains the body.
-        };
-        if !side.is_empty() {
-            sprite(
-                layer,
-                atlas,
-                &format!("sJawsBody{damage}{side}"),
-                0.0,
-                x + offset,
-                y,
-                false,
-                WHITE,
-            );
-        }
+    if name == "bgAlienShip" {
+        let x = if entity.value("variant") > 0.0 { 32 } else { 0 };
+        return atlas.crop(frame, [x, 0, 32, 64]);
     }
-    if matches!(entity.object.as_str(), "oShopkeeper" | "oShopkeeper2")
-        && entity.value("has_gun") > 0.0
-        && !matches!(entity.state, 0 | 5)
-    {
-        let right = entity.facing > 0;
-        sprite(
-            layer,
-            atlas,
-            if right {
-                "sShotgunRight"
-            } else {
-                "sShotgunLeft"
-            },
-            0.0,
-            x + if right { 10.0 } else { 6.0 },
-            y + 10.0,
-            false,
-            WHITE,
-        );
-    }
-    if items::draws_price_marker(&entity.object) && entity.value("cost") > 0.0 {
-        let history = &game.render_history;
-        let key = (entity.id, entity.creation_serial);
-        let frame = if history.price_marker_tick == Some(game.tick)
-            && let Some(&drawn) = history.price_marker_frames.get(&key)
-        {
-            drawn
-        } else {
-            entity.value("cimg")
-        };
-        sprite(
-            layer,
-            atlas,
-            "sSmallCollect",
-            frame,
-            x,
-            y - 12.0,
-            false,
-            WHITE,
-        );
-    }
-    if entity.object == "oDice"
-        && entity.value("rolled") == 0.0
-        && game.player.data.get("bet").copied().unwrap_or(0.0) > 0.0
-    {
-        sprite(
-            layer,
-            atlas,
-            "sRedArrowDown",
-            0.0,
-            x,
-            y - 12.0,
-            false,
-            WHITE,
-        );
-    }
+    Some(frame)
 }
 
 /// Unsupported generated graphic crops stay in the model and skip atlas drawing.
@@ -323,39 +389,26 @@ fn generated_graphic_quad(
     camera: Vec2,
     pixel_snap: bool,
 ) -> Option<DrawQuad> {
+    let source = graphic.source.map(|value| value as u32);
     if !graphic.visible
         || !graphic.depth.is_finite()
-        || !graphic.position.x.is_finite()
-        || !graphic.position.y.is_finite()
-        || !graphic.scale.x.is_finite()
-        || !graphic.scale.y.is_finite()
         || !graphic.alpha.is_finite()
-        || graphic
-            .source
-            .iter()
-            .any(|v| !v.is_finite() || *v < 0.0 || *v > f64::from(u32::MAX) || v.fract() != 0.0)
+        || source.map(f64::from) != graphic.source
     {
         return None;
     }
-    let frame = atlas.region(&graphic.background, graphic.source.map(|v| v as u32))?;
+    let frame = atlas.region(&graphic.background, source)?;
     let position = graphic.position.lerp(graphic.position, 1.0);
     let [x, y] = screen_position(position, camera, pixel_snap);
     let width = (f64::from(frame.size[0]) * graphic.scale.x) as f32;
     let height = (f64::from(frame.size[1]) * graphic.scale.y) as f32;
-    if ![x, y, width, height].iter().all(|v| v.is_finite()) {
+    let rect = [x, y, width, height];
+    if !rect.into_iter().all(f32::is_finite) {
         return None;
     }
-    Some(DrawQuad {
-        rect: [x, y, width, height],
-        uv: frame.uv,
-        color: [
-            (graphic.color & 255) as f32 / 255.0,
-            ((graphic.color >> 8) & 255) as f32 / 255.0,
-            ((graphic.color >> 16) & 255) as f32 / 255.0,
-            graphic.alpha.clamp(0.0, 1.0) as f32,
-        ],
-        ..DrawQuad::default()
-    })
+    let [r, g, b, _] = graphic.color.to_le_bytes();
+    let [r, g, b] = [r, g, b].map(|value| f32::from(value) / 255.0);
+    Some(frame.quad(rect, [r, g, b, graphic.alpha.clamp(0.0, 1.0) as f32]))
 }
 
 #[cfg(test)]
@@ -363,41 +416,71 @@ pub fn game_scene(game: &Game, alpha: f64, pixel_snap: bool, atlas: &Atlas) -> V
     game_scene_in_view(game, alpha, pixel_snap, atlas, Viewport::canonical())
 }
 
-fn extra_entities<'a>(
+fn active_entities(game: &Game) -> impl Iterator<Item = &Entity> + Clone {
+    game.world
+        .entities
+        .iter()
+        .filter(|entity| entity.alive && entity.engine_active)
+}
+
+fn frozen_instances<'a>(
     game: &'a Game,
     view: Viewport,
     visible_ids: &'a mut FxHashSet<u64>,
-) -> impl Iterator<Item = &'a Entity> + Clone {
-    let hidden = if view.has_canonical_extent() {
-        &[]
+) -> (
+    impl Iterator<Item = &'a Entity> + Clone,
+    impl Iterator<Item = (usize, &'a Tile)>,
+) {
+    let dispatcher = &game.dispatcher;
+    let (actors, tiles) = if view.has_canonical_extent() {
+        Default::default()
     } else {
-        game.dispatcher.hidden_entities()
+        (dispatcher.hidden_entities(), dispatcher.hidden_tiles())
     };
-    if !hidden.is_empty() {
+    if !actors.is_empty() {
         visible_ids.clear();
         visible_ids.extend(game.world.entities.iter().map(|entity| entity.id));
     }
     let visible_ids = &*visible_ids;
-    hidden
+    let actors = actors
         .iter()
-        .filter(move |entity| !visible_ids.contains(&entity.id))
+        .filter(move |actor| actor.alive && !visible_ids.contains(&actor.id));
+    let tiles = tiles.iter().filter_map(|(index, tile)| {
+        let cell = game.world.tiles.get(*index)?;
+        cell.object.is_empty().then_some((*index, tile))
+    });
+    (actors, tiles)
 }
 
-fn extra_tiles(game: &Game, view: Viewport) -> impl Iterator<Item = (usize, &Tile)> {
-    let hidden = if view.has_canonical_extent() {
-        &[]
-    } else {
-        game.dispatcher.hidden_tiles()
-    };
-    hidden
+fn tile_origin(index: usize, width: usize) -> Vec2 {
+    Vec2::new((index % width) as f64 * 16.0, (index / width) as f64 * 16.0)
+}
+
+fn active_tiles(game: &Game) -> impl Iterator<Item = (usize, &Tile)> {
+    game.world
+        .tiles
         .iter()
-        .filter(|(index, _)| {
-            game.world
-                .tiles
-                .get(*index)
-                .is_some_and(|tile| tile.object.is_empty())
-        })
-        .map(|(index, tile)| (*index, tile))
+        .enumerate()
+        .filter(|(_, tile)| tile.engine_active)
+}
+
+fn embedded_sprite(game: &Game, metadata: &Entity) -> Option<(&'static str, Vec2, i32)> {
+    if metadata.value("frozen_caveman") != 0.0 {
+        // oIce places its caveman at the tile origin, in front of the depth-110 ice.
+        let origin = metadata.pos + Vec2::new(-8.0, -8.0);
+        return Some(("sFrozenCaveman", origin, 100));
+    }
+    if metadata.value("embedded_treasure") == 0.0 {
+        return None;
+    }
+    let object = embedded_treasure_object(metadata.text.get("treasure")?);
+    let treasure = catalog::is_a(object, "oTreasure");
+    if !(game.player.has("Spectacles") || treasure && game.player.has("UdjatEye")) {
+        return None;
+    }
+    let offset = Vec2::new(metadata.value("treasure_dx"), metadata.value("treasure_dy"));
+    let depth = if treasure { 0 } else { 51 };
+    Some((catalog::sprite(object)?, metadata.pos + offset, depth))
 }
 
 /// Host-owned output and scratch buffers reused between frames.
@@ -405,7 +488,6 @@ fn extra_tiles(game: &Game, view: Viewport) -> impl Iterator<Item = (usize, &Til
 pub struct SceneBuffers {
     pub quads: Vec<DrawQuad>,
     layers: SceneLayers,
-    draw_order: InstanceDrawOrder,
     visible_ids: FxHashSet<u64>,
 }
 
@@ -433,15 +515,11 @@ pub fn game_scene_in_view_into(
     let SceneBuffers {
         quads,
         layers,
-        draw_order,
         visible_ids,
     } = buffers;
     quads.clear();
-    layers.clear();
     let game = game.presentation();
-    let has_previous_arrow_draw =
-        game.level_tick == game.render_history.arrow_level_tick.saturating_add(1);
-    draw_order.read_dispatcher(game);
+    layers.begin(game);
     let discontinuity = game.flags.contains("render_discontinuity");
     let alpha = if !discontinuity && alpha.is_finite() {
         alpha.clamp(0.0, 1.0)
@@ -459,31 +537,19 @@ pub fn game_scene_in_view_into(
         game.world.width as f64 * 16.0,
         game.world.height as f64 * 16.0,
     );
-    let sprite =
-        |quads: &mut Vec<DrawQuad>, atlas: &Atlas, name: &str, frame, x, y, mirrored, color| {
-            sprite_in_view(quads, atlas, name, frame, x, y, mirrored, color, view);
-        };
+    let sprites = Sprites { atlas, view };
     // Preserve the source sample's signed-zero and nonfinite arithmetic.
     let draw_position =
         |position: Vec2| screen_position(position.lerp(position, alpha), camera, pixel_snap);
-    let hidden_entities = extra_entities(game, view, visible_ids);
-    let active_entities = game
-        .world
-        .entities
-        .iter()
-        .filter(|entity| entity.engine_active);
-    let entities = active_entities
+    let (hidden_entities, hidden_tiles) = frozen_instances(game, view, visible_ids);
+    let active = active_entities(game);
+    let entities = active
         .clone()
         .map(|entity| (false, entity))
-        .chain(hidden_entities.clone().map(|entity| (true, entity)))
-        .filter(|(_, entity)| entity.alive);
-    let tiles = game
-        .world
-        .tiles
-        .iter()
-        .enumerate()
-        .filter(|(_, tile)| !tile.object.is_empty() && tile.engine_active)
-        .chain(extra_tiles(game, view));
+        .chain(hidden_entities.clone().map(|entity| (true, entity)));
+    let tiles = active_tiles(game)
+        .chain(hidden_tiles)
+        .filter(|(_, tile)| !tile.object.is_empty());
     // A cinematic uses the authored room's world, but its actors and Draw
     // controller replace the gameplay character, HUD and lighting pass.
     let cinematic = game
@@ -494,9 +560,8 @@ pub fn game_scene_in_view_into(
     let width = game.world.width.max(1);
     let mut terrain_overrides = vec![None; game.world.tiles.len()];
     // Active metadata takes precedence over borrowed inactive metadata.
-    for entity in hidden_entities.chain(active_entities) {
-        if entity.alive
-            && entity.object == "oTerrainMetadata"
+    for entity in hidden_entities.chain(active) {
+        if entity.object == "oTerrainMetadata"
             && entity.pos.x >= 0.0
             && entity.pos.y >= 0.0
             && entity.text.contains_key("terrain_sprite")
@@ -512,251 +577,78 @@ pub fn game_scene_in_view_into(
             }
         }
     }
+    let solid_sprite = match game.world.area {
+        Area::Mines => "sBrick",
+        Area::Jungle => "sLush",
+        Area::Ice => "sDark",
+        Area::Temple | Area::Boss => "sTemple",
+    };
     for (index, tile) in tiles {
-        if tile.object.is_empty() {
-            continue;
-        }
-        let tile_x = index % width;
-        let tile_y = index / width;
-        let override_sprite = terrain_overrides[index].map(|entity| {
-            (
-                entity.text["terrain_sprite"].as_str(),
-                entity.animation,
-                entity.data.get("depth").map(|depth| *depth as i32),
-            )
-        });
         let definition = catalog::object(&tile.object);
-        let Some(name) = override_sprite
-            .map(|(name, _, _)| name)
-            .or_else(|| definition.and_then(catalog::ObjectDef::sprite_name))
-            .or_else(|| {
-                (tile.object == "oSolid").then_some(match game.world.area {
-                    Area::Mines => "sBrick",
-                    Area::Jungle => "sLush",
-                    Area::Ice => "sDark",
-                    Area::Temple | Area::Boss => "sTemple",
-                })
-            })
-        else {
-            continue;
-        };
-        let position = Vec2::new(tile_x as f64 * 16.0, tile_y as f64 * 16.0);
-        let [x, y] = screen_position(position, camera, pixel_snap);
         if definition.is_some_and(|def| !def.visible) {
             continue;
         }
-        let layer_start = layers.sprites.len();
-        let layer = &mut layers.sprites;
-        sprite(
-            layer,
-            atlas,
-            name,
-            override_sprite.map_or(0.0, |(_, animation, _)| animation),
-            x,
-            y,
-            false,
-            WHITE,
-        );
-        let depth = override_sprite
-            .and_then(|(_, _, depth)| depth)
-            .unwrap_or_else(|| definition.map_or(100, |def| def.depth));
-        layers.finish_instance(layer_start, depth, draw_order.terrain(index, tile));
+        let base_depth = definition.map_or(100, |def| def.depth);
+        let (name, animation, depth) = if let Some(metadata) = terrain_overrides[index] {
+            let name = metadata.text["terrain_sprite"].as_str();
+            let depth = metadata.data.get("depth").map_or(base_depth, |&d| d as i32);
+            (name, metadata.animation, depth)
+        } else if let Some(name) = definition.and_then(catalog::ObjectDef::sprite_name) {
+            (name, 0.0, base_depth)
+        } else if tile.object == "oSolid" {
+            (solid_sprite, 0.0, base_depth)
+        } else {
+            continue;
+        };
+        let position = screen_position(tile_origin(index, width), camera, pixel_snap);
+        sprites.draw(&mut layers.sprites, name, animation, position);
+        layers.finish(depth, LayerSource::Terrain(index, tile));
     }
     for (_, metadata) in entities
         .clone()
         .filter(|(_, entity)| entity.object == "oTerrainMetadata")
     {
-        let frozen = metadata.value("frozen_caveman") != 0.0;
-        let embedded = metadata.value("embedded_treasure") != 0.0;
-        if !frozen && !embedded {
+        let Some((name, position, depth)) = embedded_sprite(game, metadata) else {
             continue;
-        }
-        let (name, position, depth) = if frozen {
-            // oIce Create places oFrozenCaveman at the tile's top left. Its
-            // depth 100 draws it above the translucent ice at depth 110.
-            (
-                "sFrozenCaveman",
-                Vec2::new(metadata.pos.x - 8.0, metadata.pos.y - 8.0),
-                100,
-            )
-        } else {
-            let Some(object) = metadata.text.get("treasure") else {
-                continue;
-            };
-            let object = embedded_treasure_object(object);
-            let treasure = catalog::is_a(object, "oTreasure");
-            let spectacles = game.player.has("Spectacles");
-            if !spectacles && !(treasure && game.player.has("UdjatEye")) {
-                continue;
-            }
-            let Some(name) = catalog::sprite(object) else {
-                continue;
-            };
-            (
-                name,
-                Vec2::new(
-                    metadata.pos.x + metadata.value("treasure_dx"),
-                    metadata.pos.y + metadata.value("treasure_dy"),
-                ),
-                if treasure { 0 } else { 51 },
-            )
         };
-        let [x, y] = draw_position(position);
-        let layer_start = layers.sprites.len();
-        let layer = &mut layers.sprites;
-        sprite(layer, atlas, name, 0.0, x, y, false, WHITE);
-        layers.finish_instance(layer_start, depth, draw_order.entity(metadata));
+        sprites.draw(&mut layers.sprites, name, 0.0, draw_position(position));
+        layers.finish(depth, LayerSource::Entity(metadata));
     }
     for (frozen, entity) in entities {
-        if entity.data.get("visible") == Some(&0.0)
-            || entity.data.get("hidden") == Some(&1.0)
-            || entity.object == "oTerrainMetadata"
-        {
-            continue;
-        }
-        let definition = catalog::object(&entity.object);
-        if definition.is_some_and(|def| !def.visible) && !entity.data.contains_key("visible") {
-            continue;
-        }
-        let Some((name, frames)) = entity_sprite(atlas, &entity.sprite, definition) else {
+        let Some((name, frames, depth)) = actor_sprite(game, atlas, entity) else {
             continue;
         };
         // Hidden actors retain stale previous_pos while source simulation is frozen.
         let position = presented_entity_position(game, entity, alpha, frozen);
         let [x, y] = draw_position(position);
-        let layer_start = layers.sprites.len();
         let layer = &mut layers.sprites;
+        let actor_start = layer.len();
         if entity.object == "oHintHand" && (game.player.pos.x - (entity.pos.x + 8.0)).abs() < 8.0 {
             // oHintHand Draw uses room coordinates, centered in the right
             // 320-pixel title view. Camera translation keeps the text attached
             // to that source view while walking between the title screens.
             let message = "PRESS UP TO ENTER!";
-            let text_x = 320.0 + ((320.0 - message.len() as f64 * 8.0) / 2.0).ceil();
-            let [text_x, text_y] = screen_position(Vec2::new(text_x, 216.0), camera, pixel_snap);
-            text(layer, atlas, message, text_x, text_y, 1.0, WHITE);
+            let text_x = 320.0 + f64::from(primitives::centered_text_x(message.len()));
+            let position = screen_position(Vec2::new(text_x, 216.0), camera, pixel_snap);
+            Panel::new(layer, atlas).label(message, position, WHITE);
         }
         if entity.object == "oGenerationDecoration" {
-            let Some(frame) = frames.first().copied() else {
+            let Some(frame) = decoration_frame(entity, atlas, name, frames) else {
                 continue;
             };
-            let region =
-                if entity.data.contains_key("source_x") || entity.data.contains_key("source_y") {
-                    let crop = [
-                        entity.value("source_x"),
-                        entity.value("source_y"),
-                        entity.data.get("source_w").copied().unwrap_or(16.0),
-                        entity.data.get("source_h").copied().unwrap_or(16.0),
-                    ];
-                    if crop.iter().all(|value| value.is_finite() && *value >= 0.0) {
-                        atlas.crop(frame, crop.map(|value| value as u32))
-                    } else {
-                        None
-                    }
-                } else if name == "bgAlienShip" {
-                    atlas.crop(
-                        frame,
-                        [
-                            if entity.value("variant") > 0.0 { 32 } else { 0 },
-                            0,
-                            32,
-                            64,
-                        ],
-                    )
-                } else {
-                    Some(frame)
-                };
-            if let Some(frame) = region {
-                layer.push(DrawQuad {
-                    rect: [x, y, frame.size[0], frame.size[1]],
-                    uv: frame.uv,
-                    color: WHITE,
-                    ..DrawQuad::default()
-                });
-                let depth = entity
-                    .data
-                    .get("depth")
-                    .copied()
-                    .unwrap_or(if name == "bgKaliBody" {
-                        10001.0
-                    } else if name == "bgLadyXoc" {
-                        99.0
-                    } else if name == "bgDiceSign" {
-                        9004.0
-                    } else {
-                        9005.0
-                    }) as i32;
-                layers.finish_instance(layer_start, depth, draw_order.entity(entity));
-            }
+            let [width, height] = frame.size;
+            layer.push(frame.quad([x, y, width, height], WHITE));
+            layers.finish(depth, LayerSource::Entity(entity));
             continue;
         }
         let (draw_x, mirror) = entity_sprite_placement(entity, x);
-        let source_alpha = entity
-            .data
-            .get("image_alpha")
-            .copied()
-            .unwrap_or(1.0)
-            .clamp(0.0, 1.0);
-        let alpha = if entity.object == "oWeb" {
-            let previous_alpha = game
-                .render_history
-                .web_alpha
-                .get(&entity.id)
-                .copied()
-                .unwrap_or(source_alpha)
-                .clamp(0.0, 1.0);
-            interpolate_effect(previous_alpha, source_alpha, alpha).clamp(0.0, 1.0) as f32
-        } else {
-            source_alpha as f32
-        };
-        if matches!(entity.object.as_str(), "oPDummy" | "oPDummy2")
-            && game.player.has("Jetpack")
-            && !matches!(
-                entity.sprite.as_str(),
-                "sPExit" | "sDamselExit" | "sTunnelExit"
-            )
-        {
-            sprite(
-                layer,
-                atlas,
-                "sJetpackRight",
-                0.0,
-                x - 4.0,
-                y - 1.0,
-                false,
-                WHITE,
-            );
-        }
+        let foreground = sprites.prepare_attachments(layer, game, entity, [x, y]);
         if let Some(frame) = subimage(frames, entity.animation) {
-            sprite_frame_in_view(
-                layer,
-                frame,
-                [draw_x, y],
-                mirror,
-                [1.0, 1.0, 1.0, alpha],
-                view,
-            );
+            let opacity = entity_opacity(game, entity, alpha);
+            sprites.draw_frame(layer, frame, [draw_x, y], mirror, [1.0, 1.0, 1.0, opacity]);
         }
-        if let Some(quad) = layer[layer_start..].last_mut() {
-            // Fish Bone inherits oItem Draw's literal zero angle while its
-            // collision angle stays in Game. Arrow owns Draw; smooth its
-            // previous/current image_angle samples only in presentation.
-            let current_rotation = entity.value("rotation");
-            let rotation = match entity.object.as_str() {
-                "oFishBone" => 0.0,
-                "oArrow" => {
-                    let previous_rotation = if has_previous_arrow_draw {
-                        game.render_history
-                            .arrow_rotation
-                            .get(&(entity.id, entity.creation_serial))
-                            .copied()
-                            .unwrap_or(current_rotation)
-                    } else {
-                        current_rotation
-                    };
-                    interpolated_angle(previous_rotation, current_rotation, rotation_alpha)
-                }
-                _ => current_rotation,
-            };
+        if let Some(quad) = layer[actor_start..].last_mut() {
+            let rotation = entity_rotation(game, entity, rotation_alpha);
             if rotation.is_finite() {
                 // Core velocity.atan2 uses screen-space y-down coordinates,
                 // already the renderer's positive clockwise convention.
@@ -764,133 +656,39 @@ pub fn game_scene_in_view_into(
                 quad.pivot = [draw_x - quad.rect[0], y - quad.rect[1]];
             }
         }
+        if let Some((name, frame, position)) = foreground {
+            sprites.draw(layer, name, frame, position);
+        }
         if game.world.name == "rLevelEditor"
             && matches!(entity.object.as_str(), "oEntrance" | "oExit")
+            && let Some(target) = entity.text.get("leadsTo")
+            && !target.is_empty()
         {
-            if let Some(target) = entity
-                .text
-                .get("leadsTo")
-                .filter(|target| !target.is_empty())
-            {
-                text(layer, atlas, target, x, y, 1.0, WHITE);
-            }
+            Panel::new(layer, atlas).label(target, [x, y], WHITE);
         }
-        entity_draw_extras(layer, game, entity, atlas, [x, y], view);
-        let depth = entity_draw_depth(game, entity, definition.map_or(60, |def| def.depth));
-        layers.finish_instance(layer_start, depth, draw_order.entity(entity));
+        layers.finish(depth, LayerSource::Entity(entity));
     }
     let player = &game.player;
     if cinematic.is_none()
         && player.data.get("visible") != Some(&0.0)
-        && player.data.get("hidden") != Some(&1.0)
-        && player.data.get("blink_toggle") != Some(&1.0)
+        && player.value("hidden") != 1.0
+        && player.value("blink_toggle") != 1.0
     {
         let position = interpolated_move_to(player.previous_pos, player.pos, alpha);
         let [x, y] = screen_position(position, camera, pixel_snap);
-        let jetpack = player.has("Jetpack") || player.has("jetpack");
-        let climbing = spelunky_core::player::source_climbing(game)
-            || matches!(
-                player.sprite.as_str(),
-                "sPExit" | "sDamselExit" | "sTunnelExit"
-            );
-        // characterDrawEvent's early back-jetpack branch bypasses redColor.
-        // Whipping uses the ordinary tinted character and side jetpack instead.
-        let back_jetpack = jetpack && climbing && player.attack_timer == 0;
-        if player.data.get("parachute_open").copied().unwrap_or(0.0) > 0.0
-            && !game
-                .world
-                .entities
-                .iter()
-                .any(|entity| entity.alive && entity.engine_active && entity.object == "oParachute")
+        if player.value("parachute_open") > 0.0
+            && !active_entities(game).any(|entity| entity.object == "oParachute")
         {
-            let canopy_start = layers.sprites.len();
-            let canopy = &mut layers.sprites;
-            sprite(
-                canopy,
-                atlas,
-                "sParachute",
-                0.0,
-                x - 8.0,
-                y - 16.0,
-                false,
-                WHITE,
-            );
-            layers.finish_instance(canopy_start, 900, u64::MAX - 2);
+            sprites.draw(&mut layers.sprites, "sParachute", 0.0, [x - 8.0, y - 16.0]);
+            layers.finish(900, LayerSource::Parachute);
         }
-        let layer_start = layers.sprites.len();
-        let layer = &mut layers.sprites;
-        if jetpack && !back_jetpack {
-            sprite(
-                layer,
-                atlas,
-                if player.facing > 0 {
-                    "sJetpackRight"
-                } else {
-                    "sJetpackLeft"
-                },
-                0.0,
-                x - if player.facing > 0 { 4.0 } else { -4.0 },
-                y - 1.0,
-                false,
-                WHITE,
-            );
-        }
-        let frame = atlas
-            .sprite(&player.sprite, player.animation)
-            .or_else(|| atlas.sprite("sStandLeft", player.animation));
-        let red = player.data.get("red_color").copied().unwrap_or(0.0);
-        let color = if back_jetpack {
-            WHITE
-        } else {
-            let previous = player_tint(game.render_history.player_red_color);
-            let current = player_tint(red);
-            interpolate_color(previous, current, alpha)
-        };
-        if let Some(frame) = frame {
-            sprite_frame_in_view(layer, &frame, [x, y], player.facing > 0, color, view);
-        }
-        if back_jetpack {
-            // characterDrawEvent draws the back-facing jetpack immediately
-            // after the character, before its held-arrow decoration.
-            sprite(layer, atlas, "sJetpackBack", 0.0, x, y, false, WHITE);
-        }
-        let held_arrow = player.data.get("hold_arrow").copied().unwrap_or(0.0);
-        if held_arrow > 0.0 {
-            let bomb = held_arrow == 2.0;
-            let right = player.facing > 0;
-            let name = match (bomb, right) {
-                (false, false) => "sArrowLeft",
-                (false, true) => "sArrowRight",
-                (true, false) => "sBombArrowLeft",
-                (true, true) => "sBombArrowRight",
-            };
-            sprite(
-                layer,
-                atlas,
-                name,
-                if bomb && player.data.get("bow_arrow_toggle").copied().unwrap_or(0.0) == 0.0 {
-                    1.0
-                } else {
-                    0.0
-                },
-                x + if right { 4.0 } else { -4.0 },
-                y + if bomb { 2.0 } else { 1.0 },
-                false,
-                WHITE,
-            );
-        }
-        let depth = player.data.get("depth").copied().unwrap_or_else(|| {
-            if player.data.get("burning").copied().unwrap_or(0.0) > 0.0 {
-                999.0
-            } else {
-                50.0
-            }
-        }) as i32;
-        layers.finish_instance(layer_start, depth, draw_order.player);
+        let depth = sprites.player(&mut layers.sprites, game, [x, y], alpha);
+        layers.finish(depth, LayerSource::Player);
     }
-    for (index, tile) in game.world.generated_graphic_tiles.iter().enumerate() {
+    for tile in &game.world.generated_graphic_tiles {
         if let Some(quad) = generated_graphic_quad(&tile.graphic, atlas, camera, pixel_snap) {
-            layers.push_generated_graphic(quad, tile.graphic.depth, index);
+            layers.sprites.push(quad);
+            layers.finish(tile.graphic.depth, LayerSource::GeneratedGraphic);
         }
     }
     layers.append_to(quads);
@@ -926,6 +724,7 @@ fn background_in_view(
     atlas: &Atlas,
     view: Viewport,
 ) {
+    let sprites = Sprites { atlas, view };
     let canonical = view.has_canonical_extent();
     let (name, tiled) = match game.world.name.as_str() {
         "rEnd" | "rEndCustom" | "rTransition1" | "rTransition1x" | "rTransition2"
@@ -937,27 +736,17 @@ fn background_in_view(
         // beyond that panel only when the display reveals additional world.
         "rEnd2" if !canonical => ("sEnd2BG", true),
         "rEnd2" => return,
-        _ => (
-            match game.world.area {
-                Area::Mines | Area::Jungle | Area::Ice => "bgCave",
-                Area::Temple | Area::Boss => "bgTemple",
-            },
-            true,
-        ),
+        _ if matches!(game.world.area, Area::Temple | Area::Boss) => ("bgTemple", true),
+        _ => ("bgCave", true),
     };
     let Some(frame) = atlas.sprite(name, 0.0) else {
         return;
     };
+    let mut draw =
+        |frame: &AtlasFrame, position| sprites.draw_frame(quads, frame, position, false, WHITE);
     let [width, height] = frame.size;
     if !tiled && canonical {
-        sprite_frame_in_view(
-            quads,
-            &frame,
-            [-camera.x as f32, -camera.y as f32],
-            false,
-            WHITE,
-            view,
-        );
+        draw(&frame, [-camera.x as f32, -camera.y as f32]);
         return;
     }
     let mut start_x = -(camera.x as f32).rem_euclid(width);
@@ -970,7 +759,7 @@ fn background_in_view(
     while y < view.height {
         let mut x = start_x;
         while x < view.width {
-            sprite_frame_in_view(quads, &frame, [x, y], false, WHITE, view);
+            draw(&frame, [x, y]);
             x += width;
         }
         y += height;
@@ -988,13 +777,9 @@ fn background_in_view(
                 continue;
             };
             for x in 0..42 {
-                sprite_frame_in_view(
-                    quads,
+                draw(
                     &frame,
                     [x as f32 * 16.0 - camera.x as f32, world_y - camera.y as f32],
-                    false,
-                    WHITE,
-                    view,
                 );
             }
         }
@@ -1010,31 +795,13 @@ fn player_tint(red: f64) -> [f32; 4] {
     }
 }
 
-fn interpolate_color(previous: [f32; 4], current: [f32; 4], alpha: f64) -> [f32; 4] {
-    let alpha = if alpha.is_finite() {
-        alpha.clamp(0.0, 1.0) as f32
-    } else {
-        1.0
-    };
-    if alpha == 0.0 {
-        return previous;
-    }
-    if alpha == 1.0 {
-        return current;
-    }
-    std::array::from_fn(|channel| {
-        previous[channel] + (current[channel] - previous[channel]) * alpha
-    })
-}
-
-fn interpolate_effect(previous: f64, current: f64, alpha: f64) -> f64 {
-    if !previous.is_finite() || !current.is_finite() || !alpha.is_finite() {
-        return current;
-    }
-    match alpha.clamp(0.0, 1.0) {
+fn player_color(game: &Game, alpha: f32) -> [f32; 4] {
+    let previous = player_tint(game.render_history.player_red_color);
+    let current = player_tint(game.player.value("red_color"));
+    match alpha {
         0.0 => previous,
         1.0 => current,
-        alpha => previous + (current - previous) * alpha,
+        _ => std::array::from_fn(|i| previous[i] + (current[i] - previous[i]) * alpha),
     }
 }
 

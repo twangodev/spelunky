@@ -1,9 +1,10 @@
 //! Keyboard/controller state and tick-consumed button edges.
 
-use crate::controller::{self, Button as ControllerButton};
+use crate::controller::{self, Binding as ControllerBinding, Button as ControllerButton};
 use enumflags2::{BitFlags, bitflags, make_bitflags};
+use rustc_hash::{FxHashMap, FxHashSet};
 use spelunky_core::InputFrame;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use winit::keyboard::{Key, KeyCode};
 
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -69,6 +70,7 @@ pub(crate) const CLASSIC_KEY_ORDER: [&str; 12] = [
 ];
 
 type Actions = BitFlags<Action>;
+const MOVEMENT: Actions = make_bitflags!(Action::{Left | Right | Up | Down});
 
 const DIRECTION_ACTIONS: [(Action, UiButton); 4] = [
     (Action::Left, UiButton::Left),
@@ -77,42 +79,19 @@ const DIRECTION_ACTIONS: [(Action, UiButton); 4] = [
     (Action::Down, UiButton::Down),
 ];
 
-#[derive(Clone, Copy)]
-struct ActionTransition {
+#[derive(Default)]
+struct DeviceState {
     held: Actions,
-    pressed: Actions,
-    released: Actions,
+    frame: InputFrame,
 }
 
-impl ActionTransition {
-    fn between(previous: Actions, held: Actions, allowed_directions: UiButtons) -> Self {
-        let mut admitted = held;
-        for (action, button) in DIRECTION_ACTIONS {
-            if !allowed_directions.contains(button) {
-                admitted.remove(action);
-            }
-        }
-        Self {
-            held,
-            pressed: admitted & !previous,
-            released: previous & !admitted,
-        }
-    }
-
-    fn merge(self, other: Self) -> Self {
-        Self {
-            held: self.held | other.held,
-            pressed: self.pressed | other.pressed,
-            released: self.released | other.released,
-        }
-    }
-
-    fn accumulate(self, frame: &mut InputFrame) {
-        let Self {
-            held,
-            pressed,
-            released,
-        } = self;
+impl DeviceState {
+    fn update(&mut self, held: Actions, suppressed: Actions) {
+        let admitted = held & !suppressed;
+        let pressed = admitted & !self.held;
+        let released = self.held & !admitted;
+        self.held = held;
+        let frame = &mut self.frame;
         frame.left = held.contains(Action::Left);
         frame.right = held.contains(Action::Right);
         frame.up = held.contains(Action::Up);
@@ -167,24 +146,65 @@ struct ControllerButtons {
 }
 
 impl ControllerButtons {
+    fn sample(
+        button_pressed: impl Fn(ControllerButton) -> bool,
+        trigger: impl Fn(controller::TriggerAxis) -> [bool; 2],
+    ) -> Self {
+        use controller::TriggerAxis;
+        let [left, left_axis] = trigger(TriggerAxis::Left);
+        let [right, right_axis] = trigger(TriggerAxis::Right);
+        let mut physical = 0;
+        for button in controller::ALL {
+            let pressed = match button {
+                ControllerButton::LeftTrigger => left,
+                ControllerButton::RightTrigger => right,
+                _ => button_pressed(button),
+            };
+            if pressed {
+                physical |= button.mask();
+            }
+        }
+        Self {
+            physical,
+            trigger_axes: [left_axis, right_axis],
+        }
+    }
+
     #[cfg(any(test, target_arch = "wasm32"))]
     fn is_neutral(self) -> bool {
         self.physical == 0 && self.trigger_axes == [false; 2]
     }
 
-    fn first_binding(self) -> Option<controller::Binding> {
-        use controller::{Binding, TriggerAxis};
+    fn pressed(self, button: ControllerButton) -> bool {
+        self.physical & button.mask() != 0
+    }
+
+    fn matches(self, binding: ControllerBinding) -> bool {
+        match binding {
+            ControllerBinding::Unbound => false,
+            ControllerBinding::Button(button) => self.pressed(button),
+            ControllerBinding::TriggerAxis(axis) => self.trigger_axes[axis as usize],
+            ControllerBinding::LegacyTrigger(axis) => {
+                self.pressed(axis.button()) || self.trigger_axes[axis as usize]
+            }
+        }
+    }
+
+    fn first_binding(self) -> Option<ControllerBinding> {
+        use controller::TriggerAxis;
 
         // Classic scans numbered buttons before the left and right Z inputs.
         controller::ALL
-            .into_iter()
-            .find(|button| self.physical & button.mask() != 0)
-            .map(Binding::Button)
+            .get(self.physical.trailing_zeros() as usize)
+            .copied()
+            .map(ControllerBinding::Button)
             .or_else(|| {
                 [TriggerAxis::Left, TriggerAxis::Right]
                     .into_iter()
                     .zip(self.trigger_axes)
-                    .find_map(|(axis, pressed)| pressed.then_some(Binding::TriggerAxis(axis)))
+                    .find_map(|(axis, pressed)| {
+                        pressed.then_some(ControllerBinding::TriggerAxis(axis))
+                    })
             })
     }
 }
@@ -192,37 +212,34 @@ impl ControllerButtons {
 #[derive(Clone, Copy, Default)]
 struct ControllerSample {
     buttons: ControllerButtons,
-    directions: ControllerDirections,
+    directions: UiButtons,
 }
 
-#[derive(Clone, Copy, Default)]
-struct ControllerDirections {
-    left: bool,
-    right: bool,
-    up: bool,
-    down: bool,
+fn standard_directions(
+    pressed: impl Fn(ControllerButton) -> bool,
+    horizontal: f32,
+    vertical: f32,
+) -> UiButtons {
+    use ControllerButton::*;
+    let mut held = UiButtons::empty();
+    held.set(UiButton::Left, pressed(DPadLeft) || horizontal < -DEAD_ZONE);
+    held.set(
+        UiButton::Right,
+        pressed(DPadRight) || horizontal > DEAD_ZONE,
+    );
+    held.set(UiButton::Up, pressed(DPadUp) || vertical > DEAD_ZONE);
+    held.set(UiButton::Down, pressed(DPadDown) || vertical < -DEAD_ZONE);
+    held
 }
 
-impl ControllerDirections {
-    fn with_stick(self, horizontal: f32, vertical: f32) -> Self {
-        Self {
-            left: self.left || horizontal < -DEAD_ZONE,
-            right: self.right || horizontal > DEAD_ZONE,
-            up: self.up || vertical > DEAD_ZONE,
-            down: self.down || vertical < -DEAD_ZONE,
-        }
-    }
-}
-
-impl From<[bool; 4]> for ControllerDirections {
-    fn from([left, right, up, down]: [bool; 4]) -> Self {
-        Self {
-            left,
-            right,
-            up,
-            down,
-        }
-    }
+#[cfg(test)]
+fn direction_buttons([left, right, up, down]: [bool; 4]) -> UiButtons {
+    let mut held = UiButtons::empty();
+    held.set(UiButton::Left, left);
+    held.set(UiButton::Right, right);
+    held.set(UiButton::Up, up);
+    held.set(UiButton::Down, down);
+    held
 }
 
 /// Binding values are comma-separated Classic key names. Letter names refer
@@ -326,27 +343,48 @@ fn key_alternatives(key: &KeyCode) -> &[KeyCode] {
     classic_modifier(*key).map_or(std::slice::from_ref(key), |modifier| &modifier.keys)
 }
 
-fn keyboard_bindings(overrides: &BTreeMap<String, String>) -> BTreeMap<String, Vec<KeyCode>> {
-    ACTIONS
-        .into_iter()
-        .map(|(_, name, default)| {
-            let keys = overrides
-                .get(name)
-                .and_then(|value| {
-                    let mut keys = Vec::new();
-                    for key in value.split(',').filter_map(|key| parse_key(key.trim())) {
-                        for &alternative in key_alternatives(&key) {
-                            if !keys.contains(&alternative) {
-                                keys.push(alternative);
-                            }
-                        }
-                    }
-                    (value.trim().is_empty() || !keys.is_empty()).then_some(keys)
-                })
-                .unwrap_or_else(|| key_alternatives(&default).to_vec());
-            (name.into(), keys)
-        })
+struct Control<T> {
+    input: T,
+    action: Option<Action>,
+}
+
+type DeviceBindings<T> = FxHashMap<&'static str, Control<T>>;
+
+fn held_actions<T>(bindings: &DeviceBindings<T>, pressed: impl Fn(&T) -> bool) -> Actions {
+    bindings
+        .values()
+        .filter_map(|binding| binding.action.filter(|_| pressed(&binding.input)))
         .collect()
+}
+
+fn controller_bindings(overrides: &BTreeMap<String, String>) -> DeviceBindings<ControllerBinding> {
+    let bind = |(name, input)| {
+        let action = ACTIONS
+            .into_iter()
+            .find_map(|(action, key, _)| (key == name).then_some(action));
+        (name, Control { input, action })
+    };
+    controller::resolved_bindings(overrides).map(bind).collect()
+}
+
+fn keyboard_bindings(overrides: &BTreeMap<String, String>) -> DeviceBindings<Vec<KeyCode>> {
+    let bind = |(action, name, default)| {
+        let value = overrides.get(name).map(|value| value.trim());
+        let mut input = Vec::new();
+        if let Some(value) = value {
+            for key in value.split(',').filter_map(|key| parse_key(key.trim())) {
+                if !input.contains(&key) {
+                    input.extend_from_slice(key_alternatives(&key));
+                }
+            }
+        }
+        if input.is_empty() && value != Some("") {
+            input = key_alternatives(&default).to_vec();
+        }
+        let action = Some(action);
+        (name, Control { input, action })
+    };
+    ACTIONS.into_iter().map(bind).collect()
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -356,56 +394,57 @@ pub(crate) struct SourceScreenActionEdges {
     pub start_pressed: bool,
 }
 
+impl From<InputFrame> for SourceScreenActionEdges {
+    fn from(frame: InputFrame) -> Self {
+        Self {
+            bomb_pressed: frame.bomb_pressed,
+            rope_pressed: frame.rope_pressed,
+            start_pressed: frame.start_pressed,
+        }
+    }
+}
+
+#[derive(better_default::Default)]
 struct Bindings {
-    keyboard: BTreeMap<String, Vec<KeyCode>>,
-    controller: BTreeMap<&'static str, controller::Binding>,
+    #[default(keyboard_bindings(&BTreeMap::new()))]
+    keyboard: DeviceBindings<Vec<KeyCode>>,
+    #[default(controller_bindings(&BTreeMap::new()))]
+    controller: DeviceBindings<ControllerBinding>,
 }
 
 impl Bindings {
     fn primary_key(&self, action: &str) -> Option<KeyCode> {
-        self.keyboard.get(action)?.first().copied()
-    }
-}
-
-impl Default for Bindings {
-    fn default() -> Self {
-        Self {
-            keyboard: keyboard_bindings(&BTreeMap::new()),
-            controller: controller::resolved_bindings(&BTreeMap::new()).collect(),
-        }
+        self.keyboard.get(action)?.input.first().copied()
     }
 }
 
 #[derive(Default)]
 pub struct InputState {
-    keys: HashSet<KeyCode>,
+    keys: FxHashSet<KeyCode>,
     bindings: Bindings,
-    gamepad_actions: Actions,
     controller_enabled: bool,
     controller_initialized: bool,
-    pending_startup_controller_sample: Option<(Actions, UiButtons, UiButtons)>,
+    pending_startup_controller_sample: Option<(Actions, UiButtons)>,
     gamepad_available: bool,
     primary_gamepad_connected: bool,
     #[cfg(any(test, target_arch = "wasm32"))]
     controller_activity_stroke: StrokeLatch,
     #[cfg(any(test, target_arch = "wasm32"))]
     controller_activity_pending: bool,
-    controller_capture_sample: ControllerButtons,
+    controller_capture: ControllerButtons,
     source_controller_capture_stroke: StrokeLatch,
     browser_direction_bindings: controller::BrowserDirectionBindings,
     #[cfg(any(test, target_arch = "wasm32"))]
     browser_direction_stroke: StrokeLatch,
     browser_direction_pending: Option<controller::BrowserGamepadControl>,
     blocked_gamepad_actions: Actions,
-    keyboard_held: Actions,
-    gamepad_held: Actions,
-    frame: InputFrame,
-    keyboard_frame: InputFrame,
-    source_gamepad_held: Actions,
+    keyboard: DeviceState,
+    gamepad: DeviceState,
+    source_gamepad: DeviceState,
+    host_music_pressed: bool,
     source_gamepad_start_held: bool,
-    source_gamepad_frame: InputFrame,
     gamepad_ui: UiButtons,
-    allowed_direction_presses: UiButtons,
+    suppressed_gamepad_edges: Actions,
     blocked_gamepad_ui: UiButtons,
     ui_edges: Vec<UiButton>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -438,19 +477,16 @@ impl InputState {
         if key != KeyCode::KeyM {
             return;
         }
-        if !active {
-            self.frame.music_pressed = false;
-            self.keyboard_frame.music_pressed = false;
-            return;
-        }
-        if pressed && !repeat && !synthetic {
-            self.frame.music_pressed = true;
-            self.keyboard_frame.music_pressed = true;
+        if !active || (pressed && !repeat && !synthetic) {
+            self.host_music_pressed = active;
+            self.keyboard.frame.music_pressed = active;
         }
     }
+
     pub fn take_music_pressed(&mut self) -> bool {
-        std::mem::take(&mut self.frame.music_pressed)
+        std::mem::take(&mut self.host_music_pressed)
     }
+
     pub fn key(&mut self, key: KeyCode, pressed: bool, repeat: bool) {
         if pressed && repeat {
             return;
@@ -460,7 +496,10 @@ impl InputState {
         } else {
             self.keys.remove(&key);
         }
-        self.refresh(self.keyboard_actions());
+        let held = held_actions(&self.bindings.keyboard, |keys| {
+            keys.iter().any(|key| self.keys.contains(key))
+        });
+        self.refresh(held, self.gamepad.held);
     }
 
     /// Comma-separated keys are alternatives for the same action. An empty
@@ -477,11 +516,11 @@ impl InputState {
         self.bindings
             .keyboard
             .get(action)
-            .is_some_and(|keys| keys.contains(&key))
+            .is_some_and(|binding| binding.input.contains(&key))
     }
 
     pub fn set_controller_bindings(&mut self, bindings: &BTreeMap<String, String>) {
-        self.bindings.controller = controller::resolved_bindings(bindings).collect();
+        self.bindings.controller = controller_bindings(bindings);
         self.clear();
     }
 
@@ -505,9 +544,8 @@ impl InputState {
         if !enabled {
             self.blocked_gamepad_actions = Actions::empty();
             self.blocked_gamepad_ui = UiButtons::empty();
-            self.source_gamepad_held = Actions::empty();
+            self.source_gamepad = DeviceState::default();
             self.source_gamepad_start_held = false;
-            self.source_gamepad_frame = InputFrame::default();
             self.accept_gamepads(Actions::empty(), UiButtons::empty());
         }
     }
@@ -518,14 +556,10 @@ impl InputState {
     pub fn initialize_controller_enabled(&mut self, enabled: bool) {
         self.controller_enabled = enabled;
         self.controller_initialized = true;
-        if enabled {
-            if let Some((actions, ui, press_allowed)) =
-                self.pending_startup_controller_sample.take()
-            {
-                self.accept_gamepads_with_direction_edges(actions, ui, press_allowed);
-            }
-        } else {
-            self.pending_startup_controller_sample = None;
+        if let Some((actions, ui)) = self.pending_startup_controller_sample.take()
+            && enabled
+        {
+            self.accept_gamepads(actions, ui);
         }
     }
 
@@ -541,58 +575,28 @@ impl InputState {
     pub(crate) fn source_controller_capture_step(
         &mut self,
         capturing: bool,
-    ) -> Option<controller::Binding> {
+    ) -> Option<ControllerBinding> {
         if !capturing {
             self.source_controller_capture_stroke = StrokeLatch::Armed;
             return None;
         }
 
-        let current = self.current_controller_capture_binding();
-        let fresh_stroke = self
+        let pressed = self.controller_capture.first_binding();
+        let fresh = self
             .source_controller_capture_stroke
-            .observe(current.is_some());
-        current.filter(|_| fresh_stroke)
+            .observe(pressed.is_some());
+        pressed.filter(|_| fresh)
     }
 
     /// Do not capture a controller stroke already held when the host opens
     /// its binding wizard from a controller confirmation.
     pub(crate) fn arm_source_controller_capture(&mut self) {
         self.source_controller_capture_stroke =
-            StrokeLatch::after_sample(self.current_controller_capture_binding().is_some());
+            StrokeLatch::after_sample(self.controller_capture.first_binding().is_some());
     }
 
     pub fn take_browser_direction_press(&mut self) -> Option<controller::BrowserGamepadControl> {
         self.browser_direction_pending.take()
-    }
-
-    fn controller_binding(&self, action: &str) -> controller::Binding {
-        self.bindings.controller[action]
-    }
-
-    fn binding_pressed(binding: controller::Binding, held: u32, trigger_axes: [bool; 2]) -> bool {
-        use controller::{Binding, TriggerAxis};
-        match binding {
-            Binding::Unbound => false,
-            Binding::Button(button) => held & button.mask() != 0,
-            Binding::TriggerAxis(TriggerAxis::Left) => trigger_axes[0],
-            Binding::TriggerAxis(TriggerAxis::Right) => trigger_axes[1],
-            Binding::LegacyTrigger(TriggerAxis::Left) => {
-                held & ControllerButton::LeftTrigger.mask() != 0 || trigger_axes[0]
-            }
-            Binding::LegacyTrigger(TriggerAxis::Right) => {
-                held & ControllerButton::RightTrigger.mask() != 0 || trigger_axes[1]
-            }
-        }
-    }
-
-    fn mapped_controller_actions(&self, held: u32, trigger_axes: [bool; 2]) -> Actions {
-        let mut actions = Actions::empty();
-        for (action, name, _) in ACTIONS {
-            if let Some(&binding) = self.bindings.controller.get(name) {
-                actions.set(action, Self::binding_pressed(binding, held, trigger_axes));
-            }
-        }
-        actions
     }
 
     #[cfg(test)]
@@ -607,70 +611,32 @@ impl InputState {
         directions: [bool; 4],
         trigger_axes: [bool; 2],
     ) -> (Actions, UiButtons) {
-        let (actions, ui, _) = self.bind_controller(ControllerSample {
+        self.bind_controller(ControllerSample {
             buttons: ControllerButtons {
                 physical: held,
                 trigger_axes,
             },
-            directions: directions.into(),
-        });
-        (actions, ui)
-    }
-
-    fn bind_controller(&self, sample: ControllerSample) -> (Actions, UiButtons, UiButtons) {
-        let ControllerDirections {
-            left,
-            right,
-            up,
-            down,
-        } = sample.directions;
-        let ControllerButtons {
-            physical: held,
-            trigger_axes,
-        } = sample.buttons;
-        let mut actions = self.mapped_controller_actions(held, trigger_axes);
-        let mut ui = UiButtons::empty();
-        for ((action, button), held) in DIRECTION_ACTIONS.into_iter().zip([left, right, up, down]) {
-            if held {
-                actions.insert(action);
-                ui.insert(button);
-            }
-        }
-        let attack_binding = self.controller_binding("attack");
-        // Classic menus use checkAttackPressed() for confirmation.
-        let confirm = actions.contains(Action::Attack);
-        // East is a conventional extra cancel affordance in this port. When
-        // it is rebound as ACTION, keep the source confirmation meaning only.
-        let cancel = held & ControllerButton::East.mask() != 0
-            && attack_binding != controller::Binding::Button(ControllerButton::East);
-        ui.set(UiButton::Confirm, confirm);
-        ui.set(UiButton::Cancel, cancel);
-        ui.set(
-            UiButton::Pause,
-            Self::binding_pressed(self.controller_binding("start"), held, trigger_axes),
-        );
-        // Keep diagonal movement held without emitting fresh directional presses.
-        let press_allowed = if (left || right) && (up || down) {
-            UiButtons::empty()
-        } else {
-            ui & DIRECTIONS
-        };
-        (actions, ui, press_allowed)
-    }
-
-    #[cfg(test)]
-    fn portable_controller_with_direction_edges(
-        &self,
-        held: u32,
-        directions: [bool; 4],
-    ) -> (Actions, UiButtons, UiButtons) {
-        self.bind_controller(ControllerSample {
-            buttons: ControllerButtons {
-                physical: held,
-                trigger_axes: [false; 2],
-            },
-            directions: directions.into(),
+            directions: direction_buttons(directions),
         })
+    }
+
+    fn bind_controller(&self, sample: ControllerSample) -> (Actions, UiButtons) {
+        let buttons = sample.buttons;
+        let bindings = &self.bindings.controller;
+        let mut actions = held_actions(bindings, |&binding| buttons.matches(binding));
+        let mut ui = sample.directions;
+        for (action, button) in DIRECTION_ACTIONS {
+            actions.set(action, ui.contains(button));
+        }
+        ui.set(UiButton::Confirm, actions.contains(Action::Attack));
+        // East cancels only when it isn't bound to the Classic confirmation action.
+        ui.set(
+            UiButton::Cancel,
+            buttons.pressed(ControllerButton::East)
+                && bindings["attack"].input != ControllerButton::East.into(),
+        );
+        ui.set(UiButton::Pause, buttons.matches(bindings["start"].input));
+        (actions, ui)
     }
 
     #[cfg(test)]
@@ -691,7 +657,7 @@ impl InputState {
     }
 
     fn accept_controller_buttons(&mut self, buttons: ControllerButtons) {
-        self.controller_capture_sample = buttons;
+        self.controller_capture = buttons;
         #[cfg(any(test, target_arch = "wasm32"))]
         if self
             .controller_activity_stroke
@@ -701,10 +667,6 @@ impl InputState {
         }
     }
 
-    fn current_controller_capture_binding(&self) -> Option<controller::Binding> {
-        self.controller_capture_sample.first_binding()
-    }
-
     /// Source prompts select controller mode (`global.gamepadOn`), not the
     /// most recently used device.
     #[cfg(test)]
@@ -712,7 +674,7 @@ impl InputState {
         if self.controller_enabled {
             let controller_action = if action == "pause" { "start" } else { action };
             if let Some(binding) = self.bindings.controller.get(controller_action) {
-                return binding.label().into();
+                return binding.input.label().into();
             }
             match action {
                 "left" => return "LEFT".into(),
@@ -747,15 +709,14 @@ impl InputState {
     }
 
     pub(crate) fn source_action_label(&self, action: &str) -> String {
-        if self.controller_enabled {
-            if let Some(binding) = self.bindings.controller.get(action) {
-                return binding.source_label();
-            }
+        if self.controller_enabled
+            && let Some(binding) = self.bindings.controller.get(action)
+        {
+            return binding.input.source_label();
         }
-        let Some(key) = self.bindings.primary_key(action) else {
-            return "UNBOUND".into();
-        };
-        source_keyboard_key_label(key)
+        self.bindings
+            .primary_key(action)
+            .map_or_else(|| "UNBOUND".into(), source_keyboard_key_label)
     }
 
     /// Classic's tutorial sign Create event embeds the active control labels in
@@ -766,28 +727,18 @@ impl InputState {
             return;
         }
 
-        let jump = self.source_action_label("jump");
-        let attack = self.source_action_label("attack");
-        let item = self.source_action_label("cycle");
-        let run = self.source_action_label("run");
+        let [jump, attack, item, run] =
+            ["jump", "attack", "cycle", "run"].map(|action| self.source_action_label(action));
+        let single_line = |text| (text, String::new());
         for entity in &mut game.world.entities {
             if entity.object != "oMsgSign" {
                 continue;
             }
-            let Some(index) = entity.data.get("tutorial_sign").copied() else {
-                continue;
-            };
-            let (first, second) = match index as u32 {
-                1 => (format!("PRESS {jump} TO JUMP."), String::new()),
-                3 => (format!("PRESS {attack} TO USE YOUR WHIP."), String::new()),
-                5 => (
-                    format!("HOLD UP AND PRESS {attack} TO OPEN CHESTS."),
-                    String::new(),
-                ),
-                9 => (
-                    format!("DUCK AND PRESS {attack} TO PICK UP ITEMS."),
-                    String::new(),
-                ),
+            let (first, second) = match entity.value("tutorial_sign") as u32 {
+                1 => single_line(format!("PRESS {jump} TO JUMP.")),
+                3 => single_line(format!("PRESS {attack} TO USE YOUR WHIP.")),
+                5 => single_line(format!("HOLD UP AND PRESS {attack} TO OPEN CHESTS.")),
+                9 => single_line(format!("DUCK AND PRESS {attack} TO PICK UP ITEMS.")),
                 10 => (
                     format!("PRESS {attack} TO THROW OR USE ITEMS."),
                     "HOLD UP TO THROW HIGH AND DOWN TO DROP.".into(),
@@ -800,10 +751,7 @@ impl InputState {
                     format!("CROUCH AND PRESS {attack}"),
                     "TO THROW A ROPE DOWN A LEDGE.".into(),
                 ),
-                13 => (
-                    format!("TO RUN, HOLD DOWN {attack} OR {run}."),
-                    String::new(),
-                ),
+                13 => single_line(format!("TO RUN, HOLD DOWN {attack} OR {run}.")),
                 15 => (
                     format!("PRESS {item} TO SELECT BOMBS AND"),
                     format!("PRESS {attack} TO USE IT."),
@@ -817,20 +765,10 @@ impl InputState {
 
     #[cfg(test)]
     pub fn take_tick(&mut self) -> InputFrame {
-        let frame = self.frame;
-        self.frame.clear_edges();
-        self.keyboard_frame.clear_edges();
+        let mut frame = self.keyboard.frame.merged(self.gamepad.frame);
+        frame.music_pressed = self.host_music_pressed;
+        self.clear_live_edges();
         frame
-    }
-
-    fn current_source_controller_edges(&self) -> SourceScreenActionEdges {
-        let pressed = self.gamepad_actions & !self.source_gamepad_held;
-        SourceScreenActionEdges {
-            bomb_pressed: pressed.contains(Action::Bomb),
-            rope_pressed: pressed.contains(Action::Rope),
-            start_pressed: self.controller_ui_held(UiButton::Pause)
-                && !self.source_gamepad_start_held,
-        }
     }
 
     /// Sample gameplay input as the source Player Step does: keyboard state is
@@ -840,54 +778,43 @@ impl InputState {
     pub(crate) fn take_source_tick_phased(
         &mut self,
     ) -> (InputFrame, SourceScreenActionEdges, SourceScreenActionEdges) {
-        let frame = self.keyboard_frame.merged(self.source_gamepad_frame);
+        let frame = self.keyboard.frame.merged(self.source_gamepad.frame);
         // Sample screen controls at the fixed source-tick boundary. The
         // caller's SourceControllerStep applies the one Begin-Step delay.
         let keyboard = self.pending_keyboard_source_edges();
-        let controller = self.current_source_controller_edges();
-        self.keyboard_frame.clear_edges();
-        self.frame.clear_edges();
-        self.publish_source_gamepad_step();
-        (frame, keyboard, controller)
+        self.clear_live_edges();
+        self.source_gamepad = self.next_controller_sample();
+        self.source_gamepad_start_held = self.controller_ui_held(UiButton::Pause);
+        (frame, keyboard, self.source_gamepad.frame.into())
     }
 
-    fn publish_source_gamepad_step(&mut self) {
-        let current_start_held = self.controller_ui_held(UiButton::Pause);
-        let mut frame = InputFrame {
-            start_pressed: current_start_held && !self.source_gamepad_start_held,
-            ..InputFrame::default()
+    fn next_controller_sample(&self) -> DeviceState {
+        let mut sample = DeviceState {
+            held: self.source_gamepad.held,
+            frame: InputFrame::default(),
         };
-        ActionTransition::between(
-            self.source_gamepad_held,
-            self.gamepad_actions,
-            self.allowed_direction_presses,
-        )
-        .accumulate(&mut frame);
-        self.source_gamepad_held = self.gamepad_actions;
-        self.source_gamepad_start_held = current_start_held;
-        self.source_gamepad_frame = frame;
+        sample.update(self.gamepad.held, self.suppressed_gamepad_edges);
+        sample.frame.start_pressed =
+            self.controller_ui_held(UiButton::Pause) && !self.source_gamepad_start_held;
+        sample
     }
 
     /// Immediate keyboard source-screen edges wait for the next host tick.
     pub(crate) fn pending_keyboard_source_edges(&self) -> SourceScreenActionEdges {
-        SourceScreenActionEdges {
-            bomb_pressed: self.keyboard_frame.bomb_pressed,
-            rope_pressed: self.keyboard_frame.rope_pressed,
-            start_pressed: false,
-        }
+        self.keyboard.frame.into()
     }
 
     /// Fixed-tick controller edges waiting to be sampled by the next source
     /// tick. This is deliberately derived from held state, so a render-rate
     /// press/release tap does not become a source Pause/Bomb/Rope action.
     pub(crate) fn pending_source_tick_controller_edges(&self) -> SourceScreenActionEdges {
-        self.current_source_controller_edges()
+        self.next_controller_sample().frame.into()
     }
 
     /// Discard events at a continuous room transition while keeping physically
     /// held controls and controller menu latches. No synthetic presses result.
     pub fn clear_edges(&mut self) {
-        self.source_gamepad_frame.clear_edges();
+        self.source_gamepad.frame.clear_edges();
         self.clear_gameplay_preserving_levels();
     }
 
@@ -915,19 +842,23 @@ impl InputState {
         }
     }
 
+    fn clear_live_input(&mut self) {
+        self.keys.clear();
+        self.keyboard = DeviceState::default();
+        self.gamepad.frame = InputFrame::default();
+        self.host_music_pressed = false;
+        self.clear_edge_queues();
+    }
+
     /// Freeze clears keyboard state and queued edges while retaining the last
     /// controller sample. Classic's gamepad object also stops stepping while
     /// unfocused, so the first poll after resume compares against that sample:
     /// newly held controls press, while controls already held stay held.
     pub fn clear_for_suspension(&mut self) {
-        self.keys.clear();
-        self.keyboard_held = Actions::empty();
-        self.frame = InputFrame::default();
-        self.keyboard_frame = InputFrame::default();
+        self.clear_live_input();
         // Preserve the last published controller levels, but don't replay an
         // edge that was waiting for a Player Step when focus was lost.
-        self.source_gamepad_frame.clear_edges();
-        self.clear_edge_queues();
+        self.source_gamepad.frame.clear_edges();
         #[cfg(not(target_arch = "wasm32"))]
         {
             // Gilrs can retain events produced while the source game is frozen.
@@ -939,29 +870,28 @@ impl InputState {
     /// Clear gameplay at screen transitions while keeping controller menu
     /// buttons latched until release, so holding Start cannot toggle repeatedly.
     pub fn clear_gameplay(&mut self) {
-        self.keys.clear();
+        self.clear_live_input();
         // A controller is sampled continuously, unlike keyboard key-down
         // events. The button that confirmed a menu or was held while pausing
         // must be released before it can act in the new screen.
-        self.blocked_gamepad_actions |= self.gamepad_actions;
-        self.gamepad_actions = Actions::empty();
-        self.keyboard_held = Actions::empty();
-        self.gamepad_held = Actions::empty();
-        self.frame = InputFrame::default();
-        self.keyboard_frame = InputFrame::default();
-        self.source_gamepad_held = Actions::empty();
+        self.blocked_gamepad_actions |= self.gamepad.held;
+        self.gamepad.held = Actions::empty();
+        self.source_gamepad = DeviceState::default();
         self.source_gamepad_start_held = self.controller_ui_held(UiButton::Pause);
-        self.source_gamepad_frame = InputFrame::default();
-        self.clear_edge_queues();
     }
 
     /// Pause deactivates the Classic gameplay instances while the gamepad
     /// object continues polling. Preserve sampled gameplay levels for the
     /// reactivated Step, but discard edges so pause/menu actions cannot replay.
     pub fn clear_gameplay_preserving_levels(&mut self) {
-        self.frame.clear_edges();
-        self.keyboard_frame.clear_edges();
+        self.clear_live_edges();
         self.clear_edge_queues();
+    }
+
+    fn clear_live_edges(&mut self) {
+        self.keyboard.frame.clear_edges();
+        self.gamepad.frame.clear_edges();
+        self.host_music_pressed = false;
     }
 
     /// Controller navigation edges only; the host handles keyboard menu keys.
@@ -973,39 +903,9 @@ impl InputState {
         self.gamepad_ui.contains(button)
     }
 
-    fn keyboard_actions(&self) -> Actions {
-        let mut keyboard = Actions::empty();
-        for (action, name, _) in ACTIONS {
-            keyboard.set(
-                action,
-                self.bindings
-                    .keyboard
-                    .get(name)
-                    .is_some_and(|keys| keys.iter().any(|key| self.keys.contains(key))),
-            );
-        }
-        keyboard
-    }
-
-    fn refresh(&mut self, keyboard: Actions) {
-        let keyboard_transition =
-            ActionTransition::between(self.keyboard_held, keyboard, DIRECTIONS);
-        let gamepad_transition = ActionTransition::between(
-            self.gamepad_held,
-            self.gamepad_actions,
-            self.allowed_direction_presses,
-        );
-        keyboard_transition.accumulate(&mut self.keyboard_frame);
-        // A fresh edge survives even while the other device holds the action.
-        keyboard_transition
-            .merge(gamepad_transition)
-            .accumulate(&mut self.frame);
-        self.keyboard_held = keyboard;
-        self.gamepad_held = self.gamepad_actions;
-    }
-
-    fn accept_gamepads(&mut self, actions: Actions, ui: UiButtons) {
-        self.accept_gamepads_with_direction_edges(actions, ui, DIRECTIONS);
+    fn refresh(&mut self, keyboard: Actions, gamepad: Actions) {
+        self.keyboard.update(keyboard, Actions::empty());
+        self.gamepad.update(gamepad, self.suppressed_gamepad_edges);
     }
 
     #[cfg(test)]
@@ -1022,58 +922,41 @@ impl InputState {
         self.accept_gamepads(actions, ui);
     }
 
-    fn accept_gamepads_with_direction_edges(
-        &mut self,
-        actions: Actions,
-        ui: UiButtons,
-        press_allowed: UiButtons,
-    ) {
+    fn accept_gamepads(&mut self, actions: Actions, ui: UiButtons) {
+        // Classic holds diagonal movement but only generates cardinal presses.
+        let diagonal = ui.intersects(UiButton::Left | UiButton::Right)
+            && ui.intersects(UiButton::Up | UiButton::Down);
+        self.suppressed_gamepad_edges = if diagonal { MOVEMENT } else { Actions::empty() };
+
         self.blocked_gamepad_ui &= ui;
         let ui = ui & !self.blocked_gamepad_ui;
-        let pressed = ui & !self.gamepad_ui;
-        self.ui_edges
-            .extend(pressed & (!DIRECTIONS | press_allowed));
-        self.blocked_gamepad_actions &= actions;
-        self.gamepad_actions = actions & !self.blocked_gamepad_actions;
+        let mut pressed = ui & !self.gamepad_ui;
+        if diagonal {
+            pressed.remove(DIRECTIONS);
+        }
+        self.ui_edges.extend(pressed);
         self.gamepad_ui = ui;
-        self.allowed_direction_presses = press_allowed;
-        self.refresh(self.keyboard_held);
+        self.blocked_gamepad_actions &= actions;
+        self.refresh(self.keyboard.held, actions & !self.blocked_gamepad_actions);
     }
 
-    #[cfg(test)]
     fn accept_controller_sample(&mut self, actions: Actions, ui: UiButtons) {
-        self.accept_controller_sample_with_direction_edges(actions, ui, DIRECTIONS);
-    }
-
-    fn accept_controller_sample_with_direction_edges(
-        &mut self,
-        actions: Actions,
-        ui: UiButtons,
-        press_allowed: UiButtons,
-    ) {
         if self.controller_enabled {
-            self.accept_gamepads_with_direction_edges(actions, ui, press_allowed);
+            self.accept_gamepads(actions, ui);
         } else {
             if !self.controller_initialized {
-                self.pending_startup_controller_sample = Some((actions, ui, press_allowed));
+                self.pending_startup_controller_sample = Some((actions, ui));
             }
             self.accept_gamepads(Actions::empty(), UiButtons::empty());
         }
     }
 
     fn accept_controller_poll(&mut self, sample: Option<ControllerSample>) {
-        let Some(sample) = sample else {
-            self.accept_controller_buttons(ControllerButtons::default());
-            self.accept_controller_sample_with_direction_edges(
-                Actions::empty(),
-                UiButtons::empty(),
-                DIRECTIONS,
-            );
-            return;
-        };
-        let (actions, ui, press_allowed) = self.bind_controller(sample);
-        self.accept_controller_buttons(sample.buttons);
-        self.accept_controller_sample_with_direction_edges(actions, ui, press_allowed);
+        let (actions, ui) = sample
+            .map(|sample| self.bind_controller(sample))
+            .unwrap_or_default();
+        self.accept_controller_buttons(sample.unwrap_or_default().buttons);
+        self.accept_controller_sample(actions, ui);
     }
 }
 
@@ -1214,8 +1097,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     use super::native::{fill_native_extra_button_slots, native_extra_slot, native_trigger_axis};
     use super::trigger::{
-        analog_trigger_button_values, classic_trigger_axis_values,
-        classic_trigger_axis_values_with_buttons, classic_trigger_routes,
+        analog_trigger_button_values, classic_trigger_axis_values, classic_trigger_routes,
     };
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1357,37 +1239,52 @@ mod tests {
     #[test]
     fn native_trigger_axes_accept_separate_and_signed_classic_z_layouts() {
         assert_eq!(
-            classic_trigger_axis_values(false, false, None, None),
+            classic_trigger_axis_values([false; 2], [None; 2], [None; 2]),
             [0.0, 0.0]
         );
         assert_eq!(
-            classic_trigger_axis_values(true, false, Some(0.6), None),
+            classic_trigger_axis_values([true, false], [Some(0.6), None], [None; 2]),
             [0.6, 0.0]
         );
         assert_eq!(
-            classic_trigger_axis_values(true, false, Some(-0.7), None),
+            classic_trigger_axis_values([true, false], [Some(-0.7), None], [None; 2]),
             [0.0, 0.7]
         );
         assert_eq!(
-            classic_trigger_axis_values(true, true, Some(-0.2), Some(0.6)),
+            classic_trigger_axis_values([true, true], [Some(-0.2), Some(0.6)], [None; 2]),
             [0.4, 0.8]
         );
         assert_eq!(
-            classic_trigger_axis_values(false, true, None, Some(0.8)),
+            classic_trigger_axis_values([false, true], [None, Some(0.8)], [None; 2]),
             [0.0, 0.9]
         );
         // An axis mapping remains present before it has produced a sample.
         // A released unipolar trigger normalizes to zero rather than being
         // misidentified as the negative half of a signed shared axis.
         assert_eq!(
-            classic_trigger_axis_values(true, true, Some(-1.0), None),
+            classic_trigger_axis_values([true, true], [Some(-1.0), None], [None; 2]),
             [0.0, 0.0]
         );
-        let [_, right] = classic_trigger_axis_values(true, false, Some(-0.1), None);
+        let [_, right] = classic_trigger_axis_values([true, false], [Some(-0.1), None], [None; 2]);
         assert!(!classic_trigger_routes(false, right)[1]);
-        let [left, right] = classic_trigger_axis_values(true, false, Some(-0.11), None);
+        let [left, right] =
+            classic_trigger_axis_values([true, false], [Some(-0.11), None], [None; 2]);
         assert!(!classic_trigger_routes(false, left)[1]);
         assert!(classic_trigger_routes(false, right)[1]);
+    }
+
+    #[test]
+    fn analog_buttons_only_fill_missing_samples_on_independent_trigger_axes() {
+        let buttons = [Some(0.75), Some(0.875)];
+        let axes = [Some(-0.5), None];
+        assert_eq!(
+            classic_trigger_axis_values([true; 2], axes, buttons),
+            [0.25, 0.875]
+        );
+        assert_eq!(
+            classic_trigger_axis_values([true, false], axes, buttons),
+            [0.0, 0.5]
+        );
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1412,7 +1309,7 @@ mod tests {
 
         let left = native_trigger_axis(gilrs::Button::LeftTrigger).unwrap();
         let values = analog_trigger_button_values([(left, true, 0.65), (left, false, 1.0)]);
-        let axes = classic_trigger_axis_values_with_buttons(false, false, None, None, values);
+        let axes = classic_trigger_axis_values([false; 2], [None; 2], values);
         assert_eq!(axes, [0.65, 0.0]);
         assert_eq!(classic_trigger_routes(false, axes[0]), [false, true]);
     }
@@ -1423,16 +1320,14 @@ mod tests {
         let right = controller::TriggerAxis::Right;
         let analog_only = analog_trigger_button_values([(left, true, 0.6), (right, true, 0.0)]);
         assert_eq!(analog_only, [Some(0.6), Some(0.0)]);
-        let axes = classic_trigger_axis_values_with_buttons(false, false, None, None, analog_only);
+        let axes = classic_trigger_axis_values([false; 2], [None; 2], analog_only);
         assert_eq!(axes, [0.6, 0.0]);
         assert_eq!(classic_trigger_routes(false, axes[0]), [false, true]);
         assert_eq!(classic_trigger_routes(true, 0.9), [true, true]);
         assert_eq!(
-            classic_trigger_axis_values_with_buttons(
-                false,
-                false,
-                None,
-                None,
+            classic_trigger_axis_values(
+                [false; 2],
+                [None; 2],
                 analog_trigger_button_values([(left, true, 1.2), (right, true, -0.2)]),
             ),
             [1.0, 0.0]
@@ -1444,14 +1339,13 @@ mod tests {
         ]);
         assert_eq!(digital_and_analog, [Some(0.6), None]);
         assert_eq!(
-            classic_trigger_axis_values_with_buttons(false, false, None, None, digital_and_analog,),
+            classic_trigger_axis_values([false; 2], [None; 2], digital_and_analog),
             [0.6, 0.0]
         );
         let digital_samples =
             analog_trigger_button_values([(left, false, 1.0), (right, false, 1.0)]);
         assert_eq!(digital_samples, [None, None]);
-        let digital_triggers =
-            classic_trigger_axis_values_with_buttons(false, false, None, None, digital_samples);
+        let digital_triggers = classic_trigger_axis_values([false; 2], [None; 2], digital_samples);
         assert_eq!(digital_triggers, [0.0, 0.0]);
         assert_eq!(
             classic_trigger_routes(true, digital_triggers[0]),
@@ -1524,7 +1418,7 @@ mod tests {
         // The analog axis sample remains the signed source Z split when a
         // device advertises one shared LeftZ axis and no RightZ axis.
         assert_eq!(
-            classic_trigger_axis_values_with_buttons(true, false, Some(-0.7), None, [None, None],),
+            classic_trigger_axis_values([true, false], [Some(-0.7), None], [None; 2]),
             [0.0, 0.7]
         );
     }
@@ -1858,8 +1752,8 @@ mod tests {
             ),
         ] {
             let mut input = InputState::default();
-            let (actions, ui, edges) = input.portable_controller_with_direction_edges(0, diagonal);
-            input.accept_gamepads_with_direction_edges(actions, ui, edges);
+            let (actions, ui) = input.portable_controller(0, diagonal);
+            input.accept_gamepads(actions, ui);
             let tick = input.take_tick();
             assert!(tick.right);
             assert_eq!(tick.up, is_up);
@@ -1874,16 +1768,16 @@ mod tests {
             // Classic clears cardinal direction releases before applying its
             // diagonal holds. Right therefore stays held while also reporting
             // a release edge on every stable NE/SE sample.
-            let (actions, ui, edges) = input.portable_controller_with_direction_edges(0, diagonal);
-            input.accept_gamepads_with_direction_edges(actions, ui, edges);
+            let (actions, ui) = input.portable_controller(0, diagonal);
+            input.accept_gamepads(actions, ui);
             let tick = input.take_tick();
             assert!(tick.right && tick.right_released);
             assert_eq!(tick.up, is_up);
             assert_eq!(tick.down, !is_up);
 
             // Changing NE to N or SE to S keeps the vertical direction held.
-            let (actions, ui, edges) = input.portable_controller_with_direction_edges(0, cardinal);
-            input.accept_gamepads_with_direction_edges(actions, ui, edges);
+            let (actions, ui) = input.portable_controller(0, cardinal);
+            input.accept_gamepads(actions, ui);
             let tick = input.take_tick();
             assert!(!tick.right);
             assert!(tick.right_released);
@@ -1892,12 +1786,11 @@ mod tests {
             assert!(!tick.up_pressed && !tick.down_pressed);
             assert!(input.ui_pressed().is_empty());
 
-            let (actions, ui, edges) =
-                input.portable_controller_with_direction_edges(0, [false; 4]);
-            input.accept_gamepads_with_direction_edges(actions, ui, edges);
+            let (actions, ui) = input.portable_controller(0, [false; 4]);
+            input.accept_gamepads(actions, ui);
             input.take_tick();
-            let (actions, ui, edges) = input.portable_controller_with_direction_edges(0, cardinal);
-            input.accept_gamepads_with_direction_edges(actions, ui, edges);
+            let (actions, ui) = input.portable_controller(0, cardinal);
+            input.accept_gamepads(actions, ui);
             let tick = input.take_tick();
             assert_eq!(tick.up_pressed, is_up, "fresh cardinal Up press");
             assert_eq!(tick.down_pressed, !is_up, "fresh cardinal Down press");
@@ -2066,6 +1959,21 @@ mod tests {
         input.music_key(KeyCode::KeyM, true, false, false, true);
         assert!(input.take_tick().music_pressed);
     }
+
+    #[test]
+    fn consuming_menu_music_leaves_the_keyboard_edge_for_the_source_tick() {
+        let mut input = InputState::default();
+        input.music_key(KeyCode::KeyM, true, false, false, true);
+        assert!(input.take_music_pressed());
+        assert!(!input.take_music_pressed());
+        assert!(input.take_source_tick_phased().0.music_pressed);
+        assert!(!input.take_source_tick_phased().0.music_pressed);
+
+        input.music_key(KeyCode::KeyM, true, false, false, true);
+        assert!(input.take_source_tick_phased().0.music_pressed);
+        assert!(!input.take_music_pressed());
+    }
+
     #[test]
     fn continuously_paused_music_edge_is_discarded_without_resume_replay() {
         let mut input = InputState::default();
@@ -2434,9 +2342,8 @@ mod tests {
             ui.amount = initial;
 
             let mut input = InputState::default();
-            let (actions, ui_state, edges) =
-                input.portable_controller_with_direction_edges(0, directions);
-            input.accept_gamepads_with_direction_edges(actions, ui_state, edges);
+            let (actions, ui_state) = input.portable_controller(0, directions);
+            input.accept_gamepads(actions, ui_state);
             let tick = input.take_tick();
             assert!(tick.right);
             assert!(tick.up || tick.down);
@@ -2839,8 +2746,8 @@ mod tests {
 
     #[test]
     fn native_signed_z_capture_keeps_axis_labels_through_tutorial_and_save_reload() {
-        let left_axis = classic_trigger_axis_values(true, false, Some(0.6), None);
-        let right_axis = classic_trigger_axis_values(true, false, Some(-0.7), None);
+        let left_axis = classic_trigger_axis_values([true, false], [Some(0.6), None], [None; 2]);
+        let right_axis = classic_trigger_axis_values([true, false], [Some(-0.7), None], [None; 2]);
         let mut input = InputState::default();
         input.accept_controller_capture_with_trigger_axes(
             0,
@@ -3532,19 +3439,22 @@ mod tests {
             },
             ..ControllerSample::default()
         });
-        input.accept_native_gamepad_samples([], neutral);
+        input.finish_native_gamepad_poll(neutral);
         input.take_tick();
         input.ui_pressed();
 
         input.clear_for_suspension();
         // Gilrs can report both transitions that happened while the game was
         // frozen. Only the final neutral state should be observed on resume.
-        input.accept_native_gamepad_samples([start_pressed, neutral], neutral);
+        input.on_native_gamepad_event(|_| start_pressed);
+        input.on_native_gamepad_event(|_| neutral);
+        input.finish_native_gamepad_poll(neutral);
         assert!(input.ui_pressed().is_empty());
         assert!(!input.take_controller_activity());
 
         // A new press after the resume sample remains a normal fresh edge.
-        input.accept_native_gamepad_samples([start_pressed], start_pressed);
+        input.on_native_gamepad_event(|_| start_pressed);
+        input.finish_native_gamepad_poll(start_pressed);
         assert_eq!(input.ui_pressed(), [UiButton::Pause]);
     }
 

@@ -1,5 +1,5 @@
 //! Uniform logical view shared by rendering and gameplay activation.
-use spelunky_core::{Vec2, simulation_view::camera_origin};
+use spelunky_core::{VIEW_HEIGHT, VIEW_WIDTH, Vec2, simulation_view::camera_origin};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Viewport {
@@ -12,39 +12,34 @@ pub struct Viewport {
 
 impl Viewport {
     pub fn canonical() -> Self {
-        Self {
-            width: 320.0,
-            height: 240.0,
-            scale: 1.0,
-            surface_width: 320,
-            surface_height: 240,
-        }
+        Self::from_surface(VIEW_WIDTH as u32, VIEW_HEIGHT as u32)
     }
 
-    pub fn from_surface(width: u32, height: u32) -> Self {
-        if width == 0 || height == 0 {
-            return Self {
-                surface_width: width,
-                surface_height: height,
-                ..Self::canonical()
-            };
-        }
-        let scale = (f64::from(width) / 320.0).min(f64::from(height) / 240.0);
+    pub fn from_surface(surface_width: u32, surface_height: u32) -> Self {
+        let (width, height) = if surface_width == 0 || surface_height == 0 {
+            (VIEW_WIDTH, VIEW_HEIGHT)
+        } else {
+            (f64::from(surface_width), f64::from(surface_height))
+        };
+        let scale = (width / VIEW_WIDTH).min(height / VIEW_HEIGHT);
         Self {
-            width: (f64::from(width) / scale) as f32,
-            height: (f64::from(height) / scale) as f32,
+            width: (width / scale) as f32,
+            height: (height / scale) as f32,
             scale,
-            surface_width: width,
-            surface_height: height,
+            surface_width,
+            surface_height,
         }
     }
 
     pub fn ui_origin(self) -> [f32; 2] {
-        [(self.width - 320.0) * 0.5, (self.height - 240.0) * 0.5]
+        [
+            (self.width - VIEW_WIDTH as f32) * 0.5,
+            (self.height - VIEW_HEIGHT as f32) * 0.5,
+        ]
     }
 
     pub fn has_canonical_extent(self) -> bool {
-        self.width == 320.0 && self.height == 240.0
+        self.width == VIEW_WIDTH as f32 && self.height == VIEW_HEIGHT as f32
     }
 
     /// Inverse of the centered authored UI's uniform physical projection.

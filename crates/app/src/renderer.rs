@@ -4,7 +4,7 @@
 //! uses a uniform scale and expands the visible world to fill the surface.
 
 use crate::{
-    performance::{RenderSample, Stamp},
+    performance::{RenderSample, start_timer},
     viewport::Viewport,
 };
 use std::sync::Arc;
@@ -50,19 +50,15 @@ struct Vertex {
 }
 
 impl Vertex {
-    const ATTRIBUTES: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![
-        0 => Float32x2,
-        1 => Float32x2,
-        2 => Float32x4
-    ];
-
-    fn layout() -> wgpu::VertexBufferLayout<'static> {
-        wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Self>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &Self::ATTRIBUTES,
-        }
-    }
+    const LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<Self>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &wgpu::vertex_attr_array![
+            0 => Float32x2,
+            1 => Float32x2,
+            2 => Float32x4
+        ],
+    };
 }
 
 pub struct Renderer {
@@ -71,11 +67,10 @@ pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
-    present_modes: Vec<wgpu::PresentMode>,
+    vsync_off_mode: wgpu::PresentMode,
     sprites: SpritePass,
     render_format: wgpu::TextureFormat,
     vertex_buffer: wgpu::Buffer,
-    vertex_capacity: usize,
     vertices: Vec<Vertex>,
     suspended: bool,
 }
@@ -103,9 +98,7 @@ impl Renderer {
             .await
             .ok_or("No compatible graphics adapter; WebGL 2 is required in browsers")?;
         let adapter_limits = adapter.limits();
-        if atlas.width > adapter_limits.max_texture_dimension_2d
-            || atlas.height > adapter_limits.max_texture_dimension_2d
-        {
+        if atlas.width.max(atlas.height) > adapter_limits.max_texture_dimension_2d {
             return Err("Sprite atlas exceeds the adapter's texture size limit".into());
         }
         let limits = if cfg!(target_arch = "wasm32") {
@@ -128,18 +121,18 @@ impl Renderer {
         let capabilities = surface.get_capabilities(&adapter);
         let format = capabilities
             .formats
-            .iter()
-            .copied()
-            .find(|format| !format.is_srgb())
-            .or_else(|| capabilities.formats.first().copied())
+            .into_iter()
+            .min_by_key(wgpu::TextureFormat::is_srgb)
             .ok_or("Graphics surface has no supported color formats")?;
         let alpha_mode = capabilities
             .alpha_modes
-            .iter()
-            .copied()
-            .find(|mode| *mode == wgpu::CompositeAlphaMode::Opaque)
-            .or_else(|| capabilities.alpha_modes.first().copied())
+            .into_iter()
+            .min_by_key(|mode| *mode != wgpu::CompositeAlphaMode::Opaque)
             .ok_or("Graphics surface has no supported alpha modes")?;
+        let vsync_off_mode = [wgpu::PresentMode::Immediate, wgpu::PresentMode::Mailbox]
+            .into_iter()
+            .find(|mode| capabilities.present_modes.contains(mode))
+            .unwrap_or(wgpu::PresentMode::Fifo);
         // GM8 blends the original RGB bytes directly. A linear UNORM render
         // view avoids sRGB conversion making dark masks substantially brighter.
         let render_format = format.remove_srgb_suffix();
@@ -172,11 +165,10 @@ impl Renderer {
             device,
             queue,
             config,
-            present_modes: capabilities.present_modes,
+            vsync_off_mode,
             sprites,
             render_format,
             vertex_buffer,
-            vertex_capacity: INITIAL_VERTEX_CAPACITY,
             vertices: Vec::with_capacity(INITIAL_VERTEX_CAPACITY),
             suspended: size.width == 0 || size.height == 0,
         })
@@ -196,10 +188,7 @@ impl Renderer {
         self.config.present_mode = if enabled {
             wgpu::PresentMode::Fifo
         } else {
-            [wgpu::PresentMode::Immediate, wgpu::PresentMode::Mailbox]
-                .into_iter()
-                .find(|mode| self.present_modes.contains(mode))
-                .unwrap_or(wgpu::PresentMode::Fifo)
+            self.vsync_off_mode
         };
         self.config.desired_maximum_frame_latency = if enabled { 2 } else { 1 };
         if !self.suspended {
@@ -220,25 +209,25 @@ impl Renderer {
         if self.suspended {
             return Ok(RenderSample::default());
         }
-        let timer = Stamp::start(profile);
+        let elapsed_ms = start_timer(profile);
         let frame = self.surface.get_current_texture()?;
-        let acquire_ms = Stamp::elapsed_ms(&timer);
-        let timer = Stamp::start(profile);
+        let acquire_ms = elapsed_ms();
+        let elapsed_ms = start_timer(profile);
         self.vertices.clear();
         let view = self.viewport();
         for quad in quads {
             append_quad_in_view(&mut self.vertices, quad, view);
         }
-        if self.vertices.len() > self.vertex_capacity {
-            self.vertex_capacity = self.vertices.len().next_power_of_two();
-            self.vertex_buffer = create_vertex_buffer(&self.device, self.vertex_capacity);
+        let upload = bytemuck::cast_slice(&self.vertices);
+        if upload.len() as u64 > self.vertex_buffer.size() {
+            let capacity = self.vertices.len().next_power_of_two();
+            self.vertex_buffer = create_vertex_buffer(&self.device, capacity);
         }
-        if !self.vertices.is_empty() {
-            self.queue
-                .write_buffer(&self.vertex_buffer, 0, bytemuck::cast_slice(&self.vertices));
+        if !upload.is_empty() {
+            self.queue.write_buffer(&self.vertex_buffer, 0, upload);
         }
-        let prepare_upload_ms = Stamp::elapsed_ms(&timer);
-        let timer = Stamp::start(profile);
+        let prepare_upload_ms = elapsed_ms();
+        let elapsed_ms = start_timer(profile);
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
             format: Some(self.render_format),
             ..Default::default()
@@ -256,9 +245,9 @@ impl Renderer {
         Ok(RenderSample {
             acquire_ms,
             prepare_upload_ms,
-            encode_present_ms: Stamp::elapsed_ms(&timer),
+            encode_present_ms: elapsed_ms(),
             draw_calls,
-            upload_bytes: self.vertices.len() * std::mem::size_of::<Vertex>(),
+            upload_bytes: upload.len(),
         })
     }
 }
@@ -299,40 +288,39 @@ impl SpritePass {
         let atlas_view = atlas.create_view(&Default::default());
         // The default sampler clamps to the edge and uses nearest-neighbor filtering.
         let sampler = device.create_sampler(&Default::default());
+        let fragment_binding = |binding, ty, resource| {
+            (
+                wgpu::BindGroupLayoutEntry {
+                    binding,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty,
+                    count: None,
+                },
+                wgpu::BindGroupEntry { binding, resource },
+            )
+        };
+        let (texture_layout, texture_entry) = fragment_binding(
+            0,
+            wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            wgpu::BindingResource::TextureView(&atlas_view),
+        );
+        let (sampler_layout, sampler_entry) = fragment_binding(
+            1,
+            wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            wgpu::BindingResource::Sampler(&sampler),
+        );
         let atlas_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("Sprite atlas layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+            entries: &[texture_layout, sampler_layout],
         });
         let atlas_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Sprite atlas"),
             layout: &atlas_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&atlas_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
+            entries: &[texture_entry, sampler_entry],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Sprite pipeline layout"),
@@ -341,9 +329,17 @@ impl SpritePass {
         });
         let shader = device.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
         let pipeline = |blend| create_pipeline(device, &pipeline_layout, &shader, format, blend);
+        let add = |src_factor, dst_factor| wgpu::BlendComponent {
+            src_factor,
+            dst_factor,
+            operation: wgpu::BlendOperation::Add,
+        };
         Self {
-            alpha: pipeline(QuadBlend::Alpha),
-            multiply: pipeline(QuadBlend::Multiply),
+            alpha: pipeline(wgpu::BlendState::ALPHA_BLENDING),
+            multiply: pipeline(wgpu::BlendState {
+                color: add(wgpu::BlendFactor::Dst, wgpu::BlendFactor::Zero),
+                alpha: add(wgpu::BlendFactor::Zero, wgpu::BlendFactor::One),
+            }),
             atlas_bind_group,
         }
     }
@@ -389,30 +385,15 @@ fn create_pipeline(
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     format: wgpu::TextureFormat,
-    blend: QuadBlend,
+    blend: wgpu::BlendState,
 ) -> wgpu::RenderPipeline {
-    let blend = match blend {
-        QuadBlend::Alpha => wgpu::BlendState::ALPHA_BLENDING,
-        QuadBlend::Multiply => wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Dst,
-                dst_factor: wgpu::BlendFactor::Zero,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Zero,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            },
-        },
-    };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("Classic sprite/mask batch"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
             entry_point: Some("vertex_main"),
-            buffers: &[Vertex::layout()],
+            buffers: &[Vertex::LAYOUT],
             compilation_options: Default::default(),
         },
         primitive: wgpu::PrimitiveState::default(),

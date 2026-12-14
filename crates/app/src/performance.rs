@@ -1,6 +1,6 @@
 //! Opt-in CPU frame diagnostics. Submission time is not GPU execution time.
 use serde::Serialize;
-use std::collections::VecDeque;
+use std::{collections::VecDeque, fmt::Write};
 
 const WINDOW: usize = 240;
 
@@ -105,40 +105,32 @@ impl Profiler {
             return;
         }
         self.next_report = started + 0.5;
-        let distribution = |select: fn(&FrameSample) -> f64| {
-            let mut values = [0.0; WINDOW];
+        self.overlay.clear();
+        let _ = writeln!(self.overlay, "CPU MS          AVG   P95   P99");
+        let mut values = [0.0; WINDOW];
+        let values = &mut values[..self.samples.len()];
+        let mut write_row = |label: &str, select: fn(&FrameSample) -> f64| {
             for (value, sample) in values.iter_mut().zip(&self.samples) {
                 *value = select(sample);
             }
-            Distribution::of(&mut values[..self.samples.len()])
-        };
-        self.report = Report {
-            samples: self.samples.len(),
-            interval_ms: distribution(|s| s.interval_ms),
-            update_ms: distribution(|s| s.update_ms),
-            scene_ms: distribution(|s| s.scene_ms),
-            acquire_ms: distribution(|s| s.render.acquire_ms),
-            prepare_upload_ms: distribution(|s| s.render.prepare_upload_ms),
-            encode_present_ms: distribution(|s| s.render.encode_present_ms),
-            last: sample,
-        };
-        use std::fmt::Write;
-        self.overlay.clear();
-        let _ = writeln!(self.overlay, "CPU MS          AVG   P95   P99");
-        for (label, d) in [
-            ("FRAME", self.report.interval_ms),
-            ("UPDATE", self.report.update_ms),
-            ("SCENE", self.report.scene_ms),
-            ("ACQUIRE", self.report.acquire_ms),
-            ("PREP/UPLOAD", self.report.prepare_upload_ms),
-            ("ENCODE/PRESENT", self.report.encode_present_ms),
-        ] {
+            let row = Distribution::of(values);
             let _ = writeln!(
                 self.overlay,
                 "{label:<14} {:5.1} {:5.1} {:5.1}",
-                d.mean, d.p95, d.p99
+                row.mean, row.p95, row.p99
             );
-        }
+            row
+        };
+        self.report = Report {
+            samples: self.samples.len(),
+            interval_ms: write_row("FRAME", |s| s.interval_ms),
+            update_ms: write_row("UPDATE", |s| s.update_ms),
+            scene_ms: write_row("SCENE", |s| s.scene_ms),
+            acquire_ms: write_row("ACQUIRE", |s| s.render.acquire_ms),
+            prepare_upload_ms: write_row("PREP/UPLOAD", |s| s.render.prepare_upload_ms),
+            encode_present_ms: write_row("ENCODE/PRESENT", |s| s.render.encode_present_ms),
+            last: sample,
+        };
         let _ = write!(
             self.overlay,
             "{} QUADS  {} DRAWS  {} KB  F7 CLOSE",
@@ -156,42 +148,21 @@ impl Profiler {
     }
 }
 
-pub struct Stamp {
-    #[cfg(not(target_arch = "wasm32"))]
-    start: std::time::Instant,
-    #[cfg(target_arch = "wasm32")]
-    start: f64,
-}
-
-impl Stamp {
-    pub fn start(enabled: bool) -> Option<Self> {
-        enabled.then(|| Self {
-            #[cfg(not(target_arch = "wasm32"))]
-            start: std::time::Instant::now(),
-            #[cfg(target_arch = "wasm32")]
-            start: browser_now(),
-        })
-    }
-
-    pub fn elapsed_ms(stamp: &Option<Self>) -> f64 {
-        stamp.as_ref().map_or(0.0, |stamp| {
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                stamp.start.elapsed().as_secs_f64() * 1000.0
-            }
-            #[cfg(target_arch = "wasm32")]
-            {
-                (browser_now() - stamp.start).max(0.0)
-            }
-        })
-    }
+#[cfg(not(target_arch = "wasm32"))]
+pub fn start_timer(enabled: bool) -> impl FnOnce() -> f64 {
+    let start = enabled.then(std::time::Instant::now);
+    move || start.map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0)
 }
 
 #[cfg(target_arch = "wasm32")]
-fn browser_now() -> f64 {
-    web_sys::window()
-        .and_then(|w| w.performance())
-        .map_or(0.0, |p| p.now())
+pub fn start_timer(enabled: bool) -> impl FnOnce() -> f64 {
+    let now = || {
+        web_sys::window()
+            .and_then(|w| w.performance())
+            .map_or(0.0, |p| p.now())
+    };
+    let start = enabled.then(now);
+    move || start.map_or(0.0, |t| (now() - t).max(0.0))
 }
 
 #[cfg(test)]

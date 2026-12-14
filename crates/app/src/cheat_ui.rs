@@ -3,6 +3,8 @@ use crate::{atlas::Atlas, renderer::DrawQuad, scene};
 use spelunky_core::{Game, cheats::Cheats};
 use winit::keyboard::KeyCode;
 
+const ROW_COUNT: usize = 8;
+
 #[derive(Default)]
 pub struct CheatUi {
     selected: usize,
@@ -12,22 +14,21 @@ pub struct CheatUi {
 impl CheatUi {
     /// Returns true when the player closes the menu.
     pub fn key(&mut self, key: KeyCode, game: &mut Game) -> bool {
+        use KeyCode::{
+            ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Enter, Escape, F6, KeyZ, NumpadEnter, Space,
+        };
         match key {
-            KeyCode::Escape | KeyCode::F6 => return true,
-            KeyCode::ArrowUp => self.selected = (self.selected + 7) % 8,
-            KeyCode::ArrowDown => self.selected = (self.selected + 1) % 8,
-            KeyCode::Enter
-            | KeyCode::NumpadEnter
-            | KeyCode::Space
-            | KeyCode::KeyZ
-            | KeyCode::ArrowLeft
-            | KeyCode::ArrowRight => {
+            Escape | F6 => return true,
+            ArrowUp => self.selected = (self.selected + (ROW_COUNT - 1)) % ROW_COUNT,
+            ArrowDown => self.selected = (self.selected + 1) % ROW_COUNT,
+            Enter | NumpadEnter | Space | KeyZ | ArrowLeft | ArrowRight => {
+                let toggle = |flag: &mut bool| *flag = !*flag;
                 match self.selected {
-                    0 => self.cheats.infinite_health = !self.cheats.infinite_health,
-                    1 => self.cheats.infinite_bombs = !self.cheats.infinite_bombs,
-                    2 => self.cheats.infinite_ropes = !self.cheats.infinite_ropes,
-                    3 => self.cheats.infinite_money = !self.cheats.infinite_money,
-                    4 => self.cheats.free_shops = !self.cheats.free_shops,
+                    0 => toggle(&mut self.cheats.infinite_health),
+                    1 => toggle(&mut self.cheats.infinite_bombs),
+                    2 => toggle(&mut self.cheats.infinite_ropes),
+                    3 => toggle(&mut self.cheats.infinite_money),
+                    4 => toggle(&mut self.cheats.free_shops),
                     5 => Cheats::refill(game),
                     6 => Cheats::calm_shopkeepers(game),
                     _ => return true,
@@ -47,7 +48,7 @@ impl CheatUi {
         ui.rect([8.0, 8.0, 304.0, 224.0], [0.03, 0.04, 0.07, 0.97]);
         ui.scaled("CHEATS", [120.0, 20.0], 1.5, gold);
         let c = &self.cheats;
-        let rows = [
+        let rows: [_; ROW_COUNT] = [
             ("INFINITE HEALTH", Some(c.infinite_health)),
             ("INFINITE BOMBS", Some(c.infinite_bombs)),
             ("INFINITE ROPES", Some(c.infinite_ropes)),
@@ -70,19 +71,13 @@ impl CheatUi {
                 ui.scaled(if on { "ON" } else { "OFF" }, [265.0, y], 0.9, color);
             }
         }
-        ui.scaled(
-            "ARROWS: SELECT   ENTER: TOGGLE / APPLY",
-            [20.0, 197.0],
-            0.75,
-            white,
-        );
-        ui.scaled("ESC / F6: BACK   SESSION ONLY", [20.0, 211.0], 0.75, white);
-        ui.scaled(
-            "CHEATED RUNS DO NOT SET HIGH SCORES",
-            [20.0, 223.0],
-            0.7,
-            gold,
-        );
+        for (line, y, scale, color) in [
+            ("ARROWS: SELECT   ENTER: TOGGLE / APPLY", 197.0, 0.75, white),
+            ("ESC / F6: BACK   SESSION ONLY", 211.0, 0.75, white),
+            ("CHEATED RUNS DO NOT SET HIGH SCORES", 223.0, 0.7, gold),
+        ] {
+            ui.scaled(line, [20.0, y], scale, color);
+        }
     }
 }
 

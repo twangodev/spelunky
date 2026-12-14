@@ -1,29 +1,35 @@
-use super::{
-    assets::{AssetKind, asset},
-    deferred::*,
-    mix::*,
-};
+use super::{assets::asset, deferred::*, mix::*};
 
 #[test]
 fn music_mute_only_silences_music_resource_routes() {
-    assert_eq!(resource_volume(AssetKind::Music, 0.4, 0.7, false), 0.4);
-    assert_eq!(resource_volume(AssetKind::Effect, 0.4, 0.7, false), 0.7);
-    assert_eq!(resource_volume(AssetKind::Music, 0.4, 0.7, true), 0.0);
-    assert_eq!(resource_volume(AssetKind::Effect, 0.4, 0.7, true), 0.7);
+    let mut mix = PlaybackMix {
+        music_volume: 0.4,
+        effects_volume: 0.7,
+        ..Default::default()
+    };
+    let title = asset("title").unwrap();
+    let jump = asset("jump").unwrap();
+    assert_eq!(mix.resource_volume(title), 0.4);
+    assert_eq!(mix.resource_volume(jump), 0.7);
+    mix.music_muted = true;
+    assert_eq!(mix.resource_volume(title), 0.0);
+    assert_eq!(mix.resource_volume(jump), 0.7);
 }
 
 #[test]
 fn source_effect_slider_override_changes_only_the_named_effect() {
+    let mut mix = PlaybackMix {
+        music_volume: 0.4,
+        effects_volume: 0.8,
+        ..Default::default()
+    };
+    mix.effect_volume_overrides.insert("jump", 0.2);
+    assert_eq!(mix.resource_volume(asset("jump").unwrap()), 0.2);
+    assert_eq!(mix.resource_volume(asset("flame").unwrap()), 0.8);
+    mix.music_muted = true;
+    mix.effect_volume_overrides.insert("title", 0.2);
     assert_eq!(
-        resource_volume_with_override(AssetKind::Effect, 0.4, 0.8, false, Some(0.2)),
-        0.2
-    );
-    assert_eq!(
-        resource_volume_with_override(AssetKind::Effect, 0.4, 0.8, false, None),
-        0.8
-    );
-    assert_eq!(
-        resource_volume_with_override(AssetKind::Music, 0.4, 0.8, true, Some(0.2)),
+        mix.resource_volume(asset("title").unwrap()),
         0.0,
         "a named sound override cannot unmute a music resource"
     );
