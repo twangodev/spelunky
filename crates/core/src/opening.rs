@@ -51,6 +51,16 @@ pub fn source_pause_allowed(state: Option<&OpeningState>) -> bool {
 }
 
 impl OpeningState {
+    fn dummy_position(&self, game: &Game) -> Option<Vec2> {
+        game.world.entity(self.dummy?).map(|actor| actor.pos)
+    }
+
+    fn schedule_climb_sound(&mut self) {
+        if self.dummy_alarms[2] < 1 {
+            self.dummy_alarms[2] = 8;
+        }
+    }
+
     fn new(kind: OpeningKind) -> Self {
         Self {
             kind,
@@ -85,13 +95,10 @@ fn hide_player(game: &mut Game) {
 }
 
 fn take_due_alarm(alarm: &mut i32) -> bool {
-    if *alarm <= 0 {
+    if *alarm <= 0 || !crate::dispatcher::advance_alarm(alarm) {
         return false;
     }
-    *alarm -= 1;
-    if *alarm != 0 {
-        return false;
-    }
+    // Opening controllers retire a fired slot immediately.
     *alarm = -1;
     true
 }
@@ -100,28 +107,21 @@ fn spawn_dummy(game: &mut Game, state: &mut OpeningState, object: &str, pos: Vec
     let id = game.spawn(object, pos);
     let e = game.world.entity_mut(id).unwrap();
     e.set_sprite("sRunLeft");
-    e.data.insert("animation_speed".into(), 0.6);
+    e.set_image_speed(0.6);
     e.facing = if object == "oPDummy3" { 1 } else { -1 };
     state.dummy = Some(id);
 }
 fn climb_sound(game: &mut Game, state: &mut OpeningState) {
-    let pos = state
-        .dummy
-        .and_then(|id| game.world.entity(id))
-        .map(|e| e.pos)
-        .unwrap_or_default();
-    game.sound(
-        if state.climb_sound_toggle {
-            "sndClimb1"
-        } else {
-            "sndClimb2"
-        },
-        pos,
-    );
+    let sound = if state.climb_sound_toggle {
+        "sndClimb1"
+    } else {
+        "sndClimb2"
+    };
+    game.sound(sound, state.dummy_position(game).unwrap_or_default());
     state.climb_sound_toggle = !state.climb_sound_toggle;
 }
 fn alarms(game: &mut Game, state: &mut OpeningState) {
-    let actor_due = state.dummy_alarms.each_mut().map(take_due_alarm);
+    let [throw_rope, _, climb] = state.dummy_alarms.each_mut().map(take_due_alarm);
     // GameMaker visits live alarm slots in ascending index order. A callback
     // that sets a later slot therefore loses one tick before that later slot
     // is visited; a callback that sets an earlier slot waits until next tick.
@@ -130,7 +130,7 @@ fn alarms(game: &mut Game, state: &mut OpeningState) {
             continue;
         }
         match (state.kind, alarm) {
-            (OpeningKind::Intro, 11 | 10 | 9) if !state.fade_in => {
+            (OpeningKind::Intro, 9..=11) if !state.fade_in => {
                 if state.draw_status >= 0 {
                     state.draw_status = (12 - alarm) as i8;
                 }
@@ -144,36 +144,26 @@ fn alarms(game: &mut Game, state: &mut OpeningState) {
             _ => {}
         }
     }
-    for (alarm, due) in actor_due.into_iter().enumerate() {
-        if !due {
-            continue;
-        }
-        if alarm == 2 {
-            climb_sound(game, state);
-        } else if alarm == 0 && state.kind == OpeningKind::Intro {
-            if let Some(pos) = state
-                .dummy
-                .and_then(|id| game.world.entity(id))
-                .map(|e| e.pos)
-            {
-                let id = game.spawn("oRopeThrow", Vec2::new(pos.x + 16., pos.y));
-                let e = game.world.entity_mut(id).unwrap();
-                items::init_entity(e);
-                e.data.insert("falling".into(), 1.);
-                e.data.insert("armed".into(), 1.);
-                state.dummy_alarms[1] = 50;
-                state.dummy_status = 3;
-                game.sound("sndThrow", pos);
-            }
-        }
+    if throw_rope
+        && state.kind == OpeningKind::Intro
+        && let Some(pos) = state.dummy_position(game)
+    {
+        let id = game.spawn("oRopeThrow", Vec2::new(pos.x + 16., pos.y));
+        let rope = game.world.entity_mut(id).unwrap();
+        items::init_entity(rope);
+        rope.data.insert("falling".into(), 1.);
+        rope.data.insert("armed".into(), 1.);
+        state.dummy_alarms[1] = 50;
+        state.dummy_status = 3;
+        game.sound("sndThrow", pos);
+    }
+    if climb {
+        climb_sound(game, state);
     }
 }
 
 fn actor_step(game: &mut Game, state: &mut OpeningState) {
-    let Some(id) = state.dummy else {
-        return;
-    };
-    let Some(e) = game.world.entity_mut(id) else {
+    let Some(e) = state.dummy.and_then(|id| game.world.entity_mut(id)) else {
         return;
     };
     e.pos.y += e.vel.y;

@@ -1,8 +1,9 @@
 //! Moon target actors and the legacy basketball adapter.
 
 use super::{record, value};
+use crate::dispatcher::Instance;
 use crate::items::utility::{deflect_from_rim, score_basket, tick_rim_bounces};
-use crate::{CollisionPrecision, Entity, Game, GameEvent, PlayerState, Rect, RunState, Vec2};
+use crate::{CollisionPrecision, Entity, Game, GameEvent, Rect, Vec2, items::player_dead};
 
 fn spawn_target(game: &mut Game, x: f64, y: f64) {
     game.spawn("oBatTarget", Vec2::new(x, y));
@@ -23,12 +24,10 @@ pub(crate) fn create_bat_target(game: &mut Game, id: u64) {
     if e.value("bat_target_create_initialized") != 0.0 {
         return;
     }
-    let difficulty = if e.pos.x == 208.0 {
-        2.0
-    } else if e.pos.x == 256.0 {
-        4.0
-    } else {
-        1.0
+    let difficulty = match e.pos.x {
+        208.0 => 2.0,
+        256.0 => 4.0,
+        _ => 1.0,
     };
     for (name, field) in [
         // Explicit builtin default bypasses Scene's directional-name fallback;
@@ -79,18 +78,16 @@ fn move_bat_target(e: &mut Entity, timer: f64, up: f64, down: f64) {
 }
 
 /// Source Collision supplies current precise mask overlap and active membership.
-pub(crate) fn bat_target_collision(game: &mut Game, id: u64, other: crate::dispatcher::Instance) {
+pub(crate) fn bat_target_collision(game: &mut Game, id: u64, other: Instance) {
     let Some(target) = game.world.entity(id).cloned() else {
         return;
     };
     match other {
-        crate::dispatcher::Instance::Entity(arrow)
-            if crate::catalog::is_a(other.object(game), "oArrow") =>
-        {
-            bat_target_arrow_hit(game, &target, arrow);
+        Instance::Entity(arrow) if crate::catalog::is_a(other.object(game), "oArrow") => {
+            defeat_bat_target(game, &target, Some(arrow));
         }
         // oPlayer1 is the source corpus's sole oCharacter descendant.
-        crate::dispatcher::Instance::Player => {
+        Instance::Player => {
             if (game.player.pos.x - (target.pos.x + 8.0)).abs() > 12.0 {
                 return;
             }
@@ -100,51 +97,45 @@ pub(crate) fn bat_target_collision(game: &mut Game, id: u64, other: crate::dispa
     }
 }
 
-fn credit_bat_target(game: &mut Game, target: &Entity) {
+fn retire_arrow(game: &mut Game, id: u64) {
+    if let Some(arrow) = game.world.entity_mut(id) {
+        // Inherited Item Destroy uses held alone. pickupItemType survives.
+        if arrow.held {
+            game.player.held = None;
+        }
+        arrow.alive = false;
+    }
+}
+
+fn defeat_bat_target(game: &mut Game, target: &Entity, arrow: Option<u64>) {
     game.sound("sndHit", target.pos);
     game.sound("sndCoin", target.pos);
     *game.data.entry("baskets".into()).or_default() += target.value("difficulty");
-}
-
-fn bat_target_arrow_hit(game: &mut Game, target: &Entity, arrow: u64) {
-    credit_bat_target(game, target);
-    // Inherited Item Destroy uses held alone; pickupItemType survives.
-    if game.world.entity(arrow).is_some_and(|e| e.held) {
-        game.player.held = None;
-    }
-    if let Some(e) = game.world.entity_mut(arrow) {
-        e.alive = false;
-    }
-    spawn_target(game, target.value("xMid"), -64.0);
-    if target.sprite == "sUFO" {
+    let respawn_x = if let Some(id) = arrow {
+        retire_arrow(game, id);
+        target.value("xMid")
+    } else {
+        // A stomp respawns at the target's current X, including its oscillation.
+        target.pos.x
+    };
+    spawn_target(game, respawn_x, -64.0);
+    if arrow.is_some() && target.sprite == "sUFO" {
         game.spawn("oUFOCrash", target.pos);
     } else {
-        bat_target_hit_blood(game, target);
+        let center = Vec2::new(target.pos.x + 8.0, target.pos.y + 8.0);
+        crate::enemies::create_blood(game, target, center, 3);
     }
     game.world.entity_mut(target.id).unwrap().alive = false;
 }
 
-fn bat_target_hit_blood(game: &mut Game, target: &Entity) {
-    crate::enemies::create_blood(
-        game,
-        target,
-        Vec2::new(target.pos.x + 8.0, target.pos.y + 8.0),
-        3,
-    );
-}
-
 fn bat_target_player_contact(game: &mut Game, target: &Entity) {
-    let stomp = !crate::items::player_dead(game)
+    let stomp = !player_dead(game)
         && crate::player::source_airborne(game)
         && game.player.pos.y < target.pos.y + 8.0
         && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0;
     if stomp {
         game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-        credit_bat_target(game, target);
-        // The Character callback uses the target's current X, including its oscillation.
-        spawn_target(game, target.pos.x, -64.0);
-        bat_target_hit_blood(game, target);
-        game.world.entity_mut(target.id).unwrap().alive = false;
+        defeat_bat_target(game, target, None);
     } else if game.player.invincible == 0 {
         // Dead characters retain this callback, with life clamped at zero.
         game.player.data.insert("blink".into(), 30.0);
@@ -168,6 +159,14 @@ fn bat_target_player_contact(game: &mut Game, target: &Entity) {
     }
 }
 
+fn snapshot_in_creation_order<'a>(
+    actors: impl Iterator<Item = &'a Entity>,
+) -> Vec<(u64, u64, Vec2)> {
+    let mut actors: Vec<_> = actors.map(|e| (e.creation_serial, e.id, e.pos)).collect();
+    actors.sort_by_key(|(serial, _, _)| *serial);
+    actors
+}
+
 // Literal oMoonRoom Alarm 11: record/reveal, targets in creation order,
 // then entrance replacement. New instances run Create before producer writes.
 pub(super) fn moon_alarm11(game: &mut Game) {
@@ -180,48 +179,39 @@ pub(super) fn moon_alarm11(game: &mut Game) {
     record(game, "mini2", value(game, "baskets"));
     game.data.insert("timer".into(), -1.0);
     game.game_over.draw_status = 1;
-    let mut targets: Vec<_> = game
+    let targets = game
         .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.engine_active && e.object == "oBatTarget")
-        .map(|e| (e.creation_serial, e.id, e.pos))
-        .collect();
-    targets.sort_by_key(|(serial, _, _)| *serial);
-    for (_, id, pos) in targets {
+        .live_named("oBatTarget")
+        .filter(|e| e.engine_active);
+    for (_, id, pos) in snapshot_in_creation_order(targets) {
         for y_vel in [-1.0, 1.0] {
             let poof = game.spawn("oPoof", Vec2::new(pos.x + 8.0, pos.y));
             game.world.entity_mut(poof).unwrap().vel = Vec2::new(0.0, y_vel);
         }
         game.world.entity_mut(id).unwrap().alive = false;
     }
-    let mut doors: Vec<_> = game
-        .world
-        .live_named("oEntrance")
-        .map(|e| (e.creation_serial, e.id, e.pos))
-        .collect();
-    doors.sort_by_key(|(serial, _, _)| *serial);
-    for (_, id, pos) in doors {
+    for (_, id, pos) in snapshot_in_creation_order(game.world.live_named("oEntrance")) {
         game.spawn("oXScores", pos);
         game.world.entity_mut(id).unwrap().alive = false;
     }
     game.data.insert("hub_alarm10".into(), 30.0);
 }
 
+// Death reveals the score without replacing the targets and entrance as timeout does.
+pub(super) fn record_death(game: &mut Game) {
+    game.data.insert("timer".into(), -1.0);
+    game.data.insert("hub_alarm10".into(), 30.0);
+    game.data.insert("moon_death_recorded".into(), 1.0);
+    record(game, "mini2", value(game, "baskets"));
+}
+
 pub(in crate::hub) fn step(game: &mut Game) {
     if !game.dispatcher.running && game.level_tick == 70 {
         spawn_opening_targets(game);
     }
-    let died = game.player.health <= 0.0
-        || game.player.state == PlayerState::Dead
-        || game.state == RunState::Dead;
-    // Player's first fatal Step records Moon and schedules its own 30-tick
-    // reveal, but does not run the living-timeout target/entrance replacement.
-    if died && value(game, "moon_death_recorded") == 0.0 {
-        record(game, "mini2", value(game, "baskets"));
-        game.data.insert("timer".into(), -1.0);
-        game.data.insert("hub_alarm10".into(), 30.0);
-        game.data.insert("moon_death_recorded".into(), 1.0);
+    if (game.player.health <= 0.0 || player_dead(game)) && value(game, "moon_death_recorded") == 0.0
+    {
+        record_death(game);
     }
     // Live BatTarget Steps/Collisions are source-dispatched; preserve the
     // direct nonrunning adapter below for historical subsystem fixtures only.
@@ -239,24 +229,20 @@ pub(in crate::hub) fn step(game: &mut Game) {
         // Historical adapters use literal direction values, including for
         // fixtures that bypass the BatTarget Create event.
         move_bat_target(e, timer, 0.0, 1.0);
-        let target = e.clone();
+        let bounds = e.sprite_bounds();
+        let aligned = (game.player.pos.x - e.pos.x - 8.0).abs() <= 12.0;
         let arrow = game
             .world
-            .entities
-            .iter()
-            .find(|a| {
-                a.alive && a.object == "oArrow" && swept(a).intersects(target.sprite_bounds())
-            })
+            .live_named("oArrow")
+            .find(|a| swept(a).intersects(bounds))
             .map(|a| a.id);
-        let aligned = (game.player.pos.x - target.pos.x - 8.0).abs() <= 12.0;
-        let touching = game
-            .player
-            .sprite_bounds()
-            .intersects(target.sprite_bounds())
-            && aligned;
+        if arrow.is_none() && !(aligned && game.player.sprite_bounds().intersects(bounds)) {
+            continue;
+        }
+        let target = game.world.entity(id).unwrap().clone();
         if let Some(arrow) = arrow {
-            bat_target_arrow_hit(game, &target, arrow);
-        } else if touching {
+            defeat_bat_target(game, &target, Some(arrow));
+        } else {
             bat_target_player_contact(game, &target);
         }
     }
@@ -274,13 +260,15 @@ fn swept(e: &Entity) -> Rect {
 /// Legacy basketball objects are supported even though Classic 1.1's Moon room
 /// has no basketball instances (its spawning controller code is commented out).
 pub(in crate::hub) fn basketball(game: &mut Game) {
-    let rims: Vec<_> = game.world.live_named("oRim").map(Entity::bounds).collect();
-    let deflectors: Vec<_> = game.world.live_named("oRimDeflect").cloned().collect();
     for index in 0..game.world.entities.len() {
-        let mut ball = game.world.entities[index].clone();
+        let ball = &game.world.entities[index];
         if !ball.alive || ball.object != "oBasketball" {
             continue;
         }
+        let mut ball = ball.clone();
+        let origin = ball.pos;
+        let by_distance =
+            |a: &Entity, b: &Entity| a.pos.distance(origin).total_cmp(&b.pos.distance(origin));
         ball.data.insert("bboxLeft".into(), -4.0);
         ball.data.insert("bboxRight".into(), 4.0);
         ball.data.insert("bboxTop".into(), -4.0);
@@ -297,21 +285,21 @@ pub(in crate::hub) fn basketball(game: &mut Game) {
         }
         if ball.value("goingIn") == 0.0 && ball.value("bounces") < 40.0 {
             let contact = Rect::new(ball.pos.x - 1.0, ball.pos.y + 4.0, 2.0, 1.0);
-            if let Some(rim) = deflectors
-                .iter()
+            if let Some(rim) = game
+                .world
+                .live_named("oRimDeflect")
                 .filter(|rim| rim.bounds().intersects(contact))
-                .min_by(|a, b| {
-                    a.pos
-                        .distance(ball.pos)
-                        .total_cmp(&b.pos.distance(ball.pos))
-                })
+                .min_by(|a, b| by_distance(a, b))
             {
                 ball.vel.y *= -0.8;
                 deflect_from_rim(&mut ball, rim.pos.x);
             }
         }
         tick_rim_bounces(&mut ball);
-        let inside = rims.iter().any(|r| r.contains(ball.pos));
+        let inside = game
+            .world
+            .live_named("oRim")
+            .any(|rim| rim.bounds().contains(ball.pos));
         if inside
             && ball.value("goingIn") == 0.0
             && (ball.vel.y > 0.0 || ball.held && crate::player::source_falling(game))
@@ -329,11 +317,7 @@ pub(in crate::hub) fn basketball(game: &mut Game) {
                 .entities
                 .iter_mut()
                 .filter(|e| e.object == "oBasket")
-                .min_by(|a, b| {
-                    a.pos
-                        .distance(ball.pos)
-                        .total_cmp(&b.pos.distance(ball.pos))
-                })
+                .min_by(|a, b| by_distance(a, b))
             {
                 basket.set_sprite("sBasketSwoosh");
                 basket.animation = 0.0;
@@ -359,15 +343,14 @@ pub(in crate::hub) fn basketball(game: &mut Game) {
 }
 /// Literal oTarget Create; normal Game.spawn invokes this synchronously.
 pub(crate) fn create_target(game: &mut Game, id: u64) {
-    if !game
+    let Some(e) = game
         .world
-        .entity(id)
-        .is_some_and(|e| e.value("hub_initialized") == 0.0)
-    {
+        .entity_mut(id)
+        .filter(|e| e.value("hub_initialized") == 0.0)
+    else {
         return;
-    }
+    };
     let direction = game.rng.range(2);
-    let e = game.world.entity_mut(id).unwrap();
     for (name, value) in [
         ("hub_initialized", 1.0),
         ("life", 20.0),
@@ -413,30 +396,29 @@ pub(crate) fn target_step(game: &mut Game, id: u64) {
     }
 }
 
-pub(crate) fn target_collision(game: &mut Game, id: u64, other: crate::dispatcher::Instance) {
-    let crate::dispatcher::Instance::Entity(arrow) = other else {
+pub(crate) fn target_collision(game: &mut Game, id: u64, other: Instance) {
+    let Instance::Entity(arrow) = other else {
         return;
     };
-    let Some(a) = game.world.entity(arrow) else {
+    let Some(projectile) = game
+        .world
+        .entity_mut(arrow)
+        .filter(|e| crate::catalog::is_a(&e.object, "oArrow"))
+    else {
         return;
     };
-    if !crate::catalog::is_a(&a.object, "oArrow") {
-        return;
-    }
-    let arrow_y = a.pos.y;
-    game.world.entity_mut(arrow).unwrap().vel = Vec2::default();
-    let Some(target) = game.world.entity(id).cloned() else {
+    let arrow_y = projectile.pos.y;
+    projectile.vel = Vec2::default();
+    let Some(target) = game.world.entity_mut(id) else {
         return;
     };
+    let life = target.value("life");
     if target.value("dying") == 0.0 {
-        game.world
-            .entity_mut(id)
-            .unwrap()
-            .data
-            .insert("dying".into(), 1.0);
-        let distance = (arrow_y - target.pos.y).abs();
+        target.data.insert("dying".into(), 1.0);
+        let pos = target.pos;
+        let distance = (arrow_y - pos.y).abs();
         let points = if distance <= 2.0 {
-            game.sound("sndCoin", target.pos);
+            game.sound("sndCoin", pos);
             5.0
         } else if (3.0..=6.0).contains(&distance) {
             3.0
@@ -446,14 +428,10 @@ pub(crate) fn target_collision(game: &mut Game, id: u64, other: crate::dispatche
             1.0
         };
         *game.data.entry("baskets".into()).or_default() += points;
-        game.sound("sndHit", target.pos);
+        game.sound("sndHit", pos);
     }
-    if target.value("life") <= 2.0 {
-        // Arrow inherits only oItem's held-hand cleanup in Destroy.
-        if game.world.entity(arrow).is_some_and(|e| e.held) {
-            game.player.held = None;
-        }
-        game.world.entity_mut(arrow).unwrap().alive = false;
+    if life <= 2.0 {
+        retire_arrow(game, arrow);
     }
 }
 
@@ -466,15 +444,15 @@ pub(in crate::hub) fn static_targets(game: &mut Game) {
     for id in ids {
         create_target(game, id);
         target_step(game, id);
-        let target = game.world.entity(id).unwrap().clone();
+        let target = game.world.entity(id).unwrap();
         let arrows = game.world.snapshot_entity_ids(|a| {
             a.alive
                 && a.engine_active
                 && crate::catalog::is_a(&a.object, "oArrow")
-                && a.event_intersects(&target)
+                && a.event_intersects(target)
         });
         for arrow in arrows {
-            target_collision(game, id, crate::dispatcher::Instance::Entity(arrow));
+            target_collision(game, id, Instance::Entity(arrow));
         }
     }
 }

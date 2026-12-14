@@ -1,4 +1,4 @@
-use crate::{Game, RunState, Vec2, hub, items, model::Entity};
+use crate::{Entity, Game, RunState, VIEW_WIDTH, Vec2, hub, items};
 
 use super::{OpeningKind, OpeningState, hide_player, spawn_dummy};
 
@@ -39,7 +39,6 @@ const LINES: [[&str; 8]; 3] = [
 /// gameplay camera is intentionally suspended while the opening controller is
 /// active, so mirror its source border rule here (including room-edge clamps).
 fn intro_camera_x(old: f64, actor: f64, room_width: f64) -> f64 {
-    const VIEW_WIDTH: f64 = 320.0;
     const HORIZONTAL_BORDER: f64 = 128.0;
 
     let mut desired = old;
@@ -157,23 +156,20 @@ pub fn begin_intro(game: &mut Game) {
                 game.rng.range(100);
             }
             "oIntro" => {
-                for (i, choices) in LINES.iter().enumerate() {
-                    state.lines[i] = choices[game.rng.range(8) as usize].into();
-                }
+                state.lines = LINES.map(|choices| {
+                    choices[game.rng.range(choices.len() as u32) as usize].to_owned()
+                });
             }
             "oBricks" => setup_intro_walls(game),
             _ => {}
         }
     }
     for e in &mut game.world.entities {
-        let sprite = match e.object.as_str() {
-            "oDesert" => Some("sDesertNight"),
-            "oDesert2" => Some("sDesertNight2"),
-            "oDesertTop" => Some("sDesertTopNight"),
-            _ => None,
-        };
-        if let Some(sprite) = sprite {
-            e.set_sprite(sprite);
+        match e.object.as_str() {
+            "oDesert" => e.set_sprite("sDesertNight"),
+            "oDesert2" => e.set_sprite("sDesertNight2"),
+            "oDesertTop" => e.set_sprite("sDesertTopNight"),
+            _ => {}
         }
         items::init_entity(e);
         e.previous_pos = e.pos;
@@ -243,9 +239,7 @@ pub(super) fn step_dummy(state: &mut OpeningState, e: &mut Entity) {
             } else {
                 e.pos.y += 2.;
             }
-            if state.dummy_alarms[2] < 1 {
-                state.dummy_alarms[2] = 8;
-            }
+            state.schedule_climb_sound();
         }
         _ => {}
     }
@@ -255,7 +249,7 @@ fn intro_props(game: &mut Game) {
     let camera = game.camera.x;
     let ids = game.world.snapshot_entity_ids(|e| e.alive);
     for id in ids {
-        let Some(mut e) = game.world.entity(id).cloned() else {
+        let Some(e) = game.world.entity_mut(id) else {
             continue;
         };
         match e.object.as_str() {
@@ -268,25 +262,25 @@ fn intro_props(game: &mut Game) {
             "oBatIntro" => {
                 e.pos.x += e.vel.x;
                 e.pos.y += e.vel.y;
-                e.data.insert("animation_speed".into(), 1.);
+                e.set_image_speed(1.);
                 if e.state == 0 && e.pos.x < camera + 336. {
                     e.state = 1;
                     e.vel.x = -game.rng.unit() * 3. - 2.;
                     e.vel.y = -game.rng.unit();
                     e.data.insert("yAcc".into(), -game.rng.unit() * 0.2);
-                    game.sound("sndBat", e.pos);
+                    let pos = e.pos;
+                    game.sound("sndBat", pos);
                 }
             }
-            _ => continue,
+            _ => {}
         }
-        *game.world.entity_mut(id).unwrap() = e;
     }
 }
 
 pub(super) fn follow_dummy(game: &mut Game, state: &OpeningState) {
-    if let Some(dummy) = state.dummy.and_then(|id| game.world.entity(id)) {
+    if let Some(pos) = state.dummy_position(game) {
         game.camera = Vec2::new(
-            intro_camera_x(game.camera.x, dummy.pos.x, game.world.width as f64 * 16.0),
+            intro_camera_x(game.camera.x, pos.x, game.world.width as f64 * 16.0),
             0.0,
         );
     }

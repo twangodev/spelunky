@@ -3,9 +3,17 @@ use crate::items::collectibles::treasure_definition;
 use crate::{Entity, Game, Vec2, catalog};
 
 use super::{
-    direct_terrain_create, fluid, handles, initialize_detritus, initialize_leaves, light,
-    particles, psychic, temple,
+    direct_terrain_create, fluid, handles, initialize_detritus, light, particles, psychic, temple,
+    vegetation,
 };
+
+pub(crate) fn initialize_solid(entity: &mut Entity, kind: &str) {
+    for field in ["blinkToggle", "invincible", "shopWall", "cleanDeath"] {
+        entity.data.insert(field.into(), 0.0);
+    }
+    entity.text.insert("type".into(), kind.into());
+    entity.text.insert("treasure".into(), String::new());
+}
 
 /// Fixed Create defaults run synchronously before producer overrides.
 pub(crate) fn init_entity(e: &mut Entity) {
@@ -17,13 +25,12 @@ pub(crate) fn init_entity(e: &mut Entity) {
         // Parentless oCavemanWorship owns only this Create assignment.
         "oCavemanWorship" => Some(0.25),
         "oPoof" | "oSmokePuff" | "oBurn" | "oFlareSpark" | "oFlameTrail" | "oSmallCollect"
-        | "oLavaDrip" => Some(0.4),
+        | "oLavaDrip" | "oLava" | "oPsychicCreate2" => Some(0.4),
         "oBloodSpark" | "oLamp" | "oLampRed" | "oTikiTorch" | "oHintHand" => Some(0.5),
         "oBloodTrail" | "oLaserExplode" | "oLaserTrail" | "oItemsGet" => Some(0.8),
         "oBubble" | "oLeaf" | "oPsychicCreateP" => Some(0.2),
         "oSplash" => Some(0.6),
         "oBlood" | "oBone" | "oFlame" => Some(0.3),
-        "oLava" | "oPsychicCreate2" => Some(0.4),
         _ => None,
     };
     if let Some(speed) = speed {
@@ -54,15 +61,7 @@ pub(crate) fn init_entity(e: &mut Entity) {
             // Both concrete source Creates override oSolid's false default.
             e.data.insert("invincible".into(), 1.0);
         }
-        "oGrave" => {
-            // Grave inherits DrawnSprite then Solid Create before its own roll.
-            e.data.insert("blinkToggle".into(), 0.0);
-            e.data.insert("invincible".into(), 0.0);
-            e.data.insert("shopWall".into(), 0.0);
-            e.data.insert("cleanDeath".into(), 0.0);
-            e.text.insert("type".into(), "None".into());
-            e.text.insert("treasure".into(), String::new());
-        }
+        "oGrave" => initialize_solid(e, "None"),
         "oRubbleDark" => {
             // oRubbleDark inherits oDrawnSprite Create before its own Create.
             e.data.insert("blinkToggle".into(), 0.0);
@@ -120,7 +119,8 @@ pub(crate) fn create_instance(game: &mut Game, id: u64) {
         return;
     };
     let mut e = game.world.entities[index].clone();
-    if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
+    let source = game.generation_revision == crate::GenerationRevision::SourceClassicV2;
+    if source {
         initialize_source_drawn_sprite_create(&mut e);
         crate::creation::initialize_source_jungle_market(&mut e);
     }
@@ -136,20 +136,18 @@ pub(crate) fn create_instance(game: &mut Game, id: u64) {
         return;
     }
     if e.object == "oLeaves" {
-        let cemetery = game.flags.contains("cemetery") || game.flags.contains("cemetary");
-        initialize_leaves(&mut game.world, id, cemetery);
-        return;
+        return vegetation::create_runtime_leaves(game, id);
     }
     if matches!(e.object.as_str(), "oPsychicCreateP" | "oPsychicCreate2") {
         psychic::initialize_psychic_create(game, &mut e);
     } else if catalog::is_a(&e.object, "oDetritus") {
         initialize_detritus(game, &mut e);
     } else if e.object == "oLava" {
-        fluid::initialize_lava(game, &mut e);
+        fluid::initialize_lava(&mut e, &mut game.rng, game.generation_revision);
     } else if handles(&e.object) {
         particles::initialize_effect(game, &mut e);
     }
-    if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
+    if source {
         // Parent initialization may set inherited defaults first (for example
         // oDetritus sets type=""), then the concrete Create callback assigns
         // its own type. Apply the explicit source values after that chain.
@@ -172,21 +170,9 @@ pub(crate) fn spawn_runtime_object(game: &mut Game, object: &str, pos: Vec2) -> 
 /// Explicit dynamic variables assigned by Classic Create events. Keep these
 /// on the source revision so historical snapshots retain their old projection.
 fn source_create_variables(entity: &mut Entity) {
-    if catalog::is_a(&entity.object, "oEnemy") {
-        // oEnemy inherits oDrawnSprite, then replaces its default type and
-        // enables its own Step controller. Child Create events may refine the
-        // type below.
-        entity.text.insert("type".into(), "None".into());
-        entity.data.entry("active".into()).or_insert(1.0);
-        let source_type = crate::items::explosives::source_type_for_object(&entity.object);
-        if source_type != "None" {
-            entity.text.insert("type".into(), source_type);
-        }
-    }
-    if catalog::is_a(&entity.object, "oItem") {
-        // oItem Create replaces oDrawnSprite's empty type. Concrete item
-        // Creates then assign their own pickup type, including ordinary items
-        // such as Bow that are not initialized by a generation adapter.
+    // Both parent Creates replace the DrawnSprite placeholder. Their explicit
+    // child type, if any, is already resolved by the bundled catalog.
+    if catalog::is_any_a(&entity.object, &["oEnemy", "oItem"]) {
         entity.text.insert(
             "type".into(),
             crate::items::explosives::source_type_for_object(&entity.object),
@@ -280,29 +266,19 @@ fn initialize_source_item_create(entity: &mut Entity) {
     match entity.object.as_str() {
         "oBall" | "oBall2" => initialize_source_ball_create(entity),
         "oGoldBar" | "oGoldNugget" | "oDiamond" | "oEmeraldBig" | "oSapphireBig" | "oRubyBig" => {
-            initialize_source_treasure_motion(entity);
-            entity.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
-            entity.data.insert("yOff".into(), 4.0);
+            initialize_source_treasure(entity, 4.0, 4.0);
         }
-        "oGoldBars" => {
-            initialize_source_treasure_motion(entity);
-            entity.set_movement_bounds([-7.0, -8.0, 7.0, 8.0]);
-            entity.data.insert("yOff".into(), 8.0);
-        }
+        "oGoldBars" => initialize_source_treasure(entity, 7.0, 8.0),
         "oGoldChunk" | "oEmerald" | "oSapphire" | "oRuby" => {
-            initialize_source_treasure_motion(entity);
-            entity.set_movement_bounds([-2.0, -2.0, 2.0, 2.0]);
-            entity.data.insert("yOff".into(), 2.0);
+            initialize_source_treasure(entity, 2.0, 2.0)
         }
-        "oShotgun" => {
+        "oShotgun" | "oKey" => {
+            if entity.object == "oKey" {
+                entity.data.insert("active".into(), 1.0);
+                entity.data.insert("cost".into(), 0.0);
+            }
             initialize_source_motion_fields(entity);
             entity.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
-        }
-        "oKey" => {
-            entity.data.insert("active".into(), 1.0);
-            initialize_source_motion_fields(entity);
-            entity.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
-            entity.data.insert("cost".into(), 0.0);
         }
         "oChest" | "oCrate" => {
             initialize_source_crate_create(entity, 0.0);
@@ -345,17 +321,22 @@ fn initialize_source_item_create(entity: &mut Entity) {
     }
 }
 
-fn initialize_source_treasure_motion(entity: &mut Entity) {
+fn initialize_source_treasure(entity: &mut Entity, half_width: f64, half_height: f64) {
     initialize_source_motion_fields(entity);
-    entity.data.remove("gravity");
-    entity.data.remove("bounceFactor");
-    entity.data.remove("frictionFactor");
-    entity.data.remove("damage");
-    entity.data.remove("breakPieces");
-    entity.data.entry("myGrav".into()).or_insert(0.6);
-    for (name, value) in [("STATIC", 0.0), ("ACTIVE", 1.0)] {
-        entity.data.insert(name.into(), value);
+    for field in [
+        "gravity",
+        "bounceFactor",
+        "frictionFactor",
+        "damage",
+        "breakPieces",
+    ] {
+        entity.data.remove(field);
     }
+    entity.data.entry("myGrav".into()).or_insert(0.6);
+    entity.data.insert("STATIC".into(), 0.0);
+    entity.data.insert("ACTIVE".into(), 1.0);
+    entity.set_movement_bounds([-half_width, -half_height, half_width, half_height]);
+    entity.data.insert("yOff".into(), half_height);
 }
 
 fn initialize_source_olmec_create(entity: &mut Entity) {

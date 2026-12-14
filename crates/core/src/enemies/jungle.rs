@@ -20,44 +20,36 @@ pub fn matches(object: &str) -> bool {
 }
 
 pub fn init(e: &mut Entity) {
-    e.health = match e.object.as_str() {
-        "oJaws" => 40,
-        "oManTrap" => 3,
-        _ => 1,
-    };
-    e.state = if e.object == "oMonkey" { 5 } else { 0 };
+    e.health = 1;
+    e.state = 0;
     e.timer = 0;
-    e.data.insert(
-        "animation_speed".into(),
-        if matches!(e.object.as_str(), "oFrog" | "oFireFrog" | "oMonkey") {
-            0.4
-        } else {
-            0.5
-        },
-    );
-    let sprite = match e.object.as_str() {
-        "oFrog" => "sFrogLeft",
-        "oFireFrog" => "sFireFrogLeft",
-        "oJaws" => "sJawsLeft",
-        _ => "sManTrapLeft",
-    };
-    // Monkey/Piranha own Create never replaces their object-definition sprite.
-    // Their HANG/swimming artwork is assigned by the first real Step.
-    if !matches!(e.object.as_str(), "oMonkey" | "oPiranha") {
-        e.set_sprite(sprite);
-    }
-    if e.object == "oJaws" {
-        e.facing = -1;
-        e.data.insert("dir".into(), 180.0);
-    }
-    if e.object == "oManTrap" {
-        e.vel.x = 2.5;
-    }
-    if e.object == "oMonkey" {
-        e.data.insert("throw_counter".into(), 60.0);
-    }
-    if e.object == "oPiranha" {
-        e.data.insert("can_bite".into(), 1.0);
+    e.set_image_speed(match e.object.as_str() {
+        "oFrog" | "oFireFrog" | "oMonkey" => 0.4,
+        _ => 0.5,
+    });
+    match e.object.as_str() {
+        "oFrog" => e.set_sprite("sFrogLeft"),
+        "oFireFrog" => e.set_sprite("sFireFrogLeft"),
+        "oJaws" => {
+            e.health = 40;
+            e.set_sprite("sJawsLeft");
+            e.facing = -1;
+            e.data.insert("dir".into(), 180.0);
+        }
+        // Monkey and Piranha retain the definition sprite until the first Step.
+        "oMonkey" => {
+            e.state = 5;
+            e.data.insert("throw_counter".into(), 60.0);
+        }
+        "oPiranha" => {
+            e.data.insert("can_bite".into(), 1.0);
+        }
+        "oManTrap" => {
+            e.health = 3;
+            e.set_sprite("sManTrapLeft");
+            e.vel.x = 2.5;
+        }
+        _ => e.set_sprite("sManTrapLeft"),
     }
 }
 
@@ -76,17 +68,15 @@ pub(super) fn create_local(ctx: &mut crate::creation::EntityCreateContext<'_>, e
         return;
     }
     e.data.insert("jungle_context_created".into(), 1.0);
-    match e.object.as_str() {
-        "oFrog" | "oFireFrog" | "oMonkey" => {
-            e.facing = if ctx.rng.range(2) == 0 { -1 } else { 1 };
-            // Own Create probes the exact active instance bbox at (x,y).
-            // Keep the separate Step water helper and its caller probes intact.
-            if ctx.world.point_family_active(e.pos, "oWater") {
-                e.data.insert("swimming".into(), 1.0);
-            }
+    if matches!(
+        e.object.as_str(),
+        "oFrog" | "oFireFrog" | "oMonkey" | "oPiranha"
+    ) {
+        e.facing = if ctx.rng.range(2) == 0 { -1 } else { 1 };
+        // Create probes the exact origin. The Step probes use the body center.
+        if e.object != "oPiranha" && water(ctx.world, e.pos) {
+            e.data.insert("swimming".into(), 1.0);
         }
-        "oPiranha" => e.facing = if ctx.rng.range(2) == 0 { -1 } else { 1 },
-        _ => {}
     }
 }
 
@@ -102,26 +92,20 @@ fn collision_offset(world: &World, e: &Entity, dx: f64, dy: f64) -> bool {
     let b = e.bounds();
     // Source isCollision* recalculates controller bounds, then rounds each
     // complete inclusive axis endpoint before collision_line(oSolid,1,1).
-    let (first, second) = if dx < 0.0 {
-        (
-            Vec2::new(b.x + dx, b.y),
-            Vec2::new(b.x + dx, b.y + b.h - 1.0),
-        )
-    } else if dx > 0.0 {
-        (
-            Vec2::new(b.x + b.w + dx - 1.0, b.y),
-            Vec2::new(b.x + b.w + dx - 1.0, b.y + b.h - 1.0),
-        )
-    } else if dy < 0.0 {
-        (
-            Vec2::new(b.x, b.y + dy),
-            Vec2::new(b.x + b.w - 1.0, b.y + dy),
-        )
+    let (first, second) = if dx != 0.0 {
+        let x = if dx < 0.0 {
+            b.x + dx
+        } else {
+            b.x + b.w + dx - 1.0
+        };
+        (Vec2::new(x, b.y), Vec2::new(x, b.y + b.h - 1.0))
     } else {
-        (
-            Vec2::new(b.x, b.y + b.h + dy - 1.0),
-            Vec2::new(b.x + b.w - 1.0, b.y + b.h + dy - 1.0),
-        )
+        let y = if dy < 0.0 {
+            b.y + dy
+        } else {
+            b.y + b.h + dy - 1.0
+        };
+        (Vec2::new(b.x, y), Vec2::new(b.x + b.w - 1.0, y))
     };
     world.solid_line_except(
         Vec2::new(first.x.round_ties_even(), first.y.round_ties_even()),
@@ -170,21 +154,20 @@ fn die(game: &mut Game, e: &mut Entity) {
     e.alive = false;
 }
 
-fn frog(game: &mut Game, e: &mut Entity) {
-    // `moveTo` stops the displacement at a solid but leaves yVel intact;
-    // the Frog event then adds gravity even while its idle state is grounded.
-    move_body_preserving_velocity(&game.world, e, 0.2);
-    if game.world.solid_point_active(
+fn check_crush(world: &World, e: &mut Entity) {
+    if world.solid_point_active(
         Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0),
         CollisionPrecision::BoundingBox,
         None,
     ) {
         e.health = -999;
     }
+}
+
+fn resolve_jump_contacts(game: &mut Game, e: &mut Entity) {
+    // Synchronous Destroy leaves the remaining wall and state checks intact.
     if e.health <= 0 {
         die(game, e);
-        // Both Frog events continue their collision/state/sprite tail after
-        // immediate Enemy Destroy. FireFrog's Bomb birth remains inside die.
         super::destroyed(game, e);
     }
     if collision_offset(&game.world, e, 1.0, 0.0) {
@@ -193,6 +176,20 @@ fn frog(game: &mut Game, e: &mut Entity) {
     if collision_offset(&game.world, e, -1.0, 0.0) {
         e.vel.x = 1.0;
     }
+}
+
+fn leap_toward_player(game: &mut Game, e: &mut Entity) {
+    e.vel.y = -(2.0 + game.rng.range(3) as f64);
+    e.facing = if game.player.pos.x < e.pos.x { -1 } else { 1 };
+    e.vel.x = 3.0 * e.facing as f64;
+}
+
+fn frog(game: &mut Game, e: &mut Entity) {
+    // `moveTo` stops the displacement at a solid but leaves yVel intact;
+    // the Frog event then adds gravity even while its idle state is grounded.
+    move_body_preserving_velocity(&game.world, e, 0.2);
+    check_crush(&game.world, e);
+    resolve_jump_contacts(game, e);
     let grounded = ground(&game.world, e);
     match e.state {
         0 => {
@@ -206,9 +203,7 @@ fn frog(game: &mut Game, e: &mut Entity) {
         }
         1 => {
             if grounded {
-                e.vel.y = -(2.0 + game.rng.range(3) as f64);
-                e.facing = if game.player.pos.x < e.pos.x { -1 } else { 1 };
-                e.vel.x = 3.0 * e.facing as f64;
+                leap_toward_player(game, e);
             } else {
                 e.state = 2;
             }
@@ -248,13 +243,7 @@ fn monkey(game: &mut Game, e: &mut Entity) {
     move_body(&game.world, e, gravity);
     // Source moveTo blocks displacement without clearing stored yVel.
     e.vel.y = (entry_y_velocity + gravity).min(10.0);
-    if game.world.solid_point_active(
-        Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0),
-        CollisionPrecision::BoundingBox,
-        None,
-    ) {
-        e.health = -999;
-    }
+    check_crush(&game.world, e);
     // Monkey Step42 uses collision_point(..., oWater, -1, -1).
     // Native 55C044 converts -1 flags to false, retaining bbox-only semantics.
     let swimming = water(&game.world, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0));
@@ -263,18 +252,7 @@ fn monkey(game: &mut Game, e: &mut Entity) {
         game.sound("sndSplash", e.pos);
     }
     e.data.insert("swimming".into(), f64::from(swimming));
-    if e.health <= 0 {
-        die(game, e);
-        // instance_destroy runs inherited Enemy Destroy immediately, then the
-        // current Monkey Step continues through its independent state tail.
-        super::destroyed(game, e);
-    }
-    if collision_offset(&game.world, e, 1.0, 0.0) {
-        e.vel.x = -1.0;
-    }
-    if collision_offset(&game.world, e, -1.0, 0.0) {
-        e.vel.x = 1.0;
-    }
+    resolve_jump_contacts(game, e);
     let grounded = super::body_contacts(&game.world, e).bottom;
     for key in ["grab_counter", "vine_counter", "throw_counter"] {
         countdown(e, key);
@@ -357,9 +335,7 @@ fn monkey(game: &mut Game, e: &mut Entity) {
             if dist < 64.0 && game.player.pos.y > e.pos.y {
                 e.state = 1;
                 e.data.insert("vine_counter".into(), 30.0);
-                e.vel.y = -(2.0 + game.rng.range(3) as f64);
-                e.facing = if game.player.pos.x < e.pos.x { -1 } else { 1 };
-                e.vel.x = 3.0 * e.facing as f64;
+                leap_toward_player(game, e);
             }
         }
         7 => {
@@ -411,9 +387,6 @@ fn release_monkey(game: &mut Game, e: &mut Entity) {
 fn monkey_steal(game: &mut Game, e: &Entity) {
     let area = game.world.area.classic_level_type();
     let money = 500 + 125 * area;
-    let object;
-    // GML evaluates both operands of the source money-and-rand condition,
-    // including its roll when the player's money is below the threshold.
     if game.rng.chance(1, 4) {
         game.player.vel = Vec2::new(3.0 * game.player.facing as f64, -3.0);
         game.player.stun = 40;
@@ -421,18 +394,20 @@ fn monkey_steal(game: &mut Game, e: &Entity) {
         crate::items::drop_held_with_velocity(game, Vec2::default());
         game.sound("sndHit", e.pos);
         return;
-    } else if game.rng.chance(8, 10) && game.player.money >= money {
+    }
+    // Classic consumes the roll even if the player lacks the money or rope.
+    let object = if game.rng.chance(8, 10) && game.player.money >= money {
         game.player.money -= money;
-        object = "oGoldNugget";
+        "oGoldNugget"
     } else if game.rng.chance(1, 2) && game.player.ropes > 0.0 {
         game.player.ropes -= 1.0;
-        object = "oRopeThrow";
+        "oRopeThrow"
     } else if game.player.bombs > 0.0 {
         game.player.bombs -= 1.0;
-        object = "oBomb";
+        "oBomb"
     } else {
         return;
-    }
+    };
     let id = game.spawn(object, e.pos);
     let armed = object == "oBomb" && game.rng.chance(1, 10);
     let velocity = Vec2::new(
@@ -499,12 +474,13 @@ fn monkey_collision(game: &mut Game, e: &mut Entity, other: crate::dispatcher::I
     let Instance::Entity(id) = other else {
         return false;
     };
-    let Some(item) = game.world.entity(id) else {
+    let Some(item) = game
+        .world
+        .entity(id)
+        .filter(|item| crate::catalog::is_a(&item.object, "oItem"))
+    else {
         return false;
     };
-    if !crate::catalog::is_a(&item.object, "oItem") {
-        return false;
-    }
     if !e.alive
         || e.state == 7
         || e.value("throw_counter") != 0.0

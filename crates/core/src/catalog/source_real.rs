@@ -72,33 +72,15 @@ impl Real {
         }
     }
     pub(super) fn cmp(self, other: Self) -> Ordering {
-        if self.significand == 0 && other.significand == 0 {
-            return Ordering::Equal;
-        }
-        if self.negative != other.negative {
-            return if self.negative {
-                Ordering::Less
-            } else {
-                Ordering::Greater
-            };
-        }
-        let magnitude = match (self.significand == 0, other.significand == 0) {
+        // Nonzero significands all have bit 63 set. Magnitudes therefore
+        // order by exponent first, with either signed zero below them.
+        let magnitude = |n: Self| (n.significand != 0).then_some((n.exponent, n.significand));
+        let negative = |n: Self| n.negative && n.significand != 0;
+        match (negative(self), negative(other)) {
             (true, false) => Ordering::Less,
             (false, true) => Ordering::Greater,
-            (true, true) => Ordering::Equal,
-            (false, false) => {
-                let self_top_bit = self.exponent + 63;
-                let other_top_bit = other.exponent + 63;
-                self_top_bit.cmp(&other_top_bit).then_with(|| {
-                    debug_assert_eq!(self.exponent, other.exponent);
-                    self.significand.cmp(&other.significand)
-                })
-            }
-        };
-        if self.negative {
-            magnitude.reverse()
-        } else {
-            magnitude
+            (true, true) => magnitude(other).cmp(&magnitude(self)),
+            (false, false) => magnitude(self).cmp(&magnitude(other)),
         }
     }
     pub(super) fn add(self, other: Self) -> Self {
@@ -138,11 +120,7 @@ impl Real {
         if high.negative == low.negative {
             Self::normalized(high.negative, a + b, low.exponent)
         } else if a >= b {
-            Self::normalized(
-                if a == b { false } else { high.negative },
-                a - b,
-                low.exponent,
-            )
+            Self::normalized(a != b && high.negative, a - b, low.exponent)
         } else {
             Self::normalized(low.negative, b - a, low.exponent)
         }
@@ -183,58 +161,38 @@ impl Real {
         Some(Self::normalized(
             self.negative != other.negative,
             rounded,
-            self.exponent - other.exponent - shift as i32,
+            self.exponent - other.exponent - shift,
         ))
     }
-    fn signed_integer(self, magnitude: u128) -> Option<i64> {
-        if self.negative {
-            if magnitude == 1u128 << 63 {
-                Some(i64::MIN)
-            } else {
-                i64::try_from(magnitude).ok().map(|n| -n)
-            }
-        } else {
-            i64::try_from(magnitude).ok()
-        }
+    // FISTP must first fit a signed 64-bit integer, including i64::MIN.
+    fn signed_low_word(self, magnitude: u64) -> Option<i32> {
+        let value = i128::from(magnitude);
+        let signed = if self.negative { -value } else { value };
+        i64::try_from(signed).ok().map(|word| word as i32)
     }
-    fn integer_parts(self) -> Option<(u128, u128, u32)> {
-        if self.significand == 0 {
-            return Some((0, 0, 0));
-        }
-        if self.exponent >= 0 {
-            let shift = self.exponent as u32;
-            if shift > 63 {
-                return None;
-            }
-            Some((u128::from(self.significand) << shift, 0, 0))
-        } else {
-            let shift = (-self.exponent) as u32;
-            if shift >= 64 {
-                Some((0, u128::from(self.significand), shift))
-            } else {
-                Some((
-                    u128::from(self.significand >> shift),
-                    u128::from(self.significand & ((1u64 << shift) - 1)),
-                    shift,
-                ))
-            }
+    fn integer_parts(self) -> Option<(u64, u64, u32)> {
+        let shift = self.exponent.unsigned_abs();
+        let bits = self.significand;
+        match self.exponent {
+            // A normalized significand shifted left exceeds the signed domain.
+            1.. => None,
+            0 => Some((bits, 0, 0)),
+            ..=-64 => Some((0, bits, shift)),
+            _ => Some((bits >> shift, bits & ((1 << shift) - 1), shift)),
         }
     }
     pub(super) fn floor_i32(self) -> Option<i32> {
         let (integer, remainder, _) = self.integer_parts()?;
-        self.signed_integer(integer + u128::from(self.negative && remainder != 0))
-            .map(|n| n as i32)
+        self.signed_low_word(integer + u64::from(self.negative && remainder != 0))
     }
     pub(super) fn round_i32(self) -> Option<i32> {
         let (integer, remainder, shift) = self.integer_parts()?;
-        let increment = if shift == 0 || shift > 64 {
-            false
-        } else {
-            let half = 1u128 << (shift - 1);
-            remainder > half || (remainder == half && integer & 1 != 0)
-        };
-        self.signed_integer(integer + u128::from(increment))
-            .map(|n| n as i32)
+        if shift == 0 || shift > 64 {
+            return self.signed_low_word(integer);
+        }
+        let half = 1u64 << (shift - 1);
+        let increment = remainder > half || (remainder == half && integer & 1 != 0);
+        self.signed_low_word(integer + u64::from(increment))
     }
 }
 

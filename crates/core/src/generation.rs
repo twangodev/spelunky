@@ -6,33 +6,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 use templates::{Archive, ObstacleRoll, Script};
 
-#[path = "generation/blocks.rs"]
 mod blocks;
-#[path = "generation/canopy.rs"]
 mod canopy;
-#[path = "generation/init_cleanup.rs"]
 mod init_cleanup;
-#[path = "generation/population.rs"]
 mod population;
-#[path = "generation/receivers.rs"]
 mod receivers;
-#[path = "generation/selectors.rs"]
 mod selectors;
 #[cfg(test)]
 #[path = "generation/selectors_tests.rs"]
 mod selectors_tests;
-#[path = "generation/special.rs"]
 mod special;
-#[path = "generation/terrain.rs"]
 mod terrain;
-#[path = "generation/tiles.rs"]
 mod tiles;
 #[cfg(test)]
 #[path = "generation/traversal.rs"]
 mod traversal;
-#[path = "generation/water.rs"]
 mod water;
 
+pub(crate) use special::create_runtime_boss_temple;
 pub(crate) use terrain::{BuriedTreasure, GroundSurface};
 
 static ARCHIVE: LazyLock<Archive> = LazyLock::new(|| {
@@ -78,11 +69,11 @@ fn has(flags: &BTreeSet<String>, name: &str) -> bool {
 /// Market while generating the Jungle. Keep explicit per-room test/host flags
 /// compatible while scoping that run-persistent request to its source area.
 fn source_black_market_active(flags: &BTreeSet<String>, area: Area) -> bool {
-    flags.contains("black_market")
-        || flags.contains("blackMarket")
-        || (area == Area::Jungle
-            && flags.contains("genBlackMarket")
-            && !has(flags, "made_black_market"))
+    if area == Area::Jungle {
+        has(flags, "black_market")
+    } else {
+        flags.contains("black_market") || flags.contains("blackMarket")
+    }
 }
 
 /// Mutable source globals that select optional campaign layouts. These values
@@ -467,22 +458,6 @@ impl crate::model::Game {
     }
 }
 
-/// Run the Create body for the Temple that oFinalBoss may create when it
-/// opens the exit. Unlike rOlmec's authored Temple instances, this birth
-/// occurs during gameplay and consumes the current room RNG immediately.
-pub(crate) fn create_runtime_boss_temple(game: &mut crate::model::Game, x: usize, y: usize) {
-    let city_of_gold = game.world.name == "City of Gold" || game.has_city_of_gold_flag();
-    let has_spectacles = game.player.has("Spectacles");
-    special::create_source_runtime_boss_temple(
-        &mut game.world,
-        &mut game.rng,
-        x,
-        y,
-        city_of_gold,
-        has_spectacles,
-    );
-}
-
 /// Persistent campaign input/output for the versioned Jungle producer.
 /// The signed range is the independently proved source_rand domain, not a
 /// source global clamp. Historical generation never reads or writes it.
@@ -744,30 +719,22 @@ pub(crate) fn generate_campaign_result_for_route(
     } else {
         has(&selected, "black_market")
     };
-    world.name = if black_market {
-        "Black Market"
-    } else if has(&selected, "city_of_gold") {
-        "City of Gold"
-    } else if has(&selected, "yeti_lair") {
-        "Yeti Lair"
-    } else if has(&selected, "alien_ship") {
-        "Alien Ship"
-    } else if has(&selected, "lake") {
-        "Lake"
-    } else if has(&selected, "cemetery") {
-        "Cemetery"
-    } else if has(&selected, "snake_pit") {
-        "Snake Pit"
-    } else if has(&selected, "sacrifice_pit") {
-        "Sacrifice Pit"
-    } else {
-        match area {
-            Area::Mines => "Mines",
-            Area::Jungle => "Jungle",
-            Area::Ice => "Ice Caves",
-            Area::Temple => "Temple",
-            Area::Boss => "Olmec's Lair",
-        }
+    let yeti_lair = has(&selected, "yeti_lair");
+    let sacrifice_pit_selected = has(&selected, "sacrifice_pit");
+    world.name = match area {
+        _ if black_market => "Black Market",
+        _ if context.has_city_of_gold => "City of Gold",
+        _ if yeti_lair => "Yeti Lair",
+        _ if has(&selected, "alien_ship") => "Alien Ship",
+        _ if lake => "Lake",
+        _ if context.has_cemetery => "Cemetery",
+        _ if has(&selected, "snake_pit") => "Snake Pit",
+        _ if sacrifice_pit_selected => "Sacrifice Pit",
+        Area::Mines => "Mines",
+        Area::Jungle => "Jungle",
+        Area::Ice => "Ice Caves",
+        Area::Temple => "Temple",
+        Area::Boss => "Olmec's Lair",
     }
     .into();
     if !source_classic {
@@ -803,13 +770,12 @@ pub(crate) fn generate_campaign_result_for_route(
         Area::Mines => "scrRoomGen",
         Area::Jungle if black_market => "scrRoomGenMarket",
         Area::Jungle => "scrRoomGen2",
-        Area::Ice if has(&selected, "yeti_lair") => "scrRoomGenYeti",
+        Area::Ice if yeti_lair => "scrRoomGenYeti",
         Area::Ice => "scrRoomGen3",
         Area::Temple => "scrRoomGen4",
         Area::Boss => "scrRoomGen5",
     };
     let script = &ARCHIVE.scripts[script_name];
-    let sacrifice_pit_selected = has(&selected, "sacrifice_pit");
     let mut features = Features {
         idol: sacrifice_pit_selected,
         // scrLevelGen sets the damsel latch before stamping the shaft.
@@ -1015,24 +981,20 @@ fn finish_generated_room(
 
 /// oBricks Create calls scrSetupWalls(224) after authored hub construction.
 pub(crate) fn initialize_hub_fringe(world: &mut World, rng: &mut Rng) {
-    let origins: Vec<_> = world
-        .tiles
-        .iter()
-        .enumerate()
-        .filter_map(|(index, tile)| {
-            if tile.object != "oBrick" {
-                return None;
-            }
-            let x = (index % world.width) as i32;
-            let y = (index / world.width) as i32;
-            let up = y == 0
-                || world
-                    .tile(x, y - 1)
-                    .is_some_and(|tile| matches!(tile.object.as_str(), "oBrick" | "oHardBlock"));
-            (!up).then_some(Vec2::new(f64::from(x * 16), f64::from((y - 1) * 16)))
-        })
-        .collect();
-    for origin in origins {
+    for index in world.width..world.tiles.len() {
+        if world.tiles[index].object != "oBrick" {
+            continue;
+        }
+        let above = index - world.width;
+        let x = (above % world.width) as i32;
+        let y = (above / world.width) as i32;
+        if world
+            .tile(x, y)
+            .is_some_and(|tile| matches!(tile.object.as_str(), "oBrick" | "oHardBlock"))
+        {
+            continue;
+        }
+        let origin = world.tile_origin(above);
         let source_x = if rng.range(3) < 2 { 0.0 } else { 16.0 };
         terrain::decoration(world, "bgCaveTop", origin, source_x, 16.0, 3.0);
     }

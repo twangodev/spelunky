@@ -14,15 +14,13 @@ pub fn init_entity(entity: &mut Entity) {
     }
     entity.data.insert("utility_initialized".into(), 1.0);
     let image_speed = match entity.object.as_str() {
-        "oFlareCrate" => Some(0.2),
-        "oFlareSpark" => Some(0.4),
+        "oFlareCrate" => 0.2,
+        "oFlareSpark" => 0.4,
         // None of these Create events overrides GameMaker's default speed.
-        "oTeleporter" | "oLampItem" | "oLampRedItem" | "oBasketball" | "oDice" => Some(1.0),
-        _ => None,
+        "oTeleporter" | "oLampItem" | "oLampRedItem" | "oBasketball" | "oDice" => 1.,
+        _ => return,
     };
-    if let Some(speed) = image_speed {
-        entity.set_image_speed(speed);
-    }
+    entity.set_image_speed(image_speed);
     let movement_bounds = match entity.object.as_str() {
         "oDice" => Some((-6.0, 0.0, 6.0, 8.0)),
         "oBasketball" | "oLampItem" | "oLampRedItem" | "oTeleporter" => {
@@ -108,14 +106,12 @@ fn teleporter_target_error(game: &mut Game, field: &str) {
 /// Returns whether the held object consumed this use. Down is handled by the
 /// common drop/throw path; a teleporter is never thrown by a normal activation.
 pub fn use_utility(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
-    if !game
-        .world
-        .entity(held_id)
-        .is_some_and(|e| e.object == "oTeleporter")
+    if input.down
+        || game
+            .world
+            .entity(held_id)
+            .is_none_or(|item| item.object != "oTeleporter")
     {
-        return false;
-    }
-    if input.down {
         return false;
     }
     let origin = game.player.pos;
@@ -197,28 +193,9 @@ pub fn use_utility(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
     // instance_place uses sprite masks, independent of setCollisionBounds used
     // by the platform engine. In particular the standing sprite is 12px wide
     // while the normal movement rectangle is 10px wide.
-    // Live Player Step already has source registration (including the three
-    // synchronous spark Creates above). Query it without mutating any slots.
-    let mut candidates = crate::dispatcher::descendant_instances(game, "oEnemy");
-    if !game.dispatcher.running {
-        // Direct legacy helpers may receive World::spawn instances whose
-        // source Create/registration was deliberately bypassed. Retain that
-        // adapter without executing Create or rewriting the live registry.
-        for enemy in &game.world.entities {
-            let instance = crate::dispatcher::Instance::Entity(enemy.id);
-            if crate::catalog::is_a(&enemy.object, "oEnemy") && !candidates.contains(&instance) {
-                candidates.push(instance);
-            }
-        }
-    }
     let player_mask = game.player.collision_mask();
-    let receiver = candidates
-        .into_iter()
-        .filter_map(|instance| match instance {
-            crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
-        .find(|enemy| enemy.engine_active && player_mask.intersects_mask(&enemy.collision_mask()))
+    let receiver = active_targets(game, "oEnemy")
+        .find(|enemy| player_mask.intersects_mask(&enemy.collision_mask()))
         .cloned();
     if let Some(receiver) = receiver {
         // scrUseItem runs scrCreateBlood in the receiver's context, at the
@@ -264,17 +241,21 @@ pub(super) fn source_rectangle_bbox(game: &Game, first: Vec2, second: Vec2, fami
     })
 }
 
-// Basketball's target families are root, entity-backed objects. The nearest
-// lookup is independent of the preceding collision gate and preserves ties.
-fn nearest_basketball_target(game: &Game, origin: Vec2, family: &str) -> Option<u64> {
-    let candidates = ordered_family_candidates(game, family)
+// Live callbacks use registration order. Compatibility calls also see raw
+// World births without running their Create events.
+fn active_targets<'a>(game: &'a Game, family: &str) -> impl Iterator<Item = &'a Entity> {
+    ordered_family_candidates(game, family)
         .into_iter()
         .filter_map(|instance| match instance {
             crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
             _ => None,
         })
-        .filter(|target| target.engine_active);
-    crate::collision_queries::source_instance_nearest(origin, candidates)
+        .filter(|target| target.engine_active)
+}
+
+// The nearest target is independent of the preceding collision gate.
+fn nearest_basketball_target(game: &Game, origin: Vec2, family: &str) -> Option<u64> {
+    crate::collision_queries::source_instance_nearest(origin, active_targets(game, family))
 }
 
 // Stable port error record, not a claim about the native dialog's exact text.
@@ -411,14 +392,10 @@ pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {
     if alarm != 0 {
         return;
     }
-    let Some(origin) = game
-        .world
-        .entity(id)
-        .filter(|e| e.object == "oFlareCrate")
-        .map(|e| e.pos)
-    else {
+    let Some(entity) = game.world.entity(id).filter(|e| e.object == "oFlareCrate") else {
         return;
     };
+    let origin = entity.pos;
     let pos = Vec2::new(
         origin.x + f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
         origin.y - 4.0 + f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
@@ -452,13 +429,7 @@ pub(crate) fn dice_begin_step(game: &mut Game, entity: &mut Entity) -> bool {
     if !super::item_body_active(game, entity) {
         return false;
     }
-    if entity.value("cost") > 0.0
-        && !game
-            .world
-            .entities
-            .iter()
-            .any(|keeper| keeper.alive && crate::catalog::is_a(&keeper.object, "oShopkeeper"))
-    {
+    if entity.value("cost") > 0.0 && crate::economy::live_keepers(game).next().is_none() {
         entity.data.insert("cost".into(), 0.0);
     }
     if game.is_level() && !crate::economy::in_shop(game, entity.pos) {
@@ -487,22 +458,19 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
     init_entity(&mut game.world.entities[index]);
     let mut entity = game.world.entities[index].clone();
     match entity.object.as_str() {
-        "oFlareCrate" => {
-            let water = source_point_bbox(game, entity.pos, "oWater");
-            if water {
-                game.spawn("oSplash", entity.pos);
-                game.sound("sndSplash", entity.pos);
-                if entity.held {
-                    game.player.held = None;
-                    game.player.pickup_item_type.clear();
-                    entity.held = false;
-                    // Source clears the held receiver before synchronous Poof
-                    // Create; preserve prior retirement in the published slot.
-                    game.world.entities[index] = entity.clone();
-                }
-                game.spawn("oPoof", entity.pos);
-                entity.alive = false;
+        "oFlareCrate" if source_point_bbox(game, entity.pos, "oWater") => {
+            game.spawn("oSplash", entity.pos);
+            game.sound("sndSplash", entity.pos);
+            if entity.held {
+                game.player.held = None;
+                game.player.pickup_item_type.clear();
+                entity.held = false;
+                // Source clears the held receiver before synchronous Poof
+                // Create; preserve prior retirement in the published slot.
+                game.world.entities[index] = entity.clone();
             }
+            game.spawn("oPoof", entity.pos);
+            entity.alive = false;
         }
         "oDice" => {
             if entity.value("value") == 0.0 {
@@ -511,7 +479,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
                 initialize_dice(&mut game.rng, &mut entity);
             }
             if entity.vel.x.abs() > 2.0 || entity.vel.y.abs() > 2.0 {
-                crate::animation::assign(&mut entity.sprite, &mut entity.animation, "sDiceRoll");
+                entity.set_sprite("sDiceRoll");
                 entity
                     .data
                     .insert("value".into(), f64::from(1 + game.rng.range(6)));
@@ -541,7 +509,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
                         entity.data.insert("rolling".into(), 0.0);
                     }
                     let sprite = format!("sDice{}", entity.value("value") as u32);
-                    crate::animation::assign(&mut entity.sprite, &mut entity.animation, &sprite);
+                    entity.set_sprite(&sprite);
                 }
             }
         }

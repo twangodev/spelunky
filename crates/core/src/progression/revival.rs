@@ -14,27 +14,8 @@ pub(crate) fn player_revival(game: &mut Game) {
 }
 
 pub(super) fn moai_revival_anchor(game: &Game) -> Option<Vec2> {
-    // Implicit oMoai.x/y selects the first current active family member.
-    // Raw World births remain visible to direct public adapters, appended
-    // after registered entries by creation serial. No query runs Create or
-    // mutates family registration; storage only breaks synthetic serial ties.
-    let family = crate::dispatcher::descendant_instances(game, "oMoai");
-    game.world
-        .entities
-        .iter()
-        .enumerate()
-        .filter(|(_, entity)| {
-            entity.alive && entity.engine_active && crate::catalog::is_a(&entity.object, "oMoai")
-        })
-        .min_by_key(|(storage, entity)| {
-            family
-                .iter()
-                .position(|instance| *instance == crate::dispatcher::Instance::Entity(entity.id))
-                .map_or((1_u8, entity.creation_serial, *storage), |rank| {
-                    (0, rank as u64, *storage)
-                })
-        })
-        .map(|(_, entity)| Vec2::new(entity.pos.x + 24., entity.pos.y + 24.))
+    crate::collision_queries::first_active_family_entity(game, "oMoai")
+        .map(|moai| Vec2::new(moai.pos.x + 24., moai.pos.y + 24.))
 }
 
 pub(super) fn revive(game: &mut Game) {

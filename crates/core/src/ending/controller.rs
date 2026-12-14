@@ -76,44 +76,34 @@ pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &Inpu
                 enter(game, s, EndingStage::Credits, "rCredits1");
             }
         }
+        EndingStage::Chamber | EndingStage::Volcano
+            if action(input) && (s.stage == EndingStage::Volcano || s.stage_tick > 50) =>
+        {
+            enter(game, s, EndingStage::Landing, "rEnd3");
+        }
         EndingStage::Chamber => {
-            if action(input) && s.stage_tick > 50 {
-                enter(game, s, EndingStage::Landing, "rEnd3");
-                return;
-            }
             game.camera.x = (game.camera.x + 1.).min(game.world.width as f64 * 16. - 320.);
-            let shake = game.data.get("shake").copied().unwrap_or(0.);
-            if shake > 0. {
-                game.camera.y = if s.stage_tick % 2 == 0 {
-                    1. + game.rng.range(8) as f64
-                } else {
-                    0.
-                };
-                game.data.insert("shake".into(), shake - 1.);
-            } else {
-                game.camera.y = 0.;
+            game.camera.y = 0.;
+            if let Some(shake) = game.data.get_mut("shake").filter(|ticks| **ticks > 0.) {
+                if s.stage_tick.is_multiple_of(2) {
+                    game.camera.y = 1. + f64::from(game.rng.range(8));
+                }
+                *shake -= 1.;
             }
         }
-        EndingStage::Volcano => {
-            if action(input) {
-                enter(game, s, EndingStage::Landing, "rEnd3");
+        EndingStage::Summary if s.draw_status == 8 && action(input) => {
+            if s.kind == EndingKind::Custom {
+                finish(game, s);
+            } else {
+                enter(game, s, EndingStage::Credits, "rCredits2");
             }
         }
         EndingStage::Summary => {
-            if action(input) {
-                if s.draw_status == 7 {
-                    if s.money_count < game.player.money {
-                        s.money_count = game.player.money;
-                    } else {
-                        s.fade_out = true;
-                    }
-                } else if s.draw_status == 8 {
-                    if s.kind == EndingKind::Custom {
-                        finish(game, s);
-                    } else {
-                        enter(game, s, EndingStage::Credits, "rCredits2");
-                    }
-                    return;
+            if s.draw_status == 7 && action(input) {
+                if s.money_count < game.player.money {
+                    s.money_count = game.player.money;
+                } else {
+                    s.fade_out = true;
                 }
             }
             if s.draw_status > 2 {

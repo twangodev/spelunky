@@ -10,6 +10,7 @@ mod membership;
 mod phases;
 mod registry;
 
+pub(crate) use collision_events::owner as collision_owner;
 pub use membership::{activate_all, activate_object, activate_region, is_active};
 use membership::{alive, level_region_change, partition, restore_hidden, stored_entity};
 pub(crate) use membership::{
@@ -18,13 +19,11 @@ pub(crate) use membership::{
 #[cfg(test)]
 use registry::resource;
 pub(crate) use registry::{
-    active_descendant_entities, descendant_families, live_entity_source_name, register_instances,
+    active_descendant_entities, descendant_families, live_entity_source_name,
+    sync_newborns as register_instances,
 };
 pub use registry::{changed_instance, descendant_instances};
 use registry::{remove_entity_registrations, source_name, sync_newborns};
-pub(crate) fn collision_owner(this: &str, other: &str) -> Option<&'static str> {
-    collision_events::owner(this, other)
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Instance {
@@ -125,15 +124,29 @@ pub struct State {
     interpolation_starts: BTreeMap<u64, Vec2>,
 }
 impl State {
+    fn managed_instances(&self) -> impl Iterator<Item = Instance> {
+        self.active_order
+            .iter()
+            .chain(&self.inactive_order)
+            .copied()
+    }
+
+    fn resource_instances(&self, resource: i32) -> &[Instance] {
+        self.resource_order
+            .get(&resource)
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn hidden_objects(&self) -> impl Iterator<Item = &str> {
+        let entities = self.hidden_entities.iter().map(|e| e.object.as_str());
+        let tiles = self.hidden_tiles.iter().map(|(_, t)| t.object.as_str());
+        entities.chain(tiles)
+    }
+
     /// Conservatively include inactive storage when ruling out a family query.
     pub(crate) fn has_hidden_family(&self, family: &str) -> bool {
-        self.hidden_entities
-            .iter()
-            .any(|entity| catalog::is_a(&entity.object, family))
-            || self
-                .hidden_tiles
-                .iter()
-                .any(|(_, tile)| catalog::is_a(&tile.object, family))
+        self.hidden_objects()
+            .any(|name| catalog::is_a(name, family))
     }
 
     #[cfg(test)]
@@ -191,14 +204,13 @@ impl State {
                 )
             })
             .map(|tile| tile.id);
-        if let Some(id) = selected {
-            if let Some(tile) = entities
+        if let Some(id) = selected
+            && let Some(tile) = entities
                 .iter_mut()
                 .chain(self.hidden_entities.iter_mut())
                 .find(|tile| tile.id == id)
-            {
-                tile.alive = false;
-            }
+        {
+            tile.alive = false;
         }
     }
 
@@ -284,23 +296,8 @@ fn activate_hidden<const N: usize>(game: &mut Game, families: [&str; N]) {
             .iter()
             .all(|tile| tile.engine_active || tile.object.is_empty())
     );
-    let actors = game
-        .dispatcher
-        .hidden_entities()
-        .iter()
-        .map(|e| e.object.as_str());
-    let tiles = game
-        .dispatcher
-        .hidden_tiles()
-        .iter()
-        .map(|(_, t)| t.object.as_str());
     let player = (!game.player.engine_active).then_some("oPlayer1");
-    let mut names = Vec::new();
-    for name in actors.chain(tiles).chain(player) {
-        if !names.contains(&name) {
-            names.push(name);
-        }
-    }
+    let names: FxHashSet<_> = game.dispatcher.hidden_objects().chain(player).collect();
     let hidden = families.map(|family| {
         names
             .iter()
@@ -336,6 +333,29 @@ pub(crate) fn create(game: &mut Game, id: u64) {
     crate::traps::create(game, Instance::Entity(id));
     sync_newborns(game);
 }
+
+fn inventory_input(game: &Game, input: InputFrame, container_consumed: bool) -> InputFrame {
+    if game.player.data.get("active") == Some(&0.0) {
+        return InputFrame::default();
+    }
+    // DUCKTOHANG and exits skip characterStepEvent. Keep its previous key samples.
+    let cached = |name: &str| game.player.data.get(name).copied().unwrap_or(0.0) >= 0.5;
+    let in_level = game.is_level();
+    // Step448–452 suppresses supplies before the later Ankh revival.
+    let supplies_disabled = !in_level || game.player.health <= 0.0;
+    InputFrame {
+        attack: cached("source_k_attack"),
+        attack_pressed: !container_consumed && cached("source_k_attack_pressed"),
+        attack_released: cached("source_k_attack_released"),
+        cycle_pressed: in_level && cached("source_k_item_pressed"),
+        down: cached("source_k_down"),
+        up: cached("source_k_up"),
+        bomb_pressed: !supplies_disabled && input.bomb_pressed,
+        rope_pressed: !supplies_disabled && input.rope_pressed,
+        ..input
+    }
+}
+
 fn player_step(game: &mut Game, input: &InputFrame) {
     game.player.health = game.player.health.min(99.0);
     game.player.bombs = game.player.bombs.min(99.0);
@@ -369,36 +389,8 @@ fn player_step(game: &mut Game, input: &InputFrame) {
     ) {
         return;
     }
-    let mut item_input = *input;
-    // Classic's Player Action code reads the controller variables sampled by
-    // characterStepEvent. DUCKTOHANG and exit animations skip that controller,
-    // so presses during them must not bypass the retained source values.
-    let cached_key = |name: &str| game.player.data.get(name).copied().unwrap_or(0.0) >= 0.5;
-    item_input.attack = cached_key("source_k_attack");
-    item_input.attack_pressed = cached_key("source_k_attack_pressed");
-    item_input.attack_released = cached_key("source_k_attack_released");
-    item_input.cycle_pressed = cached_key("source_k_item_pressed");
-    item_input.down = cached_key("source_k_down");
-    item_input.up = cached_key("source_k_up");
-    if container_consumed {
-        item_input.attack_pressed = false;
-    }
-    // oPlayer1 Step448–452 explicitly clears these cached edges at nonpositive
-    // life, before inventory actions and the later Ankh revival action.
-    if game.player.health <= 0.0 {
-        item_input.bomb_pressed = false;
-        item_input.rope_pressed = false;
-    }
-    if !game.is_level() {
-        item_input.cycle_pressed = false;
-        item_input.bomb_pressed = false;
-        item_input.rope_pressed = false;
-    }
-    if game.player.data.get("active").copied().unwrap_or(1.0) == 0.0 {
-        item_input = InputFrame::default();
-    }
-    let player_action_aborted = crate::items::player_actions_before_pay(game, &item_input);
-    if player_action_aborted {
+    let item_input = inventory_input(game, *input, container_consumed);
+    if crate::items::player_actions_before_pay(game, &item_input) {
         // Classic's Player Step is one code action. A runtime error in the
         // pickup branch aborts the rest of that event, while the dispatcher
         // still advances later object resources in the outer engine tick.
@@ -501,22 +493,43 @@ fn normal_instance(game: &mut Game, i: Instance, input: &InputFrame) {
         }
     }
 }
-fn bounds(game: &Game, i: Instance) -> Rect {
-    match i {
-        Instance::Player => game.player.sprite_bounds(),
-        Instance::Entity(id) => game
-            .world
-            .stored_entity(id)
-            .map_or(Rect::new(0.0, 0.0, 0.0, 0.0), |e| e.sprite_bounds()),
-        Instance::Terrain(n) => game.world.tile_bounds_at_index(n),
+fn outside_room(game: &mut Game, instance: Instance) {
+    let Instance::Entity(id) = instance else {
+        return;
+    };
+    let Some(entity) = game.world.stored_entity(id) else {
+        return;
+    };
+    let width = game.world.width as f64 * crate::TILE_SIZE;
+    let height = game.world.height as f64 * crate::TILE_SIZE;
+    let bounds = entity.sprite_bounds();
+    let outside = if bounds.is_valid() {
+        bounds.x + bounds.w <= 0.0
+            || bounds.x > width
+            || bounds.y + bounds.h <= 0.0
+            || bounds.y > height
+    } else {
+        let Vec2 { x, y } = entity.pos;
+        x < 0.0 || x > width || y < 0.0 || y > height
+    };
+    if outside {
+        match EntityHandler::for_event(source_name(game, instance), ItemTrapPrecedence::TrapFirst) {
+            EntityHandler::Enemy => crate::enemies::outside_room(game, id),
+            EntityHandler::Trap => crate::traps::outside_room(game, instance),
+            EntityHandler::Item => crate::items::outside_room(game, id),
+            EntityHandler::World => crate::world_events::outside_room(game, id),
+        }
     }
 }
+
 fn advance_one(game: &mut Game, i: Instance) {
-    let ended = match i {
+    match i {
         Instance::Player => {
             let speed = game.player.image_speed();
             let count = catalog::sprite_frame_count(&game.player.sprite);
-            crate::animation::advance(&mut game.player.animation, speed, count)
+            if crate::animation::advance(&mut game.player.animation, speed, count) {
+                crate::player::animation_end(game);
+            }
         }
         Instance::Entity(id) => {
             let Some(e) = game.world.stored_entity_mut(id) else {
@@ -525,18 +538,9 @@ fn advance_one(game: &mut Game, i: Instance) {
             let sprite = e.text.get("terrain_sprite").unwrap_or(&e.sprite);
             let frames = catalog::sprite_frame_count(sprite);
             let speed = e.image_speed();
-            crate::animation::advance(&mut e.animation, speed, frames)
-        }
-        Instance::Terrain(_) => false,
-    };
-    if !ended {
-        return;
-    }
-    match i {
-        Instance::Player => {
-            crate::player::animation_end(game);
-        }
-        Instance::Entity(id) => {
+            if !crate::animation::advance(&mut e.animation, speed, frames) {
+                return;
+            }
             match EntityHandler::for_event(source_name(game, i), ItemTrapPrecedence::ItemFirst) {
                 EntityHandler::Enemy => crate::enemies::animation_end(game, id),
                 EntityHandler::Item => crate::items::animation_end(game, id),
@@ -544,72 +548,63 @@ fn advance_one(game: &mut Game, i: Instance) {
                 EntityHandler::World => crate::world_events::animation_end(game, id),
             }
         }
-        Instance::Terrain(_) => crate::traps::animation_end(game, i),
+        Instance::Terrain(_) => {}
     }
 }
 fn sort_draw_order(game: &mut Game) {
-    fn record_first_depth(
-        depths: &mut FxHashMap<Instance, Option<f64>>,
-        instance: Instance,
-        resolve: impl FnOnce() -> f64,
-    ) {
-        if let Some(depth) = depths.get_mut(&instance) {
-            depth.get_or_insert_with(resolve);
-        }
-    }
-
     // Classic sorts the global active list in place before Draw. Object event
     // arrays remain independent until an activation change rebuilds them from
     // this newly sorted global order.
     if game.dispatcher.active_order.len() < 2 {
         return;
     }
-    let mut order = std::mem::take(&mut game.dispatcher.active_order);
-    let default_depth = |object: &str| catalog::object(object).map_or(0.0, |o| f64::from(o.depth));
-    let mut depths: FxHashMap<_, _> = order.iter().map(|&instance| (instance, None)).collect();
-    // The first physical World entry owns the override even when it is dead.
-    for entity in &game.world.entities {
-        record_first_depth(&mut depths, Instance::Entity(entity.id), || {
-            let override_depth = entity.data.get("depth").copied();
-            override_depth.unwrap_or_else(|| default_depth(&entity.object))
-        });
+    // The first physical World entry owns the depth override, even if dead.
+    let mut actors =
+        FxHashMap::with_capacity_and_hasher(game.world.entities.len(), Default::default());
+    for actor in &game.world.entities {
+        actors.entry(actor.id).or_insert(actor);
     }
-    // Hidden entities supply catalog defaults and hidden tiles precede World tiles.
-    for entity in &game.dispatcher.hidden_entities {
-        record_first_depth(&mut depths, Instance::Entity(entity.id), || {
-            default_depth(&entity.object)
-        });
-    }
-    for (index, tile) in &game.dispatcher.hidden_tiles {
-        record_first_depth(&mut depths, Instance::Terrain(*index), || {
-            default_depth(&tile.object)
-        });
-    }
-    for (&instance, depth) in &mut depths {
-        depth.get_or_insert_with(|| match instance {
-            Instance::Player => game
-                .player
+    let terrain = registry::terrain_names(&game.world, &game.dispatcher.hidden_tiles);
+    let default = |object: &str| catalog::object(object).map_or(0.0, |o| f64::from(o.depth));
+    let depth = |instance| match instance {
+        Instance::Player => game
+            .player
+            .data
+            .get("depth")
+            .copied()
+            .unwrap_or_else(|| default("oPlayer1")),
+        Instance::Terrain(index) => default(terrain(index)),
+        Instance::Entity(id) => match actors.get(&id) {
+            Some(actor) => actor
                 .data
                 .get("depth")
                 .copied()
-                .unwrap_or_else(|| default_depth("oPlayer1")),
-            Instance::Terrain(index) => {
-                let object = game.world.tiles.get(index).map_or("", |tile| &tile.object);
-                default_depth(object)
-            }
-            Instance::Entity(_) => default_depth(""),
-        });
+                .unwrap_or_else(|| default(&actor.object)),
+            None => default(instance.object(game)),
+        },
+    };
+    let mut ranked: Vec<_> = game
+        .dispatcher
+        .active_order
+        .iter()
+        .map(|&instance| (instance, depth(instance)))
+        .collect();
+    ranked.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+    for (slot, (instance, _)) in game.dispatcher.active_order.iter_mut().zip(ranked) {
+        *slot = instance;
     }
-    let depth = |instance: &Instance| depths[instance].expect("resolved draw depth");
-    order.sort_by(|a, b| depth(b).total_cmp(&depth(a)));
-    game.dispatcher.active_order = order;
 }
 
 fn animation_end_order(game: &Game) -> Vec<Instance> {
     // Classic runs Animation End against the same manager array it sorted by
     // depth for Draw. The registration ledger is creation/activation order and
     // can differ after that in-place sort.
-    game.dispatcher.active_order.clone()
+    game.dispatcher
+        .active_order
+        .iter()
+        .copied()
+        .filter(|instance| !matches!(instance, Instance::Terrain(_)))
+        .collect()
 }
 
 pub fn animate_entities(game: &mut Game) {
@@ -622,11 +617,9 @@ pub fn animate_entities(game: &mut Game) {
         .collect();
     let removed: FxHashSet<_> = game
         .dispatcher
-        .active_order
-        .iter()
-        .chain(&game.dispatcher.inactive_order)
+        .managed_instances()
         .filter_map(|instance| match instance {
-            Instance::Entity(id) if !live.contains(id) => Some(*id),
+            Instance::Entity(id) if !live.contains(&id) => Some(id),
             _ => None,
         })
         .collect();
@@ -636,7 +629,7 @@ pub fn animate_entities(game: &mut Game) {
     // keep this boundary correct for any instance already registered as dead.
     remove_entity_registrations(game, &removed);
     sort_draw_order(game);
-    for i in game.dispatcher.active_order.clone() {
+    for i in animation_end_order(game) {
         if matches!(i, Instance::Entity(_)) {
             advance_one(game, i);
         }
@@ -644,16 +637,7 @@ pub fn animate_entities(game: &mut Game) {
 }
 fn finish_storage(game: &mut Game) {
     restore_hidden(game);
-    let rank: BTreeMap<_, _> = game
-        .dispatcher
-        .storage_order
-        .iter()
-        .enumerate()
-        .map(|(i, id)| (*id, i))
-        .collect();
-    game.world
-        .entities
-        .sort_by_key(|e| rank.get(&e.id).copied().unwrap_or(usize::MAX));
+    activation::restore_entity_order(&mut game.world.entities, &game.dispatcher.storage_order);
     game.dispatcher.running = false;
     game.dispatcher.phase = Phase::Idle;
 }
@@ -666,28 +650,8 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
     }
     // Membership is read-only while this grid-ordered birth list is collected.
     // Use exact terrain identities; no index survives Create callbacks below.
-    let registered_terrain: FxHashSet<_> = game
-        .dispatcher
-        .active_order
-        .iter()
-        .chain(&game.dispatcher.inactive_order)
-        .filter_map(|instance| match instance {
-            Instance::Terrain(index) => Some(*index),
-            _ => None,
-        })
-        .collect();
-    let new_terrain: Vec<_> = game
-        .world
-        .tiles
-        .iter()
-        .enumerate()
-        .filter_map(|(i, t)| {
-            (!t.object.is_empty() && !registered_terrain.contains(&i)).then_some(i)
-        })
-        .collect();
-    drop(registered_terrain);
-    for i in new_terrain {
-        crate::traps::create(game, Instance::Terrain(i));
+    for instance in registry::unregistered_terrain(game) {
+        crate::traps::create(game, instance);
     }
     // Generation/import uses World::spawn for fixed Create defaults. Complete
     // context-dependent Create before the first alarm pass, retaining explicit
@@ -718,8 +682,8 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
     game.dispatcher.storage_order = game.world.entities.iter().map(|e| e.id).collect();
     game.dispatcher.running = true;
     partition(game);
-    for i in game.dispatcher.active_order.clone() {
-        match i {
+    for &instance in &game.dispatcher.active_order {
+        match instance {
             Instance::Player => game.player.previous_pos = game.player.pos,
             Instance::Entity(id) => {
                 if let Some(e) = game.world.entity_mut(id) {
@@ -748,11 +712,8 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
     crate::ending::live_exit_step(game);
     game.dispatcher.phase = Phase::BuiltinMotion;
     sync_newborns(game);
-    for i in game.dispatcher.active_order.clone() {
-        if !alive(game, i) {
-            continue;
-        }
-        if let Instance::Entity(id) = i
+    for &instance in &game.dispatcher.active_order {
+        if let Instance::Entity(id) = instance
             && let Some(e) = game.world.entity_mut(id)
         {
             e.pos.x += e.value("hspeed");
@@ -760,32 +721,7 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
         }
     }
     game.dispatcher.phase = Phase::OutsideRoom;
-    phases::visit_resources(game, |game, i| {
-        let b = bounds(game, i);
-        let p = i.position(game);
-        let outside = if b.is_valid() {
-            b.x + b.w <= 0.0
-                || b.x > game.world.width as f64 * 16.0
-                || b.y + b.h <= 0.0
-                || b.y > game.world.height as f64 * 16.0
-        } else {
-            p.x < 0.0
-                || p.x > game.world.width as f64 * 16.0
-                || p.y < 0.0
-                || p.y > game.world.height as f64 * 16.0
-        };
-        if outside {
-            if let Instance::Entity(id) = i {
-                match EntityHandler::for_event(source_name(game, i), ItemTrapPrecedence::TrapFirst)
-                {
-                    EntityHandler::Enemy => crate::enemies::outside_room(game, id),
-                    EntityHandler::Trap => crate::traps::outside_room(game, i),
-                    EntityHandler::Item => crate::items::outside_room(game, id),
-                    EntityHandler::World => crate::world_events::outside_room(game, id),
-                }
-            }
-        }
-    });
+    phases::visit_resources(game, outside_room);
     game.dispatcher.phase = Phase::AutomaticCollision;
     automatic_collision::run(game);
     game.dispatcher.phase = Phase::EndStep;
@@ -813,16 +749,15 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
         {
             crate::player::draw_event(game);
         }
-        if let Instance::Entity(id) = i {
-            if let Some(e) = game.world.stored_entity(id) {
-                let visible = e.data.get("visible").map_or_else(
-                    || catalog::object(&e.object).is_some_and(|o| o.visible),
-                    |v| *v != 0.0,
-                );
-                if e.alive && visible {
-                    crate::enemies::draw_instance(game, id);
-                }
-            }
+        if let Instance::Entity(id) = i
+            && let Some(entity) = game.world.stored_entity(id)
+            && entity.alive
+            && entity.data.get("visible").map_or_else(
+                || catalog::object(&entity.object).is_some_and(|object| object.visible),
+                |&visible| visible != 0.0,
+            )
+        {
+            crate::enemies::draw_instance(game, id);
         }
     }
     let message_draw_timer = crate::world_events::message_draw(game);
@@ -837,10 +772,7 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
     }
     game.dispatcher.phase = Phase::Animation;
     let room_tick = game.level_tick;
-    // Draw has depth-sorted active_order in place, and Classic's Animation End
-    // pass traverses that same active manager array.
-    let animation_order = animation_end_order(game);
-    for i in animation_order {
+    for i in animation_end_order(game) {
         if !game.dispatcher.active_order.contains(&i) {
             continue;
         }

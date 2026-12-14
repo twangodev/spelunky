@@ -24,25 +24,24 @@ const HOLD_TYPES: [(&str, &str); 16] = [
 pub(crate) fn hold_object(item_type: &str) -> Option<&'static str> {
     HOLD_TYPES
         .iter()
-        .find(|(name, _)| *name == item_type)
-        .map(|(_, object)| *object)
+        .find_map(|&(name, object)| (name == item_type).then_some(object))
 }
 
 pub(crate) fn object_type(object: &str) -> Option<&'static str> {
     HOLD_TYPES
         .iter()
-        .find(|(_, kind)| *kind == object)
-        .map(|(name, _)| *name)
+        .find_map(|&(name, kind)| (kind == object).then_some(name))
 }
 
 /// Original Create type declarations for the two pickup parent families.
 /// Resolve inheritance so corpses and aliases retain their original type;
 /// unsupported scrHoldItem types are still remembered, then rejected there.
 pub(crate) fn source_type(entity: &Entity) -> String {
-    if let Some(item_type) = entity.text.get("type") {
-        return item_type.clone();
-    }
-    source_type_for_object(&entity.object)
+    entity
+        .text
+        .get("type")
+        .cloned()
+        .unwrap_or_else(|| source_type_for_object(&entity.object))
 }
 
 /// Resolve the value assigned by an object's own Create, ignoring the
@@ -55,13 +54,9 @@ pub(crate) fn source_type_for_object(name: &str) -> String {
 }
 
 pub(super) fn reset_balance_timer(game: &mut Game) {
-    let maximum = game
-        .player
-        .data
-        .get("whoaTimerMax")
-        .copied()
-        .unwrap_or(30.0);
-    game.player.data.insert("whoaTimer".into(), maximum);
+    let data = &mut game.player.data;
+    let maximum = data.get("whoaTimerMax").copied().unwrap_or(30.0);
+    data.insert("whoaTimer".into(), maximum);
 }
 
 /// scrHoldItem runs Create synchronously and discards all former instance state.
@@ -133,18 +128,13 @@ pub(crate) fn migrate_legacy_stash(game: &mut Game) {
     if !reference.is_finite() || reference <= 0.0 {
         return;
     }
-    let legacy = game.world.entities.iter().find_map(|entity| {
-        if !(reference == entity.id as f64
-            && entity.alive
-            && entity.held
-            && entity.value("stashed") > 0.0)
-        {
-            return None;
-        }
-        let item_type = object_type(&entity.object)?;
-        (item_type == source_type(entity)).then_some((entity.id, item_type))
+    let mut legacy = game.world.entities.iter().filter(|item| {
+        reference == item.id as f64 && item.alive && item.held && item.value("stashed") > 0.0
     });
-    let Some((id, item_type)) = legacy else {
+    let Some((id, item_type)) = legacy.find_map(|item| {
+        let kind = object_type(&item.object)?;
+        (kind == source_type(item)).then_some((item.id, kind))
+    }) else {
         return;
     };
     if game.player.pickup_item_type.is_empty() {
@@ -195,27 +185,22 @@ pub fn cycle_inventory(game: &mut Game) {
     {
         return;
     }
-    let held = game.player.held.and_then(|id| game.world.entity(id));
-    if let Some(entity) = held {
+    if let Some(entity) = game.player.held.and_then(|id| game.world.entity_mut(id)) {
         if entity.sprite == "sBombArmed" {
             return;
         }
-        if entity.sprite == "sBomb" || entity.sprite == "sRopeEnd" {
-            let returning_bomb = entity.sprite == "sBomb";
-            game.world.entity_mut(entity.id).unwrap().alive = false;
+        if matches!(entity.sprite.as_str(), "sBomb" | "sRopeEnd") {
+            entity.alive = false;
             game.player.held = None;
-            if returning_bomb {
-                game.player.bombs += 1.0;
-                if game.player.ropes > 0.0 {
-                    reserve_supply(game, ReservedSupply::Rope);
-                } else {
-                    restore_stashed_item(game);
+            if entity.sprite == "sBomb" {
+                game.player.bombs += 1.;
+                if game.player.ropes > 0. {
+                    return reserve_supply(game, ReservedSupply::Rope);
                 }
             } else {
-                game.player.ropes += 1.0;
-                restore_stashed_item(game);
+                game.player.ropes += 1.;
             }
-            return;
+            return restore_stashed_item(game);
         }
         if entity.value("heavy") != 0.0
             || entity.value("cost") != 0.0

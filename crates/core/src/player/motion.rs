@@ -4,7 +4,7 @@ use crate::dispatcher::Instance;
 use crate::model::{GameEvent, InputFrame, Player, Vec2, World};
 use crate::movement::displacement;
 
-use super::probes::{Side, edge, edge_rect, first_solid_line, platform};
+use super::probes::{Side, active_receiver, edge, edge_rect, first_solid_line, platform};
 use super::{gm_round, grounded_state};
 
 pub(super) fn move_player(
@@ -29,9 +29,11 @@ pub(super) fn move_by(
 ) -> (i32, i32) {
     let dx = displacement(movement.x, tick);
     let dy = displacement(movement.y, tick);
+    let horizontal = if dx > 0 { Side::Right } else { Side::Left };
+    let vertical = if dy > 0 { Side::Bottom } else { Side::Top };
     for _ in 0..dx.unsigned_abs() {
         let next = Vec2::new(p.pos.x + f64::from(dx.signum()), p.pos.y);
-        let probe = edge_rect(p, if dx > 0 { Side::Right } else { Side::Left }, 1.0, true);
+        let probe = edge_rect(p.bounds(), horizontal, 1.0, true);
         if let Some(receiver) = first_solid_line(w, probe, solid_order)
             && !try_push_block(w, receiver, dx.signum(), solid_order, events)
         {
@@ -41,9 +43,7 @@ pub(super) fn move_by(
     }
     for _ in 0..dy.unsigned_abs() {
         let next = Vec2::new(p.pos.x, p.pos.y + f64::from(dy.signum()));
-        if edge(w, p, if dy > 0 { Side::Bottom } else { Side::Top }, 1.0)
-            || (!down && platform(w, p, p.pos, f64::from(dy.signum())))
-        {
+        if edge(w, p, vertical, 1.0) || (!down && platform(w, p, p.pos, f64::from(dy.signum()))) {
             break;
         }
         p.pos = next;
@@ -68,35 +68,14 @@ fn try_push_block(
     }) else {
         return false;
     };
-    let destination = Vec2::new(
-        w.entities[index].pos.x + f64::from(step),
-        w.entities[index].pos.y,
-    );
-    // moveTo tests place_meeting in the block's own context.
-    // Translate its source mask without changing the live receiver.
-    let mut moved = w.entities[index].clone();
-    moved.pos = destination;
-    let mask = moved.collision_mask();
-    let blocked = solid_order.iter().any(|instance| match *instance {
-        Instance::Player => false,
-        Instance::Terrain(index) => {
-            let tile = &w.tiles[index];
-            tile.engine_active
-                && crate::catalog::is_a(&tile.object, "oSolid")
-                && mask.intersects_mask(
-                    &w.tile_collision_mask((index % w.width) as i32, (index / w.width) as i32),
-                )
-        }
-        Instance::Entity(id) => {
-            id != moved.id
-                && w.entity(id).is_some_and(|other| {
-                    other.alive
-                        && other.engine_active
-                        && crate::catalog::is_a(&other.object, "oSolid")
-                        && mask.intersects_mask(&other.collision_mask())
-                })
-        }
-    });
+    let block = &w.entities[index];
+    let destination = Vec2::new(block.pos.x + f64::from(step), block.pos.y);
+    let mask = block.collision_mask_at(destination);
+    let blocked = solid_order
+        .iter()
+        .filter(|&&other| other != receiver)
+        .filter_map(|&other| active_receiver(w, other, Some("oSolid")))
+        .any(|other| mask.intersects_mask(&other.mask));
     if blocked {
         return false;
     }
@@ -158,7 +137,8 @@ pub(super) fn slope_move(
 }
 
 pub(super) fn apply_ball_tether(w: &World, p: &mut Player, input: &InputFrame, fall: &mut f64) {
-    let Some(ball) = w.entities.iter().find(|e| e.alive && e.object == "oBall") else {
+    const LENGTH: f64 = 24.0;
+    let Some(ball) = w.first_live("oBall") else {
         return;
     };
     // Source distance_to_object uses integer aggregate sprite envelopes,
@@ -166,35 +146,28 @@ pub(super) fn apply_ball_tether(w: &World, p: &mut Player, input: &InputFrame, f
     if crate::world_events::mask_distance(
         p.collision_mask().point_bounds(),
         ball.collision_mask().point_bounds(),
-    ) < 24.0
+    ) < LENGTH
     {
         return;
     }
-    if (p.vel.x > 0.0 && ball.pos.x < p.pos.x && (ball.pos.x - p.pos.x).abs() > 24.0)
-        || (p.vel.x < 0.0 && ball.pos.x > p.pos.x && (ball.pos.x - p.pos.x).abs() > 24.0)
-    {
+    let dx = ball.pos.x - p.pos.x;
+    let dy = ball.pos.y - p.pos.y;
+    if (p.vel.x > 0.0 && dx < -LENGTH) || (p.vel.x < 0.0 && dx > LENGTH) {
         p.vel.x = 0.0;
     }
-    if p.vel.y > 0.0 && ball.pos.y < p.pos.y && (ball.pos.y - p.pos.y).abs() > 24.0 {
-        if (ball.pos.x - p.pos.x).abs() < 1.0 {
+    if p.vel.y > 0.0 && dy < -LENGTH {
+        if dx.abs() < 1.0 {
             p.pos.x = ball.pos.x;
-        } else if ball.pos.x < p.pos.x && !input.right {
-            if p.vel.x > 0.0 {
+        } else if (dx < 0.0 && !input.right) || (dx > 0.0 && !input.left) {
+            if p.vel.x == 0.0 {
+                p.vel.x = dx.signum();
+            } else if p.vel.x.signum() == -dx.signum() {
                 p.vel.x *= -0.25;
-            } else if p.vel.x == 0.0 {
-                p.vel.x = -1.0;
-            }
-        } else if ball.pos.x > p.pos.x && !input.left {
-            if p.vel.x < 0.0 {
-                p.vel.x *= -0.25;
-            } else if p.vel.x == 0.0 {
-                p.vel.x = 1.0;
             }
         }
         p.vel.y = 0.0;
         *fall = 0.0;
-    }
-    if p.vel.y < 0.0 && ball.pos.y > p.pos.y && (ball.pos.y - p.pos.y).abs() > 24.0 {
+    } else if p.vel.y < 0.0 && dy > LENGTH {
         p.vel.y = 0.0;
     }
 }

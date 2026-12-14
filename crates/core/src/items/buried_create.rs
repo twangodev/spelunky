@@ -2,7 +2,7 @@
 //! Underground-set items. The caller still owns post-Create sale overrides.
 use super::collectibles::treasure_definition;
 use crate::Entity;
-use crate::{economy::classic_pickup_price, enemies::shop_dialogue::pickup_buy_message};
+use crate::enemies::shop_dialogue::pickup_buy_message;
 
 pub(super) fn initialize(entity: &mut Entity, has_spectacles: bool) {
     if !matches!(
@@ -19,34 +19,13 @@ pub(super) fn initialize_source_jungle(entity: &mut Entity, has_spectacles: bool
         "oSapphireBig" | "oEmeraldBig" | "oRubyBig" => Some(false),
         _ => None,
     };
-    let item = match entity.object.as_str() {
-        "oLampItem" | "oLampRedItem" => ("Lamp", ""),
-        "oJetpack" => ("Jetpack", ""),
-        "oCapePickup" => ("Cape", ""),
-        "oShotgun" => ("Shotgun", ""),
-        "oMattock" => ("Mattock", ""),
-        "oTeleporter" => ("Teleporter", ""),
-        "oGloves" => ("Gloves", "CLIMBING GLOVES"),
-        "oSpectacles" => ("Spectacles", ""),
-        "oWebCannon" => ("Web Cannon", ""),
-        "oPistol" => ("Pistol", ""),
-        "oMitt" => ("Mitt", "PITCHER'S MITT"),
-        "oPaste" => ("Paste", "BOMB PASTE"),
-        "oSpringShoes" => ("Spring Shoes", "SPRINGY SHOES"),
-        "oSpikeShoes" => ("Spike Shoes", ""),
-        "oMachete" => ("Machete", ""),
-        "oBombBox" => ("Bomb Box", "A BOX OF 12 BOMBS"),
-        "oBow" => ("Bow", "BOW AND ARROWS"),
-        "oCompass" => ("Compass", ""),
-        "oParaPickup" => ("Parachute", ""),
-        "oRopePile" => ("Rope Pile", ""),
-        "oRopeBag" => ("Bomb Bag", ""),
-        _ => {
-            if treasure_can_collect.is_none() {
-                return;
-            }
-            ("", "")
-        }
+    let has_shop_description = match entity.object.as_str() {
+        "oGloves" | "oMitt" | "oPaste" | "oSpringShoes" | "oBombBox" | "oBow" => true,
+        "oLampItem" | "oLampRedItem" | "oJetpack" | "oCapePickup" | "oShotgun" | "oMattock"
+        | "oTeleporter" | "oSpectacles" | "oWebCannon" | "oPistol" | "oSpikeShoes" | "oMachete"
+        | "oCompass" | "oParaPickup" | "oRopePile" | "oRopeBag" => false,
+        _ if treasure_can_collect.is_some() => false,
+        _ => return,
     };
     if entity.value("source_pickup_create_initialized") != 0.0 {
         return;
@@ -91,7 +70,6 @@ pub(super) fn initialize_source_jungle(entity: &mut Entity, has_spectacles: bool
     } else {
         for name in [
             "armed",
-            "trigger",
             "safe",
             "value",
             "colBot",
@@ -124,8 +102,14 @@ pub(super) fn initialize_source_jungle(entity: &mut Entity, has_spectacles: bool
         ] {
             entity.data.insert(name.into(), value);
         }
-        let (kind, description) = item;
-        let cost = classic_pickup_price(&entity.object);
+        let defaults = crate::catalog::create_defaults(&entity.object);
+        let cost = f64::from(defaults.price);
+        let kind = defaults.item_type.expect("buried item type");
+        let description = if has_shop_description {
+            defaults.description.expect("buried item description")
+        } else {
+            ""
+        };
         entity.text.insert("type".into(), kind.into());
         entity.text.insert("shopDesc".into(), description.into());
         if matches!(entity.object.as_str(), "oLampItem" | "oLampRedItem") {

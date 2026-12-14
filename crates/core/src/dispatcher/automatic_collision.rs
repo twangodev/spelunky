@@ -25,46 +25,25 @@ struct CollisionEntityIndex {
 impl CollisionEntityIndex {
     fn new(world: &crate::World) -> Self {
         let mut cache = Self::default();
-        cache.rebuild(world);
+        cache.synchronize(world);
         cache
     }
 
-    fn rebuild(&mut self, world: &crate::World) {
-        self.by_id.clear();
-        for (index, entity) in world.entities.iter().enumerate() {
-            self.register(index, entity.id);
-        }
-        self.entity_len = world.entities.len();
-        self.next_id = world.next_id;
-    }
-
-    fn register(&mut self, index: usize, id: u64) {
-        self.by_id
-            .entry(id)
-            .and_modify(|lookup| *lookup = CachedEntityIndex::Duplicate)
-            .or_insert(CachedEntityIndex::Unique(index));
-    }
-
     fn synchronize(&mut self, world: &crate::World) {
-        let (Some(appended), Some(spawned)) = (
-            world.entities.len().checked_sub(self.entity_len),
-            world.next_id.checked_sub(self.next_id),
-        ) else {
-            self.rebuild(world);
-            return;
-        };
-
-        // Spawns append one entity and advance next_id once. A mismatch can
-        // mean removals/reordering around births, so rebuild before using any
-        // cached slot. Direct appenders with unchanged next_id are reconciled
-        // from the new suffix below.
-        if world.next_id != self.next_id && usize::try_from(spawned).ok() != Some(appended) {
-            self.rebuild(world);
-            return;
+        // Each spawn appends one slot. Direct appends may leave next_id unchanged.
+        let appended = world.entities.len().checked_sub(self.entity_len);
+        let spawned = world.next_id.checked_sub(self.next_id);
+        let append_only = matches!((appended, spawned), (Some(count), Some(births))
+            if births == 0 || usize::try_from(births) == Ok(count));
+        if !append_only {
+            self.by_id.clear();
+            self.entity_len = 0;
         }
-
         for (index, entity) in world.entities.iter().enumerate().skip(self.entity_len) {
-            self.register(index, entity.id);
+            self.by_id
+                .entry(entity.id)
+                .and_modify(|lookup| *lookup = CachedEntityIndex::Duplicate)
+                .or_insert(CachedEntityIndex::Unique(index));
         }
         self.entity_len = world.entities.len();
         self.next_id = world.next_id;
@@ -74,13 +53,8 @@ impl CollisionEntityIndex {
         self.synchronize(world);
         match self.by_id.get(&id).copied() {
             Some(CachedEntityIndex::Duplicate) => return CachedEntityIndex::Duplicate,
-            Some(CachedEntityIndex::Unique(index))
-                if world
-                    .entities
-                    .get(index)
-                    .is_some_and(|entity| entity.id == id) =>
-            {
-                return CachedEntityIndex::Unique(index);
+            Some(cached @ CachedEntityIndex::Unique(index)) if world.entities[index].id == id => {
+                return cached;
             }
             _ => {}
         }
@@ -186,33 +160,23 @@ fn intersects_cached(
     b: Instance,
     cache: &mut CollisionEntityIndex,
 ) -> bool {
-    match (a, b) {
-        (Instance::Entity(x), Instance::Entity(y)) => cache
-            .entity(&game.world, x)
-            .zip(cache.entity(&game.world, y))
-            .is_some_and(|(left, right)| left.event_intersects(right)),
-        (Instance::Player, Instance::Entity(id)) | (Instance::Entity(id), Instance::Player) => {
-            cache.entity(&game.world, id).is_some_and(|entity| {
-                game.player
-                    .collision_mask()
-                    .intersects_mask(&entity.collision_mask())
-            })
-        }
-        (Instance::Terrain(index), other) | (other, Instance::Terrain(index)) => {
-            let mask = game.world.tile_mask_at_index(index);
-            match other {
-                Instance::Player => mask.intersects_mask(&game.player.collision_mask()),
-                Instance::Entity(id) => cache
-                    .entity(&game.world, id)
-                    .is_some_and(|entity| mask.intersects_mask(&entity.collision_mask())),
-                Instance::Terrain(other_index) => {
-                    mask.intersects_mask(&game.world.tile_mask_at_index(other_index))
-                }
-            }
-        }
-        _ => false,
-    }
+    let (first, second) = match (a, b) {
+        (Instance::Player, Instance::Player) => return false,
+        // Terrain owns mixed mask tests, then Player, then the original pair order.
+        (Instance::Entity(_), Instance::Player | Instance::Terrain(_))
+        | (Instance::Player, Instance::Terrain(_)) => (b, a),
+        _ => (a, b),
+    };
+    let mut mask = |instance| match instance {
+        Instance::Player => Some(game.player.collision_mask()),
+        Instance::Terrain(index) => Some(game.world.tile_mask_at_index(index)),
+        Instance::Entity(id) => cache.entity(&game.world, id).map(Entity::collision_mask),
+    };
+    mask(first)
+        .zip(mask(second))
+        .is_some_and(|(left, right)| left.intersects_mask(&right))
 }
+
 enum CollisionCallback {
     Player,
     Terrain(usize),
@@ -377,12 +341,7 @@ pub(super) fn run(game: &mut Game) {
         // loop. Reconcile prior-pair births here and births from earlier
         // outer instances before building each inner list.
         sync_newborns(game);
-        let first = game
-            .dispatcher
-            .resource_order
-            .get(&aid)
-            .cloned()
-            .unwrap_or_default();
+        let first = game.dispatcher.resource_instances(aid).to_vec();
         if first.is_empty() {
             continue;
         }
@@ -395,9 +354,7 @@ pub(super) fn run(game: &mut Game) {
             // compact resource_order; reuse its allocation between A values.
             sync_newborns(game);
             second.clear();
-            if let Some(instances) = game.dispatcher.resource_order.get(&bid) {
-                second.extend_from_slice(instances);
-            }
+            second.extend_from_slice(game.dispatcher.resource_instances(bid));
             for (bi, b) in second.iter().copied().enumerate() {
                 if (aid == bid && bi < ai)
                     || a == b

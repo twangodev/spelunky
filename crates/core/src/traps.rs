@@ -5,13 +5,9 @@ use crate::dispatcher::Instance;
 use crate::model::PlayerState;
 use crate::model::{CollisionPrecision, Entity, Game, GameEvent, Rect, Vec2};
 
-#[path = "traps/altar.rs"]
 pub(crate) mod altar;
-#[path = "traps/curses.rs"]
 mod curses;
-#[path = "traps/detectors.rs"]
 mod detectors;
-#[path = "traps/moving.rs"]
 mod moving;
 
 #[cfg(test)]
@@ -49,14 +45,6 @@ pub(crate) fn handles(object: &str) -> bool {
                 | "oSacAltarLeft"
                 | "oSacAltarRight"
         )
-}
-
-fn init_solid_trap(entity: &mut Entity, kind: &str) {
-    for field in ["blinkToggle", "invincible", "shopWall", "cleanDeath"] {
-        entity.data.insert(field.into(), 0.0);
-    }
-    entity.text.insert("type".into(), kind.into());
-    entity.text.insert("treasure".into(), String::new());
 }
 
 pub(crate) fn init_entity(entity: &mut Entity) {

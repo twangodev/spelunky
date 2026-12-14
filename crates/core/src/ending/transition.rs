@@ -96,6 +96,26 @@ fn consume_icon(game: &mut Game, categories: &[(&str, &str)]) -> Option<String> 
     }
     None
 }
+
+fn next_tally_icon(game: &mut Game, s: &mut EndingState) -> Option<String> {
+    use crate::game::run_globals::{TALLY_KILLS, TALLY_LOOT};
+    if let Some(loot) = consume_icon(game, TALLY_LOOT) {
+        s.is_loot = true;
+        return Some(loot);
+    }
+    if s.draw_loot == 0 {
+        s.draw_loot = 1;
+        s.draw_pos = KILLS_START;
+    }
+    let kill = consume_icon(game, TALLY_KILLS);
+    if kill.is_some() {
+        s.is_kills = true;
+    } else {
+        s.draw_loot = 2;
+    }
+    kill
+}
+
 fn transition_icon(game: &mut Game, s: &mut EndingState) {
     let (start, right_edge) = if s.draw_loot == 0 {
         (LOOT_START, 272.)
@@ -109,29 +129,11 @@ fn transition_icon(game: &mut Game, s: &mut EndingState) {
             s.draw_pos.y = start.y;
         }
     }
-    let mut icon = None;
     if s.draw_loot >= 0 {
-        icon = consume_icon(game, crate::game::run_globals::TALLY_LOOT);
-        if icon.is_some() {
-            s.is_loot = true;
-        } else {
-            if s.draw_loot == 0 {
-                s.draw_loot = 1;
-                s.draw_pos = KILLS_START;
-            }
-            icon = consume_icon(game, crate::game::run_globals::TALLY_KILLS);
-            if icon.is_some() {
-                s.is_kills = true;
-            } else {
-                s.draw_loot = 2;
-            }
+        if let Some(sprite) = next_tally_icon(game, s) {
+            let id = spawn(game, s, "oSprite", s.draw_pos);
+            game.world.entity_mut(id).unwrap().sprite = sprite;
         }
-    }
-    if let Some(sprite) = icon {
-        let id = spawn(game, s, "oSprite", s.draw_pos);
-        game.world.entity_mut(id).unwrap().sprite = sprite;
-    }
-    if s.draw_loot >= 0 {
         s.draw_pos.x += if s.draw_loot == 0 { 4. } else { 8. };
     }
     if s.draw_loot != 2 {
@@ -145,19 +147,15 @@ pub(super) fn setup_tunnel(game: &mut Game, s: &mut EndingState, room: &str) {
     let Some(stage) = TunnelStage::offer_for_room(game, room) else {
         return;
     };
-    let key = stage.progress_key();
-    let cost = f64::from(stage.maximum_cost());
     s.transition_tunnel = true;
-    // Fresh source scores use max+1, consumed on the first encounter without
-    // an offer. Missing persisted balance is the equivalent sentinel.
-    let Some(remaining) = game.data.get(&key).copied() else {
-        game.data.insert(key, cost);
-        return;
-    };
-    if remaining > cost {
-        game.data.insert(key, remaining - 1.);
+    let cost = f64::from(stage.maximum_cost());
+    // Missing data uses Classic's cost + 1 marker for the first encounter.
+    let balance = game.data.entry(stage.progress_key()).or_insert(cost + 1.);
+    if *balance > cost {
+        *balance -= 1.;
         return;
     }
+    let remaining = *balance;
     if remaining <= 0. {
         return;
     }
@@ -174,28 +172,26 @@ pub(super) fn tunnel_step(game: &mut Game, e: &mut Entity, input: &InputFrame) {
     let remaining = stage.raw_remaining(&game.data);
     let mut donate = e.value("donate");
     let talk = e.value("talk") as u8;
-    if input.attack_pressed {
-        if talk == 1 {
-            e.data.insert("talk".into(), 2.);
-        } else if talk == 2 {
-            let new_talk = if donate > 0. {
-                if donate >= remaining { 5 } else { 3 }
-            } else {
-                4
-            };
-            e.data.insert("talk".into(), new_talk as f64);
-            if donate > 0. {
-                crate::progression::apply_donation(game, stage.number(), donate as u32);
-                game.data.insert(
-                    stage.legacy_progress_key().into(),
-                    (remaining - donate).max(0.),
-                );
-            }
-            let sprite = selected_sprite(game, "sRunLeft", "sDamselRunL", "sRunLeft").to_owned();
-            if let Some(dummy) = game.world.first_stored_mut("oPDummy") {
-                dummy.state = 0;
-                dummy.sprite = sprite;
-            }
+    if input.attack_pressed && talk == 1 {
+        e.data.insert("talk".into(), 2.);
+    } else if input.attack_pressed && talk == 2 {
+        let new_talk = if donate > 0. {
+            if donate >= remaining { 5 } else { 3 }
+        } else {
+            4
+        };
+        e.data.insert("talk".into(), new_talk as f64);
+        if donate > 0. {
+            crate::progression::apply_donation(game, stage.number(), donate as u32);
+            game.data.insert(
+                stage.legacy_progress_key().into(),
+                (remaining - donate).max(0.),
+            );
+        }
+        let sprite = selected_sprite(game, "sRunLeft", "sDamselRunL", "sRunLeft");
+        if let Some(dummy) = game.world.first_stored_mut("oPDummy") {
+            dummy.state = 0;
+            dummy.sprite = sprite.into();
         }
     }
     if e.value("talk") == 2. {

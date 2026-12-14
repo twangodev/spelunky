@@ -100,6 +100,49 @@ fn gm_round(n: f64) -> f64 {
     n.round_ties_even()
 }
 
+/// Skipped controllers retain their cached keys. Opening a container can clear Attack later.
+fn sample_actions(p: &mut Player, mut input: InputFrame, tunnelman: bool) -> InputFrame {
+    set(p, "source_k_attack", f64::from(input.attack));
+    set(
+        p,
+        "source_k_attack_released",
+        f64::from(input.attack_released),
+    );
+    set(p, "source_k_item_pressed", f64::from(input.cycle_pressed));
+    set(p, "source_k_down", f64::from(input.down));
+    for (key, active) in [
+        ("source_k_attack_pressed", input.attack_pressed),
+        ("source_k_up", input.up),
+    ] {
+        if active {
+            set(p, key, 1.0);
+        } else {
+            p.data.remove(key);
+        }
+    }
+
+    let cant_jump = value(p, "cantJump", 0.0);
+    if cant_jump > 0.0 || (tunnelman && p.sprite == "sTunnelAttackL" && p.held.is_none()) {
+        set(p, "cantJump", cant_jump - 1.0);
+        input.jump = false;
+        input.jump_pressed = false;
+        input.jump_released = false;
+        p.buffered_jump_ticks = 0;
+    }
+    input
+}
+
+fn clear_jump_assist(p: &mut Player) {
+    p.coyote_ticks = 0;
+    p.buffered_jump_ticks = 0;
+}
+
+fn start_jump(p: &mut Player) {
+    p.state = PlayerState::Jumping;
+    p.jump_time = 0;
+    set(p, "jump_released", 0.0);
+}
+
 /// Run Player Step with held-edge inference for direct callers.
 pub fn tick(game: &mut Game, input: &InputFrame) {
     let input = game.normalize_input_edges(input);
@@ -173,50 +216,14 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
         look_step(game);
         return;
     }
-    // Classic keeps its platform state STANDING while the separate `stunned`
-    // flag owns movement (oPlayer1 Step 331-337). Our explicit Stunned state
-    // must leave that controller when its timer expires; otherwise it is
-    // neither ON_GROUND nor IN_AIR and can never jump or select normal art.
-    if p.state == PlayerState::Stunned {
-        p.state = PlayerState::Standing;
-    }
     if value(p, "duck_to_hang", 0.0) > 0.0 {
         p.vel = Vec2::default();
         platform_state::cache_traits(p, false, false);
         look_step(game);
         return;
     }
-    // characterStepEvent alone samples these action keys. Skipped controllers
-    // retain them; a successful container opening separately clears Attack.
-    set(p, "source_k_attack", f64::from(input.attack));
-    if input.attack_pressed {
-        set(p, "source_k_attack_pressed", 1.0);
-    } else {
-        p.data.remove("source_k_attack_pressed");
-    }
-    set(
-        p,
-        "source_k_attack_released",
-        f64::from(input.attack_released),
-    );
-    set(p, "source_k_item_pressed", f64::from(input.cycle_pressed));
-    set(p, "source_k_down", f64::from(input.down));
-    if input.up {
-        set(p, "source_k_up", 1.0);
-    } else {
-        p.data.remove("source_k_up");
-    }
+    let input = &sample_actions(p, *input, tunnelman);
     set(p, "bounced", 0.0);
-    let mut effective = *input;
-    let cant_jump = value(p, "cantJump", 0.0);
-    if cant_jump > 0.0 || (tunnelman && p.sprite == "sTunnelAttackL" && p.held.is_none()) {
-        set(p, "cantJump", cant_jump - 1.0);
-        effective.jump = false;
-        effective.jump_pressed = false;
-        effective.jump_released = false;
-        p.buffered_jump_ticks = 0;
-    }
-    let input = &effective;
     let w = &mut game.world;
     let mut sound = None;
     let contacts = ControllerContacts::sample(w, p);
@@ -235,16 +242,9 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
     let mut limit_y_acc = value(p, "yAccLimit", 6.0);
 
     // Classic intentionally waits two ticks before horizontal acceleration.
-    let left_steps = if input.left {
-        value(p, "left_steps", 0.0) + 1.0
-    } else {
-        0.0
-    };
-    let right_steps = if input.right {
-        value(p, "right_steps", 0.0) + 1.0
-    } else {
-        0.0
-    };
+    let held_steps = |key, held| if held { value(p, key, 0.0) + 1.0 } else { 0.0 };
+    let left_steps = held_steps("left_steps", input.left);
+    let right_steps = held_steps("right_steps", input.right);
     if !matches!(p.state, PlayerState::Climbing | PlayerState::Hanging) {
         let nearly_stopped = p.vel.x.abs() < 0.1;
         if nearly_stopped {
@@ -281,7 +281,8 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
     set(p, "previous_left", f64::from(input.left));
     set(p, "previous_right", f64::from(input.right));
     let run_key = input.run || (input.attack && p.attack_timer == 0);
-    let run_held = if !run_key || (!input.left && !input.right) {
+    let moving = input.left || input.right;
+    let run_held = if !run_key || !moving {
         0.0
     } else if input.run {
         100.0
@@ -297,17 +298,11 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
             p.buffered_jump_ticks = ASSIST_TICKS;
         }
     } else {
-        p.coyote_ticks = 0;
-        p.buffered_jump_ticks = 0;
+        clear_jump_assist(p);
     }
-    let jump_pressed = input.jump_pressed
-        || (game.rules == RulesPreset::Assisted && p.buffered_jump_ticks > 0 && contacts.supported);
-    let can_coyote = game.rules == RulesPreset::Assisted
-        && p.coyote_ticks > 0
-        && !matches!(
-            p.state,
-            PlayerState::Hanging | PlayerState::Climbing | PlayerState::Stunned | PlayerState::Dead
-        );
+    let jump_pressed = input.jump_pressed || (p.buffered_jump_ticks > 0 && contacts.supported);
+    let can_coyote =
+        p.coyote_ticks > 0 && !matches!(p.state, PlayerState::Hanging | PlayerState::Climbing);
 
     if p.state == PlayerState::Climbing {
         cape = false;
@@ -321,10 +316,15 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
         if let Some(ladder) = ladder {
             p.pos.x = ladder.x;
         }
-        if input.left {
-            p.facing = -1;
+        let horizontal = if input.left {
+            -1
         } else if input.right {
-            p.facing = 1;
+            1
+        } else {
+            0
+        };
+        if horizontal != 0 {
+            p.facing = horizontal;
         }
         if input.up || input.down {
             let climbing_down = !input.up;
@@ -343,19 +343,10 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
             }
         }
         if jump_pressed && p.attack_timer == 0 {
-            p.buffered_jump_ticks = 0;
-            p.coyote_ticks = 0;
-            p.vel.x = if input.left {
-                -4.0
-            } else if input.right {
-                4.0
-            } else {
-                0.0
-            };
+            clear_jump_assist(p);
+            p.vel.x = f64::from(horizontal) * 4.0;
             ay -= 4.0;
-            p.state = PlayerState::Jumping;
-            p.jump_time = 0;
-            set(p, "jump_released", 0.0);
+            start_jump(p);
             ladder_timer = 5.0;
         }
     } else {
@@ -396,8 +387,7 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
         jumped = false;
     }
 
-    let normal_jump =
-        jump_pressed && (grounded_state(p.state) || can_coyote) && (fall == 0.0 || can_coyote);
+    let normal_jump = jump_pressed && (can_coyote || (grounded_state(p.state) && fall == 0.0));
     // characterStepEvent295 samples the current origin after Climbing snaps.
     // colWaterTop remains the earlier source collision snapshot.
     let in_web = ledge_point(w, p.pos, "oWeb");
@@ -406,10 +396,8 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
         ay -= 4.0;
         p.vel.y -= 3.0;
         ax += p.vel.x / 2.0;
-        p.state = PlayerState::Jumping;
-        p.jump_time = 0;
+        start_jump(p);
         gravity = 1.0;
-        set(p, "jump_released", 0.0);
         if in_web {
             // The origin point only gates escape. instance_place separately
             // selects the first registered Web overlapping the current masks.
@@ -444,9 +432,7 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
             p.alarms[10] = 3;
         }
         gravity = 0.0;
-        p.state = PlayerState::Jumping;
-        p.jump_time = 0;
-        set(p, "jump_released", 0.0);
+        start_jump(p);
     } else if normal_jump {
         if can_coyote && !grounded_state(p.state) {
             ay = 0.0;
@@ -468,8 +454,7 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
         }
         p.state = PlayerState::Falling;
         p.jump_time = 0;
-        p.coyote_ticks = 0;
-        p.buffered_jump_ticks = 0;
+        clear_jump_assist(p);
         set(p, "push_timer", 0.0);
         set(p, "jump_released", 0.0);
         sound = Some("sndJump");
@@ -499,35 +484,31 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
         cape = false;
         jumped = false;
         if jump_pressed {
-            p.buffered_jump_ticks = 0;
-            p.coyote_ticks = 0;
+            clear_jump_assist(p);
             gravity = 1.0;
-            if input.down {
+            let away = (p.facing > 0 && input.left) || (p.facing < 0 && input.right);
+            if input.down || away {
                 p.state = PlayerState::Falling;
                 ay -= 1.0;
-                hang_count = if has(p, CLIMBING_GLOVES) { 10.0 } else { 5.0 };
             } else {
-                if (p.facing > 0 && input.left) || (p.facing < 0 && input.right) {
-                    p.state = PlayerState::Falling;
-                    ay -= 1.0;
-                } else {
-                    p.state = PlayerState::Jumping;
-                    ay -= 4.0;
-                    p.pos.x -= f64::from(p.facing) * 2.0;
-                }
-                hang_count = 3.0;
+                p.state = PlayerState::Jumping;
+                ay -= 4.0;
+                p.pos.x -= f64::from(p.facing) * 2.0;
             }
-        }
-        if !edge(
-            w,
-            p,
-            if p.facing > 0 {
-                Side::Right
+            hang_count = if !input.down {
+                3.0
+            } else if has(p, CLIMBING_GLOVES) {
+                10.0
             } else {
-                Side::Left
-            },
-            2.0,
-        ) {
+                5.0
+            };
+        }
+        let wall = if p.facing > 0 {
+            Side::Right
+        } else {
+            Side::Left
+        };
+        if !edge(w, p, wall, 2.0) {
             gravity = 1.0;
             p.state = PlayerState::Falling;
             ay -= 1.0;
@@ -580,24 +561,18 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
             p.state = PlayerState::Falling;
         }
     }
+    // characterStepEvent600 samples velocity before acceleration and moveTo.
+    let falling = p.vel.y > 0.0 && airborne(p.state);
     set(p, "collision_half_width", 5.0);
-    set(
-        p,
-        "collision_top",
-        // characterStepEvent600: incoming yVel, before acceleration/moveTo.
-        if p.vel.y > 0.0 && airborne(p.state) {
-            -6.0
-        } else {
-            -8.0
-        },
-    );
+    set(p, "collision_top", if falling { -6.0 } else { -8.0 });
     // characterStepEvent608 snapshots the origin point before attachment.
     let col_point_ladder = climbing_ladder_point(w, p.pos, canonical);
+    let above = Vec2::new(p.pos.x, p.pos.y - 8.0);
     let airborne_ladder_above = airborne(p.state)
         && if canonical {
-            ledge_point(w, Vec2::new(p.pos.x, p.pos.y - 8.0), "oLadder")
+            ledge_point(w, above, "oLadder")
         } else {
-            ladder_segment_at(w, Vec2::new(p.pos.x, p.pos.y - 8.0)).is_some()
+            ladder_segment_at(w, above).is_some()
         };
     if ladder_timer == 0.0
         && ((input.up && (col_point_ladder || airborne_ladder_above))
@@ -607,29 +582,20 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
                 && source_ladder_at(w, p.pos)
                 && grounded_state(p.state)
                 && p.vel.x == 0.0
-                && object_at(
-                    w,
-                    Vec2::new(p.pos.x, p.pos.y + 9.0),
-                    &["oLadderTop"],
-                )))
+                && object_at(w, Vec2::new(p.pos.x, p.pos.y + 9.0), &["oLadderTop"])))
+        && let Some(ladder) = ladder_place(w, p, above, &receivers.ladders)
+        && (p.pos.x - ladder.x).abs() < 4.0
     {
-        if let Some(ladder) =
-            ladder_place(w, p, Vec2::new(p.pos.x, p.pos.y - 8.0), &receivers.ladders)
-        {
-            if (p.pos.x - ladder.x).abs() < 4.0 {
-                p.pos.x = ladder.x;
-                // The source repeats collision_point after snapping X.
-                let on_ladder = climbing_ladder_point(w, p.pos, canonical);
-                if !on_ladder {
-                    p.pos.y = ladder.y + 14.0;
-                }
-                p.vel = Vec2::default();
-                ax = 0.0;
-                ay = 0.0;
-                p.state = PlayerState::Climbing;
-                p.previous_pos = p.pos;
-            }
+        p.pos.x = ladder.x;
+        // The source repeats collision_point after snapping X.
+        if !climbing_ladder_point(w, p.pos, canonical) {
+            p.pos.y = ladder.y + 14.0;
         }
+        p.vel = Vec2::default();
+        ax = 0.0;
+        ay = 0.0;
+        p.state = PlayerState::Climbing;
+        p.previous_pos = p.pos;
     }
     let mut xf = if airborne(p.state) { 0.8 } else { 0.6 };
     let mut yf = 1.0;
@@ -637,29 +603,24 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
         xf = 0.6;
         yf = 0.6;
     } else {
-        if run_key && grounded_state(p.state) && run_held >= 10.0 && (input.left || input.right) {
+        // Left wins simultaneous input. Down-to-run excludes the strict slow crawl range.
+        let slow_crawl = p.vel.x.abs() < 2.0;
+        let down_run = p.state == PlayerState::Ducking && game.down_to_run && !slow_crawl;
+        let running = run_key && grounded_state(p.state) && run_held >= 10.0;
+        if moving && (running || down_run) {
             p.vel.x += if input.left { -0.1 } else { 0.1 };
             limit_x = 6.0;
             xf = 0.98;
         } else if p.state == PlayerState::Ducking {
-            // Classic's default downToRun applies only outside the strict
-            // (-2, 2) slow-crawl range. Left wins when both keys are held.
-            let slow_crawl = p.vel.x > -2.0 && p.vel.x < 2.0;
-            if !slow_crawl && game.down_to_run && (input.left || input.right) {
-                p.vel.x += if input.left { -0.1 } else { 0.1 };
-                limit_x = 6.0;
-                xf = 0.98;
-            } else {
-                if !slow_crawl {
-                    p.vel.x *= 0.8;
-                    if p.vel.x < 0.5 {
-                        p.vel.x = 0.0;
-                    }
+            if !slow_crawl {
+                p.vel.x *= 0.8;
+                if p.vel.x < 0.5 {
+                    p.vel.x = 0.0;
                 }
-                xf = 0.2;
-                limit_x = 3.0;
-                p.set_image_speed(0.8);
             }
+            xf = 0.2;
+            limit_x = 3.0;
+            p.set_image_speed(0.8);
         }
         // characterStepEvent735–770 queries AFTER ladder snapping/attachment.
         // CLIMBING retains swimming; only the dry non-climbing branch clears it.
@@ -687,17 +648,15 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
         xf = 0.98;
         yf = 1.0;
     }
-    if grounded_state(p.state) {
-        if p.state == PlayerState::Running
-            && ((input.left && contacts.left) || (input.right && contacts.right))
-        {
-            let push = value(p, "push_timer", 0.0);
-            set(p, "push_timer", push + 1.0);
-        } else {
-            set(p, "push_timer", 0.0);
-        }
-    }
-    let push = value(p, "push_timer", 0.0);
+    let pushing_wall = p.state == PlayerState::Running
+        && ((input.left && contacts.left) || (input.right && contacts.right));
+    let push = if pushing_wall {
+        value(p, "push_timer", 0.0) + 1.0
+    } else if grounded_state(p.state) {
+        0.0
+    } else {
+        value(p, "push_timer", 0.0)
+    };
     set(p, "push_timer", push.min(100.0));
     if grounded_state(p.state) && !input.jump && !input.down && !run_key {
         limit_x = 3.0;

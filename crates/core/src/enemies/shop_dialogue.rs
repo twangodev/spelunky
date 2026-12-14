@@ -82,11 +82,11 @@ pub(super) fn tick(game: &mut Game, keeper: &mut Entity, peaceful: bool) {
     let second = match style {
         "Craps" => format!(
             "PRESS {{PAY}} TO BET ${}.",
-            1000_u32.saturating_add(game.world.level.saturating_mul(500))
+            crate::economy::bet_price(game.world.level)
         ),
         "Kissing" => format!(
             "${} A KISS. PRESS {{PAY}}.",
-            game.world.level.saturating_mul(5000)
+            crate::economy::kiss_price(game.world.level)
         ),
         _ => String::new(),
     };

@@ -1,5 +1,5 @@
 //! Water-family surface updates and lava Create and Step.
-use crate::{Entity, Game, Rect, Vec2, catalog, dispatcher};
+use crate::{Entity, Game, GenerationRevision, Rect, Rng, Vec2, catalog, dispatcher};
 
 use super::{initialize_detritus, point_family, spawn_runtime_object};
 
@@ -10,15 +10,20 @@ struct FluidCell {
 }
 
 impl FluidCell {
-    fn capture(game: &Game, instance: dispatcher::Instance) -> Self {
+    fn active(game: &Game, instance: dispatcher::Instance) -> Option<Self> {
+        if !dispatcher::is_active(game, instance) {
+            return None;
+        }
+        // Destroyed actors leave instance_place immediately, even when their
+        // storage survives until the end of the step.
         let entity_id = match instance {
-            dispatcher::Instance::Entity(id) => Some(id),
+            dispatcher::Instance::Entity(id) => Some(game.world.entity(id)?.id),
             _ => None,
         };
-        Self {
+        Some(Self {
             entity_id,
             origin: instance.position(game),
-        }
+        })
     }
 
     fn tile_coordinates(self) -> (i32, i32) {
@@ -98,19 +103,15 @@ impl FluidCell {
             let mut flame = game.world.entity(id).unwrap().clone();
             initialize_detritus(game, &mut flame);
             flame.vel.y = 4.0;
-            let index = game.world.stored_entity_index(id).unwrap();
-            game.world.entities[index] = flame;
+            game.world.replace_stored_entity(id, flame);
         }
     }
 }
 
 fn terrain_metadata(game: &Game, x: f64, y: f64) -> Option<&Entity> {
-    game.world.entities.iter().find(|entity| {
-        entity.alive
-            && entity.object == "oTerrainMetadata"
-            && (entity.pos.x / 16.0).floor() == x
-            && (entity.pos.y / 16.0).floor() == y
-    })
+    game.world
+        .live_named("oTerrainMetadata")
+        .find(|entity| (entity.pos.x / 16.0).floor() == x && (entity.pos.y / 16.0).floor() == y)
 }
 
 fn is_surface_sprite(sprite: &str) -> bool {
@@ -121,29 +122,16 @@ fn is_fluid_gap(game: &Game, point: Vec2) -> bool {
     !point_family(game, point, "oSolid") && !point_family(game, point, "oWater")
 }
 
-fn active_cells(game: &Game) -> Vec<FluidCell> {
-    dispatcher::descendant_instances(game, "oWater")
-        .into_iter()
-        .filter(|instance| dispatcher::is_active(game, *instance))
-        // instance_destroy removes a cell from later source instance_place
-        // queries immediately, even though storage is retired at step end.
-        .filter(|instance| match instance {
-            dispatcher::Instance::Entity(id) => {
-                game.world.entity(*id).is_some_and(|entity| entity.alive)
-            }
-            _ => true,
-        })
-        .map(|instance| FluidCell::capture(game, instance))
-        .collect()
-}
-
 fn surface_and_drain(game: &mut Game, cell: FluidCell, lava: bool) -> bool {
     let origin = cell.origin;
     dispatcher::activate_region(
         game,
         Rect::new(origin.x - 16.0, origin.y - 16.0, 48.0, 48.0),
     );
-    let neighbors = active_cells(game);
+    let neighbors: Vec<_> = dispatcher::descendant_instances(game, "oWater")
+        .into_iter()
+        .filter_map(|instance| FluidCell::active(game, instance))
+        .collect();
     if is_fluid_gap(game, Vec2::new(origin.x, origin.y - 16.0)) {
         cell.show_surface(game, lava);
     }
@@ -191,29 +179,17 @@ pub(crate) fn fluid_tick(game: &mut Game) {
     let count = dispatcher::descendant_instances(game, "oWater").len();
     let mut drained = 0;
     for cursor in 0..count {
-        let Some(instance) = dispatcher::descendant_instances(game, "oWater")
-            .get(cursor)
-            .copied()
-        else {
+        let Some(&instance) = dispatcher::descendant_instances(game, "oWater").get(cursor) else {
             continue;
         };
-        if !dispatcher::is_active(game, instance) {
+        let Some(cell) = FluidCell::active(game, instance) else {
             continue;
-        }
+        };
         let object = instance.object(game);
-        if !catalog::is_a(object, "oWater") {
+        if !catalog::is_a(object, "oWater") || (!game.is_load_level() && cell.origin.y >= 512.0) {
             continue;
         }
         let lava = object == "oLava";
-        let cell = FluidCell::capture(game, instance);
-        if (!game.is_load_level() && cell.origin.y >= 512.0)
-            || cell
-                .entity_id
-                .is_some_and(|id| game.world.entity(id).is_none())
-        {
-            continue;
-        }
-
         drained += i32::from(surface_and_drain(game, cell, lava));
         let safety = game.data.entry("water_loop_safety".into()).or_default();
         *safety += 1.0;
@@ -227,54 +203,44 @@ pub(crate) fn fluid_tick(game: &mut Game) {
     }
 }
 
-pub(super) fn initialize_lava(game: &mut Game, e: &mut Entity) {
-    if e.value("lava_initialized") == 0.0 {
-        let time = e
-            .data
-            .get("spurt_time")
-            .copied()
-            .unwrap_or_else(|| f64::from(100 + game.rng.range(201)));
-        e.data.entry("spurt_time".into()).or_insert(time);
-        e.data.entry("spurt_counter".into()).or_insert(time);
-        e.data.entry("spurt".into()).or_insert(0.0);
-        if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
-            e.text.insert("type".into(), "Lava".into());
-            // rand.gml stores the requested range width on its receiver.
-            e.data.insert("randNum".into(), 201.0);
-            e.set_image_speed(0.4);
-        }
-        e.data.insert("lava_initialized".into(), 1.0);
+pub(super) fn initialize_lava(e: &mut Entity, rng: &mut Rng, revision: GenerationRevision) {
+    if e.value("lava_initialized") != 0.0 {
+        return;
     }
+    let time = *e
+        .data
+        .entry("spurt_time".into())
+        .or_insert_with(|| f64::from(100 + rng.range(201)));
+    e.data.entry("spurt_counter".into()).or_insert(time);
+    e.data.entry("spurt".into()).or_insert(0.0);
+    if revision == GenerationRevision::SourceClassicV2 {
+        e.text.insert("type".into(), "Lava".into());
+        // rand.gml stores the requested range width on its receiver.
+        e.data.insert("randNum".into(), 201.0);
+        e.set_image_speed(0.4);
+    }
+    e.data.insert("lava_initialized".into(), 1.0);
 }
 
 /// Authored cinematic rooms bypass ordinary instance creation. Preserve the
 /// source `oLava.Create` fields and shared RNG draw for those room instances.
 pub(crate) fn initialize_source_lava_create(game: &mut Game, id: u64) {
-    if game.generation_revision != crate::GenerationRevision::SourceClassicV2 {
-        return;
+    if game.generation_revision == GenerationRevision::SourceClassicV2
+        && let Some(lava) = game
+            .world
+            .entities
+            .iter_mut()
+            .find(|entity| entity.id == id && entity.object == "oLava")
+    {
+        initialize_lava(lava, &mut game.rng, game.generation_revision);
     }
-    let Some(index) = game
-        .world
-        .entities
-        .iter()
-        .position(|entity| entity.id == id && entity.object == "oLava")
-    else {
-        return;
-    };
-    let mut lava = game.world.entities[index].clone();
-    initialize_lava(game, &mut lava);
-    game.world.entities[index] = lava;
 }
 
-pub(super) fn lava(game: &mut Game, e: &mut Entity, terrain: bool) {
-    initialize_lava(game, e);
-    let origin = if terrain {
-        Vec2::new(e.pos.x - 8.0, e.pos.y - 8.0)
-    } else {
-        e.pos
-    };
+pub(super) fn lava(game: &mut Game, e: &mut Entity) {
+    initialize_lava(e, &mut game.rng, game.generation_revision);
+    let origin = super::terrain_origin(e);
     let dist = if game.is_level() {
-        (origin.x - game.player.pos.x).hypot(origin.y - game.player.pos.y)
+        origin.distance(game.player.pos)
     } else {
         0.0
     };
@@ -305,6 +271,5 @@ pub(super) fn lava(game: &mut Game, e: &mut Entity, terrain: bool) {
         particle.set_movement_bounds([-8.0, -8.0, 8.0, 8.0]);
     }
     particle.vel.y = -f64::from(1 + game.rng.range(4));
-    let index = game.world.stored_entity_index(id).unwrap();
-    game.world.entities[index] = particle;
+    game.world.replace_stored_entity(id, particle);
 }

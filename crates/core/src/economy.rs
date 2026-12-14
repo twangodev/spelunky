@@ -1,5 +1,7 @@
 //! Shop policy from scrShopkeeperAnger, oItem Step and oPlayer1 Step.
 //! Original shop membership is a 160×128 room, not distance to the keeper.
+use crate::collision_queries::{nearest_by_origin, registered_family_masks};
+use crate::dispatcher::Instance;
 use crate::enemies::shop_dialogue::say;
 use crate::model::{Entity, Game, InputFrame, Rng, RunState, Vec2};
 use crate::statistics::{LifetimeCounter, is_real_level};
@@ -13,30 +15,31 @@ pub(crate) fn shop_room(pos: Vec2) -> (i32, i32) {
 
 pub(crate) fn remember_shop_room(keeper: &mut Entity) {
     let (x, y) = shop_room(keeper.pos);
-    keeper
-        .data
-        .entry("shop_room_x".into())
-        .or_insert(f64::from(x));
-    keeper
-        .data
-        .entry("shop_room_y".into())
-        .or_insert(f64::from(y));
+    for (key, value) in [("shop_room_x", x), ("shop_room_y", y)] {
+        keeper.data.entry(key.into()).or_insert(f64::from(value));
+    }
 }
 
 fn keeper_shop_room(keeper: &Entity) -> (i32, i32) {
     let (x, y) = shop_room(keeper.pos);
-    (
-        keeper
-            .data
-            .get("shop_room_x")
-            .copied()
-            .unwrap_or(f64::from(x)) as i32,
-        keeper
-            .data
-            .get("shop_room_y")
-            .copied()
-            .unwrap_or(f64::from(y)) as i32,
-    )
+    let coordinate =
+        |key: &str, fallback| keeper.data.get(key).map_or(fallback, |value| *value as i32);
+    (coordinate("shop_room_x", x), coordinate("shop_room_y", y))
+}
+
+pub(crate) fn live_keepers(game: &Game) -> impl Iterator<Item = &Entity> {
+    game.world
+        .entities
+        .iter()
+        .filter(|e| e.alive && crate::catalog::is_a(&e.object, "oShopkeeper"))
+}
+
+fn active_keepers(game: &Game) -> impl Iterator<Item = &Entity> {
+    game.world.active_family_entities("oShopkeeper", None)
+}
+
+fn is_wanted(game: &Game) -> bool {
+    game.flags.contains("murderer") || game.data.get("thiefLevel").copied().unwrap_or(0.) > 0.
 }
 
 /// Base cost assigned on pickup Create, before shop inflation and producer overrides.
@@ -53,19 +56,16 @@ pub(crate) fn classic_shop_price(base: f64, level: u32) -> f64 {
 }
 
 pub(crate) fn in_shop(game: &Game, pos: Vec2) -> bool {
+    let room = shop_room(pos);
     if let Some(path) = &game.world.source_room_path {
         // isInShop and scrGetRoomX/Y clamp the source global grid by origin.
         // Room ownership never follows live/dead/active keeper membership.
-        let (x, y) = shop_room(pos);
+        let (x, y) = room;
         return matches!(path[y as usize][x as usize], 4 | 5);
     }
     // Historical snapshots and authored contexts lacking a source grid keep
     // their existing adapter. Do not fabricate roomPath from their keepers.
-    game.world.entities.iter().any(|e| {
-        e.alive
-            && crate::catalog::is_a(&e.object, "oShopkeeper")
-            && keeper_shop_room(e) == shop_room(pos)
-    })
+    live_keepers(game).any(|keeper| keeper_shop_room(keeper) == room)
 }
 /// isInShop and scrGetRoomX/Y write the calling Player's persistent tx/ty.
 /// These are also the Teleporter's target variables; keep query side effects
@@ -76,7 +76,7 @@ pub(crate) fn player_in_shop(game: &mut Game, pos: Vec2) -> bool {
     in_shop(game, pos)
 }
 
-fn count(game: &mut Game, key: &str, counter: LifetimeCounter) {
+pub(crate) fn count_in_level(game: &mut Game, key: &str, counter: LifetimeCounter) {
     if is_real_level(game) {
         *game.data.entry(key.into()).or_default() += 1.;
         game.lifetime_stats.increment(counter);
@@ -88,7 +88,7 @@ fn count(game: &mut Game, key: &str, counter: LifetimeCounter) {
 pub fn anger(game: &mut Game, pos: Vec2, reason: &str) {
     crate::dispatcher::register_instances(game);
     let keepers = crate::dispatcher::active_descendant_entities(game, "oShopkeeper");
-    let Some(nearest) = crate::collision_queries::nearest_by_origin(pos, keepers) else {
+    let Some(nearest) = nearest_by_origin(pos, keepers) else {
         return;
     };
     let id = nearest.id;
@@ -116,17 +116,20 @@ pub(crate) fn keeper_attack_step(game: &mut Game, keeper: &mut Entity) {
     }
     for item in &mut game.world.entities {
         if item.alive && item.engine_active && crate::catalog::is_a(&item.object, "oItem") {
-            item.data.insert("cost".into(), 0.);
-            item.data.insert("forSale".into(), 0.);
+            clear_sale(item);
         }
     }
     keeper.data.insert("angered".into(), 1.);
 }
 
-fn clear_sale(game: &mut Game, id: u64) {
-    if let Some(entity) = game.world.entity_mut(id) {
-        entity.data.insert("cost".into(), 0.);
-        entity.data.insert("forSale".into(), 0.);
+pub(crate) fn clear_sale(item: &mut Entity) {
+    item.data.insert("cost".into(), 0.);
+    item.data.insert("forSale".into(), 0.);
+}
+
+fn clear_sale_by_id(game: &mut Game, id: u64) {
+    if let Some(item) = game.world.entity_mut(id) {
+        clear_sale(item);
     }
 }
 
@@ -150,12 +153,13 @@ fn acquire_sale_damsel(game: &mut Game, id: u64) -> bool {
 fn craps_keeper(game: &Game) -> bool {
     // Classic checks for an active keeper instance here, even during the
     // stunned death animation while its health is already zero.
-    game.world.entities.iter().any(|e| {
-        e.alive
-            && e.engine_active
-            && crate::catalog::is_a(&e.object, "oShopkeeper")
-            && e.text.get("style").is_some_and(|style| style == "Craps")
-            && keeper_shop_room(e) == shop_room(game.player.pos)
+    let room = shop_room(game.player.pos);
+    active_keepers(game).any(|keeper| {
+        keeper
+            .text
+            .get("style")
+            .is_some_and(|style| style == "Craps")
+            && keeper_shop_room(keeper) == room
     })
 }
 
@@ -196,24 +200,35 @@ pub(crate) fn high_end_prize(rng: &mut Rng) -> &'static str {
     "oBombBox"
 }
 
+fn prize_poofs(game: &mut Game, pos: Vec2) {
+    for (dx, velocity) in [(-4., -0.4), (4., 0.4)] {
+        let poof = game.spawn("oPoof", Vec2::new(pos.x + dx, pos.y + 6.));
+        game.world.entity_mut(poof).unwrap().vel.x = velocity;
+    }
+}
+
 fn settle_dice(game: &mut Game) {
     let bet = game.player.data.get("bet").copied().unwrap_or(0.);
     if bet <= 0. {
         return;
     }
-    let dice: Vec<_> = game
+    let mut dice = game
         .world
         .entities
         .iter()
-        .filter(|e| e.alive && e.engine_active && e.object == "oDice")
-        .map(|e| (e.id, e.value("rolled"), e.value("value")))
-        .collect();
-    if dice.len() != 2 || dice.iter().any(|(_, rolled, _)| *rolled == 0.) {
+        .filter(|die| die.alive && die.engine_active && die.object == "oDice");
+    let (Some(first), Some(second), None) = (dice.next(), dice.next(), dice.next()) else {
+        return;
+    };
+    if first.value("rolled") == 0. || second.value("rolled") == 0. {
         return;
     }
-    let total = dice.iter().map(|(_, _, value)| *value as u32).sum::<u32>();
+    let ids = [first.id, second.id];
+    let total = first.value("value") as u32 + second.value("value") as u32;
+    if total >= 7 {
+        count_in_level(game, "diceGamesWon", LifetimeCounter::DiceGamesWon);
+    }
     if total == 7 {
-        count(game, "diceGamesWon", LifetimeCounter::DiceGamesWon);
         let prizes: Vec<_> = game
             .world
             .entities
@@ -227,10 +242,7 @@ fn settle_dice(game: &mut Game) {
         for (id, pos) in prizes {
             // oShopkeeper Step creates the first pair before replacement Create,
             // then the second pair at the awarded item's shifted position.
-            for (dx, velocity) in [(-4., -0.4), (4., 0.4)] {
-                let poof = game.spawn("oPoof", Vec2::new(pos.x + dx, pos.y + 6.));
-                game.world.entity_mut(poof).unwrap().vel.x = velocity;
-            }
+            prize_poofs(game, pos);
             let object = high_end_prize(&mut game.rng);
             let replacement = game.spawn(object, pos);
             game.world
@@ -245,38 +257,25 @@ fn settle_dice(game: &mut Game) {
             if let Some(prize) = game.world.entity_mut(id) {
                 prize.pos = awarded;
             }
-            for (dx, velocity) in [(-4., -0.4), (4., 0.4)] {
-                let poof = game.spawn("oPoof", Vec2::new(awarded.x + dx, awarded.y + 6.));
-                game.world.entity_mut(poof).unwrap().vel.x = velocity;
-            }
-            clear_sale(game, id);
+            prize_poofs(game, awarded);
             if let Some(prize) = game.world.entity_mut(id) {
+                clear_sale(prize);
                 prize.data.insert("inDiceHouse".into(), 0.);
             }
         }
         say(game, "YOU ROLLED A SEVEN!", "YOU WIN A PRIZE!", 200);
-    } else if total > 7 {
-        count(game, "diceGamesWon", LifetimeCounter::DiceGamesWon);
-        *game.data.entry("collect".into()).or_default() += bet * 2.;
-        let counter = game.data.entry("collectCounter".into()).or_default();
-        *counter = (*counter + 20.).min(100.);
-        say(
-            game,
-            format!("YOU ROLLED A {total}!"),
-            "CONGRATULATIONS! YOU WIN!",
-            200,
-        );
     } else {
-        count(game, "diceGamesLost", LifetimeCounter::DiceGamesLost);
-        say(
-            game,
-            format!("YOU ROLLED A {total}!"),
-            "I'M SORRY, BUT YOU LOSE!",
-            200,
-        );
+        let message = if total > 7 {
+            crate::items::collectibles::queue_collection(game, bet * 2.);
+            "CONGRATULATIONS! YOU WIN!"
+        } else {
+            count_in_level(game, "diceGamesLost", LifetimeCounter::DiceGamesLost);
+            "I'M SORRY, BUT YOU LOSE!"
+        };
+        say(game, format!("YOU ROLLED A {total}!"), message, 200);
     }
     game.player.data.insert("bet".into(), 0.);
-    for (id, _, _) in dice {
+    for id in ids {
         if let Some(die) = game.world.entity_mut(id) {
             die.data.insert("rolled".into(), 0.);
         }
@@ -284,15 +283,18 @@ fn settle_dice(game: &mut Game) {
 }
 
 pub(crate) fn keeper_step(game: &mut Game, keeper: &Entity) {
-    if keeper.alive
+    if can_settle_dice(keeper) {
+        settle_dice(game);
+    }
+}
+
+fn can_settle_dice(keeper: &Entity) -> bool {
+    keeper.alive
         && keeper.health > 0
         && keeper
             .text
             .get("style")
             .is_some_and(|style| style == "Craps")
-    {
-        settle_dice(game);
-    }
 }
 
 /// oItem's inherited Step checks its pre-attachment position and camera gate.
@@ -307,19 +309,13 @@ pub(crate) fn item_step(game: &mut Game, item: &mut Entity) {
     {
         return;
     }
-    let keeper_exists = game.world.entities.iter().any(|keeper| {
-        keeper.alive && keeper.engine_active && crate::catalog::is_a(&keeper.object, "oShopkeeper")
-    });
-    let wanted =
-        game.flags.contains("murderer") || game.data.get("thiefLevel").copied().unwrap_or(0.) > 0.;
-    if (!keeper_exists || wanted) && item.value("cost") > 0. {
-        count(game, "itemsStolen", LifetimeCounter::ItemsStolen);
-        item.data.insert("cost".into(), 0.);
-        item.data.insert("forSale".into(), 0.);
+    if item.value("cost") > 0. && (active_keepers(game).next().is_none() || is_wanted(game)) {
+        count_in_level(game, "itemsStolen", LifetimeCounter::ItemsStolen);
+        clear_sale(item);
     }
     if game.is_level() {
         if item.value("cost") > 0. && item.value("forSale") > 0. && !in_shop(game, item.pos) {
-            count(game, "itemsStolen", LifetimeCounter::ItemsStolen);
+            count_in_level(game, "itemsStolen", LifetimeCounter::ItemsStolen);
             anger(game, item.pos, "COME BACK HERE, THIEF!");
             item.data.insert("cost".into(), 0.);
         }
@@ -343,18 +339,8 @@ pub(crate) fn player_held_step(game: &mut Game) {
     if game.is_level() && player_in_shop(game, game.player.pos) {
         return;
     }
-    let damsel = acquire_sale_damsel(game, id);
-    let acquired = damsel || crate::items::collectibles::grant(game, id);
-    if acquired {
-        clear_sale(game, id);
-    }
-    if game.is_level()
-        && game
-            .world
-            .entities
-            .iter()
-            .any(|keeper| keeper.alive && crate::catalog::is_a(&keeper.object, "oShopkeeper"))
-    {
+    acquire_shop_item(game, id, 0);
+    if game.is_level() && live_keepers(game).next().is_some() {
         anger(game, game.player.pos, "COME BACK HERE, THIEF!");
     }
 }
@@ -370,27 +356,18 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
             remember_shop_room(keeper);
         }
     }
-    if game.world.entities.iter().any(|keeper| {
-        keeper.alive
-            && keeper.health > 0
-            && keeper.state == 0
-            && keeper
-                .text
-                .get("style")
-                .is_some_and(|style| style == "Craps")
-    }) {
-        settle_dice(game);
-    }
-    // A keeper struck by another subsystem reports anger through its state.
-    let assaults: Vec<Vec2> = game
+    if game
         .world
         .entities
         .iter()
+        .any(|keeper| keeper.state == 0 && can_settle_dice(keeper))
+    {
+        settle_dice(game);
+    }
+    // A keeper struck by another subsystem reports anger through its state.
+    let assaults: Vec<_> = live_keepers(game)
         .filter(|e| {
-            crate::catalog::is_a(&e.object, "oShopkeeper")
-                && e.alive
-                && e.value("angered") == 0.
-                && (e.value("angry") > 0. || e.value("assaulted") > 0.)
+            e.value("angered") == 0. && (e.value("angry") > 0. || e.value("assaulted") > 0.)
         })
         .map(|e| e.pos)
         .collect();
@@ -409,13 +386,8 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
         game.flags.insert("murderer".into());
         game.flags.insert("wanted".into());
     }
-    let wanted =
-        game.flags.contains("murderer") || game.data.get("thiefLevel").copied().unwrap_or(0.) > 0.;
-    let keepers_exist = game
-        .world
-        .entities
-        .iter()
-        .any(|e| e.alive && e.health > 0 && crate::catalog::is_a(&e.object, "oShopkeeper"));
+    let wanted = is_wanted(game);
+    let keepers_exist = live_keepers(game).any(|keeper| keeper.health > 0);
     let stock: Vec<_> = game
         .world
         .entities
@@ -424,49 +396,66 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
         .map(|e| (e.id, e.pos))
         .collect();
     for (id, pos) in stock {
-        if game.player.held == Some(id) && !in_shop(game, game.player.pos) {
+        let held = game.player.held == Some(id);
+        if held && !in_shop(game, game.player.pos) {
             // oPlayer1's held-item theft check uses the player's room, before
             // the item's inherited Step has necessarily attached its offset.
             acquire_sale_damsel(game, id);
-            clear_sale(game, id);
+            clear_sale_by_id(game, id);
             if keepers_exist {
                 anger(game, game.player.pos, "COME BACK HERE, THIEF!");
             }
             continue;
         }
-        if game.player.held == Some(id) && (wanted || !keepers_exist) {
-            acquire_sale_damsel(game, id);
-        }
         if wanted || !keepers_exist {
-            clear_sale(game, id);
-            count(game, "itemsStolen", LifetimeCounter::ItemsStolen);
+            if held {
+                acquire_sale_damsel(game, id);
+            }
         } else if !in_shop(game, pos) {
             anger(game, pos, "COME BACK HERE, THIEF!");
-            clear_sale(game, id);
-            count(game, "itemsStolen", LifetimeCounter::ItemsStolen);
+        } else {
+            continue;
         }
+        clear_sale_by_id(game, id);
+        count_in_level(game, "itemsStolen", LifetimeCounter::ItemsStolen);
     }
-    if let Some(id) = game.player.held {
-        if game
+    if let Some(id) = game.player.held
+        && game
             .world
             .entity(id)
             .is_some_and(|item| item.value("forSale") == 0. && item.value("cost") == 0.)
-        {
-            crate::items::collectibles::grant(game, id);
-        }
+    {
+        crate::items::collectibles::grant(game, id);
     }
     player_pay_step(game, input);
 }
 
+fn acquire_shop_item(game: &mut Game, id: u64, price: u32) {
+    let damsel = acquire_sale_damsel(game, id);
+    if price > 0 {
+        game.player.money -= price;
+        count_in_level(game, "itemsBought", LifetimeCounter::ItemsBought);
+    }
+    if damsel || crate::items::collectibles::grant(game, id) {
+        clear_sale_by_id(game, id);
+    }
+}
+
+pub(crate) fn bet_price(level: u32) -> u32 {
+    1000_u32.saturating_add(level.saturating_mul(500))
+}
+
+pub(crate) fn kiss_price(level: u32) -> u32 {
+    level.saturating_mul(5000)
+}
+
 /// Player Step1400, after inventory actions and before its hurt block.
 pub(crate) fn player_pay_step(game: &mut Game, input: &InputFrame) {
-    let wanted =
-        game.flags.contains("murderer") || game.data.get("thiefLevel").copied().unwrap_or(0.) > 0.;
+    let wanted = is_wanted(game);
     if !input.pay_pressed
         || !game.is_level()
         || game.player.data.get("active").copied().unwrap_or(1.) == 0.
-        || game.state == RunState::Dead
-        || game.player.state == crate::model::PlayerState::Dead
+        || crate::items::player_dead(game)
         || game.player.is_stunned()
     {
         return;
@@ -478,35 +467,22 @@ pub(crate) fn player_pay_step(game: &mut Game, input: &InputFrame) {
     // Room ownership survives keeper retirement/deactivation; neither a
     // roomPath marker nor a hidden actor permits payment. A corpse still
     // counts while its source instance remains active.
-    if !game.world.entities.iter().any(|keeper| {
-        keeper.alive && keeper.engine_active && crate::catalog::is_a(&keeper.object, "oShopkeeper")
-    }) {
+    if active_keepers(game).next().is_none() {
         return;
     }
     // Purchase failure sets source n=1, but both shop-service blocks continue.
     let mut purchase_failed = false;
-    if let Some(id) = game.player.held {
-        let price = game
-            .world
-            .entity(id)
-            .map(|e| e.value("cost").max(0.) as u32)
-            .unwrap_or(0);
+    if let Some(item) = game.player.held.and_then(|id| game.world.entity_mut(id)) {
+        let price = item.value("cost").max(0.) as u32;
         if price > game.player.money {
-            if let Some(item) = game.world.entity_mut(id) {
-                item.held = false;
-            }
+            item.held = false;
             game.player.held = None;
             game.player.pickup_item_type.clear();
             say(game, "YOU HAVEN'T GOT ENOUGH MONEY!", "", 80);
             purchase_failed = true;
         } else if price > 0 {
-            let damsel = acquire_sale_damsel(game, id);
-            game.player.money -= price;
-            count(game, "itemsBought", LifetimeCounter::ItemsBought);
-            let acquired = damsel || crate::items::collectibles::grant(game, id);
-            if acquired {
-                clear_sale(game, id);
-            }
+            let id = item.id;
+            acquire_shop_item(game, id, price);
             game.data.insert("message_timer".into(), 80.);
         }
     }
@@ -515,113 +491,95 @@ pub(crate) fn player_pay_step(game: &mut Game, input: &InputFrame) {
             return;
         }
         let bet = game.player.data.get("bet").copied().unwrap_or(0.);
-        let cost = 1000_u32.saturating_add(game.world.level.saturating_mul(500));
+        let cost = bet_price(game.world.level);
         if bet > 0. {
             say(game, "ONE BET AT A TIME!", "PLEASE ROLL THE DICE!", 200);
         } else if game.player.money >= cost {
             game.player.money -= cost;
             game.player.data.insert("bet".into(), cost as f64);
-            count(game, "diceGamesPlayed", LifetimeCounter::DiceGamesPlayed);
+            count_in_level(game, "diceGamesPlayed", LifetimeCounter::DiceGamesPlayed);
             say(game, format!("YOU BET ${cost}!"), "NOW ROLL THE DICE!", 200);
         } else {
             say(game, format!("YOU NEED ${cost} TO BET!"), "", 200);
         }
     }
-    if !game.world.entities.iter().any(|keeper| {
-        keeper.alive
-            && keeper.engine_active
-            && crate::catalog::is_a(&keeper.object, "oShopkeeper")
-            && keeper
-                .text
-                .get("style")
-                .is_some_and(|style| style == "Kissing")
+    let room = shop_room(game.player.pos);
+    if !active_keepers(game).any(|keeper| {
+        keeper
+            .text
+            .get("style")
+            .is_some_and(|style| style == "Kissing")
             && (
                 keeper.value("shop_room_x") as i32,
                 keeper.value("shop_room_y") as i32,
-            ) == shop_room(game.player.pos)
+            ) == room
     }) {
         return;
     }
-    // distance_to_object reads cached inclusive integer sprite envelopes, while
-    // instance_nearest selects by origin before forSale/held eligibility.
     crate::dispatcher::register_instances(game);
+    let Some(damsel) = kiss_target(game) else {
+        return;
+    };
+    if wanted || damsel.value("forSale") == 0. {
+        return;
+    }
+    let cost = kiss_price(game.world.level);
+    if purchase_failed || game.player.money < cost {
+        let needed = if purchase_failed {
+            damsel.value("cost").max(0.) as u32
+        } else {
+            cost
+        };
+        say(
+            game,
+            format!("YOU NEED ${needed}!"),
+            "GET OUTTA HERE, DEADBEAT!",
+            200,
+        );
+        return;
+    }
+    if damsel.held {
+        return;
+    }
+    let id = damsel.id;
+    game.player.money -= cost;
+    game.player.health += 1.0;
+    count_in_level(game, "kissesBought", LifetimeCounter::KissesBought);
+    let (sprite, message) = if game.flags.contains("character_damsel") {
+        ("sPKissL", "NOW AIN'T HE SWEET!")
+    } else {
+        ("sDamselKissL", "NOW AIN'T SHE SWEET!")
+    };
+    let damsel = game.world.entity_mut(id).expect("kiss target");
+    damsel.state = 6;
+    damsel.animation = 0.;
+    damsel.set_sprite(sprite);
+    // The NPC animation emits sndKiss and the heart at frame 7.
+    say(game, message, "", 200);
+}
+
+fn kiss_target(game: &Game) -> Option<&Entity> {
+    // Any cached sprite envelope can pass the range check. The nearest origin
+    // selects the receiver independently, before forSale or held checks.
+    let player = game.player.collision_mask().point_bounds();
     let mut in_range = false;
-    let mut kiss = None;
+    let mut nearest = None;
     let mut nearest_distance = f64::INFINITY;
-    for instance in crate::dispatcher::descendant_instances(game, "oDamsel") {
-        if !crate::dispatcher::is_active(game, instance) {
-            continue;
-        }
-        let crate::dispatcher::Instance::Entity(id) = instance else {
+    for candidate in registered_family_masks(game, "oDamsel") {
+        let Instance::Entity(id) = candidate.instance else {
             continue;
         };
-        let Some(damsel) = game.world.entity(id) else {
-            continue;
-        };
-        in_range |= crate::world_events::mask_distance(
-            damsel.collision_mask().point_bounds(),
-            game.player.collision_mask().point_bounds(),
-        ) < 16.;
-        let distance = damsel.pos.distance(game.player.pos);
+        in_range |= crate::world_events::mask_distance(candidate.mask.point_bounds(), player) < 16.;
+        let distance = candidate.origin.distance(game.player.pos);
         if distance < nearest_distance {
             nearest_distance = distance;
-            kiss = Some(id);
+            nearest = Some(id);
         }
     }
     if !in_range {
-        return;
+        return None;
     }
-    if let Some(id) = kiss {
-        if wanted || game.world.entity(id).unwrap().value("forSale") == 0. {
-            return;
-        }
-        let cost = 5000_u32.saturating_mul(game.world.level);
-        if !purchase_failed && game.player.money >= cost {
-            if game.world.entity(id).unwrap().held {
-                return;
-            }
-            game.player.money -= cost;
-            game.player.health += 1.0;
-            count(game, "kissesBought", LifetimeCounter::KissesBought);
-            let damsel_character = game.flags.contains("character_damsel");
-            let damsel = game.world.entity_mut(id).expect("kiss target");
-            damsel.state = 6;
-            damsel.animation = 0.;
-            damsel.sprite = if damsel_character {
-                "sPKissL"
-            } else {
-                "sDamselKissL"
-            }
-            .into();
-            // The NPC animation emits sndKiss and the heart at frame 7.
-            say(
-                game,
-                if damsel_character {
-                    "NOW AIN'T HE SWEET!"
-                } else {
-                    "NOW AIN'T SHE SWEET!"
-                },
-                "",
-                200,
-            );
-        } else {
-            let needed = if purchase_failed {
-                game.world
-                    .entity(id)
-                    .expect("kiss target")
-                    .value("cost")
-                    .max(0.) as u32
-            } else {
-                cost
-            };
-            say(
-                game,
-                format!("YOU NEED ${needed}!"),
-                "GET OUTTA HERE, DEADBEAT!",
-                200,
-            );
-        }
-    }
+    game.world.entity(nearest?)
 }
 
 #[cfg(test)]

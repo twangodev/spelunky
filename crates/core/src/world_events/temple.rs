@@ -3,6 +3,7 @@ use crate::generation::BuriedTreasure;
 use crate::{Entity, Game, Vec2};
 
 pub(super) fn create(game: &mut Game, id: u64) {
+    let city = game.has_city_of_gold_flag();
     let Some(entity) = game.world.entity_mut(id) else {
         return;
     };
@@ -11,21 +12,11 @@ pub(super) fn create(game: &mut Game, id: u64) {
     }
     // oDrawnSprite Create, then oSolid Create, then oTemple Create. These run
     // before the child random draws and any nested synchronous item Create.
-    entity.data.insert("blinkToggle".into(), 0.0);
-    entity.data.insert("invincible".into(), 0.0);
-    entity.data.insert("shopWall".into(), 0.0);
-    entity.data.insert("cleanDeath".into(), 0.0);
-    entity.text.insert("type".into(), "None".into());
-    entity.text.insert("treasure".into(), String::new());
+    super::initialize_solid(entity, "None");
     entity.data.insert("runtime_temple_created".into(), 1.0);
     let origin = entity.pos;
     let roll = game.rng.range(100) + 1;
-    game.world
-        .entity_mut(id)
-        .unwrap()
-        .data
-        .insert("n".into(), f64::from(roll));
-    let city = game.has_city_of_gold_flag();
+    entity.data.insert("n".into(), f64::from(roll));
     let sprite = if city {
         Some("sGTemple")
     } else if roll < 20 {
@@ -36,7 +27,7 @@ pub(super) fn create(game: &mut Game, id: u64) {
         None
     };
     if let Some(sprite) = sprite {
-        game.world.entity_mut(id).unwrap().set_sprite(sprite);
+        entity.set_sprite(sprite);
         return;
     }
     if !game.is_level()

@@ -1,6 +1,6 @@
 //! Explicit, session-only helpers for sandbox play.
-use crate::{Game, PlayerState, RunState, Vec2, catalog};
-use std::collections::BTreeMap;
+use crate::{Entity, Game, PlayerState, RunState, Vec2, catalog};
+use std::collections::{BTreeMap, btree_map::Entry};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct ShopWorldScope {
@@ -12,14 +12,14 @@ struct ShopWorldScope {
     name: String,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone)]
 struct SaleFields {
     cost: Option<f64>,
-    for_sale: Option<f64>,
+    for_sale: f64,
     acquired: bool,
 }
 
-type ShopStockKey = (ShopWorldScope, u64, u64);
+type ShopSales = BTreeMap<(u64, u64), SaleFields>;
 
 #[derive(Debug, Clone, Default)]
 pub struct Cheats {
@@ -28,7 +28,7 @@ pub struct Cheats {
     pub infinite_ropes: bool,
     pub infinite_money: bool,
     pub free_shops: bool,
-    original_shop_sales: BTreeMap<ShopStockKey, SaleFields>,
+    original_shop_sales: BTreeMap<ShopWorldScope, ShopSales>,
 }
 
 impl Cheats {
@@ -72,6 +72,19 @@ impl Cheats {
         if !self.free_shops && self.original_shop_sales.is_empty() {
             return;
         }
+        let identity = |entity: &Entity| (entity.id, entity.creation_serial);
+        let live_item = |entity: &Entity| entity.alive && catalog::is_a(&entity.object, "oItem");
+        let stock_acquired: BTreeMap<_, _> = game
+            .world
+            .entities
+            .iter()
+            .filter(|entity| live_item(entity))
+            .map(|entity| (identity(entity), stock_is_acquired(game, entity)))
+            .collect();
+        if self.free_shops && stock_acquired.is_empty() {
+            return;
+        }
+
         let scope = ShopWorldScope {
             seed: game.seed,
             level: game.world.level,
@@ -80,80 +93,52 @@ impl Cheats {
             height: game.world.height,
             name: game.world.name.clone(),
         };
-        let stock_acquired: BTreeMap<_, _> = game
-            .world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && catalog::is_a(&entity.object, "oItem"))
-            .map(|entity| {
-                (
-                    (entity.id, entity.creation_serial),
-                    stock_is_acquired(game, entity),
-                )
-            })
-            .collect();
-
-        if self.free_shops {
-            for entity in &mut game.world.entities {
-                if !entity.alive || !catalog::is_a(&entity.object, "oItem") {
+        let mut sales = self.original_shop_sales.remove(&scope).unwrap_or_default();
+        for entity in &mut game.world.entities {
+            let key = identity(entity);
+            if self.free_shops {
+                if !live_item(entity) {
                     continue;
                 }
-
-                let key = (scope.clone(), entity.id, entity.creation_serial);
-                if let Some(original) = self.original_shop_sales.get_mut(&key) {
-                    original.acquired |= stock_acquired
-                        .get(&(entity.id, entity.creation_serial))
-                        .copied()
-                        .unwrap_or(false);
-                    // Keep the cheat active if game logic updates a tracked
-                    // sale item while the menu toggle remains on.
-                    entity.data.insert("cost".into(), 0.0);
-                    entity.data.insert("forSale".into(), 0.0);
-                    continue;
-                }
-
-                // The sale flag identifies live shop stock. Items that
-                // merely carry a cost field are not made free.
-                if entity.value("forSale") == 0.0 {
-                    continue;
-                }
-                self.original_shop_sales.insert(
-                    key,
-                    SaleFields {
-                        cost: entity.data.get("cost").copied(),
-                        for_sale: entity.data.get("forSale").copied(),
-                        acquired: stock_acquired
-                            .get(&(entity.id, entity.creation_serial))
-                            .copied()
-                            .unwrap_or(false),
-                    },
-                );
-                entity.data.insert("cost".into(), 0.0);
-                entity.data.insert("forSale".into(), 0.0);
-            }
-        } else {
-            for entity in &mut game.world.entities {
-                let key = (scope.clone(), entity.id, entity.creation_serial);
-                if let Some(original) = self.original_shop_sales.remove(&key) {
-                    let acquired = stock_acquired
-                        .get(&(entity.id, entity.creation_serial))
-                        .copied()
-                        .unwrap_or(false);
-                    if original.acquired || acquired {
-                        // Picked-up or shop-exited stock is now player-owned
-                        // (or stolen), so disabling the cheat must not restore
-                        // its old sale price or availability.
-                        entity.data.insert("cost".into(), 0.0);
-                        entity.data.insert("forSale".into(), 0.0);
-                    } else {
-                        restore_field(&mut entity.data, "cost", original.cost);
-                        restore_field(&mut entity.data, "forSale", original.for_sale);
+                let sale = match sales.entry(key) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => {
+                        let for_sale = entity.value("forSale");
+                        if for_sale == 0.0 {
+                            continue;
+                        }
+                        entry.insert(SaleFields {
+                            cost: entity.data.get("cost").copied(),
+                            for_sale,
+                            acquired: false,
+                        })
                     }
+                };
+                sale.acquired |= stock_acquired[&key];
+            } else {
+                let Some(sale) = sales.remove(&key) else {
+                    continue;
+                };
+                if !sale.acquired && !stock_acquired.get(&key).copied().unwrap_or(false) {
+                    if let Some(cost) = sale.cost {
+                        entity.data.insert("cost".into(), cost);
+                    } else {
+                        entity.data.remove("cost");
+                    }
+                    entity.data.insert("forSale".into(), sale.for_sale);
+                    continue;
                 }
             }
+            // Stock acquired while free stays free after the cheat is disabled.
+            entity.data.insert("cost".into(), 0.0);
+            entity.data.insert("forSale".into(), 0.0);
+        }
+        if !self.free_shops {
             // Snapshots from earlier rooms refer to entities that no longer
             // exist; discard them without applying them to this room's IDs.
             self.original_shop_sales.clear();
+        } else if !sales.is_empty() {
+            self.original_shop_sales.insert(scope, sales);
         }
     }
 
@@ -185,16 +170,8 @@ impl Cheats {
     }
 }
 
-fn stock_is_acquired(game: &Game, entity: &crate::Entity) -> bool {
+fn stock_is_acquired(game: &Game, entity: &Entity) -> bool {
     entity.held || game.player.held == Some(entity.id) || !crate::economy::in_shop(game, entity.pos)
-}
-
-fn restore_field(data: &mut BTreeMap<String, f64>, key: &str, value: Option<f64>) {
-    if let Some(value) = value {
-        data.insert(key.into(), value);
-    } else {
-        data.remove(key);
-    }
 }
 
 #[cfg(test)]

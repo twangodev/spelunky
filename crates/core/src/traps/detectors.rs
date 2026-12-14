@@ -53,7 +53,7 @@ fn right(object: &str) -> bool {
 pub(super) fn init_entity(entity: &mut Entity) {
     match entity.object.as_str() {
         "oTemp" => {
-            init_solid_trap(entity, "Arrow Trap");
+            crate::world_events::initialize_solid(entity, "Arrow Trap");
             entity.data.insert("fired".into(), 0.0);
         }
         "oArrowTrapLeft" | "oArrowTrapRight" | "oArrowTrapLeftLit" | "oArrowTrapRightLit" => {
@@ -81,7 +81,7 @@ pub(crate) fn initialize_source_jungle_spear(entity: &mut Entity) {
     entity
         .data
         .insert("source_spear_create_initialized".into(), 1.0);
-    init_solid_trap(entity, "None");
+    crate::world_events::initialize_solid(entity, "None");
     init_spear(entity);
 }
 

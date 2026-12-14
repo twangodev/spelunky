@@ -4,7 +4,7 @@ use crate::model::{Game, InputFrame, Player, PlayerState, Vec2, World};
 
 use super::ledges::duck_to_hang_end;
 use super::probes::{ledge_point, solid_point};
-use super::{grounded_state, has, platform_state, set, source_climbing, value};
+use super::{grounded_state, has, platform_state, set, value};
 
 /// Dispatch oPlayer1's Animation End after the engine has advanced and wrapped
 /// image_index. The controller never advances animation during Step.
@@ -22,7 +22,7 @@ pub fn animation_end(game: &mut Game) {
         "sDuckToHangL" | "sDamselDtHL" | "sTunnelDtHL" => {
             duck_to_hang_end(game);
         }
-        "sPExit" | "sDamselExit" | "sTunnelExit" => {
+        _ if game.player.is_exiting() => {
             crate::ending::player_animation_end(game);
         }
         _ => {}
@@ -41,13 +41,7 @@ pub(crate) fn draw_event(game: &mut Game) {
 pub(crate) fn end_step(game: &mut Game) {
     let canonical = platform_state::canonical(game);
     let p = &game.player;
-    let climbing = if canonical {
-        source_climbing(game)
-    } else {
-        p.state == PlayerState::Climbing
-            || (matches!(p.state, PlayerState::Stunned | PlayerState::Dead)
-                && value(p, "source_platform_climbing", 0.0) != 0.0)
-    };
+    let climbing = platform_state::prelude_climbing(p, canonical);
     let depth = if climbing && has(p, &["Cape", "cape", "Jetpack", "jetpack", "Jet Pack"]) {
         51.0
     } else {
@@ -75,43 +69,44 @@ pub(crate) fn end_step(game: &mut Game) {
         platform_state::cache_traits(p, true, false);
     }
 }
+
+pub(super) fn play_duck_to_hang(p: &mut Player) {
+    p.set_sprite(character_sprite(p, "sDuckToHangL"));
+    p.animation = 0.0;
+    p.set_image_speed(0.8);
+}
+
 pub(super) fn animate(p: &mut Player, input: &InputFrame, w: &World) {
-    // The engine restores its collision mask even while characterSprite skips
-    // a whipping character. Attack animation ownership must not skip this.
+    // The -6 falling mask belongs to movement only. Even a whipping character
+    // restores its full mask and records controller history while retaining its sprite.
+    let fast = p.vel.x.abs() >= 4.0;
+    let half_width = if fast && grounded_state(p.state) {
+        8.0
+    } else {
+        5.0
+    };
     set(p, "collision_top", -8.0);
-    set(
-        p,
-        "collision_half_width",
-        if p.vel.x.abs() >= 4.0 && grounded_state(p.state) {
-            8.0
-        } else {
-            5.0
-        },
-    );
+    set(p, "collision_half_width", half_width);
     if value(p, "duck_to_hang", 0.0) > 0.0 {
-        p.set_sprite(character_sprite(p, "sDuckToHangL"));
-        p.animation = 0.0;
-        p.set_image_speed(0.8);
-        remember_controller_history(p);
-        return;
-    }
-    if p.attack_timer > 0 {
-        // characterStepEvent restores this on every whipping Step. The attack
-        // start later in that Step overrides it to 0.6 for its first frame.
+        play_duck_to_hang(p);
+    } else if p.attack_timer > 0 {
+        // Starting an attack later in this Step overrides the first frame to 0.6.
         p.set_image_speed(1.0);
-        // characterSprite skips whipping, but characterStepEvent1008-1009
-        // still records the platform state before the following controller.
-        remember_controller_history(p);
-        return;
+    } else {
+        movement_sprite(p, input, w, fast);
     }
+    remember_controller_history(p);
+}
+
+fn movement_sprite(p: &mut Player, input: &InputFrame, w: &World, fast: bool) {
     let mut speed = p.image_speed();
     let name = match p.state {
         PlayerState::Standing => {
-            if !solid_point(w, Vec2::new(p.pos.x - 2.0, p.pos.y + 9.0)) {
+            if solid_point(w, Vec2::new(p.pos.x - 2.0, p.pos.y + 9.0)) {
+                "sStandLeft"
+            } else {
                 speed = 0.6;
                 "sWhoaLeft"
-            } else {
-                "sStandLeft"
             }
         }
         PlayerState::Running => {
@@ -140,13 +135,10 @@ pub(super) fn animate(p: &mut Player, input: &InputFrame, w: &World) {
         }
         PlayerState::Jumping => "sJumpLeft",
         PlayerState::Falling => {
-            let count = value(p, "fall_state_ticks", 2.0);
-            if count >= 2.0 {
+            if value(p, "fall_state_ticks", 2.0) >= 2.0 {
                 "sFallLeft"
-            } else if crate::catalog::sprite_def(&p.sprite).is_none() {
-                "sJumpLeft"
             } else {
-                p.sprite.as_str()
+                crate::catalog::sprite_key(&p.sprite).unwrap_or("sJumpLeft")
             }
         }
         PlayerState::Hanging => "sHangLeft",
@@ -164,29 +156,13 @@ pub(super) fn animate(p: &mut Player, input: &InputFrame, w: &World) {
             "sStunL"
         }
         PlayerState::Dead => "sDieL",
-    }
-    .to_owned();
-    if p.vel.x.abs() >= 4.0 {
-        speed = 1.0;
-        if grounded_state(p.state) {
-            set(p, "collision_half_width", 8.0);
-        }
-    }
-    // characterStepEvent resets the falling upper bound after moving; its -6
-    // bound is specifically a movement-phase mask, not the next tick's mask.
-    set(p, "collision_top", -8.0);
-    let name = character_sprite(
+    };
+    let pushing = value(p, "push_timer", 0.0) > 20.0 && p.state != PlayerState::Climbing;
+    p.set_sprite(character_sprite(
         p,
-        if value(p, "push_timer", 0.0) > 20.0 && p.state != PlayerState::Climbing {
-            "sPushLeft"
-        } else {
-            &name
-        },
-    )
-    .to_owned();
-    p.set_sprite(&name);
-    p.set_image_speed(speed.min(1.0));
-    remember_controller_history(p);
+        if pushing { "sPushLeft" } else { name },
+    ));
+    p.set_image_speed(if fast { 1.0 } else { speed.min(1.0) });
 }
 
 /// Equivalent to the source's statePrev/statePrevPrev for its three-FALLING
@@ -203,53 +179,34 @@ fn remember_controller_history(p: &mut Player) {
     set(p, "fall_state_ticks", fall_count);
 }
 
-pub(super) fn character_sprite<'a>(p: &Player, name: &'a str) -> &'a str {
+pub(super) fn character_sprite(p: &Player, name: &'static str) -> &'static str {
+    let (damsel, tunnelman) = match name {
+        "sStandLeft" => ("sDamselLeft", "sTunnelLeft"),
+        "sWhoaLeft" => ("sDamselWhoaL", "sTunnelWhoaL"),
+        "sRunLeft" => ("sDamselRunL", "sTunnelRunL"),
+        "sLookRunL" => ("sDamselRunL", "sTunnelLookRunL"),
+        "sDuckLeft" => ("sDamselDuckL", "sTunnelDuckL"),
+        "sCrawlLeft" => ("sDamselCrawlL", "sTunnelCrawlL"),
+        "sLookLeft" => ("sDamselLookL", "sTunnelLookL"),
+        "sJumpLeft" => ("sDamselDieLR", "sTunnelJumpL"),
+        "sFallLeft" | "sDieLFall" => ("sDamselFallL", "sTunnelFallL"),
+        "sHangLeft" => ("sDamselHangL", "sTunnelHangL"),
+        "sPushLeft" => ("sDamselPushL", "sTunnelPushL"),
+        "sDuckToHangL" => ("sDamselDtHL", "sTunnelDtHL"),
+        "sClimbUp" => ("sDamselClimb", "sTunnelClimb"),
+        "sClimbUp2" => ("sDamselClimb2", "sTunnelClimb2"),
+        "sClimbUp3" => ("sDamselClimb3", "sTunnelClimb3"),
+        "sDieL" => ("sDamselDieL", "sTunnelDieL"),
+        "sStunL" => ("sDamselStunL", "sTunnelStunL"),
+        "sDieLBounce" => ("sDamselBounceL", "sTunnelLBounce"),
+        "sDieLL" => ("sDamselDieLL", "sTunnelDieLL"),
+        "sDieLR" => ("sDamselDieLR", "sTunnelDieLR"),
+        _ => return name,
+    };
     if value(p, "character_tunnelman", 0.0) > 0.0 {
-        match name {
-            "sStandLeft" => "sTunnelLeft",
-            "sWhoaLeft" => "sTunnelWhoaL",
-            "sRunLeft" => "sTunnelRunL",
-            "sLookRunL" => "sTunnelLookRunL",
-            "sDuckLeft" => "sTunnelDuckL",
-            "sCrawlLeft" => "sTunnelCrawlL",
-            "sLookLeft" => "sTunnelLookL",
-            "sJumpLeft" => "sTunnelJumpL",
-            "sFallLeft" | "sDieLFall" => "sTunnelFallL",
-            "sHangLeft" => "sTunnelHangL",
-            "sPushLeft" => "sTunnelPushL",
-            "sDuckToHangL" => "sTunnelDtHL",
-            "sClimbUp" => "sTunnelClimb",
-            "sClimbUp2" => "sTunnelClimb2",
-            "sClimbUp3" => "sTunnelClimb3",
-            "sDieL" => "sTunnelDieL",
-            "sStunL" => "sTunnelStunL",
-            "sDieLBounce" => "sTunnelLBounce",
-            "sDieLL" => "sTunnelDieLL",
-            "sDieLR" => "sTunnelDieLR",
-            _ => name,
-        }
+        tunnelman
     } else if value(p, "character_damsel", 0.0) > 0.0 {
-        match name {
-            "sStandLeft" => "sDamselLeft",
-            "sWhoaLeft" => "sDamselWhoaL",
-            "sRunLeft" | "sLookRunL" => "sDamselRunL",
-            "sDuckLeft" => "sDamselDuckL",
-            "sCrawlLeft" => "sDamselCrawlL",
-            "sLookLeft" => "sDamselLookL",
-            "sJumpLeft" | "sDieLR" => "sDamselDieLR",
-            "sFallLeft" | "sDieLFall" => "sDamselFallL",
-            "sHangLeft" => "sDamselHangL",
-            "sPushLeft" => "sDamselPushL",
-            "sDuckToHangL" => "sDamselDtHL",
-            "sClimbUp" => "sDamselClimb",
-            "sClimbUp2" => "sDamselClimb2",
-            "sClimbUp3" => "sDamselClimb3",
-            "sDieL" => "sDamselDieL",
-            "sStunL" => "sDamselStunL",
-            "sDieLBounce" => "sDamselBounceL",
-            "sDieLL" => "sDamselDieLL",
-            _ => name,
-        }
+        damsel
     } else {
         name
     }

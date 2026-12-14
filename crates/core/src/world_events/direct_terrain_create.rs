@@ -7,7 +7,7 @@ pub(super) fn create(game: &mut Game, id: u64) -> bool {
         return false;
     }
     let city = game.has_city_of_gold_flag() || game.world.name == "City of Gold";
-    let cemetery = game.flags.contains("cemetary") || game.flags.contains("cemetery");
+    let cemetery = super::in_cemetery(game);
     let Some(entity) = game.world.entity_mut(id) else {
         return false;
     };
@@ -27,24 +27,18 @@ pub(super) fn create(game: &mut Game, id: u64) -> bool {
     if entity.value("runtime_terrain_create_initialized") != 0.0 {
         return true;
     }
-    // Every selected object inherits DrawnSprite; Branch/Frozen have no Solid
-    // parent. The marker precedes Ice's synchronous nested instance_create.
-    entity.data.insert("blinkToggle".into(), 0.0);
-    entity.text.insert("type".into(), String::new());
+    if matches!(entity.object.as_str(), "oTreeBranch" | "oFrozenCaveman") {
+        entity.data.insert("blinkToggle".into(), 0.0);
+        entity.text.insert("type".into(), String::new());
+    } else {
+        super::initialize_solid(entity, "None");
+    }
     entity
         .data
         .insert("runtime_terrain_create_initialized".into(), 1.0);
-    if !matches!(entity.object.as_str(), "oTreeBranch" | "oFrozenCaveman") {
-        entity.data.insert("invincible".into(), 0.0);
-        entity.data.insert("shopWall".into(), 0.0);
-        entity.data.insert("cleanDeath".into(), 0.0);
-        entity.text.insert("type".into(), "None".into());
-        entity.text.insert("treasure".into(), String::new());
-    }
-    let ice_origin = match entity.object.as_str() {
+    match entity.object.as_str() {
         "oMoai" | "oMoai2" | "oMoai3" | "oMoaiInside" => {
             entity.data.insert("invincible".into(), 1.0);
-            None
         }
         "oIceBlock" => {
             // Solid -> MoveableSolid -> IceBlock, including the script bounds.
@@ -54,23 +48,14 @@ pub(super) fn create(game: &mut Game, id: u64) -> bool {
             if city {
                 entity.set_sprite("sGoldBlock");
             }
-            None
         }
-        "oTreeBranch" => {
-            if cemetery {
-                entity.set_sprite("sTreeBranchDeadR");
-            }
-            None
-        }
-        "oIce" => Some(entity.pos),
-        _ => None,
-    };
-    // No entity/index borrow survives a nested callback. The Ice parent is
-    // already live with inherited defaults when FrozenCaveman Create runs.
-    if let Some(origin) = ice_origin {
-        if game.rng.range(80) == 0 {
+        "oTreeBranch" if cemetery => entity.set_sprite("sTreeBranchDeadR"),
+        "oIce" if game.rng.range(80) == 0 => {
+            // The nested Create must see an initialized Ice parent.
+            let origin = entity.pos;
             game.spawn("oFrozenCaveman", origin);
         }
+        _ => {}
     }
     true
 }

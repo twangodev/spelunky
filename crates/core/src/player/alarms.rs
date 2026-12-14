@@ -4,158 +4,106 @@ use crate::model::{Game, GameEvent, SourceMessage, Vec2};
 
 use super::{has, set, value};
 
-#[derive(Clone, Copy)]
-struct LevelFeature {
-    room: &'static str,
-    flags: &'static [&'static str],
+struct Announcement {
+    first: &'static str,
+    second: &'static str,
+    follow_up: Option<usize>,
 }
 
-impl LevelFeature {
-    fn present(self, game: &Game) -> bool {
-        (!game.flags.contains("custom_level") && game.world.name == self.room)
-            || self.flags.iter().any(|flag| game.flags.contains(*flag))
+impl Announcement {
+    fn pending(game: &Game, alarm: u8) -> Option<Self> {
+        let feature = |room: &str, flags: &[&str]| {
+            (!game.flags.contains("custom_level") && game.world.name == room)
+                || flags.iter().any(|flag| game.flags.contains(*flag))
+        };
+        let dark = game.world.dark;
+        let lake = feature("Lake", &["lake"]);
+        let sacrifice = feature("Sacrifice Pit", &["sacrifice_pit", "sacrificePit"]);
+        let next = if alarm == 0 { 1 } else { 4 };
+        let mut follow_up = None;
+        let mut second = "";
+        let first = if alarm == 0 && dark {
+            follow_up = Some(1);
+            if has(&game.player, &["Crown", "crown", "Hedjet"]) {
+                "THE HEDJET SHINES BRIGHTLY."
+            } else {
+                second = "I'D BETTER USE THESE FLARES!";
+                "I CAN'T SEE A THING!"
+            }
+        } else if alarm == 0 && feature("Black Market", &["black_market", "blackMarket"]) {
+            follow_up = Some(1);
+            "WELCOME TO THE BLACK MARKET!"
+        } else if alarm != 4 && feature("Snake Pit", &["snake_pit", "snakePit"]) {
+            "I HEAR SNAKES... I HATE SNAKES!"
+        } else if (alarm == 0 || (alarm == 1 && dark))
+            && feature("Cemetery", &["cemetery", "cemetary"])
+        {
+            follow_up = lake.then_some(next);
+            "THE DEAD ARE RESTLESS!"
+        } else if lake {
+            if alarm == 4 {
+                "YOU HEAR RUSHING WATER..."
+            } else {
+                "I CAN HEAR RUSHING WATER..."
+            }
+        } else if alarm != 4 && feature("Yeti Lair", &["yeti_lair", "yetiLair"]) {
+            "IT SMELLS LIKE WET FUR IN HERE!"
+        } else if alarm != 4 && feature("Alien Ship", &["alien_ship", "alienCraft"]) {
+            "THERE'S A PSYCHIC PRESENCE HERE!"
+        } else if alarm != 4 && feature("City of Gold", &["city_of_gold", "cityOfGold"]) {
+            follow_up = sacrifice.then_some(next);
+            "IT'S THE LEGENDARY CITY OF GOLD!"
+        } else if sacrifice {
+            "I CAN HEAR PRAYERS TO KALI!"
+        } else {
+            return None;
+        };
+        Some(Self {
+            first,
+            second,
+            follow_up,
+        })
+    }
+
+    fn show(self, game: &mut Game) {
+        if let Some(next) = self.follow_up {
+            game.player.alarms[next] = 210;
+        }
+        game.data.insert("message_timer".into(), 200.0);
+        game.events.push(GameEvent::Dialogue(SourceMessage {
+            first: self.first.into(),
+            second: self.second.into(),
+            ticks: 200,
+        }));
     }
 }
 
-const BLACK_MARKET: LevelFeature = LevelFeature {
-    room: "Black Market",
-    flags: &["black_market", "blackMarket"],
-};
-const SNAKE_PIT: LevelFeature = LevelFeature {
-    room: "Snake Pit",
-    flags: &["snake_pit", "snakePit"],
-};
-const CEMETERY: LevelFeature = LevelFeature {
-    room: "Cemetery",
-    flags: &["cemetery", "cemetary"],
-};
-const LAKE: LevelFeature = LevelFeature {
-    room: "Lake",
-    flags: &["lake"],
-};
-const YETI_LAIR: LevelFeature = LevelFeature {
-    room: "Yeti Lair",
-    flags: &["yeti_lair", "yetiLair"],
-};
-const ALIEN_SHIP: LevelFeature = LevelFeature {
-    room: "Alien Ship",
-    flags: &["alien_ship", "alienCraft"],
-};
-const SACRIFICE_PIT: LevelFeature = LevelFeature {
-    room: "Sacrifice Pit",
-    flags: &["sacrifice_pit", "sacrificePit"],
-};
-const CITY_OF_GOLD: LevelFeature = LevelFeature {
-    room: "City of Gold",
-    flags: &["city_of_gold", "cityOfGold"],
-};
-
-/// scrInitLevel schedules the feature announcement after ten source ticks.
-/// Imported editor rooms are rLoadLevel and omit this announcement alarm.
+/// The source checks for a feature at room creation and chooses the message
+/// again ten ticks later. Imported editor rooms skip the initial alarm.
 pub(crate) fn initialize_level_alarms(game: &mut Game) {
-    if game.flags.contains("custom_level") {
-        return;
-    }
-    let announced_features = [
-        BLACK_MARKET,
-        SNAKE_PIT,
-        CEMETERY,
-        LAKE,
-        YETI_LAIR,
-        ALIEN_SHIP,
-        SACRIFICE_PIT,
-        CITY_OF_GOLD,
-    ];
-    if game.world.dark
-        || announced_features
-            .into_iter()
-            .any(|feature| feature.present(game))
-    {
+    if !game.flags.contains("custom_level") && Announcement::pending(game, 0).is_some() {
         game.player.alarms[0] = 10;
     }
 }
 
-fn level_message(game: &mut Game, first: &str, second: &str) {
-    game.data.insert("message_timer".into(), 200.0);
-    game.events.push(GameEvent::Dialogue(SourceMessage {
-        first: first.into(),
-        second: second.into(),
-        ticks: 200,
-    }));
-}
-
-/// The player's source Alarm events are dispatched independently of its active
-/// controller flag, through the engine's indexed Alarm phase.
+/// Player alarms run independently of the active controller flag.
 pub fn alarm(game: &mut Game, number: u8) {
-    if matches!(number, 0 | 1 | 4) {
-        if number != 4 && game.flags.contains("tutorial") {
-            return;
-        }
-        let dark = game.world.dark;
-        let cemetery = CEMETERY.present(game);
-        let lake = LAKE.present(game);
-        let sacrifice = SACRIFICE_PIT.present(game);
-        let next_announcement = if number == 0 { 1 } else { 4 };
-        let message = if number == 0 && dark {
-            game.player.alarms[1] = 210;
-            if has(&game.player, &["Crown", "crown", "Hedjet"]) {
-                Some(("THE HEDJET SHINES BRIGHTLY.", ""))
-            } else {
-                Some(("I CAN'T SEE A THING!", "I'D BETTER USE THESE FLARES!"))
-            }
-        } else if number == 0 && BLACK_MARKET.present(game) {
-            game.player.alarms[1] = 210;
-            Some(("WELCOME TO THE BLACK MARKET!", ""))
-        } else if number != 4 && SNAKE_PIT.present(game) {
-            Some(("I HEAR SNAKES... I HATE SNAKES!", ""))
-        } else if cemetery && (number == 0 || (number == 1 && dark)) {
-            if lake {
-                game.player.alarms[next_announcement] = 210;
-            }
-            Some(("THE DEAD ARE RESTLESS!", ""))
-        } else if lake {
-            Some((
-                if number == 4 {
-                    "YOU HEAR RUSHING WATER..."
-                } else {
-                    "I CAN HEAR RUSHING WATER..."
-                },
-                "",
-            ))
-        } else if number != 4 && YETI_LAIR.present(game) {
-            Some(("IT SMELLS LIKE WET FUR IN HERE!", ""))
-        } else if number != 4 && ALIEN_SHIP.present(game) {
-            Some(("THERE'S A PSYCHIC PRESENCE HERE!", ""))
-        } else if number != 4 && CITY_OF_GOLD.present(game) {
-            if sacrifice {
-                game.player.alarms[next_announcement] = 210;
-            }
-            Some(("IT'S THE LEGENDARY CITY OF GOLD!", ""))
-        } else if sacrifice {
-            Some(("I CAN HEAR PRAYERS TO KALI!", ""))
-        } else {
-            None
-        };
-        if let Some((first, second)) = message {
-            level_message(game, first, second);
-        }
-        return;
-    }
     match number {
+        0 | 1 | 4 => {
+            if (number == 4 || !game.flags.contains("tutorial"))
+                && let Some(message) = Announcement::pending(game, number)
+            {
+                message.show(game);
+            }
+        }
         2 | 3 => {
-            let key = if number == 2 {
-                "climb_sound_toggle"
+            let (key, first, second) = if number == 2 {
+                ("climb_sound_toggle", "sndClimb1", "sndClimb2")
             } else {
-                "walk_sound_toggle"
+                ("walk_sound_toggle", "sndStep1", "sndStep2")
             };
             let toggle = value(&game.player, key, 0.0) != 0.0;
-            let sound = match (number, toggle) {
-                (2, true) => "sndClimb1",
-                (2, false) => "sndClimb2",
-                (_, true) => "sndStep1",
-                (_, false) => "sndStep2",
-            };
-            game.sound(sound, game.player.pos);
+            game.sound(if toggle { first } else { second }, game.player.pos);
             set(&mut game.player, key, f64::from(!toggle));
         }
         10 => {

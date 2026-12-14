@@ -1,10 +1,11 @@
 //! Treasure and pickup effects translated from Classic 1.1's collectible Create
 //! events, oPlayer1 Step, and scrStealItem. Ordinary item motion belongs to items.
 use crate::collision_queries::{registered_player_contact, source_point_bbox};
-use crate::economy::classic_pickup_price;
+use crate::economy::{classic_pickup_price, clear_sale, count_in_level};
 #[cfg(test)]
 use crate::model::Area;
 use crate::model::{Entity, Game, GameEvent, InputFrame, Vec2};
+use crate::statistics::LifetimeCounter;
 
 pub(crate) struct TreasureDefinition {
     object: &'static str,
@@ -69,23 +70,23 @@ fn treasure_category(object: &str) -> &'static str {
         .category
 }
 
-fn equipment(object: &str) -> Option<&'static str> {
+fn equipment(object: &str) -> Option<(&'static str, &'static str)> {
     Some(match object {
-        "oParaPickup" => "Parachute",
-        "oCapePickup" => "Cape",
-        "oJetpack" => "Jetpack",
-        "oSpringShoes" => "SpringShoes",
-        "oSpikeShoes" => "SpikeShoes",
-        "oGloves" => "Gloves",
-        "oMitt" => "Mitt",
-        "oCompass" => "Compass",
-        "oSpectacles" => "Spectacles",
-        "oPaste" => "Paste",
-        "oUdjatEye" => "UdjatEye",
-        "oAnkh" => "Ankh",
-        "oCrown" => "Crown",
-        "oKapala" => "Kapala",
-        "oJordans" => "Jordans",
+        "oParaPickup" => ("Parachute", "YOU GOT A PARACHUTE!"),
+        "oCapePickup" => ("Cape", "YOU GOT A CAPE!"),
+        "oJetpack" => ("Jetpack", "YOU GOT A JETPACK!"),
+        "oSpringShoes" => ("SpringShoes", "YOU GOT SPRING SHOES!"),
+        "oSpikeShoes" => ("SpikeShoes", "YOU GOT SPIKE SHOES!"),
+        "oGloves" => ("Gloves", "YOU GOT CLIMBING GLOVES!"),
+        "oMitt" => ("Mitt", "YOU GOT A PITCHER'S MITT!"),
+        "oCompass" => ("Compass", "YOU GOT A COMPASS!"),
+        "oSpectacles" => ("Spectacles", "YOU GOT SPECTACLES!"),
+        "oPaste" => ("Paste", "YOU GOT STICKY BOMBS!"),
+        "oUdjatEye" => ("UdjatEye", "YOU GOT THE UDJAT EYE!"),
+        "oAnkh" => ("Ankh", "YOU GOT THE ANKH!"),
+        "oCrown" => ("Crown", "YOU GOT THE HEDJET!"),
+        "oKapala" => ("Kapala", "YOU GOT THE KAPALA!"),
+        "oJordans" => ("Jordans", "YOU GOT JORDANS!"),
         _ => return None,
     })
 }
@@ -180,8 +181,7 @@ fn spawn(game: &mut Game, object: &str, pos: Vec2, vel: Vec2) -> u64 {
     let entity = game.world.entity_mut(id).expect("new entity");
     init_entity(entity);
     entity.vel = vel;
-    entity.data.insert("cost".into(), 0.);
-    entity.data.insert("forSale".into(), 0.);
+    clear_sale(entity);
     id
 }
 
@@ -232,45 +232,37 @@ fn spawn_gold_fragment(game: &mut Game, object: &str, origin: Vec2) {
     game.world.entity_mut(id).unwrap().vel = velocity;
 }
 
+fn paid_weapon_message(object: &str) -> Option<(&'static str, &'static str)> {
+    Some(match object {
+        "oMachete" => ("YOU GOT A MACHETE!", ""),
+        "oMattock" => ("YOU GOT A MATTOCK!", "IT SEEMS A BIT RUSTY."),
+        "oPistol" => ("YOU GOT A PISTOL!", ""),
+        "oWebCannon" => ("YOU GOT A WEB CANNON!", ""),
+        "oTeleporter" => ("YOU GOT A TELEPORTER!", ""),
+        "oShotgun" => ("YOU GOT A SHOTGUN!", ""),
+        "oBow" => ("YOU GOT THE BOW AND ARROWS!", ""),
+        _ => return None,
+    })
+}
+
 /// Apply a consumed pickup after free pickup, purchase, or theft. Shop policy is
 /// the caller's responsibility; this is the common equivalent of scrStealItem.
 pub fn grant(game: &mut Game, id: u64) -> bool {
     let Some(entity) = game.world.entity(id) else {
         return false;
     };
-    let object = entity.object.clone();
-    let pos = entity.pos;
-    let equipment_key = equipment(&object);
-    // scrStealItem retains paid weapons in hand; only positive prices select
-    // these acquisition branches, and Bow ammo is granted by pickup, not here.
-    let weapon_message = if entity.value("cost") > 0.0 {
-        match object.as_str() {
-            "oMachete" => Some(("YOU GOT A MACHETE!", "")),
-            "oMattock" => Some(("YOU GOT A MATTOCK!", "IT SEEMS A BIT RUSTY.")),
-            "oPistol" => Some(("YOU GOT A PISTOL!", "")),
-            "oWebCannon" => Some(("YOU GOT A WEB CANNON!", "")),
-            "oTeleporter" => Some(("YOU GOT A TELEPORTER!", "")),
-            "oShotgun" => Some(("YOU GOT A SHOTGUN!", "")),
-            "oBow" => Some(("YOU GOT THE BOW AND ARROWS!", "")),
-            _ => None,
-        }
-    } else {
-        None
-    };
-    if let Some((first, second)) = weapon_message {
-        let entity = game.world.entity_mut(id).unwrap();
-        entity.data.insert("cost".into(), 0.0);
-        entity.data.insert("forSale".into(), 0.0);
+    // Paid weapons stay in hand. The Bow awards ammo on pickup.
+    if entity.value("cost") > 0.0
+        && let Some((first, second)) = paid_weapon_message(&entity.object)
+    {
+        clear_sale(game.world.entity_mut(id).unwrap());
         game.sound("sndPickup", game.player.pos);
         crate::enemies::shop_dialogue::say(game, first, second, 120);
         return true;
     }
-    let message = match object.as_str() {
-        "oBombBag" => {
-            game.player.bombs += 3.0;
-            "YOU GOT 3 MORE BOMBS!"
-        }
-        "oRopeBag" => {
+    let gear = equipment(&entity.object);
+    let message = match entity.object.as_str() {
+        "oBombBag" | "oRopeBag" => {
             game.player.bombs += 3.0;
             "YOU GOT 3 MORE BOMBS!"
         }
@@ -283,30 +275,15 @@ pub fn grant(game: &mut Game, id: u64) -> bool {
             "YOU GOT 3 MORE ROPES!"
         }
         _ => {
-            let Some(key) = equipment(&object) else {
+            let Some((key, message)) = gear else {
                 return false;
             };
             game.player.equipment.insert(key.into());
-            match key {
-                "Parachute" => "YOU GOT A PARACHUTE!",
-                "Cape" => "YOU GOT A CAPE!",
-                "Jetpack" => "YOU GOT A JETPACK!",
-                "SpringShoes" => "YOU GOT SPRING SHOES!",
-                "SpikeShoes" => "YOU GOT SPIKE SHOES!",
-                "Gloves" => "YOU GOT CLIMBING GLOVES!",
-                "Mitt" => "YOU GOT A PITCHER'S MITT!",
-                "Compass" => "YOU GOT A COMPASS!",
-                "Spectacles" => "YOU GOT SPECTACLES!",
-                "Paste" => "YOU GOT STICKY BOMBS!",
-                "UdjatEye" => "YOU GOT THE UDJAT EYE!",
-                "Ankh" => "YOU GOT THE ANKH!",
-                "Crown" => "YOU GOT THE HEDJET!",
-                "Kapala" => "YOU GOT THE KAPALA!",
-                "Jordans" => "YOU GOT JORDANS!",
-                _ => unreachable!(),
-            }
+            message
         }
     };
+    let object = entity.object.clone();
+    let pos = entity.pos;
     let (offset, sprite) = match object.as_str() {
         "oBombBag" | "oBombBox" | "oRopeBag" => (14.0, Some("sBombsGet")),
         "oRopePile" => (15.0, Some("sRopeGet")),
@@ -339,7 +316,7 @@ pub fn grant(game: &mut Game, id: u64) -> bool {
     game.events.push(GameEvent::Collected { object, value: 0 });
     crate::enemies::shop_dialogue::say(game, message, second, 120);
     // Back-slot replacement follows consumed-item destruction and messages.
-    match equipment_key {
+    match gear.map(|(key, _)| key) {
         Some("Cape") if game.player.equipment.contains("Jetpack") => {
             spawn(game, "oJetpack", game.player.pos, Vec2::new(0., -1.));
             game.player.equipment.remove("Jetpack");
@@ -356,6 +333,12 @@ pub fn grant(game: &mut Game, id: u64) -> bool {
         _ => {}
     }
     true
+}
+
+pub(crate) fn queue_collection(game: &mut Game, value: f64) {
+    *game.data.entry("collect".into()).or_default() += value;
+    let counter = game.data.entry("collectCounter".into()).or_default();
+    *counter = (*counter + 20.).min(100.);
 }
 
 /// Pay the pending collection and return the amount before the player's money cap.
@@ -394,45 +377,37 @@ pub fn player_step(game: &mut Game) {
     crate::dispatcher::register_instances(game);
     let first = Vec2::new(game.player.pos.x - 8., game.player.pos.y - 8.);
     let second = Vec2::new(game.player.pos.x + 8., game.player.pos.y + 8.);
-    if let Some(e) = super::nearest_after_family_contact(game, "oTreasure", first, second) {
-        let can_collect = e.value("canCollect") > 0.;
-        if can_collect {
-            let base = e.value("value") as u32;
-            let area = game.world.area.classic_level_type();
-            let value = base.saturating_add(base.div_ceil(4).saturating_mul(area));
-            let id = e.id;
-            let object = e.object.clone();
-            let pos = e.pos;
-            game.world.entity_mut(id).unwrap().alive = false;
-            *game.data.entry("collect".into()).or_default() += f64::from(value);
-            let counter = game.data.entry("collectCounter".into()).or_default();
-            *counter = (*counter + 20.).min(100.);
-            *game
-                .data
-                .entry(treasure_category(&object).into())
-                .or_default() += 1.;
-            *game.data.entry(format!("collected:{object}")).or_default() += 1.;
-            game.sound(
-                if object.starts_with("oGold") {
-                    "sndCoin"
-                } else {
-                    "sndGem"
-                },
-                pos,
-            );
-            game.events.push(GameEvent::Collected { object, value });
-        }
+    if let Some(e) = super::nearest_after_family_contact(game, "oTreasure", first, second)
+        && e.value("canCollect") > 0.
+    {
+        let base = e.value("value") as u32;
+        let area = game.world.area.classic_level_type();
+        let value = base.saturating_add(base.div_ceil(4).saturating_mul(area));
+        let id = e.id;
+        let object = e.object.clone();
+        let pos = e.pos;
+        game.world.entity_mut(id).unwrap().alive = false;
+        queue_collection(game, f64::from(value));
+        *game
+            .data
+            .entry(treasure_category(&object).into())
+            .or_default() += 1.;
+        *game.data.entry(format!("collected:{object}")).or_default() += 1.;
+        game.sound(
+            if object.starts_with("oGold") {
+                "sndCoin"
+            } else {
+                "sndGem"
+            },
+            pos,
+        );
+        game.events.push(GameEvent::Collected { object, value });
     }
     for object in ["oBombBag", "oBombBox", "oRopePile"] {
         // Source selects the first current active family hit before checking
         // that receiver's eligibility. An ineligible first hit blocks later hits.
         let id = crate::dispatcher::active_descendant_entities(game, object)
-            .find(|e| {
-                e.collision_mask().intersects_rectangle_bbox(
-                    Vec2::new(game.player.pos.x - 8., game.player.pos.y - 8.),
-                    Vec2::new(game.player.pos.x + 8., game.player.pos.y + 8.),
-                )
-            })
+            .find(|e| e.collision_mask().intersects_rectangle_bbox(first, second))
             .filter(|e| !e.held && e.value("cost") == 0. && !origin_is_solid(game, e))
             .map(|e| e.id);
         if let Some(id) = id {
@@ -453,47 +428,42 @@ pub(crate) fn handles(object: &str) -> bool {
 pub(crate) fn step_instance(game: &mut Game, id: u64) {
     // oKey's own Step follows inherited attachment and selects the current
     // directional sprite, whose origin also changes its collision-event mask.
-    let facing = game.player.facing;
-    if let Some(entity) = game.world.entity_mut(id) {
-        if entity.object == "oKey" {
-            if entity.held {
-                entity.set_sprite(if facing < 0 { "sKeyLeft" } else { "sKeyRight" });
-            }
-            return;
-        }
+    let Some(entity) = game.world.entity_mut(id) else {
+        return;
+    };
+    if entity.object == "oKey" && entity.held {
+        entity.set_sprite(if game.player.facing < 0 {
+            "sKeyLeft"
+        } else {
+            "sKeyRight"
+        });
     }
     // oJetpack inherits Item Step, then checks the existing Player's visibility.
-    if !game.player.engine_active
-        || (game.player.data.get("visible").copied().unwrap_or(1.0) != 0.0
-            && !(game.generation_revision == crate::model::GenerationRevision::SourceClassicV2
-                && game.player.data.get("hidden").copied().unwrap_or(0.0) != 0.0))
+    if entity.object == "oJetpack"
+        && game.player.engine_active
+        && (game.player.data.get("visible").copied().unwrap_or(1.) == 0.
+            || (game.generation_revision == crate::model::GenerationRevision::SourceClassicV2
+                && game.player.data.get("hidden").copied().unwrap_or(0.) != 0.))
     {
-        return;
-    }
-    if let Some(entity) = game.world.entity_mut(id) {
-        if entity.object == "oJetpack" {
-            entity.alive = false;
-            // Inherited oItem Destroy clears only holdItem when held.
-            if entity.held {
-                game.player.held = None;
-            }
+        entity.alive = false;
+        // Inherited oItem Destroy clears only holdItem when held.
+        if entity.held {
+            game.player.held = None;
         }
     }
 }
 pub(crate) fn animation_end(_game: &mut Game, _id: u64) {}
 
 pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {
-    if alarm != 0 {
-        return;
-    }
-    if let Some(entity) = game.world.entity_mut(id) {
-        if treasure_value(&entity.object).is_some()
-            && entity.object != "oGoldChunk"
-            && entity.object != "oGoldBar"
-            && entity.object != "oGoldBars"
-        {
-            entity.data.insert("canCollect".into(), 1.);
-        }
+    if alarm == 0
+        && let Some(entity) = game.world.entity_mut(id)
+        && treasure_value(&entity.object).is_some()
+        && !matches!(
+            entity.object.as_str(),
+            "oGoldChunk" | "oGoldBar" | "oGoldBars"
+        )
+    {
+        entity.data.insert("canCollect".into(), 1.);
     }
 }
 
@@ -504,19 +474,16 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Inst
     let Some(entity) = game.world.entity(id) else {
         return;
     };
-    let object = entity.object.clone();
     let pos = entity.pos;
-    let sprite = entity.sprite.clone();
+    let object = entity.object.as_str();
     let Some(other) = game.world.entity(other_id) else {
         return;
     };
-    if matches!(object.as_str(), "oEmeraldBig" | "oSapphireBig" | "oRubyBig")
-        && other.object == "oGhost"
-    {
+    if matches!(object, "oEmeraldBig" | "oSapphireBig" | "oRubyBig") && other.object == "oGhost" {
         spawn(game, "oDiamond", pos, Vec2::default());
         game.world.entity_mut(id).unwrap().alive = false;
     } else if object == "oLockedChest"
-        && sprite == "sLockedChest"
+        && entity.sprite == "sLockedChest"
         && other.object == "oKey"
         && other.held
     {
@@ -528,8 +495,7 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Inst
         let chest = game.world.entity_mut(id).unwrap();
         chest.set_sprite("sLockedChestOpen");
         game.sound("sndChestOpen", pos);
-        let vx = game.rng.range(4) as f64 - game.rng.range(4) as f64;
-        spawn(game, "oUdjatEye", pos, Vec2::new(vx, -2.));
+        chest_drop(game, "oUdjatEye", pos);
         spawn(game, "oPoof", pos, Vec2::new(-0.4, 0.));
         spawn(game, "oPoof", pos, Vec2::new(0.4, 0.));
         game.world.entity_mut(id).unwrap().alive = false;
@@ -544,57 +510,53 @@ pub fn interact(game: &mut Game, input: &InputFrame) -> bool {
     for entity in &mut game.world.entities {
         init_entity(entity);
     }
-    if input.up {
-        // Player Step checks Chest before Crate, and counts the point-hit even
-        // when the chest is already open. An open chest leaves Attack pressed
-        // for the subsequent source branches.
-        if let Some(contact) = registered_player_contact(game, "oChest") {
-            let chest = contact
-                .receiver
-                .filter(|entity| entity.sprite == "sChest")
-                .map(|entity| (entity.id, entity.pos));
-            if crate::statistics::is_real_level(game) {
-                game.lifetime_stats
-                    .increment(crate::statistics::LifetimeCounter::TotalChests);
-                *game.data.entry("totalChests".into()).or_default() += 1.;
-            }
-            if let Some((id, pos)) = chest {
-                open_chest(game, id, pos);
-                return true;
-            }
-        }
-        let container = ["oCrate", "oFlareCrate"]
-            .into_iter()
-            .find_map(|family| registered_player_contact(game, family)?.receiver)
-            .map(|e| (e.id, e.object.clone(), e.pos));
-        if let Some((id, object, pos)) = container {
-            if object == "oCrate" && crate::statistics::is_real_level(game) {
-                game.lifetime_stats
-                    .increment(crate::statistics::LifetimeCounter::TotalCrates);
-                *game.data.entry("totalCrates".into()).or_default() += 1.;
-            }
-            if object == "oFlareCrate" {
-                for _ in 0..3 {
-                    let vx = game.rng.range(4) as f64 - game.rng.range(4) as f64;
-                    let vy = -f64::from(game.rng.range(3) + 1);
-                    spawn(game, "oFlare", pos, Vec2::new(vx, vy));
-                }
-            } else {
-                let loot = crate_loot(game);
-                spawn(game, loot, pos, Vec2::default());
-            }
-            game.sound("sndPickup", pos);
-            if game.player.held == Some(id) {
-                game.player.held = None;
-                game.player.pickup_item_type.clear();
-            }
-            // oPlayer1 Step686/708 creates its Poof before retiring the crate.
-            game.spawn("oPoof", pos);
-            game.world.entity_mut(id).unwrap().alive = false;
+    if !input.up {
+        return false;
+    }
+    // The source counts the point-hit even when an open chest leaves Attack
+    // available for the following crate checks.
+    if let Some(contact) = registered_player_contact(game, "oChest") {
+        let chest = contact
+            .receiver
+            .filter(|entity| entity.sprite == "sChest")
+            .map(|entity| (entity.id, entity.pos));
+        count_in_level(game, "totalChests", LifetimeCounter::TotalChests);
+        if let Some((id, pos)) = chest {
+            open_chest(game, id, pos);
             return true;
         }
     }
-    false
+    let Some(container) = ["oCrate", "oFlareCrate"]
+        .into_iter()
+        .find_map(|family| registered_player_contact(game, family)?.receiver)
+    else {
+        return false;
+    };
+    let id = container.id;
+    let pos = container.pos;
+    let flares = container.object == "oFlareCrate";
+    if container.object == "oCrate" {
+        count_in_level(game, "totalCrates", LifetimeCounter::TotalCrates);
+    }
+    if flares {
+        for _ in 0..3 {
+            let vx = game.rng.range(4) as f64 - game.rng.range(4) as f64;
+            let vy = -f64::from(game.rng.range(3) + 1);
+            spawn(game, "oFlare", pos, Vec2::new(vx, vy));
+        }
+    } else {
+        let loot = crate_loot(game);
+        spawn(game, loot, pos, Vec2::default());
+    }
+    game.sound("sndPickup", pos);
+    if game.player.held == Some(id) {
+        game.player.held = None;
+        game.player.pickup_item_type.clear();
+    }
+    // oPlayer1 Step686/708 creates its Poof before retiring the crate.
+    game.spawn("oPoof", pos);
+    game.world.entity_mut(id).unwrap().alive = false;
+    true
 }
 
 fn crate_loot(game: &mut Game) -> &'static str {
@@ -632,6 +594,11 @@ fn crate_loot(game: &mut Game) -> &'static str {
     "oBombBag"
 }
 
+fn chest_drop(game: &mut Game, object: &str, pos: Vec2) -> u64 {
+    let vx = game.rng.range(4) as f64 - game.rng.range(4) as f64;
+    spawn(game, object, pos, Vec2::new(vx, -2.))
+}
+
 fn open_chest(game: &mut Game, id: u64, pos: Vec2) {
     let chest = game.world.entity_mut(id).unwrap();
     chest.set_sprite("sChestOpen");
@@ -643,8 +610,7 @@ fn open_chest(game: &mut Game, id: u64, pos: Vec2) {
         .copied()
         .unwrap_or(f64::from(game.world.level));
     if trap_roll && current_level > 0.0 {
-        let vx = game.rng.range(4) as f64 - game.rng.range(4) as f64;
-        let bomb = spawn(game, "oBomb", pos, Vec2::new(vx, -2.));
+        let bomb = chest_drop(game, "oBomb", pos);
         let e = game.world.entity_mut(bomb).unwrap();
         // Player Step613–623 overrides art and Alarm1, retaining Item Create
         // armed=false. Ordinary arming would also enable shopkeeper warnings.
@@ -659,13 +625,11 @@ fn open_chest(game: &mut Game, id: u64, pos: Vec2) {
         let count = game.rng.range(2) + 3;
         for _ in 0..count {
             let object = ["oEmerald", "oSapphire", "oRuby"][game.rng.range(3) as usize];
-            let vx = game.rng.range(4) as f64 - game.rng.range(4) as f64;
-            spawn(game, object, pos, Vec2::new(vx, -2.));
+            chest_drop(game, object, pos);
         }
         if game.rng.range(4) == 0 {
             let object = ["oEmeraldBig", "oSapphireBig", "oRubyBig"][game.rng.range(3) as usize];
-            let vx = game.rng.range(4) as f64 - game.rng.range(4) as f64;
-            spawn(game, object, pos, Vec2::new(vx, -2.));
+            chest_drop(game, object, pos);
         }
     }
 }

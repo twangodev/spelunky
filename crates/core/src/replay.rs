@@ -39,8 +39,7 @@ impl ReplayViewExtent {
     }
 
     fn apply(self, game: &mut Game) {
-        game.simulation_view = if game.is_level() && game.opening.is_none() && game.ending.is_none()
-        {
+        game.simulation_view = if game.is_level() && game.ending.is_none() {
             self.0.into()
         } else {
             SimulationView::Original
@@ -142,32 +141,26 @@ pub fn parse_recording_json(text: &str) -> Result<ReplayRecording, String> {
             "Replay JSON exceeds the {MAX_RECORDING_BYTES} byte limit"
         ));
     }
-    let value: Value =
-        serde_json::from_str(text).map_err(|e| format!("Invalid replay JSON: {e}"))?;
-    let object = value.as_object().ok_or("Replay must be an object")?;
-    if object.keys().any(|k| {
-        !matches!(
-            k.as_str(),
-            "seed"
-                | "rules"
-                | "frames"
-                | "version"
-                | "algorithm"
-                | "simulation_version"
-                | "adaptive_view"
-        )
-    }) {
+    let Value::Object(mut fields) =
+        serde_json::from_str(text).map_err(|e| format!("Invalid replay JSON: {e}"))?
+    else {
+        return Err("Replay must be an object".into());
+    };
+    let seed = fields.remove("seed");
+    let rules = fields.remove("rules");
+    let frames = fields.remove("frames");
+    let version = fields.remove("version");
+    let algorithm = fields.remove("algorithm");
+    let simulation_version = fields.remove("simulation_version");
+    let timeline = fields.remove("adaptive_view");
+    if !fields.is_empty() {
         return Err("Unknown replay property; expected seed, rules, frames, version, algorithm, simulation_version, and version-2 adaptive_view".into());
     }
-    let (algorithm, seed, simulation_version) = match (
-        object.get("version"),
-        object.get("algorithm"),
-        object.get("simulation_version"),
-    ) {
+    let (algorithm, seed, simulation_version) = match (&version, algorithm, simulation_version) {
         (None, None, None) => {
             // Old replay JSON was numeric-u64 and used SplitMix before generation.
-            let seed = object
-                .get("seed")
+            let seed = seed
+                .as_ref()
                 .and_then(Value::as_u64)
                 .ok_or("Historical replay seed must be an unsigned integer")?;
             (
@@ -180,17 +173,16 @@ pub fn parse_recording_json(text: &str) -> Result<ReplayRecording, String> {
             if !matches!(version.as_u64(), Some(1 | 2)) {
                 return Err("Unsupported replay version; expected version 1 or 2".into());
             }
-            let algorithm: RngAlgorithm = serde_json::from_value(algorithm.clone())
+            let algorithm: RngAlgorithm = serde_json::from_value(algorithm)
                 .map_err(|error| format!("Invalid replay algorithm: {error}"))?;
             let simulation_version = simulation_version
                 .as_u64()
                 .and_then(|version| u32::try_from(version).ok())
                 .ok_or("Replay simulation version must be an unsigned 32-bit integer")?;
             validate_simulation_version(algorithm, simulation_version)?;
-            let seed_text = object
-                .get("seed")
-                .and_then(Value::as_str)
-                .ok_or("Versioned replay seed must be a decimal string")?;
+            let Some(Value::String(seed_text)) = seed else {
+                return Err("Versioned replay seed must be a decimal string".into());
+            };
             if seed_text.is_empty() || !seed_text.bytes().all(|b| b.is_ascii_digit()) {
                 return Err("Versioned replay seed must be an unsigned decimal string".into());
             }
@@ -208,34 +200,24 @@ pub fn parse_recording_json(text: &str) -> Result<ReplayRecording, String> {
             );
         }
     };
-    let adaptive_view = if object.get("version").and_then(Value::as_u64)
-        == Some(u64::from(ADAPTIVE_REPLAY_VERSION))
-    {
-        Some(
-            serde_json::from_value::<ReplayViewTimeline>(
-                object
-                    .get("adaptive_view")
-                    .ok_or("Version 2 requires adaptive_view")?
-                    .clone(),
-            )
-            .map_err(|error| format!("Invalid adaptive view timeline: {error}"))?,
-        )
-    } else {
-        if object.contains_key("adaptive_view") {
-            return Err("Adaptive view metadata requires replay version 2".into());
-        }
-        None
+    let adaptive =
+        version.as_ref().and_then(Value::as_u64) == Some(u64::from(ADAPTIVE_REPLAY_VERSION));
+    let adaptive_view = match (adaptive, timeline) {
+        (true, Some(view)) => Some(
+            serde_json::from_value::<ReplayViewTimeline>(view)
+                .map_err(|error| format!("Invalid adaptive view timeline: {error}"))?,
+        ),
+        (true, None) => return Err("Version 2 requires adaptive_view".into()),
+        (false, Some(_)) => return Err("Adaptive view metadata requires replay version 2".into()),
+        (false, None) => None,
     };
-    let rules = parse_rules(
-        object
-            .get("rules")
-            .and_then(Value::as_str)
-            .ok_or("Replay rules must be a string")?,
-    )?;
-    let frames = object
-        .get("frames")
-        .and_then(Value::as_array)
-        .ok_or("Replay frames must be an array")?;
+    let Some(Value::String(rules)) = rules else {
+        return Err("Replay rules must be a string".into());
+    };
+    let rules = parse_rules(&rules)?;
+    let Some(Value::Array(frames)) = frames else {
+        return Err("Replay frames must be an array".into());
+    };
     check_ticks(frames.len())?;
     let mut parsed = Vec::with_capacity(frames.len());
     for (i, frame) in frames.iter().enumerate() {
@@ -269,11 +251,9 @@ pub fn parse_recording_json(text: &str) -> Result<ReplayRecording, String> {
 /// Evaluate the exact same recording transport on native and Wasm hosts.
 pub fn from_recording_json(text: &str) -> Result<ReplayResult, String> {
     let parsed = parse_recording_json(text)?;
-    run(
+    ReplayStart::Recorded(parsed.algorithm, parsed.simulation_version).run(
         parsed.seed,
         parsed.rules,
-        parsed.algorithm,
-        parsed.simulation_version,
         parsed.frames.into_iter(),
         parsed.adaptive_view.as_ref(),
     )
@@ -284,10 +264,10 @@ pub fn scripted_input(t: u32) -> InputFrame {
         right: t % 180 < 100,
         left: t % 180 >= 140,
         jump: t % 45 < 10,
-        jump_pressed: t % 45 == 0,
+        jump_pressed: t.is_multiple_of(45),
         bomb_pressed: t == 90,
         rope_pressed: t == 150,
-        attack_pressed: t % 37 == 0,
+        attack_pressed: t.is_multiple_of(37),
         up: t % 100 < 5,
         ..InputFrame::default()
     }
@@ -310,14 +290,7 @@ pub fn try_scripted_with_algorithm(
     rules: RulesPreset,
     algorithm: RngAlgorithm,
 ) -> Result<ReplayResult, String> {
-    run(
-        seed,
-        rules,
-        algorithm,
-        fresh_simulation_version(algorithm),
-        (0..ticks).map(scripted_input),
-        None,
-    )
+    ReplayStart::Fresh(algorithm).run(seed, rules, (0..ticks).map(scripted_input), None)
 }
 
 pub fn from_frames(
@@ -336,13 +309,7 @@ pub fn from_frames_with_algorithm(
     frames: &[InputFrame],
     algorithm: RngAlgorithm,
 ) -> Result<ReplayResult, String> {
-    from_frames_with_simulation_version(
-        seed,
-        rules,
-        frames,
-        algorithm,
-        fresh_simulation_version(algorithm),
-    )
+    ReplayStart::Fresh(algorithm).run(seed, rules, frames.iter().copied(), None)
 }
 
 /// Decode a recording's generation contract as well as its random algorithm.
@@ -354,11 +321,9 @@ pub fn from_frames_with_simulation_version(
     algorithm: RngAlgorithm,
     simulation_version: u32,
 ) -> Result<ReplayResult, String> {
-    run(
+    ReplayStart::Recorded(algorithm, simulation_version).run(
         seed,
         rules,
-        algorithm,
-        simulation_version,
         frames.iter().copied(),
         None,
     )
@@ -373,11 +338,9 @@ pub fn from_frames_with_view_timeline(
     simulation_version: u32,
     view: &ReplayViewTimeline,
 ) -> Result<ReplayResult, String> {
-    run(
+    ReplayStart::Recorded(algorithm, simulation_version).run(
         seed,
         rules,
-        algorithm,
-        simulation_version,
         frames.iter().copied(),
         Some(view),
     )
@@ -390,14 +353,7 @@ pub fn try_scripted_with_view_timeline(
     algorithm: RngAlgorithm,
     view: &ReplayViewTimeline,
 ) -> Result<ReplayResult, String> {
-    run(
-        seed,
-        rules,
-        algorithm,
-        fresh_simulation_version(algorithm),
-        (0..ticks).map(scripted_input),
-        Some(view),
-    )
+    ReplayStart::Fresh(algorithm).run(seed, rules, (0..ticks).map(scripted_input), Some(view))
 }
 
 pub fn validate_simulation_version(algorithm: RngAlgorithm, version: u32) -> Result<(), String> {
@@ -410,13 +366,6 @@ pub fn validate_simulation_version(algorithm: RngAlgorithm, version: u32) -> Res
     }
 }
 
-fn fresh_simulation_version(algorithm: RngAlgorithm) -> u32 {
-    match algorithm {
-        RngAlgorithm::LegacySplitMix64V1 => crate::HISTORICAL_SIMULATION_VERSION,
-        RngAlgorithm::Gm8Lcg32V1 => crate::SIMULATION_VERSION,
-    }
-}
-
 fn check_ticks(ticks: usize) -> Result<(), String> {
     if ticks > MAX_REPLAY_TICKS as usize {
         Err(format!("Replay exceeds the {MAX_REPLAY_TICKS} tick limit"))
@@ -425,63 +374,75 @@ fn check_ticks(ticks: usize) -> Result<(), String> {
     }
 }
 
-fn run(
-    seed: u64,
-    rules: RulesPreset,
-    algorithm: RngAlgorithm,
-    simulation_version: u32,
-    frames: impl ExactSizeIterator<Item = InputFrame>,
-    view: Option<&ReplayViewTimeline>,
-) -> Result<ReplayResult, String> {
-    let requested_ticks = frames.len();
-    if let Some(view) = view {
-        view.validate(requested_ticks)?;
-    } else {
-        check_ticks(requested_ticks)?;
-    }
-    validate_simulation_version(algorithm, simulation_version)?;
-    let mut game = if simulation_version == crate::HISTORICAL_SIMULATION_VERSION {
-        Game::new_historical_with_algorithm(seed, rules, algorithm)
-    } else {
-        Game::new_with_algorithm(seed, rules, algorithm)
-    }
-    .map_err(|error| error.to_string())?;
-    let mut changes = view.into_iter().flat_map(|view| &view.changes).peekable();
-    let mut current_extent = view.map(|view| view.initial);
-    if let Some(extent) = current_extent {
-        extent.apply(&mut game);
-    }
-    for (frame, input) in frames.enumerate() {
-        if let Some(change) = changes.next_if(|change| change.before_frame as usize == frame) {
-            current_extent = Some(change.extent);
+enum ReplayStart {
+    Fresh(RngAlgorithm),
+    Recorded(RngAlgorithm, u32),
+}
+
+impl ReplayStart {
+    fn run(
+        self,
+        seed: u64,
+        rules: RulesPreset,
+        frames: impl ExactSizeIterator<Item = InputFrame>,
+        view: Option<&ReplayViewTimeline>,
+    ) -> Result<ReplayResult, String> {
+        let requested_ticks = frames.len();
+        if let Some(view) = view {
+            view.validate(requested_ticks)?;
+        } else {
+            check_ticks(requested_ticks)?;
         }
-        // Restore the configured extent after leaving authored room/cinematic
-        // scope, just as the host supplies its current viewport before a tick.
+        let (algorithm, force_historical) = match self {
+            Self::Fresh(algorithm) => (algorithm, false),
+            Self::Recorded(algorithm, version) => {
+                validate_simulation_version(algorithm, version)?;
+                (algorithm, version == crate::HISTORICAL_SIMULATION_VERSION)
+            }
+        };
+        let mut game = if force_historical {
+            Game::new_historical_with_algorithm(seed, rules, algorithm)
+        } else {
+            Game::new_with_algorithm(seed, rules, algorithm)
+        }
+        .map_err(|error| error.to_string())?;
+        let mut changes = view.into_iter().flat_map(|view| &view.changes).peekable();
+        let mut current_extent = view.map(|view| view.initial);
         if let Some(extent) = current_extent {
             extent.apply(&mut game);
         }
-        game.step(&input);
+        for (frame, input) in frames.enumerate() {
+            if let Some(change) = changes.next_if(|change| change.before_frame as usize == frame) {
+                current_extent = Some(change.extent);
+            }
+            // Restore the configured extent after leaving authored room/cinematic
+            // scope, just as the host supplies its current viewport before a tick.
+            if let Some(extent) = current_extent {
+                extent.apply(&mut game);
+            }
+            game.step(&input);
+        }
+        Ok(ReplayResult {
+            version: if view.is_some() {
+                ADAPTIVE_REPLAY_VERSION
+            } else {
+                REPLAY_VERSION
+            },
+            simulation_version: game.simulation_version(),
+            algorithm,
+            seed: seed.to_string(),
+            rules,
+            requested_ticks: requested_ticks as u32,
+            ticks: game.tick,
+            hash: format!("{:016x}", game.state_hash()),
+            score: game.player.money,
+            health: game.player.health as i32,
+            level: game.world.level,
+            entities: game.world.entities.len(),
+            state: game.state,
+            adaptive_view: view.cloned(),
+        })
     }
-    Ok(ReplayResult {
-        version: if view.is_some() {
-            ADAPTIVE_REPLAY_VERSION
-        } else {
-            REPLAY_VERSION
-        },
-        simulation_version: game.simulation_version(),
-        algorithm,
-        seed: seed.to_string(),
-        rules,
-        requested_ticks: requested_ticks as u32,
-        ticks: game.tick,
-        hash: format!("{:016x}", game.state_hash()),
-        score: game.player.money,
-        health: game.player.health as i32,
-        level: game.world.level,
-        entities: game.world.entities.len(),
-        state: game.state,
-        adaptive_view: view.cloned(),
-    })
 }
 
 #[cfg(test)]

@@ -57,6 +57,18 @@ impl HubKind {
             Self::Stars => "rStars",
         }
     }
+    fn start_slot(self, flags: &BTreeSet<String>) -> u8 {
+        let (prefix, default) = match self {
+            Self::Title => ("title_start:", 2),
+            Self::Scores => ("scores_start:", 0),
+            _ => return 0,
+        };
+        flags
+            .iter()
+            .find_map(|flag| flag.strip_prefix(prefix)?.parse().ok())
+            .unwrap_or(default)
+    }
+
     fn active(game: &Game) -> Option<Self> {
         if !game.flags.contains("hub") {
             return None;
@@ -154,45 +166,36 @@ pub fn initialize(game: &mut Game, kind: HubKind) {
             && !matches!(key.as_str(), "points" | "baskets" | "timer" | "stars_kills")
     });
     reset_run_on_entry(game, kind);
-    let source_start = start_flag(&game.flags, "scores_start:");
-    let title_start = start_flag(&game.flags, "title_start:");
+    let start = kind.start_slot(&game.flags);
     game.flags
         .retain(|f| !f.starts_with("scores_start:") && !f.starts_with("title_start:"));
-    // These Create-event resets apply on every visit, including living returns
-    // from a challenge. They are independent of the death inventory reset.
-    if kind == HubKind::Title {
-        game.flags.remove("lake");
-        game.flags.remove("cemetary");
-        game.flags.remove("cemetery");
-        scores::clear_new_record_markers(&mut game.flags);
-    }
-    if kind == HubKind::Scores {
-        scores::initialize(game, source_start);
-    }
-    if kind == HubKind::Title {
-        if let Some((pos, facing)) = match title_start {
-            Some(1) => Some((Vec2::new(440.0, 184.0), 1)),
-            Some(3) => Some((Vec2::new(344.0, 184.0), 1)),
-            _ => None,
-        } {
-            game.player.place_at(pos);
-            game.player.facing = facing;
-        } else {
-            game.player.facing = -1;
+    match kind {
+        HubKind::Title => {
+            // oTitle.Create resets apply even on living returns from a challenge.
+            for flag in ["lake", "cemetary", "cemetery"] {
+                game.flags.remove(flag);
+            }
+            scores::clear_new_record_markers(&mut game.flags);
+            match start {
+                1 | 3 => {
+                    let x = if start == 1 { 440.0 } else { 344.0 };
+                    game.player.place_at(Vec2::new(x, 184.0));
+                    game.player.facing = 1;
+                }
+                _ => game.player.facing = -1,
+            }
         }
+        HubKind::Scores => scores::initialize(game, start),
+        _ => {}
     }
-    let authored_walls = if game.generation_revision == GenerationRevision::SourceClassicV2 {
-        authored::initialize_authored_room_creates(game, kind)
-    } else {
-        initialize_brick_variants(game);
-        crate::generation::initialize_authored_setup_walls(
-            &mut game.world,
-            &mut game.rng,
-            game.generation_revision,
-            !game.flags.contains("low_graphics"),
-            false,
-            false,
-        )
+    let authored_walls = match game.generation_revision {
+        GenerationRevision::SourceClassicV2 => {
+            authored::initialize_authored_room_creates(game, kind)
+        }
+        GenerationRevision::HistoricalV1 => {
+            initialize_brick_variants(game);
+            false
+        }
     };
     if !authored_walls {
         if !game.flags.contains("low_graphics") {
@@ -208,7 +211,7 @@ pub fn initialize(game: &mut Game, kind: HubKind) {
     if kind == HubKind::Title {
         game.camera = Vec2::new(320.0, 0.0);
         game.previous_camera = game.camera;
-        crate::opening::begin_title(game, title_start.unwrap_or(2));
+        crate::opening::begin_title(game, start);
     }
     if game.generation_revision == GenerationRevision::SourceClassicV2 {
         // Authored room entities enter through World::spawn rather than
@@ -226,37 +229,36 @@ fn reset_run_on_entry(game: &mut Game, kind: HubKind) {
     // RunState before this hook, so health retains the evidence of that death.
     let reset_tutorial_run = kind == HubKind::Title && game.flags.remove("reset_run_on_title");
     let reset_dead_run = game.flags.remove("reset_run_on_hub");
-    if game.player.health <= 0.0 || reset_tutorial_run || reset_dead_run {
-        let selected = crate::characters::selected(game);
-        crate::characters::apply(game, selected);
+    let full_reset = reset_tutorial_run || reset_dead_run;
+    let depleted = game.player.health <= 0.0;
+    if !full_reset && !depleted {
+        return;
+    }
+    let character = crate::characters::selected(game);
+    crate::characters::apply(game, character);
+    for flag in ["olmec_dead", "boss_door_open", "won"] {
+        game.flags.remove(flag);
+    }
+    clear_level_layout_flags(&mut game.flags);
+    game.data.remove("darkness");
+
+    if full_reset {
+        // Acknowledging death and leaving the tutorial both run scrClearGlobals.
+        game.clear_run_globals();
+    } else {
+        // A health-only return clears the inventory without resetting room globals.
         game.player.money = 0;
         game.player.equipment.clear();
         game.flags.insert("no_dark_level".into());
-        for flag in
-            run_globals::RESET_FLAGS
-                .iter()
-                .copied()
-                .chain(["olmec_dead", "boss_door_open", "won"])
-        {
+        for &flag in run_globals::RESET_FLAGS {
             game.flags.remove(flag);
         }
-        clear_level_layout_flags(&mut game.flags);
         set_transition_carry(&mut game.flags, None);
-        for key in run_globals::reset_counters().chain(["darkness"]) {
+        for key in run_globals::reset_counters() {
             game.data.remove(key);
-        }
-        if reset_dead_run {
-            // Player Step calls scrClearGlobals before routing an acknowledged
-            // death to rHighscores. Mirror that whole run reset here as the
-            // host's room-transition boundary, after the hub's world exists.
-            game.clear_run_globals();
         }
     }
     if reset_tutorial_run {
-        // The tutorial's manual xTITLE return calls scrClearGlobals before
-        // setting these room-specific values. Match that full run reset here
-        // because load_hub is where the destination room is assembled.
-        game.clear_run_globals();
         game.flags.retain(|flag| !flag.starts_with("title_start:"));
         game.flags.insert("title_start:3".into());
         game.data.insert("message_timer".into(), 0.0);
@@ -266,12 +268,6 @@ fn reset_run_on_entry(game: &mut Game, kind: HubKind) {
     }
 }
 
-fn start_flag(flags: &BTreeSet<String>, prefix: &str) -> Option<u8> {
-    flags
-        .iter()
-        .find_map(|flag| flag.strip_prefix(prefix)?.parse().ok())
-}
-
 pub(crate) fn scores_start_from_challenge(flags: &BTreeSet<String>) -> Option<u8> {
     [("hub_sun", 1), ("hub_moon", 2), ("hub_stars", 3)]
         .into_iter()
@@ -279,33 +275,31 @@ pub(crate) fn scores_start_from_challenge(flags: &BTreeSet<String>) -> Option<u8
 }
 
 pub fn tick(game: &mut Game, _input: &InputFrame) {
-    let Some(kind) = HubKind::active(game) else {
-        // The authored tutorial also contains an oXStart-derived return door.
-        // It uses the same portal input branch as the title and records rooms.
-        if !game.dispatcher.running {
-            player_portal_actions(game);
+    let room = HubKind::active(game);
+    if let Some(kind) = room {
+        let source_challenge_alarms = game.dispatcher.running
+            && kind.challenge()
+            && game.generation_revision == GenerationRevision::SourceClassicV2;
+        if !source_challenge_alarms {
+            let draw = match game.level_tick {
+                0..=29 => 0.0,
+                30..=59 => 1.0,
+                60..=69 => 2.0,
+                _ => 3.0,
+            };
+            game.data.insert("hub_draw_status".into(), draw);
         }
-        return;
-    };
-    let draw = match game.level_tick {
-        0..=29 => 0.0,
-        30..=59 => 1.0,
-        60..=69 => 2.0,
-        _ => 3.0,
-    };
-    let source_challenge_alarms = game.dispatcher.running
-        && kind.challenge()
-        && game.generation_revision == GenerationRevision::SourceClassicV2;
-    if !source_challenge_alarms {
-        game.data.insert("hub_draw_status".into(), draw);
-    }
-    match kind {
-        HubKind::Title => {}
-        HubKind::Scores => scores::step(game),
-        challenge => challenges::step(game, challenge),
+        match kind {
+            HubKind::Title => {}
+            HubKind::Scores => scores::step(game),
+            challenge => challenges::step(game, challenge),
+        }
     }
     if !game.dispatcher.running {
-        challenges::step_legacy_objects(game);
+        if room.is_some() {
+            challenges::step_legacy_objects(game);
+        }
+        // The authored tutorial also contains an oXStart return door.
         player_portal_actions(game);
     }
 }

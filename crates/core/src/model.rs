@@ -706,6 +706,14 @@ pub(crate) enum TileMaskScope {
 }
 
 impl World {
+    pub(crate) fn is_level_room(&self) -> bool {
+        match self.name.as_str() {
+            "rTutorial" | "rLoadLevel" | "rLevel" | "rLevel2" | "rLevel3" | "rOlmec" => true,
+            room if room.starts_with('r') => false,
+            _ => (1..=16).contains(&self.level),
+        }
+    }
+
     pub fn new(width: usize, height: usize, area: Area, level: u32) -> Self {
         Self {
             width,
@@ -1486,6 +1494,11 @@ impl Rng {
     pub fn chance(&mut self, numerator: u32, denominator: u32) -> bool {
         self.range(denominator) < numerator
     }
+    pub(crate) fn first_successful_roll<T: Copy>(&mut self, choices: &[(T, u32)]) -> Option<T> {
+        choices
+            .iter()
+            .find_map(|&(choice, one_in)| self.chance(1, one_in).then_some(choice))
+    }
     pub fn unit(&mut self) -> f64 {
         match self.algorithm() {
             RngAlgorithm::LegacySplitMix64V1 => {
@@ -1838,13 +1851,7 @@ impl Game {
         {
             return false;
         }
-        self.is_tutorial()
-            || self.is_load_level()
-            || match self.world.name.as_str() {
-                "rLevel" | "rLevel2" | "rLevel3" | "rOlmec" => true,
-                name if name.starts_with('r') => false,
-                _ => (1..=16).contains(&self.world.level),
-            }
+        self.is_tutorial() || self.is_load_level() || self.world.is_level_room()
     }
     fn is_tutorial(&self) -> bool {
         self.world.name == "rTutorial" || self.flags.contains("tutorial")

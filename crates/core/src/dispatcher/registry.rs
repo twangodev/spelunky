@@ -87,17 +87,17 @@ pub(super) fn remove_entity_registrations(game: &mut Game, ids: &FxHashSet<u64>)
         );
     }
 }
-/// Register births without rebuilding or reordering existing source arrays.
-pub(crate) fn register_instances(game: &mut Game) {
-    sync_newborns(game);
-}
-
-pub(super) fn sync_newborns(game: &mut Game) {
-    let revision = (
+pub(super) fn registration_revision(game: &Game) -> (u64, u64, u64) {
+    (
         game.world.next_id,
         game.world.tile_revision,
         game.level_tick,
-    );
+    )
+}
+
+/// Register births without rebuilding or reordering existing source arrays.
+pub(crate) fn sync_newborns(game: &mut Game) {
+    let revision = registration_revision(game);
     if game.dispatcher.synced_revision == Some(revision) {
         return;
     }
@@ -150,20 +150,31 @@ fn unregister_replaced_terrain(game: &mut Game) {
     });
 }
 
-fn register_births(game: &mut Game) {
-    let mut known: FxHashSet<_> = game
-        .dispatcher
-        .active_order
+fn terrain_births<'a>(
+    game: &'a Game,
+    known: &'a FxHashSet<Instance>,
+) -> impl Iterator<Item = (u64, Instance)> + 'a {
+    game.world
+        .tiles
         .iter()
-        .chain(&game.dispatcher.inactive_order)
-        .copied()
-        .collect();
-    let mut births = Vec::new();
-    for (i, t) in game.world.tiles.iter().enumerate() {
-        if !t.object.is_empty() && !known.contains(&Instance::Terrain(i)) {
-            births.push((t.creation_serial, Instance::Terrain(i)));
-        }
-    }
+        .enumerate()
+        .filter_map(|(index, tile)| {
+            let instance = Instance::Terrain(index);
+            (!tile.object.is_empty() && !known.contains(&instance))
+                .then_some((tile.creation_serial, instance))
+        })
+}
+
+pub(super) fn unregistered_terrain(game: &Game) -> Vec<Instance> {
+    let known = game.dispatcher.managed_instances().collect();
+    terrain_births(game, &known)
+        .map(|(_, instance)| instance)
+        .collect()
+}
+
+fn register_births(game: &mut Game) {
+    let mut known = game.dispatcher.managed_instances().collect();
+    let mut births: Vec<_> = terrain_births(game, &known).collect();
     if !known.contains(&Instance::Player) {
         births.push((0, Instance::Player));
     }
@@ -196,18 +207,75 @@ fn register_births(game: &mut Game) {
     }
 }
 
+struct ActorNames<'a> {
+    stored: &'a str,
+    live: Option<&'a str>,
+    in_world: bool,
+}
+
+impl<'a> ActorNames<'a> {
+    fn source(&self) -> &'a str {
+        self.live.unwrap_or(self.stored)
+    }
+}
+
+// A retired slot and a live slot may share an ID. Snapshot both resolutions
+// only for the duration of a query with no callbacks or storage changes.
+fn indexed_actors<'a>(game: &'a Game, hidden: &'a [Entity]) -> FxHashMap<u64, ActorNames<'a>> {
+    let visible = &game.world.entities;
+    let mut names =
+        FxHashMap::with_capacity_and_hasher(visible.len() + hidden.len(), Default::default());
+    let stored = visible
+        .iter()
+        .map(|e| (e, true))
+        .chain(hidden.iter().map(|e| (e, false)));
+    for (actor, in_world) in stored {
+        let entry = names.entry(actor.id).or_insert(ActorNames {
+            stored: &actor.object,
+            live: None,
+            in_world,
+        });
+        if in_world && actor.alive && entry.live.is_none() {
+            entry.live = Some(entity_source_name(game, actor).unwrap_or(entry.stored));
+        }
+    }
+    names
+}
+
+pub(super) fn terrain_names<'a>(
+    world: &'a crate::World,
+    hidden: &'a [(usize, crate::Tile)],
+) -> impl Fn(usize) -> &'a str {
+    // The first hidden overlay shadows replacements at that cell.
+    let mut overlays = FxHashMap::with_capacity_and_hasher(hidden.len(), Default::default());
+    for (index, tile) in hidden {
+        overlays.entry(*index).or_insert(tile.object.as_str());
+    }
+    move |index| {
+        overlays
+            .get(&index)
+            .copied()
+            .or_else(|| world.tiles.get(index).map(|tile| tile.object.as_str()))
+            .unwrap_or("")
+    }
+}
+
 fn move_changed_instances(game: &mut Game) {
     // instance_change moves the existing identity into its new resource list.
+    let actors = indexed_actors(game, &[]);
+    let terrain = terrain_names(&game.world, &game.dispatcher.hidden_tiles);
     let migrations: Vec<_> = game
         .dispatcher
         .resource_order
         .iter()
         .flat_map(|(&key, list)| list.iter().map(move |&instance| (key, instance)))
         .filter_map(|(old, instance)| {
-            if matches!(instance, Instance::Entity(id) if !game.world.entities.iter().any(|e| e.id == id)) {
-                return None;
-            }
-            let new = resource(game, instance);
+            let name = match instance {
+                Instance::Entity(id) => actors.get(&id)?.source(),
+                Instance::Terrain(index) => terrain(index),
+                Instance::Player => instance.object(game),
+            };
+            let new = catalog::class_resource_id(name).unwrap_or(i32::MAX);
             (new != old).then_some((old, new, instance))
         })
         .collect();
@@ -225,12 +293,6 @@ fn move_changed_instances(game: &mut Game) {
 /// Notify the dispatcher of an explicit instance_change without a birth.
 pub fn changed_instance(game: &mut Game) {
     game.dispatcher.synced_revision = None;
-}
-
-struct StoredEntityMatches<'a> {
-    first_stored: &'a Entity,
-    first_live: Option<&'a Entity>,
-    in_world: bool,
 }
 
 pub fn descendant_instances(game: &Game, parent: &str) -> Vec<Instance> {
@@ -255,36 +317,8 @@ pub(crate) fn descendant_families<const N: usize>(
     game: &Game,
     parents: [&str; N],
 ) -> [Vec<Instance>; N] {
-    // The query has no callbacks: index this immutable storage once instead of
-    // searching all actors for every registered identity. Retain both first
-    // physical and first live matches, as the existing lookup APIs do.
-    let mut entities = FxHashMap::with_capacity_and_hasher(
-        game.world.entities.len() + game.dispatcher.hidden_entities.len(),
-        Default::default(),
-    );
-    for entity in &game.world.entities {
-        let matches = entities.entry(entity.id).or_insert(StoredEntityMatches {
-            first_stored: entity,
-            first_live: None,
-            in_world: true,
-        });
-        if matches.first_live.is_none() && entity.alive {
-            matches.first_live = Some(entity);
-        }
-    }
-    for entity in &game.dispatcher.hidden_entities {
-        entities.entry(entity.id).or_insert(StoredEntityMatches {
-            first_stored: entity,
-            first_live: None,
-            in_world: false,
-        });
-    }
-    // Hidden tiles shadow visible replacements at the same cell; first overlay wins.
-    let mut hidden_tiles =
-        FxHashMap::with_capacity_and_hasher(game.dispatcher.hidden_tiles.len(), Default::default());
-    for (index, tile) in &game.dispatcher.hidden_tiles {
-        hidden_tiles.entry(*index).or_insert(tile.object.as_str());
-    }
+    let entities = indexed_actors(game, &game.dispatcher.hidden_entities);
+    let terrain = terrain_names(&game.world, &game.dispatcher.hidden_tiles);
     let mut families = std::array::from_fn(|_| Vec::new());
     for &instance in &game.dispatcher.registration_order {
         let object = match instance {
@@ -292,19 +326,12 @@ pub(crate) fn descendant_families<const N: usize>(
                 let Some(matches) = entities.get(&id) else {
                     continue;
                 };
-                if matches.in_world && matches.first_stored.object == "oTerrainMetadata" {
+                if matches.in_world && matches.stored == "oTerrainMetadata" {
                     continue;
                 }
-                matches
-                    .first_live
-                    .and_then(|entity| entity_source_name(game, entity))
-                    .unwrap_or(&matches.first_stored.object)
+                matches.source()
             }
-            Instance::Terrain(index) => hidden_tiles
-                .get(&index)
-                .copied()
-                .or_else(|| game.world.tiles.get(index).map(|tile| tile.object.as_str()))
-                .unwrap_or(""),
+            Instance::Terrain(index) => terrain(index),
             Instance::Player => instance.object(game),
         };
         if let Some(ancestors) = catalog::object_ancestors(object) {
