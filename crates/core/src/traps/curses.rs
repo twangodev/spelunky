@@ -1,6 +1,7 @@
 //! Kali's iron ball and presentation-room chain variants. Source: oBall/2,
 //! oChain/2 and the inherited oItem Step. Player tether limits run in player.rs.
-use crate::model::{Entity, Game, Vec2};
+use crate::dispatcher::Instance;
+use crate::model::{Entity, Game, Player, Vec2};
 
 const LEVEL_CREATE_MARKER: &str = "curse_level_create_initialized";
 
@@ -29,38 +30,27 @@ pub(super) fn init_entity(entity: &mut Entity) {
     }
 }
 
-pub(super) fn create_instance(game: &mut Game, instance: crate::dispatcher::Instance) {
-    let crate::dispatcher::Instance::Entity(id) = instance else {
-        return;
-    };
-    let Some(entity) = game.world.entity_mut(id) else {
-        return;
-    };
+pub(super) fn create_local(entity: &mut Entity, player: &Player) {
     if matches!(entity.object.as_str(), "oBall" | "oBall2") {
         crate::items::init_entity(entity);
-        crate::items::initialize_inherited_depth(entity, game.player.has("Spectacles"));
+        crate::items::initialize_inherited_depth(entity, player.has("Spectacles"));
     }
     init_entity(entity);
 }
 
-pub(super) fn step_instance(game: &mut Game, instance: crate::dispatcher::Instance) {
-    let crate::dispatcher::Instance::Entity(id) = instance else {
+pub(super) fn step_instance(game: &mut Game, instance: Instance) {
+    let Some(mut entity) = instance.live_entity(&game.world).cloned() else {
         return;
     };
-    let Some(mut entity) = game.world.entity(id).cloned() else {
-        return;
-    };
+    let id = entity.id;
     match entity.object.as_str() {
         "oBall" | "oBall2" => {
             init(&mut entity);
             crate::items::tick_inherited_ball_body(game, &mut entity);
+            // Both follow actions run even when the inherited action destroyed the ball.
             if entity.object == "oBall" {
-                // oBall's own Step action follows action_inherited even when
-                // the inherited Item action has synchronously destroyed it.
                 follow_player(game, &mut entity);
             } else {
-                // The explicit inherited action does not abort Ball2's own
-                // following action when Item Step destroys its receiver.
                 tether_ball_to_dummy(game, &mut entity);
             }
         }
@@ -135,32 +125,26 @@ pub(crate) fn tether_ball_to_dummy(game: &Game, ball: &mut Entity) {
 }
 
 fn follow_player(game: &Game, ball: &mut Entity) {
-    if crate::world_events::mask_distance(
+    let player = &game.player;
+    let grounded = ball.value("colBot") != 0.0;
+    let distance = crate::world_events::mask_distance(
         ball.collision_mask().point_bounds(),
-        game.player.collision_mask().point_bounds(),
-    ) >= 24.0
-    {
-        let dx = game.player.pos.x - ball.pos.x;
-        if dx.abs() >= 24.0 || ball.value("colBot") == 0.0 {
+        player.collision_mask().point_bounds(),
+    );
+    if distance >= 24.0 {
+        let dx = player.pos.x - ball.pos.x;
+        if dx.abs() >= 24.0 || !grounded {
             if dx.abs() < 1.0 {
-                ball.pos.x = game.player.pos.x;
+                ball.pos.x = player.pos.x;
                 ball.vel.x = 0.0;
-            }
-            if game.player.pos.x > ball.pos.x {
-                if game.player.vel.x > 0.0 && ball.pos.y >= game.player.pos.y {
-                    ball.vel.x = game.player.vel.x;
-                } else if ball.vel.x < 0.0 {
+            } else if !dx.is_nan() {
+                let direction = dx.signum();
+                if player.vel.x * direction > 0.0 && ball.pos.y >= player.pos.y {
+                    ball.vel.x = player.vel.x;
+                } else if ball.vel.x * direction < 0.0 {
                     ball.vel.x *= -0.5;
                 } else if ball.vel.x == 0.0 {
-                    ball.vel.x = 2.0;
-                }
-            } else if game.player.pos.x < ball.pos.x {
-                if game.player.vel.x < 0.0 && ball.pos.y >= game.player.pos.y {
-                    ball.vel.x = game.player.vel.x;
-                } else if ball.vel.x > 0.0 {
-                    ball.vel.x *= -0.5;
-                } else if ball.vel.x == 0.0 {
-                    ball.vel.x = -2.0;
+                    ball.vel.x = 2.0 * direction;
                 }
             }
         } else {
@@ -169,21 +153,18 @@ fn follow_player(game: &Game, ball: &mut Entity) {
                 ball.vel.x = 0.0;
             }
         }
-        if (game.player.pos.y - ball.pos.y).abs() >= 24.0 && game.player.pos.y < ball.pos.y {
+        if player.pos.y - ball.pos.y <= -24.0 {
             ball.vel.y = 0.0;
         }
-    } else if ball.value("colBot") != 0.0 {
+    } else if grounded {
         ball.vel.x = 0.0;
     }
 }
+
 fn chain_step(game: &Game, chain: &mut Entity) {
     let presentation = chain.object == "oChain2";
-    let Some(ball) = game
-        .world
-        .entities
-        .iter()
-        .find(|e| e.alive && e.object == if presentation { "oBall2" } else { "oBall" })
-    else {
+    let ball = if presentation { "oBall2" } else { "oBall" };
+    let Some(ball) = game.world.first_live(ball) else {
         // Only oChain explicitly destroys itself when its ball is absent.
         if !presentation {
             chain.alive = false;
@@ -198,12 +179,7 @@ fn chain_step(game: &Game, chain: &mut Entity) {
     } else {
         game.player.pos
     };
-    let link = chain
-        .data
-        .get("link_val")
-        .or_else(|| chain.data.get("linkVal"))
-        .copied()
-        .unwrap_or(2.0);
+    let link = chain.value_or("link_val", chain.value_or("linkVal", 2.0));
     chain.pos = ball.pos.lerp(endpoint, link / 4.0);
 }
 

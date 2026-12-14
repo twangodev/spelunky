@@ -596,11 +596,10 @@ fn olmec_setup_walls_begins_in_authored_room_temple_creation_order() {
         late_order_world.tiles[y * late_order_world.width + x].creation_serial =
             latest_parent + serial as u64 + 1;
     }
-    terrain::setup_generated_with_revision(
+    terrain::RoomLayout::Generated(crate::GenerationRevision::SourceClassicV2).setup_walls(
         &mut late_order_world,
         &mut late_order_rng,
         true,
-        crate::GenerationRevision::SourceClassicV2,
         false,
     );
     background_extras(&mut late_order_world, &mut late_order_rng, true);
@@ -613,11 +612,10 @@ fn olmec_setup_walls_begins_in_authored_room_temple_creation_order() {
         tile.creation_serial =
             first_later_temple - SOURCE_TEMPLE_ORDER.len() as u64 + serial as u64;
     }
-    terrain::setup_generated_with_revision(
+    terrain::RoomLayout::Generated(crate::GenerationRevision::SourceClassicV2).setup_walls(
         &mut source_order_world,
         &mut source_order_rng,
         true,
-        crate::GenerationRevision::SourceClassicV2,
         false,
     );
     background_extras(&mut source_order_world, &mut source_order_rng, true);

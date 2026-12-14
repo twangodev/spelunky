@@ -7,7 +7,7 @@ use super::{
     vegetation,
 };
 
-pub(super) fn reset_drawn_sprite(entity: &mut Entity) {
+pub(crate) fn reset_drawn_sprite(entity: &mut Entity) {
     entity.set_value("blinkToggle", 0.0);
     entity.text.insert("type".into(), String::new());
 }

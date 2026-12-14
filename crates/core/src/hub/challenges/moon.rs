@@ -5,13 +5,22 @@ use crate::dispatcher::Instance;
 use crate::items::utility::{deflect_from_rim, score_basket, tick_rim_bounces};
 use crate::{Entity, Game, GameEvent, Rect, Vec2};
 
-fn spawn_target(game: &mut Game, x: f64, y: f64) {
-    game.spawn("oBatTarget", Vec2::new(x, y));
+fn initialize_target_motion(target: &mut Entity, direction: f64) {
+    target.set_value("UP", 0.0);
+    target.set_value("DOWN", 1.0);
+    target.set_value("dir", direction);
+    target.set_value("xDiff", 0.0);
+}
+
+fn oscillate_target(target: &mut Entity, center: f64, range: f64) {
+    let phase = target.value("xDiff");
+    target.pos.x = center - (crate::catalog::source_sin_degrees(phase) * range).abs();
+    target.set_value("xDiff", phase + 0.01);
 }
 
 pub(super) fn spawn_opening_targets(game: &mut Game) {
     for (x, y) in [(160.0, -16.0), (208.0, -64.0), (256.0, -128.0)] {
-        spawn_target(game, x, y);
+        game.spawn("oBatTarget", Vec2::new(x, y));
     }
 }
 
@@ -29,21 +38,13 @@ pub(crate) fn create_bat_target(game: &mut Game, id: u64) {
         256.0 => 4.0,
         _ => 1.0,
     };
-    for (name, field) in [
-        // Explicit builtin default bypasses Scene's directional-name fallback;
-        // this parentless object's source Create never flips the sprite.
-        ("image_xscale", 1.0),
-        ("bat_target_create_initialized", 1.0),
-        ("bloodless", 0.0),
-        ("UP", 0.0),
-        ("DOWN", 1.0),
-        ("dir", 1.0),
-        ("difficulty", difficulty + if ufo { 2.0 } else { 0.0 }),
-        ("xMid", e.pos.x),
-        ("xDiff", 0.0),
-    ] {
-        e.set_value(name, field);
-    }
+    initialize_target_motion(e, 1.0);
+    // An explicit scale prevents the renderer from inferring a facing from the sprite name.
+    e.set_value("image_xscale", 1.0);
+    e.set_value("bat_target_create_initialized", 1.0);
+    e.set_value("bloodless", 0.0);
+    e.set_value("difficulty", difficulty + if ufo { 2.0 } else { 0.0 });
+    e.set_value("xMid", e.pos.x);
     if ufo {
         e.set_sprite("sUFO");
     }
@@ -71,30 +72,29 @@ fn move_bat_target(e: &mut Entity, timer: f64, up: f64, down: f64) {
         }
     }
     if timer <= 20.0 && e.pos.y > 64.0 {
-        e.pos.x =
-            e.value("xMid") - (crate::catalog::source_sin_degrees(e.value("xDiff")) * 32.0).abs();
-        e.set_value("xDiff", e.value("xDiff") + 0.01);
+        oscillate_target(e, e.value("xMid"), 32.0);
     }
 }
 
 /// Source Collision supplies current precise mask overlap and active membership.
 pub(crate) fn bat_target_collision(game: &mut Game, id: u64, other: Instance) {
-    let Some(target) = game.world.entity(id).cloned() else {
+    let Some(target) = game.world.entity(id) else {
         return;
     };
-    match other {
+    let arrow = match other {
         Instance::Entity(arrow) if crate::catalog::is_a(other.object(game), "oArrow") => {
-            defeat_bat_target(game, &target, Some(arrow));
+            Some(arrow)
         }
-        // oPlayer1 is the source corpus's sole oCharacter descendant.
         Instance::Player => {
             if (game.player.pos.x - (target.pos.x + 8.0)).abs() > 12.0 {
                 return;
             }
-            bat_target_player_contact(game, &target);
+            None
         }
-        _ => {}
-    }
+        _ => return,
+    };
+    let target = target.clone();
+    hit_bat_target(game, &target, arrow);
 }
 
 fn retire_arrow(game: &mut Game, id: u64) {
@@ -107,18 +107,22 @@ fn retire_arrow(game: &mut Game, id: u64) {
     }
 }
 
-fn defeat_bat_target(game: &mut Game, target: &Entity, arrow: Option<u64>) {
+fn hit_bat_target(game: &mut Game, target: &Entity, arrow: Option<u64>) {
+    let respawn_x = match arrow {
+        Some(_) => target.value("xMid"),
+        None if crate::enemies::player_jumping_on(game, target.pos.y + 8.0) => {
+            game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
+            target.pos.x
+        }
+        None => return hurt_player(game, target),
+    };
     game.sound("sndHit", target.pos);
     game.sound("sndCoin", target.pos);
     *game.data.entry("baskets".into()).or_default() += target.value("difficulty");
-    let respawn_x = if let Some(id) = arrow {
+    if let Some(id) = arrow {
         retire_arrow(game, id);
-        target.value("xMid")
-    } else {
-        // A stomp respawns at the target's current X, including its oscillation.
-        target.pos.x
-    };
-    spawn_target(game, respawn_x, -64.0);
+    }
+    game.spawn("oBatTarget", Vec2::new(respawn_x, -64.0));
     if arrow.is_some() && target.sprite == "sUFO" {
         game.spawn("oUFOCrash", target.pos);
     } else {
@@ -128,11 +132,8 @@ fn defeat_bat_target(game: &mut Game, target: &Entity, arrow: Option<u64>) {
     game.world.entity_mut(target.id).unwrap().alive = false;
 }
 
-fn bat_target_player_contact(game: &mut Game, target: &Entity) {
-    if crate::enemies::player_jumping_on(game, target.pos.y + 8.0) {
-        game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-        defeat_bat_target(game, target, None);
-    } else if game.player.invincible == 0 {
+fn hurt_player(game: &mut Game, target: &Entity) {
+    if game.player.invincible == 0 {
         // Dead characters retain this callback, with life clamped at zero.
         game.player.set_value("blink", 30.0);
         game.player.invincible = 30;
@@ -227,11 +228,7 @@ pub(in crate::hub) fn step(game: &mut Game) {
             continue;
         }
         let target = game.world.entity(id).unwrap().clone();
-        if let Some(arrow) = arrow {
-            defeat_bat_target(game, &target, Some(arrow));
-        } else {
-            bat_target_player_contact(game, &target);
-        }
+        hit_bat_target(game, &target, arrow);
     }
 }
 fn swept(e: &Entity) -> Rect {
@@ -307,17 +304,9 @@ pub(in crate::hub) fn basketball(game: &mut Game) {
         } else if !inside {
             ball.set_value("goingIn", 0.0);
         }
-        ball.set_sprite(
-            if ball.held
-                && game
-                    .world
-                    .active_solid_at(Vec2::new(ball.pos.x, ball.pos.y + 6.0))
-            {
-                "sDribble"
-            } else {
-                "sBasketball"
-            },
-        );
+        let floor = Vec2::new(ball.pos.x, ball.pos.y + 6.0);
+        let dribbling = ball.held && game.world.active_solid_at(floor);
+        ball.set_sprite(if dribbling { "sDribble" } else { "sBasketball" });
         game.world.entities[index] = ball;
     }
 }
@@ -330,20 +319,12 @@ pub(crate) fn create_target(game: &mut Game, id: u64) {
     else {
         return;
     };
-    let direction = game.rng.range(2);
-    for (name, value) in [
-        ("hub_initialized", 1.0),
-        ("life", 20.0),
-        ("dying", 0.0),
-        ("UP", 0.0),
-        ("DOWN", 1.0),
-        ("dir", f64::from(direction)),
-        ("moveOff", 32.0),
-        ("hard", f64::from(e.pos.x > 208.0)),
-        ("xDiff", 0.0),
-    ] {
-        e.set_value(name, value);
-    }
+    initialize_target_motion(e, f64::from(game.rng.range(2)));
+    e.set_value("hub_initialized", 1.0);
+    e.set_value("life", 20.0);
+    e.set_value("dying", 0.0);
+    e.set_value("moveOff", 32.0);
+    e.set_value("hard", f64::from(e.pos.x > 208.0));
 }
 
 pub(crate) fn target_step(game: &mut Game, id: u64) {
@@ -358,35 +339,35 @@ pub(crate) fn target_step(game: &mut Game, id: u64) {
             e.set_value("life", 20.0);
             e.set_value("dying", 0.0);
         }
-    } else {
-        if e.value("dir") == 0.0 || e.value("dir") == 1.0 {
-            let up = e.value("dir") == 0.0;
-            let speed = if e.value("hard") != 0.0 { 2.0 } else { 1.0 };
-            e.pos.y += if up { -speed } else { speed };
-            e.set_value("moveOff", e.value("moveOff") + 1.0);
-            if up && e.pos.y <= 64.0 || !up && e.pos.y >= 160.0 || e.value("moveOff") > 64.0 {
-                e.set_value("dir", f64::from(up));
-                e.set_value("moveOff", 0.0);
-            }
+        return;
+    }
+
+    let direction = e.value("dir");
+    if direction == 0.0 || direction == 1.0 {
+        let up = direction == 0.0;
+        let speed = if e.value("hard") != 0.0 { 2.0 } else { 1.0 };
+        e.pos.y += if up { -speed } else { speed };
+        let elapsed = e.value("moveOff") + 1.0;
+        if up && e.pos.y <= 64.0 || !up && e.pos.y >= 160.0 || elapsed > 64.0 {
+            e.set_value("dir", f64::from(up));
+            e.set_value("moveOff", 0.0);
+        } else {
+            e.set_value("moveOff", elapsed);
         }
-        if timer <= 30.0 {
-            e.pos.x = 240.0 - (crate::catalog::source_sin_degrees(e.value("xDiff")) * 64.0).abs();
-            e.set_value("xDiff", e.value("xDiff") + 0.01);
-        }
+    }
+    if timer <= 30.0 {
+        oscillate_target(e, 240.0, 64.0);
     }
 }
 
 pub(crate) fn target_collision(game: &mut Game, id: u64, other: Instance) {
-    let Instance::Entity(arrow) = other else {
-        return;
-    };
-    let Some(projectile) = game
-        .world
-        .entity_mut(arrow)
+    let Some(projectile) = other
+        .live_entity_mut(&mut game.world)
         .filter(|e| crate::catalog::is_a(&e.object, "oArrow"))
     else {
         return;
     };
+    let arrow = projectile.id;
     let arrow_y = projectile.pos.y;
     projectile.vel = Vec2::default();
     let Some(target) = game.world.entity_mut(id) else {

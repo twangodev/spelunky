@@ -143,10 +143,8 @@ pub fn begin_intro(game: &mut Game) {
 
 pub(super) fn step_narration(game: &mut Game, state: &mut OpeningState, skip: bool) -> bool {
     if skip {
-        if state.dummy.is_none() {
-            state.fade_in = true;
-        } else {
-            state.fade_in = false;
+        state.fade_in = state.dummy.is_none();
+        if !state.fade_in {
             state.fade_out = true;
         }
     }
@@ -175,26 +173,22 @@ pub(super) fn step_narration(game: &mut Game, state: &mut OpeningState, skip: bo
 
 pub(super) fn step_dummy(state: &mut OpeningState, e: &mut Entity) {
     match state.dummy_status {
-        0 => {
-            if e.pos.x >= 904. {
-                e.set_sprite("sDuckLeft");
-                state.dummy_status = 1;
-            } else {
-                e.pos.x += 2.;
-            }
+        0 if e.pos.x >= 904. => {
+            e.set_sprite("sDuckLeft");
+            state.dummy_status = 1;
         }
+        0 => e.pos.x += 2.,
         1 => {
             state.dummy_alarms[0] = 20;
             state.dummy_status = 2;
         }
+        3 if e.pos.x >= 920. => {
+            e.set_sprite("sClimbUp3");
+            state.dummy_status = 4;
+        }
         3 => {
             e.set_sprite("sRunLeft");
-            if e.pos.x >= 920. {
-                e.set_sprite("sClimbUp3");
-                state.dummy_status = 4;
-            } else {
-                e.pos.x += 2.;
-            }
+            e.pos.x += 2.;
         }
         4 => {
             if e.pos.y >= 256. {

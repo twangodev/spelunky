@@ -1,6 +1,6 @@
 //! Platform-independent level editing, with reversible tile and metadata edits.
 use crate::{
-    level::{LEVEL_HEIGHT, LEVEL_WIDTH, Level, RecordIndices, RecordKind, RecordTile, tile_anchor},
+    level::{self, LEVEL_HEIGHT, LEVEL_WIDTH, Level, RecordIndices, RecordKind, tile_anchor},
     model::World,
 };
 use std::collections::VecDeque;
@@ -382,12 +382,10 @@ fn build_previews(level: &Level, context: PreviewContext, rng: crate::Rng) -> Pr
     // remove an earlier overlapping preview while its saved anchor remains.
     for (x, y, tile) in level.cells() {
         previews.create_tile(tile, x, y);
-        let Some(record) = RecordTile::for_tile(tile) else {
-            continue;
-        };
-        let kind = record.kind();
-        if !kind.records(level).is_empty()
-            && let Some(id) = previews.at_point(tile_anchor(x, y), record.receiver())
+        if let Some(kind) = RecordKind::for_tile(tile)
+            && !kind.records(level).is_empty()
+            && let Some(spec) = level::tile_spec(tile)
+            && let Some(id) = previews.at_point(tile_anchor(x, y), spec.preview)
         {
             // Classic advances the preview cursor only when this receiver exists.
             let index = record_indices.next(kind);
@@ -439,9 +437,9 @@ impl RecordKind {
         let point = tile_anchor(x, y);
         match self {
             Self::Door => previews
-                .at_point(point, RecordTile::Exit.receiver())
-                .or_else(|| previews.at_point(point, RecordTile::Entrance.receiver())),
-            Self::Sign => previews.at_point(point, RecordTile::Sign.receiver()),
+                .at_point(point, level::EXIT)
+                .or_else(|| previews.at_point(point, level::ENTRANCE)),
+            Self::Sign => previews.at_point(point, level::SIGN),
         }
     }
 

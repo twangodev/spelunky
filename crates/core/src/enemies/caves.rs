@@ -13,10 +13,8 @@
 //! `Alarm 0.xml`/`Alarm 1.xml` and `Step.xml` define recovery and drowning.
 
 use super::contact::{self, Stomp};
-use super::motion::{
-    self, StunPose, floor_ahead, solid_above, solid_below, solid_side_strip, wall_ahead,
-};
-use super::{center, distance_to_object, move_body, move_body_preserving_velocity, steer_toward};
+use super::motion::{self, floor_ahead, solid_above, solid_below, solid_side_strip};
+use super::{center, crushed, distance_to_object, move_body_preserving_velocity};
 #[cfg(test)]
 use crate::Rect;
 use crate::{Entity, Game, Vec2, World};
@@ -174,10 +172,6 @@ pub(super) fn animation_end(_game: &mut Game, e: &mut Entity) {
     }
 }
 
-fn crushed(game: &Game, e: &Entity, offset: Vec2) -> bool {
-    game.world.active_solid_at(e.pos + offset)
-}
-
 pub(super) fn collision(
     game: &mut Game,
     e: &mut Entity,
@@ -276,6 +270,10 @@ fn blood(game: &mut Game, e: &Entity, pos: Vec2, count: u32) {
     crate::world_events::detritus_burst(game, count, |game| game.spawn("oBlood", pos));
 }
 
+fn death_blood(game: &mut Game, e: &mut Entity) {
+    blood(game, e, e.pos.offset(8.0, 8.0), 3);
+}
+
 fn spider_death(game: &mut Game, e: &mut Entity, giant: bool) {
     if giant {
         let pos = e.pos.offset(16.0, 24.0);
@@ -294,7 +292,7 @@ fn spider_death(game: &mut Game, e: &mut Entity, giant: bool) {
         crate::economy::clear_sale(game.world.entity_mut(paste).unwrap());
         blood(game, e, pos, 4);
     } else {
-        blood(game, e, e.pos.offset(8.0, 8.0), 3);
+        death_blood(game, e);
     }
     super::record_death(game, e);
     e.alive = false;
@@ -336,13 +334,7 @@ fn snake(game: &mut Game, e: &mut Entity) {
     if e.state != 98 && grounded {
         e.vel.y = 0.0;
     }
-    if crushed(game, e, Vec2::new(8.0, 8.0)) {
-        e.health = 0;
-    }
-    if e.health <= 0 {
-        blood(game, e, e.pos.offset(8.0, 8.0), 3);
-        super::record_death_and_destroy(game, e);
-    }
+    super::check_crush_and_death(game, e, 0, death_blood);
     if e.state == 0 {
         if motion::tick_delay(&mut e.timer) {
             e.facing = super::random_facing(game);
@@ -355,21 +347,7 @@ fn snake(game: &mut Game, e: &mut Entity) {
         if !floor_ahead(&game.world, e, e.facing) {
             e.facing *= -1;
         }
-        let blocked = |direction| {
-            !floor_ahead(&game.world, e, direction) || wall_ahead(&game.world, e, direction)
-        };
-        let blocked_left = blocked(-1);
-        let blocked_right = blocked(1);
-        e.vel.x = if blocked_left && blocked_right {
-            e.facing = if wall_ahead(&game.world, e, -1) {
-                1
-            } else {
-                -1
-            };
-            0.0
-        } else {
-            f64::from(e.facing)
-        };
+        motion::walk_if_open(&game.world, e);
         motion::roll_patrol_pause(game, e, 0);
     }
     if super::body_overlaps_solid(&game.world, e) {
@@ -384,87 +362,9 @@ fn snake(game: &mut Game, e: &mut Entity) {
 }
 
 fn bat(game: &mut Game, e: &mut Entity) {
-    // Source moveTo changes position only. In particular, its wet guard can
-    // skip the later velocity assignments after a blocked vertical move.
-    let incoming_velocity = e.vel;
-    move_body(&game.world, e, 0.0);
-    e.vel = incoming_velocity;
-    if crushed(game, e, Vec2::new(8.0, 8.0)) {
-        e.health = -999;
-    }
-    if e.health <= 0 {
-        blood(game, e, e.pos.offset(8.0, 8.0), 3);
-        super::record_death_and_destroy(game, e);
-    }
-    // Bat's source distances and obstacle comparisons use literal x+8/y+8,
-    // independently of the sprite mask's narrower bounding box.
-    let body_center = e.pos.offset(8.0, 8.0);
-    let distance = body_center.distance(game.player.pos);
-    let ceiling = game.world.active_solid_at(e.pos.offset(8.0, -1.0));
-    if e.state == 0 {
-        e.set_sprite("sBatHang");
-        if super::player_available(game)
-            && ((distance < 90.0 && game.player.pos.y > e.pos.y + 16.0) || !ceiling)
-        {
-            e.state = 1;
-            game.sound("sndBat", e.pos);
-        }
-        return;
-    }
-    let target_available = super::player_available(game);
-    if target_available && distance < 160.0 {
-        let previous_velocity = e.vel;
-        let target = game.player.pos;
-        if distance == 0.0 {
-            // point_direction returns zero degrees for coincident points;
-            // Classic's cos/sin assignment still gives the Bat rightward speed.
-            e.vel = Vec2::new(1.0, 0.0);
-        } else {
-            steer_toward(e, target, 1.0);
-        }
-        let target_side = if target.x < body_center.x {
-            -1
-        } else if target.x > body_center.x {
-            1
-        } else {
-            0
-        };
-        if target_side != 0 && solid_side_strip(&game.world, e, target_side) {
-            e.vel = Vec2::new(0.0, if target.y < body_center.y { -1.0 } else { 1.0 });
-        }
-        if ((solid_above(&game.world, e) && target.y < body_center.y)
-            || (solid_below(&game.world, e) && target.y > body_center.y))
-            && (target.x - e.pos.x).abs() > 8.0
-        {
-            e.vel = Vec2::new(f64::from(target_side), 0.0);
-        }
-        // The original avoids chasing players into water.
-        if in_water(game, e.pos.offset(8.0, 16.0)) && e.vel.y > 0.0 {
-            e.vel = Vec2::new(0.0, -1.0);
-        }
-        if in_water(game, Vec2::new(e.pos.x, e.pos.y + 12.0)) && target.y >= e.pos.y {
-            e.vel = previous_velocity;
-        }
-    } else if ceiling {
-        // Both source ATTACK fallbacks assign only status under a ceiling.
-        e.state = 0;
-    } else {
-        e.vel = Vec2::new(0.0, -1.0);
-    }
-    // Directional sprites belong only to the eligible-target branch. The
-    // swimming/dead fallback retains its previous image until HANG's Step.
-    if target_available {
-        e.facing = if game.player.pos.x < body_center.x {
-            -1
-        } else {
-            1
-        };
-        e.set_sprite(if e.facing < 0 {
-            "sBatLeft"
-        } else {
-            "sBatRight"
-        });
-    }
+    motion::move_to(&game.world, e, Entity::bounds);
+    super::check_crush_and_death(game, e, -999, death_blood);
+    motion::BatFlight::Cave.step(game, e);
 }
 
 fn in_water(game: &Game, pos: Vec2) -> bool {
@@ -617,7 +517,7 @@ fn caveman(game: &mut Game, e: &mut Entity) {
     let (_, contacts) = motion::move_walker(&game.world, e, 10.0);
     let mut impact_y = e.vel.y;
     if motion::walker_crushed(&game.world, e) {
-        blood(game, e, e.pos.offset(8.0, 8.0), 3);
+        death_blood(game, e);
         e.alive = false;
         game.sound("sndCavemanDie", e.pos);
         // instance_destroy completes Enemy Destroy, then this Step continues.
@@ -649,21 +549,9 @@ fn caveman(game: &mut Game, e: &mut Entity) {
             e.vel.x = f64::from(e.facing) * 1.5;
             motion::roll_patrol_pause(game, e, 0);
         }
-        2 => {
-            e.set_image_speed(1.0);
-            if hit_side {
-                e.facing *= -1;
-            }
-            e.vel.x = f64::from(e.facing) * 3.0;
-        }
+        2 => motion::charge(e, hit_side),
         98 => {
-            e.set_sprite(match motion::stun_pose(e, e.value("bounced") > 0.0) {
-                StunPose::Stunned => "sCavemanStunL",
-                StunPose::Bounce => "sCavemanBounceL",
-                StunPose::Fall => "sCavemanFallL",
-                StunPose::HitMoving => "sCavemanDieLL",
-                StunPose::HitStill => "sCavemanDieLR",
-            });
+            e.set_sprite(motion::stun_sprites(e, e.value("bounced") > 0.0).caveman);
             if grounded && e.value("bounced") == 0.0 {
                 e.set_value("bounced", 1.0);
                 blood(game, e, e.pos.offset(8.0, 8.0), 1);
@@ -692,18 +580,10 @@ fn caveman(game: &mut Game, e: &mut Entity) {
     }
     motion::apply_body_friction(e);
     if e.state < 98 {
-        e.set_sprite(if e.vel.x == 0.0 {
-            "sCavemanLeft"
-        } else {
-            "sCavemanRunLeft"
-        });
+        motion::set_walking_pose(e, "sCavemanLeft", "sCavemanRunLeft");
     }
     if e.held {
-        e.set_sprite(if e.health > 0 {
-            "sCavemanHeldL"
-        } else {
-            "sCavemanDHeldL"
-        });
+        motion::set_held_pose(e, "sCavemanHeldL", "sCavemanDHeldL");
     }
 }
 

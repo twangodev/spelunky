@@ -405,9 +405,7 @@ fn step_dice(game: &mut Game, id: u64, mut dice: Entity) {
 
 fn step_fragile_item(game: &mut Game, id: u64, mut item: Entity) {
     // Jar and Skull replace the parent Step without action_inherited.
-    for contact in ["colTop", "colLeft", "colRight", "colBot"] {
-        item.set_value(contact, 0.0);
-    }
+    BodyContacts::default().record(&mut item);
     let broken = if item.held {
         align_held(game, &mut item);
         false
@@ -443,20 +441,19 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: Instance) {
     match receiver.object.as_str() {
         "oBatTarget" => return crate::hub::bat_target_collision(game, id, other),
         "oTarget" => return crate::hub::target_collision(game, id, other),
-        _ => {}
+        object if weapons::handles(object) => weapons::collision(game, id, other),
+        object => match crate::catalog::selected_collision(object, other.object(game)) {
+            Some(("oSkull", "oBullet")) => return break_item(game, id),
+            Some(("oJar", "oBullet")) if receiver.value("break_done") == 0.0 => {
+                return break_item(game, id);
+            }
+            Some(("oJar", "oWhip")) if receiver.value("break_done") == 0.0 => {
+                whip_jar(game, receiver.pos, receiver.held);
+                return break_item(game, id);
+            }
+            _ => {}
+        },
     }
-    match crate::catalog::selected_collision(&receiver.object, other.object(game)) {
-        Some(("oSkull", "oBullet")) => return break_item(game, id),
-        Some(("oJar", "oBullet")) if receiver.value("break_done") == 0.0 => {
-            return break_item(game, id);
-        }
-        Some(("oJar", "oWhip")) if receiver.value("break_done") == 0.0 => {
-            whip_jar(game, receiver.pos, receiver.held);
-            return break_item(game, id);
-        }
-        _ => {}
-    }
-    weapons::collision(game, id, other);
     explosives::collision(game, id, other);
     collectibles::collision(game, id, other);
 }
@@ -859,72 +856,65 @@ fn bow_is_new(bow: &Entity) -> bool {
 fn throw_item(game: &mut Game, id: u64, input: &InputFrame) {
     let facing = f64::from(game.player.facing);
     let pos = game.player.pos;
-    let velocity = game.player.vel;
     let grounded = crate::player::source_platform_grounded(game);
     let mitt = game.player.has("Mitt");
-    let ducking = player_is_ducking(&game.player);
-    let throwing_bomb = game.world.entity(id).is_some_and(|e| e.object == "oBomb");
-    let throwing_damsel = game.world.entity(id).is_some_and(|e| e.object == "oDamsel");
-    let overhead = game.world.active_solid_at(pos.offset(facing * 8.0, -10.0));
-    let wall = game
-        .world
-        .active_solid_at(Vec2::new(pos.x + facing * 8.0, pos.y));
-    if throwing_damsel {
-        if let Some(entity) = game.world.entity_mut(id) {
-            entity.state = 2;
-            entity.timer = 120;
-            entity.pos.y -= 4.0;
+    let ahead = Vec2::new(pos.x + facing * 8.0, pos.y);
+    let overhead = game.world.active_solid_at(Vec2::new(ahead.x, pos.y - 10.0));
+    let wall = game.world.active_solid_at(ahead);
+    let mut throwing_bomb = false;
+    if let Some(item) = game.world.entity_mut(id) {
+        throwing_bomb = item.object == "oBomb";
+        let damsel = item.object == "oDamsel";
+        let heavy = item.value("heavy") != 0.0 || damsel;
+        if damsel {
+            item.state = 2;
+            item.timer = 120;
+            item.pos.y -= 4.0;
         }
-        game.sound("sndDamsel", pos);
-    }
-    if let Some(entity) = game.world.entity_mut(id) {
-        let heavy = entity.value("heavy") != 0.0 || entity.object == "oDamsel";
-        entity.held = false;
-        entity.vel.x = facing * if heavy { 4.0 } else { 8.0 } + velocity.x;
-        entity.vel.y = if input.up {
+        item.held = false;
+        start_item_safety_period(item);
+        item.set_value("owner", 1.0);
+        if wall {
+            item.pos.x -= facing * 8.0;
+        }
+        item.vel.x = facing * if heavy { 4.0 } else { 8.0 } + game.player.vel.x;
+        item.vel.y = if input.down && grounded {
+            item.pos.y -= 2.0;
+            item.vel.x *= if is_usable_weapon(&item.object) {
+                0.4
+            } else {
+                0.6
+            };
+            0.5
+        } else if input.down {
+            3.0
+        } else if !mitt && overhead {
+            item.vel.x += facing;
+            0.0
+        } else if input.up {
             if heavy { -4.0 } else { -9.0 }
         } else if heavy {
             -2.0
         } else {
             -3.0
         };
-        start_item_safety_period(entity);
-        entity.set_value("owner", 1.0);
-        if wall {
-            entity.pos.x -= facing * 8.0;
-        }
-        if input.down {
-            if grounded {
-                entity.pos.y -= 2.0;
-                entity.vel.x *= if is_usable_weapon(&entity.object) {
-                    0.4
-                } else {
-                    0.6
-                };
-                entity.vel.y = 0.5;
-            } else {
-                entity.vel.y = 3.0;
+        if mitt && !player_is_ducking(&game.player) {
+            item.vel.x += if item.vel.x < 0.0 { -6.0 } else { 6.0 };
+            if input.down {
+                item.vel.y = 6.0;
+            } else if !input.up {
+                item.vel.y = -0.4;
             }
+            item.set_value("gravity", 0.1);
         }
-        if !mitt && !input.down && overhead {
-            entity.vel.y = 0.0;
-            entity.vel.x += facing;
-        }
-        if mitt && !ducking {
-            entity.vel.x += if entity.vel.x < 0.0 { -6.0 } else { 6.0 };
-            if !input.up && !input.down {
-                entity.vel.y = -0.4;
-            } else if input.down {
-                entity.vel.y = 6.0;
-            }
-            entity.set_value("gravity", 0.1);
+        if damsel {
+            game.sound("sndDamsel", pos);
         }
     }
-    game.player.held = None;
     if throwing_bomb {
         inventory::restore_stashed_item(game);
     } else {
-        game.player.pickup_item_type.clear();
+        game.player.clear_held_item();
     }
     game.sound("sndThrow", pos);
 }
@@ -1201,28 +1191,22 @@ impl ProjectileMotion {
         solid.move_by(body, dx, dy, bounds);
         let contacts = solid.contacts(bounds(body));
         contacts.record(body);
-        let BodyContacts {
-            left,
-            right,
-            bottom,
-            top,
-        } = contacts;
-        let wall = left || right;
+        let wall = contacts.left || contacts.right;
         if !wall {
             body.set_value("stuck", 0.0);
         }
         if self == Self::Fired {
-            if !bottom && body.value("stuck") == 0.0 {
+            if !contacts.bottom && body.value("stuck") == 0.0 {
                 body.vel.y += body.value("gravity");
             }
             body.vel.y = body.vel.y.min(8.0);
-        } else if !bottom {
+        } else if !contacts.bottom {
             body.vel.y = (body.vel.y + body.value_or("gravity", 0.6)).min(8.0);
         }
         if wall {
             body.vel.x *= -0.5;
         }
-        if bottom {
+        if contacts.bottom {
             let (bounce, friction) = match self {
                 Self::Fired => (body.value("bounceFactor"), body.value("frictionFactor")),
                 Self::Thrown | Self::Sticky => (0.5, 0.3),
@@ -1233,21 +1217,21 @@ impl ProjectileMotion {
             }
         }
         if self == Self::Sticky {
-            if wall || bottom || top {
+            if wall || contacts.bottom || contacts.top {
                 body.vel = Vec2::default();
-                if bottom {
+                if contacts.bottom {
                     body.pos.y += 1.0;
                 }
             }
         } else {
             if self == Self::Fired && body.object == "oArrow" && body.vel.x.abs() > 6.0 {
                 if wall {
-                    body.pos.x += if left { -2.0 } else { 2.0 };
+                    body.pos.x += if contacts.left { -2.0 } else { 2.0 };
                     body.vel = Vec2::default();
                 }
                 body.set_value("stuck", 1.0);
             } else if body.value("stuck") == 0.0 {
-                crate::movement::nudge_from_walls(&mut body.pos, left, right);
+                contacts.nudge_from_walls(body);
             }
             if solid.top(bounds(body)) {
                 ceiling_bounce(body);
@@ -1270,15 +1254,17 @@ impl BodyContacts {
         }
     }
 
+    fn nudge_from_walls(self, entity: &mut Entity) {
+        crate::movement::nudge_from_walls(&mut entity.pos, self.left, self.right);
+    }
+
     fn escape(self, entity: &mut Entity) {
         // Child steps read the contacts from before the escape.
         self.record(entity);
         if self.top && !self.bottom {
             entity.pos.y += 1.0;
-        } else if self.left && !self.right {
-            entity.pos.x += 1.0;
-        } else if self.right && !self.left {
-            entity.pos.x -= 1.0;
+        } else if self.left != self.right {
+            self.nudge_from_walls(entity);
         } else {
             entity.vel = Vec2::default();
         }
@@ -1329,9 +1315,9 @@ fn advance_item_body(game: &mut Game, entity: &mut Entity) -> bool {
     if !entity.alive || entity.held {
         return false;
     }
-    let fragile = matches!(entity.object.as_str(), "oJar" | "oSkull");
-    let dice = entity.object == "oDice";
-    let overrides_parent = fragile || dice;
+    let skull = entity.object == "oSkull";
+    let fragile = skull || entity.object == "oJar";
+    let overrides_parent = fragile || entity.object == "oDice";
     if !fragile && !item_body_active(game, entity) {
         return false;
     }
@@ -1352,51 +1338,37 @@ fn advance_item_body(game: &mut Game, entity: &mut Entity) -> bool {
     let blocked = solid.move_by(entity, dx, dy, item_bounds);
     let contacts = solid.contacts(item_bounds(entity));
     contacts.record(entity);
-    let BodyContacts {
-        left,
-        right,
-        top,
-        bottom,
-    } = contacts;
+    let wall = contacts.left || contacts.right;
     if overrides_parent {
-        if (fragile || !bottom) && entity.vel.y < 6.0 {
+        if (fragile || !contacts.bottom) && entity.vel.y < 6.0 {
             entity.vel.y += entity.value("gravity");
         }
     } else {
-        if !bottom {
+        if !contacts.bottom {
             entity.vel.y += entity.value("gravity");
         }
         entity.vel.y = entity.vel.y.min(8.0);
     }
-    if fragile && top && entity.vel.y < 0.0 {
-        if entity.object == "oSkull" || entity.vel.y < -3.0 {
-            destroy = true;
-        }
+    if fragile && contacts.top && entity.vel.y < 0.0 {
+        destroy |= skull || entity.vel.y < -3.0;
         entity.vel.y = -entity.vel.y * 0.8;
     }
-    if blocked.x || left || right {
-        if fragile && velocity.x.abs() > if entity.object == "oSkull" { 2.0 } else { 3.0 } {
-            destroy = true;
-        }
+    if blocked.x || wall {
+        let break_speed = if skull { 2.0 } else { 3.0 };
+        destroy |= fragile && velocity.x.abs() > break_speed;
         entity.vel.x = -velocity.x * 0.5;
     }
     if entity.object == "oJar" {
         // oJar Step tests its origin after moveTo and the top/side response,
         // before bottom bounce or contact nudges. Preserve historical timing.
-        let jar_embedded = if game.generation_revision == crate::GenerationRevision::SourceClassicV2
-        {
+        destroy |= if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
             game.world.active_solid_at(entity.pos)
         } else {
             embedded
         };
-        if jar_embedded {
-            destroy = true;
-        }
     }
-    if bottom || (blocked.y && velocity.y > 0.0) {
-        if fragile && entity.vel.y > 3.0 {
-            destroy = true;
-        }
+    if contacts.bottom || (blocked.y && velocity.y > 0.0) {
+        destroy |= fragile && entity.vel.y > 3.0;
         entity.vel = floor_bounce(
             entity.vel,
             entity.value("bounceFactor"),
@@ -1406,15 +1378,15 @@ fn advance_item_body(game: &mut Game, entity: &mut Entity) -> bool {
             settle_on_floor(&solid, entity, item_bounds);
         }
     }
-    crate::movement::nudge_from_walls(&mut entity.pos, left, right);
-    if fragile && (left || right) {
+    contacts.nudge_from_walls(entity);
+    if fragile && wall {
         entity.vel.y = 0.0;
     }
     if !fragile && solid.top(item_bounds(entity)) {
         ceiling_bounce(entity);
     }
     if fragile && entity.vel.y.abs() < 1.0 {
-        let bounds = body_bounds(entity, entity.pos);
+        let bounds = item_bounds(entity);
         let y = (bounds.y + bounds.h - 1.0).round_ties_even();
         if game.world.solid_line_except(
             Vec2::new(bounds.x.round_ties_even(), y),
@@ -1430,10 +1402,7 @@ fn advance_item_body(game: &mut Game, entity: &mut Entity) -> bool {
     } else {
         apply_item_lava(game, entity);
     }
-    if submerged_in_lava(game, entity) && entity.object != "oSceptre" && !fragile {
-        destroy = true;
-    }
-    destroy
+    destroy || (!fragile && entity.object != "oSceptre" && submerged_in_lava(game, entity))
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 use super::{explosives, weapons};
-use crate::model::{Entity, Game};
+use crate::model::{Entity, Game, Player};
 
 /// Literal scrHoldItem whitelist, shared by inventory and room-entry carry.
 const HOLD_TYPES: [(&str, &str); 16] = [
@@ -53,9 +53,17 @@ pub(crate) fn source_type_for_object(name: &str) -> &'static str {
 }
 
 pub(super) fn reset_balance_timer(game: &mut Game) {
-    let data = &mut game.player.data;
-    let maximum = data.get("whoaTimerMax").copied().unwrap_or(30.0);
-    data.insert("whoaTimer".into(), maximum);
+    let maximum = game.player.value_or("whoaTimerMax", 30.0);
+    game.player.set_value("whoaTimer", maximum);
+}
+
+fn spawn_held<'a>(game: &'a mut Game, object: &str) -> (&'a mut Player, &'a mut Entity) {
+    let id = game.spawn(object, game.player.pos);
+    game.player.held = Some(id);
+    reset_balance_timer(game);
+    let entity = game.world.entity_mut(id).expect("fresh source held item");
+    entity.held = true;
+    (&mut game.player, entity)
 }
 
 /// scrHoldItem runs Create synchronously and discards all former instance state.
@@ -64,17 +72,13 @@ pub(crate) fn hold_item_type(game: &mut Game, item_type: &str) {
     let Some(object) = hold_object(item_type) else {
         return;
     };
-    let id = game.spawn(object, game.player.pos);
-    let entity = game.world.entity_mut(id).expect("fresh source held item");
-    entity.held = true;
+    let (player, entity) = spawn_held(game, object);
     entity.set_value("cost", 0.0);
     entity.set_value("new", 0.0);
     if object == "oBow" {
         entity.set_value("bow_picked_up", 1.0);
     }
-    game.player.held = Some(id);
-    game.player.pickup_item_type = item_type.to_owned();
-    reset_balance_timer(game);
+    item_type.clone_into(&mut player.pickup_item_type);
 }
 
 pub fn restore_stashed_item(game: &mut Game) {
@@ -146,30 +150,17 @@ pub(crate) fn migrate_legacy_stash(game: &mut Game) {
     game.player.detach_held_instance(id);
 }
 
-enum ReservedSupply {
-    Bomb,
-    Rope,
+fn reserve_bomb(game: &mut Game) {
+    let (player, bomb) = spawn_held(game, "oBomb");
+    explosives::init_entity(bomb);
+    bomb.set_value("sticky", f64::from(player.has("Paste")));
+    player.bombs -= 1.0;
 }
 
-fn reserve_supply(game: &mut Game, supply: ReservedSupply) {
-    let object = match supply {
-        ReservedSupply::Bomb => "oBomb",
-        ReservedSupply::Rope => "oRopeThrow",
-    };
-    let id = game.spawn(object, game.player.pos);
-    let paste = game.player.has("Paste");
-    let entity = game.world.entity_mut(id).unwrap();
-    explosives::init_entity(entity);
-    entity.held = true;
-    match supply {
-        ReservedSupply::Bomb => {
-            entity.set_value("sticky", f64::from(paste));
-            game.player.bombs -= 1.0;
-        }
-        ReservedSupply::Rope => game.player.ropes -= 1.0,
-    }
-    game.player.held = Some(id);
-    reset_balance_timer(game);
+fn reserve_rope(game: &mut Game) {
+    let (player, rope) = spawn_held(game, "oRopeThrow");
+    explosives::init_entity(rope);
+    player.ropes -= 1.0;
 }
 
 /// Cycle a free light item through reserved bomb, reserved rope, and the item.
@@ -187,7 +178,7 @@ pub fn cycle_inventory(game: &mut Game) {
             if entity.sprite == "sBomb" {
                 game.player.bombs += 1.;
                 if game.player.ropes > 0. {
-                    return reserve_supply(game, ReservedSupply::Rope);
+                    return reserve_rope(game);
                 }
             } else {
                 game.player.ropes += 1.;
@@ -214,8 +205,8 @@ pub fn cycle_inventory(game: &mut Game) {
         super::break_item(game, id);
     }
     if game.player.bombs > 0.0 {
-        reserve_supply(game, ReservedSupply::Bomb);
+        reserve_bomb(game);
     } else if game.player.ropes > 0.0 {
-        reserve_supply(game, ReservedSupply::Rope);
+        reserve_rope(game);
     }
 }

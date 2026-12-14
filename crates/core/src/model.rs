@@ -1232,7 +1232,7 @@ impl World {
             // The first sprite provider owns its cell even if its mask misses.
             overridden.set(index, true);
             let origin = Vec2::new(f64::from(x) * TILE_SIZE, f64::from(y) * TILE_SIZE);
-            let envelope = crate::catalog::terrain_mask_envelope(&tile.object, sprite, origin);
+            let envelope = crate::catalog::sprite_mask_envelope(&tile.object, sprite, origin);
             if !envelope.intersects(bounds) || !tile_eligible(tile) {
                 return None;
             }

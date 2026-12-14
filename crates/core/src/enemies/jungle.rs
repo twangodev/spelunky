@@ -2,13 +2,20 @@
 //! Instances retain original GameMaker sprite origins; probes use collision centers.
 mod aquatic;
 mod mantrap;
-use super::{
-    center, contact, countdown, create_blood, distance_to_player, motion, move_body,
-    move_body_preserving_velocity,
-};
+use super::motion::Edge;
+use super::{center, contact, countdown, create_blood, distance_to_player, motion};
 #[cfg(test)]
 use crate::model::{Area, CollisionPrecision, PlayerState};
 use crate::model::{Entity, Game, Vec2, World};
+
+const IDLE: i32 = 0;
+const BOUNCE: i32 = 1;
+const RECOVER: i32 = 2;
+const WALK: i32 = 3;
+const DROWNED: i32 = 4;
+const HANG: i32 = 5;
+const CLIMB: i32 = 6;
+const GRAB: i32 = 7;
 
 pub fn matches(object: &str) -> bool {
     matches!(
@@ -19,7 +26,7 @@ pub fn matches(object: &str) -> bool {
 
 pub fn init(e: &mut Entity) {
     e.health = 1;
-    e.state = 0;
+    e.state = IDLE;
     e.timer = 0;
     e.set_image_speed(match e.object.as_str() {
         "oFrog" | "oFireFrog" | "oMonkey" => 0.4,
@@ -36,7 +43,7 @@ pub fn init(e: &mut Entity) {
         }
         // Monkey and Piranha retain the definition sprite until the first Step.
         "oMonkey" => {
-            e.state = 5;
+            e.state = HANG;
             e.set_value("throw_counter", 60.0);
         }
         "oPiranha" => {
@@ -81,36 +88,6 @@ fn vine(world: &World, p: Vec2) -> bool {
     world.point_family_active(p, "oVine")
 }
 
-fn collision_offset(world: &World, e: &Entity, dx: f64, dy: f64) -> bool {
-    let b = e.bounds();
-    // Source isCollision* recalculates controller bounds, then rounds each
-    // complete inclusive axis endpoint before collision_line(oSolid,1,1).
-    let (first, second) = if dx != 0.0 {
-        let x = if dx < 0.0 {
-            b.x + dx
-        } else {
-            b.x + b.w + dx - 1.0
-        };
-        (Vec2::new(x, b.y), Vec2::new(x, b.y + b.h - 1.0))
-    } else {
-        let y = if dy < 0.0 {
-            b.y + dy
-        } else {
-            b.y + b.h + dy - 1.0
-        };
-        (Vec2::new(b.x, y), Vec2::new(b.x + b.w - 1.0, y))
-    };
-    world.solid_line_except(
-        Vec2::new(first.x.round_ties_even(), first.y.round_ties_even()),
-        Vec2::new(second.x.round_ties_even(), second.y.round_ties_even()),
-        e.id,
-    )
-}
-
-fn ground(world: &World, e: &Entity) -> bool {
-    collision_offset(world, e, 0.0, 1.0)
-}
-
 pub fn tick(game: &mut Game, e: &mut Entity) {
     match e.object.as_str() {
         "oFrog" | "oFireFrog" => frog(game, e),
@@ -147,24 +124,32 @@ fn die(game: &mut Game, e: &mut Entity) {
     e.alive = false;
 }
 
+fn move_and_fall(world: &World, e: &mut Entity, gravity: f64) {
+    motion::move_to(world, e, Entity::bounds);
+    e.vel.y = (e.vel.y + gravity).min(10.0);
+}
+
 fn check_crush(world: &World, e: &mut Entity) {
     if world.active_solid_at(e.pos.offset(8.0, 8.0)) {
         e.health = -999;
     }
 }
 
-fn resolve_jump_contacts(game: &mut Game, e: &mut Entity) {
+fn resolve_jump_contacts(game: &mut Game, e: &mut Entity) -> bool {
     // Synchronous Destroy leaves the remaining wall and state checks intact.
     if e.health <= 0 {
         die(game, e);
         super::destroyed(game, e);
     }
-    if collision_offset(&game.world, e, 1.0, 0.0) {
+    let right = Edge::Right.blocked(&game.world, e);
+    let left = Edge::Left.blocked(&game.world, e);
+    if right {
         e.vel.x = -1.0;
     }
-    if collision_offset(&game.world, e, -1.0, 0.0) {
+    if left {
         e.vel.x = 1.0;
     }
+    left || right
 }
 
 fn leap_toward_player(game: &mut Game, e: &mut Entity) {
@@ -173,40 +158,36 @@ fn leap_toward_player(game: &mut Game, e: &mut Entity) {
     e.vel.x = 3.0 * e.facing as f64;
 }
 
+fn finish_jump(game: &mut Game, e: &mut Entity, state: i32) {
+    e.state = state;
+    e.vel = Vec2::default();
+    e.timer = 10 + game.rng.range(31);
+}
+
 fn frog(game: &mut Game, e: &mut Entity) {
-    // `moveTo` stops the displacement at a solid but leaves yVel intact;
-    // the Frog event then adds gravity even while its idle state is grounded.
-    move_body_preserving_velocity(&game.world, e, 0.2);
+    let gravity = super::inherited::gravity(e, 0.2);
+    move_and_fall(&game.world, e, gravity);
     check_crush(&game.world, e);
     resolve_jump_contacts(game, e);
-    let grounded = ground(&game.world, e);
+    let grounded = Edge::Bottom(1.0).blocked(&game.world, e);
     match e.state {
-        0 => {
+        IDLE => {
             e.vel.x = 0.0;
             if motion::tick_delay(&mut e.timer) && distance_to_player(game, e) < 64.0 {
-                e.state = 1;
+                e.state = BOUNCE;
                 game.sound("sndFrog", e.pos);
             }
         }
-        1 => {
-            if grounded {
-                leap_toward_player(game, e);
-            } else {
-                e.state = 2;
-            }
-        }
-        2 if grounded => {
-            e.state = 0;
-            e.vel = Vec2::default();
-            e.timer = 10 + game.rng.range(31);
-        }
-        2 | 4 => {}
+        BOUNCE if grounded => leap_toward_player(game, e),
+        BOUNCE => e.state = RECOVER,
+        RECOVER if grounded => finish_jump(game, e, IDLE),
+        RECOVER | DROWNED => {}
         _ => {
-            e.state = 0;
+            e.state = IDLE;
             e.vel.x = 0.0;
         }
     }
-    if collision_offset(&game.world, e, 0.0, -1.0) {
+    if Edge::Top.blocked(&game.world, e) {
         e.vel.y = 1.0;
     }
     let fire = e.object == "oFireFrog";
@@ -221,15 +202,12 @@ fn frog(game: &mut Game, e: &mut Entity) {
 
 fn monkey(game: &mut Game, e: &mut Entity) {
     e.set_value("depth", 40.0);
-    let entry_y_velocity = e.vel.y;
-    let gravity = if matches!(e.state, 5..=7) {
+    let gravity = if matches!(e.state, HANG | CLIMB | GRAB) {
         0.0
     } else {
         super::inherited::gravity(e, 0.2)
     };
-    move_body(&game.world, e, gravity);
-    // Source moveTo blocks displacement without clearing stored yVel.
-    e.vel.y = (entry_y_velocity + gravity).min(10.0);
+    move_and_fall(&game.world, e, gravity);
     check_crush(&game.world, e);
     // Monkey Step42 uses collision_point(..., oWater, -1, -1).
     // Native 55C044 converts -1 flags to false, retaining bbox-only semantics.
@@ -239,107 +217,91 @@ fn monkey(game: &mut Game, e: &mut Entity) {
         game.sound("sndSplash", e.pos);
     }
     e.set_value("swimming", f64::from(swimming));
-    resolve_jump_contacts(game, e);
-    let grounded = super::body_contacts(&game.world, e).bottom;
+    let wall = resolve_jump_contacts(game, e);
+    let grounded = crate::movement::SolidLines::new(&game.world, e.id).bottom(e.bounds());
     for key in ["grab_counter", "vine_counter", "throw_counter"] {
         countdown(e, key);
     }
     let dist = distance_to_player(game, e);
     match e.state {
-        0 => {
+        IDLE => {
             e.vel.x = 0.0;
             if motion::tick_delay(&mut e.timer) {
-                e.state = 3;
+                e.state = WALK;
             }
             if dist < 64.0 {
-                e.state = 1;
+                e.state = BOUNCE;
             }
         }
-        1 => {
-            if grounded {
-                e.vel.y = -(4.0 + game.rng.range(2) as f64);
-                e.facing = if game.player.pos.x < center(e).x {
-                    -1
-                } else {
-                    1
-                };
-                e.vel.x = 2.0 * e.facing as f64;
-            } else {
-                e.state = 2;
-                game.sound("sndMonkey", e.pos);
-            }
+        BOUNCE if grounded => {
+            e.vel.y = -(4.0 + f64::from(game.rng.range(2)));
+            let left = game.player.pos.x < center(e).x;
+            e.facing = if left { -1 } else { 1 };
+            e.vel.x = 2.0 * f64::from(e.facing);
         }
-        2 => {
-            if grounded {
-                e.state = 0;
-                e.vel = Vec2::default();
-                e.timer = 10 + game.rng.range(31);
-            } else if crate::collision_queries::ladder_contact(&game.world, e.bounds(), Some(e.id))
-                && e.value("vine_counter") == 0.0
-            {
-                e.state = 5;
-                e.vel = Vec2::default();
-                e.timer = 10 + game.rng.range(31);
-            }
+        BOUNCE => {
+            e.state = RECOVER;
+            game.sound("sndMonkey", e.pos);
         }
-        3 => {
-            if collision_offset(&game.world, e, -1.0, 0.0)
-                || collision_offset(&game.world, e, 1.0, 0.0)
-            {
+        RECOVER if grounded => finish_jump(game, e, IDLE),
+        RECOVER
+            if crate::collision_queries::ladder_contact(&game.world, e.bounds(), Some(e.id))
+                && e.value("vine_counter") == 0.0 =>
+        {
+            finish_jump(game, e, HANG)
+        }
+        WALK => {
+            if wall {
                 e.facing *= -1;
             }
             e.vel.x = 2.0 * e.facing as f64;
-            motion::roll_patrol_pause(game, e, 0);
+            motion::roll_patrol_pause(game, e, IDLE);
         }
-        5 => {
+        HANG => {
             e.vel = Vec2::default();
             if motion::tick_delay(&mut e.timer) {
-                e.state = 6;
+                e.state = CLIMB;
             }
         }
-        6 => {
+        CLIMB => {
             e.vel.x = 0.0;
-            e.vel.y = if e.value("dir") == 0.0 { -1.0 } else { 1.0 };
-            if !vine(
-                &game.world,
-                e.pos.offset(8.0, if e.vel.y < 0.0 { 0.0 } else { 22.0 }),
-            ) {
-                e.set_value("dir", if e.vel.y < 0.0 { 1.0 } else { 0.0 });
-                e.state = 5;
+            let upward = e.value("dir") == 0.0;
+            e.vel.y = if upward { -1.0 } else { 1.0 };
+            let next = e.pos.offset(8.0, if upward { 0.0 } else { 22.0 });
+            if !vine(&game.world, next) {
+                e.set_value("dir", f64::from(upward));
+                e.state = HANG;
                 e.timer = 10 + game.rng.range(31);
             }
             if dist < 64.0 && game.player.pos.y > e.pos.y {
-                e.state = 1;
+                e.state = BOUNCE;
                 e.set_value("vine_counter", 30.0);
                 leap_toward_player(game, e);
             }
         }
-        7 => {
+        GRAB => {
             e.set_value("depth", 120.0);
             e.vel = Vec2::default();
-            e.pos = Vec2::new(
-                game.player.pos.x + e.value("grab_x"),
-                game.player.pos.y + e.value("grab_y"),
-            );
+            e.pos = game.player.pos.offset(e.value("grab_x"), e.value("grab_y"));
             e.facing = game.player.facing;
             if motion::tick_delay(&mut e.timer) {
                 monkey_steal(game, e);
                 release_monkey(game, e);
             }
         }
-        4 => {}
+        RECOVER | DROWNED => {}
         _ => {
-            e.state = 0;
+            e.state = IDLE;
             e.vel.x = 0.0;
         }
     }
-    if e.state != 7 && collision_offset(&game.world, e, 0.0, -1.0) {
+    if e.state != GRAB && Edge::Top.blocked(&game.world, e) {
         e.vel.y = 1.0;
     }
     let sprite = match e.state {
-        5 => "sMonkeyHangL",
-        6 | 7 => "sMonkeyClimbL",
-        3 if grounded => "sMonkeyWalkL",
+        HANG => "sMonkeyHangL",
+        CLIMB | GRAB => "sMonkeyClimbL",
+        WALK if grounded => "sMonkeyWalkL",
         _ if !grounded => "sMonkeyJumpL",
         _ => "sMonkeyLeft",
     };
@@ -347,14 +309,11 @@ fn monkey(game: &mut Game, e: &mut Entity) {
 }
 
 fn release_monkey(game: &mut Game, e: &mut Entity) {
-    e.state = 1;
+    e.state = BOUNCE;
     e.set_value("vine_counter", 20.0);
     e.set_value("grab_counter", 60.0);
-    e.facing = if game.player.pos.x > center(e).x {
-        -1
-    } else {
-        1
-    };
+    let leap_left = game.player.pos.x > center(e).x;
+    e.facing = if leap_left { -1 } else { 1 };
     e.vel = Vec2::new(3.0 * e.facing as f64, -(2.0 + game.rng.range(3) as f64));
 }
 
@@ -385,7 +344,7 @@ fn monkey_steal(game: &mut Game, e: &Entity) {
     let id = game.spawn(object, e.pos);
     let armed = object == "oBomb" && game.rng.chance(1, 10);
     let velocity = Vec2::new(
-        game.rng.range(3) as f64 - game.rng.range(3) as f64,
+        game.rng.scatter_axis(0.0, 3),
         -(3.0 + game.rng.range(2) as f64),
     );
     if let Some(item) = game.world.entity_mut(id) {
@@ -423,17 +382,16 @@ pub(super) fn collision(
 fn monkey_collision(game: &mut Game, e: &mut Entity, other: crate::dispatcher::Instance) -> bool {
     use crate::dispatcher::Instance;
     if other == Instance::Player {
-        if !e.alive || e.state == 7 || (game.player.pos.x - (e.pos.x + 8.0)).abs() > 4.0 {
+        if !e.alive || e.state == GRAB || (game.player.pos.x - (e.pos.x + 8.0)).abs() > 4.0 {
             return true;
         }
         if contact::jumping_on(game, e.pos.y + 2.0) {
-            game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-            game.player.set_value("fall_timer", 0.0);
+            contact::bounce_player(game);
             e.health -= 1;
             game.sound("sndHit", e.pos);
         } else if game.player.invincible == 0 && e.value("grab_counter") == 0.0 {
             e.pos.y = (e.pos.y + 8.0).clamp(game.player.pos.y - 2.0, game.player.pos.y + 2.0) - 8.0;
-            e.state = 7;
+            e.state = GRAB;
             e.vel = Vec2::default();
             e.set_value("grab_x", e.pos.x - game.player.pos.x);
             e.set_value("grab_y", e.pos.y - game.player.pos.y);
@@ -452,7 +410,7 @@ fn monkey_collision(game: &mut Game, e: &mut Entity, other: crate::dispatcher::I
         return false;
     };
     if !e.alive
-        || e.state == 7
+        || e.state == GRAB
         || e.value("throw_counter") != 0.0
         || item.held
         || item.value_or("active", 1.0) == 0.0
@@ -474,7 +432,7 @@ fn monkey_collision(game: &mut Game, e: &mut Entity, other: crate::dispatcher::I
         }
     }
     e.set_value("throw_counter", 60.0);
-    e.state = 0;
+    e.state = IDLE;
     e.timer = 20 + game.rng.range(41);
     true
 }
@@ -496,6 +454,25 @@ mod tests {
         for y in 1..10 {
             game.world.set_tile_row(1..10, y, "oWaterSwim");
         }
+    }
+
+    #[test]
+    fn offset_probes_round_after_conversion_to_inclusive_endpoints() {
+        let mut world = World::new(4, 4, Area::Jungle, 5);
+        world.set_tile(1, 1, "oBlock");
+        let mut frog = entity("oFrog", Vec2::default());
+        frog.set_movement_bounds([0.0, 0.0, 8.0, 8.0]);
+        let origin = 15.5_f64.next_down() - 8.0;
+
+        frog.pos = Vec2::new(origin, 16.0);
+        assert!(!super::super::body_contacts(&world, &frog).right);
+        assert!(Edge::Right.blocked(&world, &frog));
+        frog.pos = Vec2::new(16.0, origin);
+        assert!(!super::super::body_contacts(&world, &frog).bottom);
+        assert!(Edge::Bottom(1.0).blocked(&world, &frog));
+        frog.pos.y -= 1.0;
+        assert!(!Edge::Bottom(1.0).blocked(&world, &frog));
+        assert!(Edge::Bottom(2.0).blocked(&world, &frog));
     }
 
     #[test]

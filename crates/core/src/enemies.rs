@@ -31,7 +31,7 @@ use crate::collision_queries::solid_mask;
 use crate::dispatcher::Instance;
 pub(super) use motion::{
     BodyContacts, body_contacts, body_overlaps_solid, center, move_body,
-    move_body_preserving_velocity, settle_body, steer_toward,
+    move_body_preserving_velocity, settle_body,
 };
 
 pub fn is_enemy(object: &str) -> bool {
@@ -348,6 +348,25 @@ pub fn tick(game: &mut Game) {
     }
 }
 
+fn crushed(game: &Game, e: &Entity, offset: Vec2) -> bool {
+    game.world.active_solid_at(e.pos + offset)
+}
+
+fn check_crush_and_death(
+    game: &mut Game,
+    e: &mut Entity,
+    crushed_health: i32,
+    death_effect: impl FnOnce(&mut Game, &mut Entity),
+) {
+    if crushed(game, e, Vec2::new(8.0, 8.0)) {
+        e.health = crushed_health;
+    }
+    if e.health <= 0 {
+        death_effect(game, e);
+        record_death_and_destroy(game, e);
+    }
+}
+
 // Destroy finishes synchronously. The retired receiver can still finish its current event.
 fn record_death_and_destroy(game: &mut Game, e: &mut Entity) {
     record_death(game, e);
@@ -448,23 +467,30 @@ fn release_from_player(player: &mut Player, item: &mut Entity) {
 }
 
 fn bleed_on_hit(game: &mut Game, target: &mut Entity) {
+    bleed_at(game, target, sprite_blood_center);
+}
+
+fn bleed_at(game: &mut Game, target: &mut Entity, center: impl FnOnce(&Entity) -> Vec2) {
     let remaining = target.value("blood_left");
     if remaining > 0.0 {
-        create_blood(game, target, sprite_blood_center(target), 1);
+        create_blood(game, target, center(target), 1);
         if target.health < 0 {
             target.set_value("blood_left", remaining - 1.0);
         }
     }
 }
 
-// Sprite dimensions include signed scale. Collision bounds do not.
 fn sprite_blood_center(target: &Entity) -> Vec2 {
-    let (width, height) = crate::catalog::sprite_dimensions(&target.sprite).unwrap_or((0, 0));
     let xscale = target.value_or("image_xscale", 1.0);
     let yscale = target.value_or("image_yscale", 1.0);
-    Vec2::new(
-        target.pos.x + f64::from(width) * xscale / 2.0,
-        target.pos.y + f64::from(height) * yscale / 2.0,
+    sprite_canvas_center(target, xscale, yscale)
+}
+
+fn sprite_canvas_center(target: &Entity, xscale: f64, yscale: f64) -> Vec2 {
+    let (width, height) = crate::catalog::sprite_dimensions(&target.sprite).unwrap_or((0, 0));
+    target.pos.offset(
+        f64::from(width) * xscale / 2.0,
+        f64::from(height) * yscale / 2.0,
     )
 }
 
@@ -787,11 +813,15 @@ fn random_facing(game: &mut Game) -> i8 {
     if game.rng.range(2) == 0 { -1 } else { 1 }
 }
 
-fn countdown(e: &mut Entity, key: &str) {
-    let count = e.value(key);
-    if count > 0.0 {
-        e.set_value(key, count - 1.0);
+fn countdown(e: &mut Entity, key: &str) -> bool {
+    let Some(remaining) = e.data.get_mut(key) else {
+        return false;
+    };
+    let was_running = *remaining > 0.0;
+    if was_running {
+        *remaining -= 1.0;
     }
+    was_running
 }
 
 fn tick_body_burn(game: &mut Game, e: &mut Entity, chance_denominator: u32) {
@@ -854,27 +884,7 @@ fn base_character_collision(game: &mut Game, e: &mut Entity) {
         return;
     }
     if distance <= 12.0 && contact::jumping_on(game, e.pos.y + 8.0) && e.value("no_stomp") == 0.0 {
-        let spiked = ["SpikeShoes", "spike_shoes", "Spike Shoes", "oSpikeShoes"]
-            .into_iter()
-            .any(|name| game.player.has(name));
-        let fall = game.player.value("fall_timer");
-        let multiplier = (fall / 16.0).floor() as i32 + 1;
-        e.health -= multiplier * if spiked { 3 } else { 1 };
-        if spiked {
-            // Parent Character collision emits this extra drop before the
-            // animal's own next-Step death burst, with scrCreateBlood guards.
-            create_blood(
-                game,
-                e,
-                Vec2::new(game.player.pos.x, game.player.pos.y + 8.0),
-                1,
-            );
-        }
-        if e.health <= 0 {
-            e.set_value("killed_by_player", 1.0);
-        }
-        game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-        game.player.set_value("fall_timer", 0.0);
+        contact::stomp(game, e, contact::Stomp::Inherited);
         game.sound("sndHit", e.pos);
     } else if game.player.invincible == 0 {
         let damage = 1;
@@ -1203,23 +1213,8 @@ fn melee_collision(game: &mut Game, e: &mut Entity, attack_id: u64) {
     if e.object == "oYeti" && stun {
         set_counts_as_kill(e, true);
     }
-    if stun && e.value("blood_left") > 0.0 {
-        // Source uses the current full canvas size, never mask dimensions
-        // or an origin-adjusted center (including Hawk's 24px resting poses).
-        let (width, height) = crate::catalog::sprite_dimensions(&e.sprite).unwrap_or((0, 0));
-        create_blood(
-            game,
-            e,
-            Vec2::new(
-                e.pos.x + f64::from(width) / 2.0,
-                e.pos.y + f64::from(height) / 2.0,
-            ),
-            1,
-        );
-        // Exhaustion depends on post-hit HP, even when bloodless or capped.
-        if e.health < 0 {
-            e.set_value("blood_left", e.value("blood_left") - 1.0);
-        }
+    if stun {
+        bleed_at(game, e, |target| sprite_canvas_center(target, 1.0, 1.0));
     }
     e.set_value("assaulted", 1.0);
     if damage > 0 && e.object != "oYeti" {
@@ -1236,12 +1231,8 @@ fn melee_collision(game: &mut Game, e: &mut Entity, attack_id: u64) {
         pos.x
     };
     if stun {
-        e.state = 98;
-        e.timer = e.value("stun_time") as u32;
-        e.vel.y = -3.0;
         let target_x = if front_yeti { e.pos.x } else { e.pos.x + 8.0 };
-        e.vel.x = if hit_x < target_x { 2.0 } else { -2.0 };
-        e.set_image_speed(0.5);
+        contact::stun_from_melee(e, hit_x < target_x);
     } else if e.object == "oYeti" {
         e.vel.y = -2.0;
         e.vel.x = if hit_x < e.pos.x { 1.0 } else { -1.0 };

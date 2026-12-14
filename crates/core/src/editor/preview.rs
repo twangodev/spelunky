@@ -7,8 +7,16 @@ mod create;
 mod dark_fall;
 mod effects;
 
-fn border_positions() -> impl Iterator<Item = Vec2> {
-    level::border_cells().map(|(x, y)| Vec2::new(x as f64 * TILE_SIZE, y as f64 * TILE_SIZE))
+fn preview_mask(object: &str, sprite: &str, pos: Vec2, frame: f64) -> catalog::CollisionMask {
+    catalog::instance_mask(object, sprite, pos, frame, Vec2::new(1.0, 1.0), 0.0)
+}
+
+// The authored oHardBlock border is separate from the editable grid.
+fn border_masks() -> impl Iterator<Item = catalog::CollisionMask> {
+    level::border_cells().map(|(x, y)| {
+        let pos = Vec2::new(x as f64 * TILE_SIZE, y as f64 * TILE_SIZE);
+        preview_mask("oHardBlock", "sBrick", pos, 0.0)
+    })
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -48,23 +56,16 @@ impl PreviewInstance {
         entity
     }
     pub fn mask(&self) -> catalog::CollisionMask {
-        catalog::instance_mask(
-            self.object,
-            self.sprite,
-            self.pos,
-            self.animation(),
-            Vec2::new(1.0, 1.0),
-            0.0,
-        )
+        preview_mask(self.object, self.sprite, self.pos, self.animation())
     }
     pub fn animation(&self) -> f64 {
         self.body.as_ref().map_or(0.0, |body| body.animation)
     }
     pub fn is_door(&self) -> bool {
-        matches!(self.object, "oExit" | "oEntrance")
+        matches!(self.object, level::EXIT | level::ENTRANCE)
     }
     pub fn is_sign(&self) -> bool {
-        self.object == "oMsgSign"
+        self.object == level::SIGN
     }
     pub fn cell(&self) -> (usize, usize) {
         (
@@ -177,11 +178,10 @@ impl PreviewRoom {
             .filter(move |instance| catalog::is_a(instance.object, name))
     }
     fn family_bbox_contains(&self, point: Vec2, family: &str) -> bool {
-        self.family(family).any(|instance| {
-            instance
-                .mask()
-                .contains(point, CollisionPrecision::BoundingBox)
-        })
+        let contains =
+            |mask: catalog::CollisionMask| mask.contains(point, CollisionPrecision::BoundingBox);
+        self.family(family).map(PreviewInstance::mask).any(contains)
+            || (family == "oSolid" && border_masks().any(contains))
     }
     pub fn at_point(&self, point: Vec2, family: &str) -> Option<u64> {
         self.family(family)
@@ -200,9 +200,9 @@ impl PreviewRoom {
         };
         if effects::inherits_solid_destroy(receiver.object) {
             self.check_water = true;
-        }
-        if let Some(spike) = effects::inherited_spike_target(self, &receiver) {
-            self.destroy(spike);
+            if let Some(spike) = effects::inherited_spike_target(self, &receiver) {
+                self.destroy(spike);
+            }
         }
         if receiver.object == "oBlock" {
             let mut world = level::empty_room();
@@ -275,7 +275,7 @@ impl PreviewRoom {
     /// Editor Step resource812 runs after gold461/462 and rubble525/526.
     /// A fragment born by painting therefore first moves on the next tick.
     pub fn step_effects(&mut self, camera: Vec2) {
-        effects::step(self, camera, self.context.treasure_vision);
+        effects::step(self, camera);
         self.tick += 1;
     }
     pub fn room_instance_destroyed(&mut self) {
@@ -401,9 +401,10 @@ fn tile_definition(tile: char) -> Option<(&'static str, &'static str)> {
 /// exits, and signs a column-relative foreground depth. The editor room is 672
 /// pixels wide (`rLevelEditor.xml`), and preview column zero starts at x=16.
 fn classic_depth(tile: char, column: usize) -> i32 {
-    match tile {
-        '@' | 'X' | 'I' => 59 + column as i32,
-        _ => 100,
+    if level::RecordKind::for_tile(tile).is_some() {
+        59 + column as i32
+    } else {
+        100
     }
 }
 

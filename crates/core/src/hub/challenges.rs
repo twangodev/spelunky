@@ -19,15 +19,13 @@ pub(super) fn initialize(game: &mut Game, kind: HubKind) {
     game.set_value("points", 0.0);
     game.set_value("baskets", 0.0);
     game.set_value("stars_kills", 0.0);
-    let hazard = if kind == HubKind::Sun {
+    if kind == HubKind::Sun {
         game.data
-            .get("hub_alarm0")
-            .copied()
-            .unwrap_or_else(|| f64::from(200 + game.rng.range(101)))
+            .entry("hub_alarm0".into())
+            .or_insert_with(|| f64::from(200 + game.rng.range(101)));
     } else {
-        100.0
-    };
-    game.set_value("hub_alarm0", hazard);
+        game.set_value("hub_alarm0", 100.0);
+    }
     // The countdown starts in Alarm 1 on every challenge controller.
     game.set_value("hub_alarm1", 30.0);
     game.set_value("hub_alarm2", -1.0);
@@ -135,18 +133,6 @@ pub(crate) fn challenge_alarm(game: &mut Game, index: u8) {
         return;
     };
     let music_index = if kind == HubKind::Moon { 9 } else { 10 };
-    if index == music_index {
-        let timer = game
-            .data
-            .entry("source_hub_music_alarm".into())
-            .or_insert(-1.0);
-        if *timer > 0.0 {
-            *timer -= 1.0;
-            if *timer == 0.0 {
-                crate::music::start_music(game);
-            }
-        }
-    }
     let key = match index {
         0 => "hub_alarm0",
         1 => "hub_alarm1",
@@ -154,9 +140,22 @@ pub(crate) fn challenge_alarm(game: &mut Game, index: u8) {
         3 => "hub_alarm3",
         10 if kind == HubKind::Moon => "hub_alarm10",
         11 => "hub_alarm11",
+        _ if index == music_index => "source_hub_music_alarm",
         _ => return,
     };
-    let timer = game.data.entry(key.into()).or_insert(-1.0);
+    let Some(timer) = game.data.get_mut(key) else {
+        game.set_value(key, -1.0);
+        return;
+    };
+    if index == music_index {
+        if *timer > 0.0 {
+            *timer -= 1.0;
+            if *timer == 0.0 {
+                crate::music::start_music(game);
+            }
+        }
+        return;
+    }
     if *timer < 0.0 {
         return;
     }
@@ -171,12 +170,8 @@ pub(crate) fn challenge_alarm(game: &mut Game, index: u8) {
     // Player Step resolves fatal health after the alarms. Moon has no death guard.
     let dead = game.player_is_dead();
     match (kind, index) {
-        (_, 1) => {
-            game.set_value("hub_alarm2", 30.0);
-        }
-        (_, 2) => {
-            game.set_value("hub_alarm3", 10.0);
-        }
+        (_, 1) => game.set_value("hub_alarm2", 30.0),
+        (_, 2) => game.set_value("hub_alarm3", 10.0),
         (HubKind::Moon, 3) => moon::spawn_opening_targets(game),
         (HubKind::Moon, 0) if game.value("timer") == 60.0 => {
             game.set_value("hub_alarm11", 1.0);

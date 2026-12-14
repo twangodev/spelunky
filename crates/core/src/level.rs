@@ -1,5 +1,5 @@
 //! Classic 1.1 custom levels. Coordinates and spawn offsets follow scrCreateTileObj.
-use crate::model::{Area, TILE_SIZE, Vec2, World};
+use crate::model::{Area, Entity, TILE_SIZE, Vec2, World};
 use serde::{Deserialize, Serialize};
 
 pub const LEVEL_WIDTH: usize = 40;
@@ -49,6 +49,10 @@ pub struct Level {
     pub signs: Vec<String>,
 }
 
+pub(crate) const ENTRANCE: &str = "oEntrance";
+pub(crate) const EXIT: &str = "oExit";
+pub(crate) const SIGN: &str = "oMsgSign";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RecordKind {
     Door,
@@ -57,7 +61,11 @@ pub(crate) enum RecordKind {
 
 impl RecordKind {
     pub(crate) fn for_tile(tile: char) -> Option<Self> {
-        RecordTile::for_tile(tile).map(RecordTile::kind)
+        match tile {
+            '@' | 'X' => Some(Self::Door),
+            'I' => Some(Self::Sign),
+            _ => None,
+        }
     }
 
     pub(crate) fn records(self, level: &Level) -> &[String] {
@@ -79,41 +87,7 @@ impl RecordKind {
         records
             .get(index)
             .or_else(|| records.last())
-            .map(String::as_str)
-            .unwrap_or("")
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum RecordTile {
-    Entrance,
-    Exit,
-    Sign,
-}
-
-impl RecordTile {
-    pub(crate) fn for_tile(tile: char) -> Option<Self> {
-        match tile {
-            '@' => Some(Self::Entrance),
-            'X' => Some(Self::Exit),
-            'I' => Some(Self::Sign),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn kind(self) -> RecordKind {
-        match self {
-            Self::Entrance | Self::Exit => RecordKind::Door,
-            Self::Sign => RecordKind::Sign,
-        }
-    }
-
-    pub(crate) const fn receiver(self) -> &'static str {
-        match self {
-            Self::Entrance => "oEntrance",
-            Self::Exit => "oExit",
-            Self::Sign => "oMsgSign",
-        }
+            .map_or("", String::as_str)
     }
 }
 
@@ -205,76 +179,51 @@ impl Level {
             world.set_tile(x, y, "oHardBlock");
         }
         let mut record_indices = RecordIndices::default();
-        let mut first_exit = true;
         for (x, y, symbol) in self.cells() {
-            let record = RecordTile::for_tile(symbol).map(|tile| {
-                let kind = tile.kind();
-                let index = record_indices.next(kind);
-                (tile, index, kind.text(self, index))
-            });
+            let record = RecordKind::for_tile(symbol).map(|kind| (kind, record_indices.next(kind)));
             let base = tile_anchor(x, y);
             for spawn in tile_spawn_specs(symbol) {
-                let pos = base + spawn.offset;
-                let Some(entity_id) = spawn.place(&mut world, pos) else {
-                    continue;
-                };
-                if matches!(record, Some((RecordTile::Exit, ..))) && first_exit {
-                    world.exit = pos.offset(8.0, 8.0);
-                    first_exit = false;
-                }
-                let Some(entity) = world.entity_mut(entity_id) else {
-                    continue;
-                };
-                if let Some(sprite) = spawn.sprite {
-                    entity.sprite = sprite.into();
-                }
-                if symbol == '!' {
-                    entity.state = spawn.state;
-                }
-                if spawn.free_item {
-                    crate::economy::clear_sale(entity);
-                }
-                if spawn.object == "oPushBlock" {
-                    entity.solid = true;
-                }
-                if let Some((tile, index, text)) = record {
-                    let (text_field, index_field) = match tile.kind() {
+                let placed = spawn.place(&mut world, base + spawn.offset);
+                if let (Some(id), Some((kind, index))) = (placed, record)
+                    && let Some(entity) = world.entity_mut(id)
+                {
+                    let (text_field, index_field) = match kind {
                         RecordKind::Door => ("leadsTo", "link_index"),
                         RecordKind::Sign => ("message", "sign_index"),
                     };
-                    entity.text.insert(text_field.into(), text.into());
+                    entity
+                        .text
+                        .insert(text_field.into(), kind.text(self, index).into());
                     entity.set_value(index_field, index as f64);
                 }
             }
+        }
+        if let Some(exit) = world.first_stored(EXIT) {
+            world.exit = door_position(exit);
         }
         world.entrance = previous_level
             .and_then(|previous| linked_entrance(&world, previous))
             .or_else(|| {
                 world
-                    .stored_named(RecordTile::Entrance.receiver())
+                    .stored_named(ENTRANCE)
                     .map(|entity| (entity.pos.x.hypot(entity.pos.y), entity))
                     .min_by(|(a, _), (b, _)| a.total_cmp(b))
-                    .map(|(_, entity)| entrance_position(entity))
+                    .map(|(_, entity)| door_position(entity))
             })
             .unwrap_or(world.entrance);
         world
     }
 }
 
-fn entrance_position(entity: &crate::Entity) -> Vec2 {
+fn door_position(entity: &Entity) -> Vec2 {
     entity.pos.offset(8.0, 8.0)
 }
 
 pub(crate) fn linked_entrance(world: &World, previous: &str) -> Option<Vec2> {
     world
-        .stored_named(RecordTile::Entrance.receiver())
-        .find(|entity| {
-            entity
-                .text
-                .get("leadsTo")
-                .is_some_and(|target| target == previous)
-        })
-        .map(entrance_position)
+        .stored_named(ENTRANCE)
+        .find(|entity| entity.text.get("leadsTo").map(String::as_str) == Some(previous))
+        .map(door_position)
 }
 
 fn is_static_terrain(object: &str) -> bool {
@@ -305,7 +254,7 @@ pub struct TileSpawn {
 }
 
 impl TileSpawn {
-    /// Terrain stays in the grid. Entity spawns return their ID for post-Create overrides.
+    /// Terrain stays in the grid. Entity spawns return their ID for level records.
     fn place(&self, world: &mut World, pos: Vec2) -> Option<u64> {
         let x = (pos.x / TILE_SIZE) as usize;
         let y = (pos.y / TILE_SIZE) as usize;
@@ -346,7 +295,15 @@ impl TileSpawn {
                 );
             }
             "oLeaves" => crate::world_events::initialize_leaves(world, id, false),
+            "oShopkeeper" => world.entity_mut(id)?.state = self.state,
+            "oPushBlock" => world.entity_mut(id)?.solid = true,
             _ => {}
+        }
+        if let Some(sprite) = self.sprite {
+            world.entity_mut(id)?.sprite = sprite.into();
+        }
+        if self.free_item {
+            crate::economy::clear_sale(world.entity_mut(id)?);
         }
         Some(id)
     }
@@ -377,17 +334,20 @@ static TILE_SPECS: [Option<TileSpec>; 128] = {
             free_item: false,
         }
     }
+    const fn centered(object: &'static str, y: f64) -> TileSpawn {
+        spawn(object).at(8.0, y)
+    }
     const fn pickup(object: &'static str, y: f64) -> TileSpawn {
         TileSpawn {
             free_item: true,
-            ..spawn(object).at(8.0, y)
+            ..centered(object, y)
         }
     }
     const WATER: TileSpawn = spawn("oWaterSwim");
     const ENTRIES: &[(u8, &str, &[TileSpawn])] = &[
-        (b'@', "oEntrance", &[spawn(RecordTile::Entrance.receiver())]),
-        (b'X', "oExit", &[spawn(RecordTile::Exit.receiver())]),
-        (b'I', "oMsgSign", &[spawn(RecordTile::Sign.receiver())]),
+        (b'@', ENTRANCE, &[spawn(ENTRANCE)]),
+        (b'X', EXIT, &[spawn(EXIT)]),
+        (b'I', SIGN, &[spawn(SIGN)]),
         (b'1', "oBrick", &[spawn("oBrick").with_sprite("sBrick")]),
         (b'2', "oLush", &[spawn("oLush").with_sprite("sLush")]),
         (b'w', "oWaterTile", &[WATER]),
@@ -406,8 +366,8 @@ static TILE_SPECS: [Option<TileSpec>; 128] = {
         (b'q', "oTreeBranchTile", &[spawn("oTreeBranch")]),
         (b'B', "oBlock", &[spawn("oPushBlock")]),
         (b'&', "oWebTile", &[spawn("oWeb")]),
-        (b'r', "oRockTile", &[spawn("oRock").at(8.0, 12.0)]),
-        (b'j', "oJarTile", &[spawn("oJar").at(8.0, 10.0)]),
+        (b'r', "oRockTile", &[centered("oRock", 12.0)]),
+        (b'j', "oJarTile", &[centered("oJar", 10.0)]),
         (
             b'k',
             "oBonesTile",
@@ -467,29 +427,21 @@ static TILE_SPECS: [Option<TileSpec>; 128] = {
         (b'[', "oSpearTrapTileBot", &[spawn("oSpearTrapBottom")]),
         (b'_', "oSpringTrapTile", &[spawn("oSpringTrap")]),
         (b'+', "oSmashTrapTile", &[spawn("oSmashTrap")]),
-        (b'$', "oGoldBarTile", &[spawn("oGoldBar").at(8.0, 12.0)]),
-        (b'*', "oGoldBarsTile", &[spawn("oGoldBars").at(8.0, 8.0)]),
-        (b'#', "oGoldIdolTile", &[spawn("oGoldIdol").at(8.0, 12.0)]),
+        (b'$', "oGoldBarTile", &[centered("oGoldBar", 12.0)]),
+        (b'*', "oGoldBarsTile", &[centered("oGoldBars", 8.0)]),
+        (b'#', "oGoldIdolTile", &[centered("oGoldIdol", 12.0)]),
         (
             b'O',
             "oCrystalSkullTile",
-            &[spawn("oCrystalSkull").at(8.0, 12.0)],
+            &[centered("oCrystalSkull", 12.0)],
         ),
-        (
-            b'5',
-            "oEmeraldBigTile",
-            &[spawn("oEmeraldBig").at(8.0, 12.0)],
-        ),
-        (
-            b'6',
-            "oSapphireBigTile",
-            &[spawn("oSapphireBig").at(8.0, 12.0)],
-        ),
-        (b'7', "oRubyBigTile", &[spawn("oRubyBig").at(8.0, 12.0)]),
-        (b'8', "oDiamondTile", &[spawn("oDiamond").at(8.0, 12.0)]),
-        (b'c', "oChestTile", &[spawn("oChest").at(8.0, 8.0)]),
-        (b'C', "oCrateTile", &[spawn("oCrate").at(8.0, 8.0)]),
-        (b'D', "oDamselTile", &[spawn("oDamsel").at(8.0, 8.0)]),
+        (b'5', "oEmeraldBigTile", &[centered("oEmeraldBig", 12.0)]),
+        (b'6', "oSapphireBigTile", &[centered("oSapphireBig", 12.0)]),
+        (b'7', "oRubyBigTile", &[centered("oRubyBig", 12.0)]),
+        (b'8', "oDiamondTile", &[centered("oDiamond", 12.0)]),
+        (b'c', "oChestTile", &[centered("oChest", 8.0)]),
+        (b'C', "oCrateTile", &[centered("oCrate", 8.0)]),
+        (b'D', "oDamselTile", &[centered("oDamsel", 8.0)]),
         (b'.', "oBombBagTile", &[pickup("oBombBag", 10.0)]),
         (b':', "oBombBoxTile", &[pickup("oBombBox", 8.0)]),
         (b'u', "oBombPasteTile", &[pickup("oPaste", 10.0)]),

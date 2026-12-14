@@ -22,9 +22,10 @@ pub(crate) fn remember_shop_room(keeper: &mut Entity) {
 
 fn keeper_shop_room(keeper: &Entity) -> (i32, i32) {
     let (x, y) = shop_room(keeper.pos);
-    let coordinate =
-        |key: &str, fallback| keeper.data.get(key).map_or(fallback, |value| *value as i32);
-    (coordinate("shop_room_x", x), coordinate("shop_room_y", y))
+    (
+        keeper.value_or("shop_room_x", x.into()) as i32,
+        keeper.value_or("shop_room_y", y.into()) as i32,
+    )
 }
 
 pub(crate) fn live_keepers(game: &Game) -> impl Iterator<Item = &Entity> {
@@ -32,6 +33,10 @@ pub(crate) fn live_keepers(game: &Game) -> impl Iterator<Item = &Entity> {
         .entities
         .iter()
         .filter(|e| e.alive && crate::catalog::is_a(&e.object, "oShopkeeper"))
+}
+
+pub(crate) fn shop_style(keeper: &Entity) -> &str {
+    keeper.text.get("style").map_or("General", String::as_str)
 }
 
 fn active_keepers(game: &Game) -> impl Iterator<Item = &Entity> {
@@ -148,36 +153,24 @@ fn acquire_sale_damsel(game: &mut Game, id: u64) -> bool {
     true
 }
 
-fn craps_keeper(game: &Game) -> bool {
-    // Classic checks for an active keeper instance here, even during the
-    // stunned death animation while its health is already zero.
-    let room = shop_room(game.player.pos);
-    active_keepers(game).any(|keeper| {
-        keeper
-            .text
-            .get("style")
-            .is_some_and(|style| style == "Craps")
-            && keeper_shop_room(keeper) == room
-    })
-}
-
 fn craps_room(game: &Game) -> bool {
+    let (x, y) = shop_room(game.player.pos);
     if game.world.name == "Black Market"
         || game.flags.contains("black_market")
         || game.flags.contains("blackMarket")
     {
-        let (x, y) = shop_room(game.player.pos);
         return game
             .world
             .source_room_path
             .is_some_and(|path| path[y as usize][x as usize] == 5);
     }
-    craps_keeper(game)
+    // A keeper in its death animation still offers a bet until it retires.
+    active_keepers(game)
+        .any(|keeper| shop_style(keeper) == "Craps" && keeper_shop_room(keeper) == (x, y))
 }
 
 pub(crate) fn high_end_prize(rng: &mut Rng) -> &'static str {
-    // scrGenerateItem set 1 uses sequential conditional draws.
-    for (object, denominator) in [
+    rng.first_successful_roll(&[
         ("oJetpack", 40),
         ("oCapePickup", 25),
         ("oShotgun", 20),
@@ -190,12 +183,17 @@ pub(crate) fn high_end_prize(rng: &mut Rng) -> &'static str {
         ("oCompass", 8),
         ("oPistol", 8),
         ("oMachete", 8),
-    ] {
-        if rng.chance(1, denominator) {
-            return object;
-        }
-    }
-    "oBombBox"
+    ])
+    .unwrap_or("oBombBox")
+}
+
+fn stock_snapshot(world: &World, include: impl Fn(&Entity) -> bool) -> Vec<(u64, Vec2)> {
+    world
+        .entities
+        .iter()
+        .filter(|item| item.alive && include(item))
+        .map(|item| (item.id, item.pos))
+        .collect()
 }
 
 fn prize_poofs(game: &mut Game, pos: Vec2) {
@@ -224,16 +222,9 @@ fn settle_dice(game: &mut Game) {
         count_in_level(game, "diceGamesWon", LifetimeCounter::DiceGamesWon);
     }
     if total == 7 {
-        let prizes: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            // `with oItem` excludes instances deactivated by the level's
-            // camera activation pass, even though they remain alive in the
-            // world storage.
-            .filter(|e| e.alive && e.engine_active && e.value("inDiceHouse") > 0.)
-            .map(|e| (e.id, e.pos))
-            .collect();
+        let prizes = stock_snapshot(&game.world, |item| {
+            item.engine_active && item.value("inDiceHouse") > 0.
+        });
         for (id, pos) in prizes {
             // oShopkeeper Step creates the first pair before replacement Create,
             // then the second pair at the awarded item's shifted position.
@@ -279,37 +270,29 @@ pub(crate) fn keeper_step(game: &mut Game, keeper: &Entity) {
 }
 
 fn can_settle_dice(keeper: &Entity) -> bool {
-    keeper.alive
-        && keeper.health > 0
-        && keeper
-            .text
-            .get("style")
-            .is_some_and(|style| style == "Craps")
+    keeper.alive && keeper.health > 0 && shop_style(keeper) == "Craps"
 }
 
 /// oItem's inherited Step checks its pre-attachment position and camera gate.
 pub(crate) fn item_step(game: &mut Game, item: &mut Entity) {
     let view = game.simulation_view_rect();
-    if !(item.pos.x > view.x - 16.
+    let visible = item.pos.x > view.x - 16.
         && item.pos.x < view.x + (view.w + 16.)
         && item.pos.y > view.y - 16.
-        && item.pos.y < view.y + (view.h + 16.))
-        && item.object != "oRope"
-        && item.object != "oRopeThrow"
-    {
+        && item.pos.y < view.y + (view.h + 16.);
+    if !visible && !matches!(item.object.as_str(), "oRope" | "oRopeThrow") {
         return;
     }
-    if item.value("cost") > 0. && (active_keepers(game).next().is_none() || is_wanted(game)) {
+    if item.value("cost") > 0. && (!game.world.has_active_family("oShopkeeper") || is_wanted(game))
+    {
         count_in_level(game, "itemsStolen", LifetimeCounter::ItemsStolen);
         clear_sale(item);
     }
-    if game.is_level() {
-        if item.value("cost") > 0. && item.value("forSale") > 0. && !in_shop(game, item.pos) {
-            count_in_level(game, "itemsStolen", LifetimeCounter::ItemsStolen);
-            anger(game, item.pos, "COME BACK HERE, THIEF!");
-            item.set_value("cost", 0.);
-        }
-    } else {
+    if !game.is_level() {
+        item.set_value("cost", 0.);
+    } else if item.value("cost") > 0. && item.value("forSale") > 0. && !in_shop(game, item.pos) {
+        count_in_level(game, "itemsStolen", LifetimeCounter::ItemsStolen);
+        anger(game, item.pos, "COME BACK HERE, THIEF!");
         item.set_value("cost", 0.);
     }
 }
@@ -376,13 +359,9 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
     }
     let wanted = is_wanted(game);
     let keepers_exist = live_keepers(game).any(|keeper| keeper.health > 0);
-    let stock: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.value("forSale") > 0. && e.value("cost") > 0.)
-        .map(|e| (e.id, e.pos))
-        .collect();
+    let stock = stock_snapshot(&game.world, |item| {
+        item.value("forSale") > 0. && item.value("cost") > 0.
+    });
     for (id, pos) in stock {
         let held = game.player.held == Some(id);
         if held && !in_shop(game, game.player.pos) {
@@ -437,20 +416,16 @@ pub(crate) fn kiss_price(level: u32) -> u32 {
 
 /// Player Step1400, after inventory actions and before its hurt block.
 pub(crate) fn player_pay_step(game: &mut Game, input: &InputFrame) {
+    // The room query writes tx/ty before instance_exists counts active corpses.
+    if !input.pay_pressed
+        || !game.is_level()
+        || !game.player_can_act()
+        || !player_in_shop(game, game.player.pos)
+        || !game.world.has_active_family("oShopkeeper")
+    {
+        return;
+    }
     let wanted = is_wanted(game);
-    if !input.pay_pressed || !game.is_level() || !game.player_can_act() {
-        return;
-    }
-    if !player_in_shop(game, game.player.pos) {
-        return;
-    }
-    // oPlayer1 Step1404 also requires instance_exists(oShopkeeper).
-    // Room ownership survives keeper retirement/deactivation; neither a
-    // roomPath marker nor a hidden actor permits payment. A corpse still
-    // counts while its source instance remains active.
-    if active_keepers(game).next().is_none() {
-        return;
-    }
     // Purchase failure sets source n=1, but both shop-service blocks continue.
     let mut purchase_failed = false;
     if let Some(item) = game.player.held.and_then(|id| game.world.entity_mut(id)) {
@@ -470,9 +445,8 @@ pub(crate) fn player_pay_step(game: &mut Game, input: &InputFrame) {
         if wanted {
             return;
         }
-        let bet = game.player.value("bet");
         let cost = bet_price(game.world.level);
-        if bet > 0. {
+        if game.player.value("bet") > 0. {
             say(game, "ONE BET AT A TIME!", "PLEASE ROLL THE DICE!", 200);
         } else if game.player.money >= cost {
             game.player.money -= cost;
@@ -483,16 +457,11 @@ pub(crate) fn player_pay_step(game: &mut Game, input: &InputFrame) {
             say(game, format!("YOU NEED ${cost} TO BET!"), "", 200);
         }
     }
-    let room = shop_room(game.player.pos);
+    let (x, y) = shop_room(game.player.pos);
     if !active_keepers(game).any(|keeper| {
-        keeper
-            .text
-            .get("style")
-            .is_some_and(|style| style == "Kissing")
-            && (
-                keeper.value("shop_room_x") as i32,
-                keeper.value("shop_room_y") as i32,
-            ) == room
+        shop_style(keeper) == "Kissing"
+            && keeper.value("shop_room_x") as i32 == x
+            && keeper.value("shop_room_y") as i32 == y
     }) {
         return;
     }

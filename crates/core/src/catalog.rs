@@ -24,6 +24,10 @@ impl ObjectDef {
     pub fn sprite_name(&self) -> Option<&str> {
         (!self.sprite.is_empty()).then_some(self.sprite.as_str())
     }
+
+    fn default_envelope(&self) -> Option<Rect> {
+        Some(SPRITES.get(mask_sprite(&self.mask, &self.sprite))?.envelope)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -74,7 +78,8 @@ pub fn sprite(name: &str) -> Option<&'static str> {
     object(name)?.sprite_name()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, strum::EnumString)]
+#[strum(serialize_all = "UPPERCASE")]
 enum MaskShape {
     Rectangle,
     Precise,
@@ -97,11 +102,6 @@ impl SpriteGeometry {
             bounds: resource.bounds.expect("bundled sprite bounds"),
         };
         let mask = resource.sprite_mask();
-        let shape = match mask.shape.as_str() {
-            "PRECISE" => Some(MaskShape::Precise),
-            "RECTANGLE" => Some(MaskShape::Rectangle),
-            _ => None,
-        };
         let envelope = unscaled_bounds(def.origin, Some(def.bounds));
         let first = if mask.separate {
             unscaled_bounds(def.origin, resource.frames.first().and_then(|f| f.bounds))
@@ -113,7 +113,7 @@ impl SpriteGeometry {
             resource,
             first,
             envelope,
-            shape,
+            shape: mask.shape.parse().ok(),
             separate: mask.separate,
         }
     }
@@ -170,9 +170,8 @@ pub fn sprite_bounds(name: &str, pos: Vec2) -> Rect {
     at_origin(SPRITES.get(name).map(|sprite| sprite.first), pos)
 }
 
-/// Conservative envelope for a unit, unrotated terrain mask. Unlike
-/// `sprite_bounds`, this includes every animation frame of a separate mask.
-pub(crate) fn terrain_mask_envelope(object: &str, sprite: &str, pos: Vec2) -> Rect {
+/// Bounds across every frame of the unscaled, unrotated collision mask.
+pub(crate) fn sprite_mask_envelope(object: &str, sprite: &str, pos: Vec2) -> Rect {
     let name = resolved_mask_sprite(object, sprite);
     at_origin(SPRITES.get(name).map(|sprite| sprite.envelope), pos)
 }
@@ -202,10 +201,9 @@ pub fn group_bounds(group: &str) -> Option<Rect> {
     static GROUPS: LazyLock<FxHashMap<&str, Rect>> = LazyLock::new(|| {
         let mut groups = FxHashMap::<&str, Rect>::default();
         for def in OBJECTS.iter() {
-            let r = bounds(&def.name, Vec2::default());
-            if !r.is_valid() {
+            let Some(r) = def.default_envelope().filter(|r| r.is_valid()) else {
                 continue;
-            }
+            };
             for &key in object_ancestors(&def.name).unwrap_or_default() {
                 groups
                     .entry(key)
@@ -307,6 +305,14 @@ pub(crate) fn instance_mask_with_source_angle(
         angle,
         source_image_angle_degrees,
     }
+}
+
+fn finite(point: Vec2) -> bool {
+    point.x.is_finite() && point.y.is_finite()
+}
+
+fn valid_transform(pos: Vec2, scale: Vec2, angle: f64) -> bool {
+    finite(pos) && finite(scale) && angle.is_finite() && scale.x != 0.0 && scale.y != 0.0
 }
 
 fn is_unit_scale(scale: Vec2) -> bool {
@@ -426,6 +432,12 @@ impl AtlasFrameMetadata {
     }
 }
 
+// 4AC745/4AD063 and 4AD1AD..4AD1F3 INC the signed32 inclusive
+// right/bottom edge before comparing it with a double.
+fn cached_successor(end: f64) -> i32 {
+    ((end - 1.0) as i32).wrapping_add(1)
+}
+
 struct QueryBounds {
     bounds: Rect,
     right: f64,
@@ -513,11 +525,9 @@ impl CollisionMask {
         let geometry = self.query_geometry();
         let bounds = geometry.map_or(self.bounds, |(bounds, _)| bounds);
         let (right, bottom) = if self.angle == 0.0 && geometry.is_some() {
-            // Original 4AC745/4AD063 INC the signed32 cached R/B before FILD.
-            let successor = |end: f64| f64::from(((end - 1.0) as i32).wrapping_add(1));
             (
-                successor(bounds.x + bounds.w),
-                successor(bounds.y + bounds.h),
+                f64::from(cached_successor(bounds.x + bounds.w)),
+                f64::from(cached_successor(bounds.y + bounds.h)),
             )
         } else {
             (bounds.x + bounds.w, bounds.y + bounds.h)
@@ -613,7 +623,7 @@ impl CollisionMask {
         // Canonical 0x4AC73F compares the ORIGINAL doubles to integer bbox
         // edges. Rounding the query first would admit points just outside it.
         let query = self.query_bounds();
-        if !point.x.is_finite() || !point.y.is_finite() || !query.overlaps(point, point) {
+        if !finite(point) || !query.overlaps(point, point) {
             return false;
         }
         if precision == CollisionPrecision::BoundingBox || query.pixel_origin.is_none() {
@@ -652,11 +662,7 @@ impl CollisionMask {
         second: Vec2,
         precision: CollisionPrecision,
     ) -> bool {
-        if !first.x.is_finite()
-            || !first.y.is_finite()
-            || !second.x.is_finite()
-            || !second.y.is_finite()
-        {
+        if !finite(first) || !finite(second) {
             return false;
         }
         let query = self.query_bounds();
@@ -774,14 +780,7 @@ impl CollisionMask {
     }
 
     fn rotated_event_geometry(&self) -> Option<(Rect, Vec2)> {
-        if !self.angle.is_finite()
-            || !self.pos.x.is_finite()
-            || !self.pos.y.is_finite()
-            || !self.scale.x.is_finite()
-            || !self.scale.y.is_finite()
-            || self.scale.x == 0.0
-            || self.scale.y == 0.0
-        {
+        if !valid_transform(self.pos, self.scale, self.angle) {
             return None;
         }
         let [left, top, right, bottom] = self.event_bounds?;
@@ -841,7 +840,21 @@ impl CollisionMask {
             return self.bounds.intersects(other.bounds);
         };
         if self.angle == 0.0 && other.angle == 0.0 {
-            return self.intersects_unrotated_mask(other, bounds, pos, other_bounds, other_pos);
+            // 48A51F..48A583 clips the signed cache edges. A successor wrapped
+            // to i32::MIN fails the raw gate against every possible start, so
+            // the same half-open range handles clipping and rejection.
+            let overlap = |a: f64, width, b: f64, other_width| {
+                let end = cached_successor(a + width).min(cached_successor(b + other_width));
+                a.max(b) as i32..end
+            };
+            let mut columns = overlap(bounds.x, bounds.w, other_bounds.x, other_bounds.w);
+            let rows = overlap(bounds.y, bounds.h, other_bounds.y, other_bounds.h);
+            return !rows.is_empty()
+                && columns.any(|x| {
+                    rows.clone().any(|y| {
+                        self.query_pixel_at(pos, x, y) && other.query_pixel_at(other_pos, x, y)
+                    })
+                });
         }
         if !bounds.intersects(other_bounds) {
             return false;
@@ -859,41 +872,6 @@ impl CollisionMask {
         let (sin, cos) = source_event_trig(self.angle, self.source_image_angle_degrees)
             .unwrap_or_else(|| self.angle.sin_cos());
         move |x, y| self.event_pixel(x - origin.x as i32, y - origin.y as i32, sin, cos)
-    }
-
-    fn intersects_unrotated_mask(
-        &self,
-        other: &Self,
-        bounds: Rect,
-        pos: Vec2,
-        other_bounds: Rect,
-        other_pos: Vec2,
-    ) -> bool {
-        // 4AD1AD..4AD1F3 compares the signed cached R/B successors; INC
-        // wraps before the double gate. 48A51F..48A583 then clips inclusive
-        // signed cache edges. Both origins were independently FISTP-rounded.
-        let right = (bounds.x + bounds.w - 1.0) as i32;
-        let bottom = (bounds.y + bounds.h - 1.0) as i32;
-        let other_right = (other_bounds.x + other_bounds.w - 1.0) as i32;
-        let other_bottom = (other_bounds.y + other_bounds.h - 1.0) as i32;
-        if bounds.x >= f64::from(other_right.wrapping_add(1))
-            || other_bounds.x >= f64::from(right.wrapping_add(1))
-            || bounds.y >= f64::from(other_bottom.wrapping_add(1))
-            || other_bounds.y >= f64::from(bottom.wrapping_add(1))
-        {
-            return false;
-        }
-        let left = (bounds.x as i32).max(other_bounds.x as i32);
-        let top = (bounds.y as i32).max(other_bounds.y as i32);
-        let right = right.min(other_right);
-        let bottom = bottom.min(other_bottom);
-        // Native SUB/JL uses SF xor OF (signed operand ordering), followed
-        // by wrapping count/INC. The inclusive integer ranges visit the same
-        // finite pixels; the selected mask checks have no gameplay callbacks.
-        (left..=right).any(|x| {
-            (top..=bottom)
-                .any(|y| self.query_pixel_at(pos, x, y) && other.query_pixel_at(other_pos, x, y))
-        })
     }
 
     fn event_pixel(&self, x: i32, y: i32, sin: f64, cos: f64) -> bool {
@@ -1107,15 +1085,7 @@ fn transform_edges(
     angle: f64,
 ) -> Rect {
     let empty = Rect::new(pos.x, pos.y, 0.0, 0.0);
-    if !pos.x.is_finite()
-        || !pos.y.is_finite()
-        || !animation.is_finite()
-        || !scale.x.is_finite()
-        || !scale.y.is_finite()
-        || !angle.is_finite()
-        || scale.x == 0.0
-        || scale.y == 0.0
-    {
+    if !animation.is_finite() || !valid_transform(pos, scale, angle) {
         return empty;
     }
     let Some([left, top, right, bottom]) = bounds else {
@@ -1156,12 +1126,10 @@ pub fn bounds(name: &str, pos: Vec2) -> Rect {
     let Some(def) = object(name) else {
         return Rect::new(pos.x - 6.0, pos.y - 7.0, 12.0, 14.0);
     };
-    let sprite_name = mask_sprite(&def.mask, &def.sprite);
-    SPRITES
-        .get(sprite_name)
-        .map_or(Rect::new(pos.x, pos.y, 0.0, 0.0), |sprite| {
-            at_origin(Some(sprite.envelope), pos)
-        })
+    match def.default_envelope() {
+        Some(r) => at_origin(Some(r), pos),
+        None => Rect::new(pos.x, pos.y, 0.0, 0.0),
+    }
 }
 
 #[cfg(test)]

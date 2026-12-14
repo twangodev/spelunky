@@ -92,35 +92,11 @@ fn equipment(object: &str) -> Option<(&'static str, &'static str)> {
 }
 
 pub fn is_collectible(object: &str) -> bool {
-    treasure_value(object).is_some()
-        || equipment(object).is_some()
-        || matches!(
-            object,
-            "oBombBag"
-                | "oBombBox"
-                | "oRopePile"
-                | "oCrate"
-                | "oChest"
-                | "oLockedChest"
-                | "oKey"
-                | "oFlareCrate"
-        )
+    collectible_bounds(object).is_some()
 }
 
-/// Initialize source collision bounds and prices without overwriting editor or
-/// shop overrides. A positive cost alone is not a sale marker in this port.
-pub fn init_entity(entity: &mut Entity) {
-    if !is_collectible(&entity.object) {
-        return;
-    }
-    if entity.value("collectibles_initialized") > 0. {
-        return;
-    }
-    entity.set_value("collectibles_initialized", 1.);
-    if entity.object == "oFlareCrate" {
-        entity.alarms[0] = 1;
-    }
-    let bounds = match entity.object.as_str() {
+fn collectible_bounds(object: &str) -> Option<[f64; 4]> {
+    Some(match object {
         "oGoldChunk" | "oEmerald" | "oSapphire" | "oRuby" => [-2., -2., 2., 2.],
         "oGoldBars" => [-7., -8., 7., 8.],
         "oGoldNugget" | "oGoldBar" | "oEmeraldBig" | "oSapphireBig" | "oRubyBig" | "oDiamond"
@@ -132,8 +108,24 @@ pub fn init_entity(entity: &mut Entity) {
         "oJetpack" => [-5., -5., 5., 8.],
         "oAnkh" => [-4., -6., 4., 8.],
         "oGloves" | "oMitt" | "oCrown" | "oKapala" => [-6., -6., 6., 8.],
-        _ => [-6., -6., 6., 6.],
+        _ if equipment(object).is_some() => [-6., -6., 6., 6.],
+        _ => return None,
+    })
+}
+
+/// Initialize source collision bounds and prices without overwriting editor or
+/// shop overrides. A positive cost alone is not a sale marker in this port.
+pub fn init_entity(entity: &mut Entity) {
+    let Some(bounds) = collectible_bounds(&entity.object) else {
+        return;
     };
+    if entity.value("collectibles_initialized") > 0. {
+        return;
+    }
+    entity.set_value("collectibles_initialized", 1.);
+    if entity.object == "oFlareCrate" {
+        entity.alarms[0] = 1;
+    }
     entity.ensure_item_bounds(bounds);
     if let Some(value) = treasure_value(&entity.object) {
         // oTreasure Create marks its independent movement engine ACTIVE.
@@ -163,13 +155,12 @@ fn origin_is_solid(game: &Game, entity: &Entity) -> bool {
     source_point_bbox(game, entity.pos, "oSolid")
 }
 
-fn spawn(game: &mut Game, object: &str, pos: Vec2, vel: Vec2) -> u64 {
-    let id = game.spawn(object, pos);
-    let entity = game.world.entity_mut(id).expect("new entity");
+fn spawn<'a>(game: &'a mut Game, object: &str, pos: Vec2, vel: Vec2) -> &'a mut Entity {
+    let entity = game.spawn_mut(object, pos);
     init_entity(entity);
     entity.vel = vel;
     clear_sale(entity);
-    id
+    entity
 }
 
 /// oGold/oGoldBig are static DrawnSprite blocks, distinct from oTreasure.
@@ -232,48 +223,43 @@ fn paid_weapon_message(object: &str) -> Option<(&'static str, &'static str)> {
 /// Apply a consumed pickup after free pickup, purchase, or theft. Shop policy is
 /// the caller's responsibility; this is the common equivalent of scrStealItem.
 pub fn grant(game: &mut Game, id: u64) -> bool {
-    let Some(entity) = game.world.entity(id) else {
+    let Some(entity) = game.world.entity_mut(id) else {
         return false;
     };
     // Paid weapons stay in hand. The Bow awards ammo on pickup.
     if entity.value("cost") > 0.0
         && let Some((first, second)) = paid_weapon_message(&entity.object)
     {
-        clear_sale(game.world.entity_mut(id).unwrap());
+        clear_sale(entity);
         game.sound("sndPickup", game.player.pos);
         crate::enemies::shop_dialogue::say(game, first, second, 120);
         return true;
     }
     let gear = equipment(&entity.object);
-    let message = match entity.object.as_str() {
+    let (message, sprite, height) = match entity.object.as_str() {
         "oBombBag" | "oRopeBag" => {
             game.player.bombs += 3.0;
-            "YOU GOT 3 MORE BOMBS!"
+            ("YOU GOT 3 MORE BOMBS!", Some("sBombsGet"), 14.0)
         }
         "oBombBox" => {
             game.player.bombs += 12.0;
-            "YOU GOT 12 MORE BOMBS!"
+            ("YOU GOT 12 MORE BOMBS!", Some("sBombsGet"), 14.0)
         }
         "oRopePile" => {
             game.player.ropes += 3.0;
-            "YOU GOT 3 MORE ROPES!"
+            ("YOU GOT 3 MORE ROPES!", Some("sRopeGet"), 15.0)
         }
         _ => {
             let Some((key, message)) = gear else {
                 return false;
             };
             game.player.equipment.insert(key.into());
-            message
+            (message, None, 14.0)
         }
     };
     let object = entity.object.clone();
     let pos = entity.pos;
-    let (offset, sprite) = match object.as_str() {
-        "oBombBag" | "oBombBox" | "oRopeBag" => (14.0, Some("sBombsGet")),
-        "oRopePile" => (15.0, Some("sRopeGet")),
-        _ => (14.0, None),
-    };
-    let display = game.spawn("oItemsGet", Vec2::new(pos.x, pos.y - offset));
+    let display = game.spawn("oItemsGet", Vec2::new(pos.x, pos.y - height));
     if let Some(sprite) = sprite {
         game.world.entity_mut(display).unwrap().set_sprite(sprite);
     }
@@ -298,21 +284,19 @@ pub fn grant(game: &mut Game, id: u64) -> bool {
     game.events.push(GameEvent::Collected { object, value: 0 });
     crate::enemies::shop_dialogue::say(game, message, second, 120);
     // Back-slot replacement follows consumed-item destruction and messages.
-    match gear.map(|(key, _)| key) {
-        Some("Cape") if game.player.equipment.contains("Jetpack") => {
-            spawn(game, "oJetpack", game.player.pos, Vec2::new(0., -1.));
-            game.player.equipment.remove("Jetpack");
-        }
-        Some("Jetpack") if game.player.equipment.contains("Cape") => {
-            spawn(game, "oCapePickup", game.player.pos, Vec2::new(0., -1.));
-            game.player.equipment.remove("Cape");
-            for e in &mut game.world.entities {
-                if e.object == "oCape" {
-                    e.alive = false;
-                }
+    let (key, pickup) = match gear {
+        Some(("Cape", _)) if game.player.has("Jetpack") => ("Jetpack", "oJetpack"),
+        Some(("Jetpack", _)) if game.player.has("Cape") => ("Cape", "oCapePickup"),
+        _ => return true,
+    };
+    spawn(game, pickup, game.player.pos, Vec2::new(0., -1.));
+    game.player.equipment.remove(key);
+    if key == "Cape" {
+        for cape in &mut game.world.entities {
+            if cape.object == "oCape" {
+                cape.alive = false;
             }
         }
-        _ => {}
     }
     true
 }
@@ -444,15 +428,12 @@ pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {
 }
 
 pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Instance) {
-    let crate::dispatcher::Instance::Entity(other_id) = other else {
-        return;
-    };
     let Some(entity) = game.world.entity(id) else {
         return;
     };
     let pos = entity.pos;
     let object = entity.object.as_str();
-    let Some(other) = game.world.entity(other_id) else {
+    let Some(other) = other.live_entity(&game.world) else {
         return;
     };
     if matches!(object, "oEmeraldBig" | "oSapphireBig" | "oRubyBig") && other.object == "oGhost" {
@@ -463,7 +444,7 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Inst
         && other.object == "oKey"
         && other.held
     {
-        let key = game.world.entity_mut(other_id).unwrap();
+        let key = game.world.entity_mut(other.id).unwrap();
         key.held = false;
         key.alive = false;
         game.player.clear_held_item();
@@ -515,7 +496,7 @@ pub fn interact(game: &mut Game, input: &InputFrame) -> bool {
     }
     if flares {
         for _ in 0..3 {
-            let vx = game.rng.range(4) as f64 - game.rng.range(4) as f64;
+            let vx = game.rng.scatter_axis(0.0, 4);
             let vy = -f64::from(game.rng.range(3) + 1);
             spawn(game, "oFlare", pos, Vec2::new(vx, vy));
         }
@@ -538,36 +519,34 @@ fn crate_loot(game: &mut Game) -> &'static str {
     if game.world.name == "rTutorial" || game.flags.contains("tutorial") {
         return "oBombBag";
     }
-    for (odds, item) in [
-        (500, "oJetpack"),
-        (200, "oCapePickup"),
-        (100, "oShotgun"),
-        (100, "oMattock"),
-        (100, "oTeleporter"),
-        (90, "oGloves"),
-        (90, "oSpectacles"),
-        (80, "oWebCannon"),
-        (80, "oPistol"),
-        (80, "oMitt"),
-        (60, "oPaste"),
-        (60, "oSpringShoes"),
-        (60, "oSpikeShoes"),
-        (60, "oMachete"),
-        (40, "oBombBox"),
-        (40, "oBow"),
-        (20, "oCompass"),
-        (10, "oParaPickup"),
-        (2, "oRopePile"),
-    ] {
-        if game.rng.range(odds) == 0 {
-            return item;
-        }
-    }
-    "oBombBag"
+    const CRATE_LOOT: &[(&str, u32)] = &[
+        ("oJetpack", 500),
+        ("oCapePickup", 200),
+        ("oShotgun", 100),
+        ("oMattock", 100),
+        ("oTeleporter", 100),
+        ("oGloves", 90),
+        ("oSpectacles", 90),
+        ("oWebCannon", 80),
+        ("oPistol", 80),
+        ("oMitt", 80),
+        ("oPaste", 60),
+        ("oSpringShoes", 60),
+        ("oSpikeShoes", 60),
+        ("oMachete", 60),
+        ("oBombBox", 40),
+        ("oBow", 40),
+        ("oCompass", 20),
+        ("oParaPickup", 10),
+        ("oRopePile", 2),
+    ];
+    game.rng
+        .first_successful_roll(CRATE_LOOT)
+        .unwrap_or("oBombBag")
 }
 
-fn chest_drop(game: &mut Game, object: &str, pos: Vec2) -> u64 {
-    let vx = game.rng.range(4) as f64 - game.rng.range(4) as f64;
+fn chest_drop<'a>(game: &'a mut Game, object: &str, pos: Vec2) -> &'a mut Entity {
+    let vx = game.rng.scatter_axis(0.0, 4);
     spawn(game, object, pos, Vec2::new(vx, -2.))
 }
 
@@ -579,14 +558,13 @@ fn open_chest(game: &mut Game, id: u64, pos: Vec2) {
     let current_level = game.value_or("currLevel", f64::from(game.world.level));
     if trap_roll && current_level > 0.0 {
         let bomb = chest_drop(game, "oBomb", pos);
-        let e = game.world.entity_mut(bomb).unwrap();
         // Player Step613–623 overrides art and Alarm1, retaining Item Create
         // armed=false. Ordinary arming would also enable shopkeeper warnings.
-        super::explosives::init_entity(e);
-        e.set_sprite("sBombArmed");
-        e.set_image_speed(1.);
-        e.alarms[1] = 40;
-        e.timer = 40;
+        super::explosives::init_entity(bomb);
+        bomb.set_sprite("sBombArmed");
+        bomb.set_image_speed(1.);
+        bomb.alarms[1] = 40;
+        bomb.timer = 40;
         game.sound("sndTrap", pos);
     } else {
         game.sound("sndChestOpen", pos);

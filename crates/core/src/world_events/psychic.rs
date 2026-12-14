@@ -60,18 +60,9 @@ fn report_psychic_create_missing_owner(game: &mut Game) {
     );
 }
 
-pub(crate) fn spawn_psychic_create_2(game: &mut Game, pos: Vec2, target: Vec2) -> u64 {
-    spawn_olmec_effect(game, pos, Some(target))
-}
-
-/// Ignore returns from a failed child Create to instance_create's caller.
-/// The newborn remains live, with dir unassigned; its later Step reports that
-/// separate error rather than using a fabricated heading to a retired boss.
-pub(crate) fn spawn_psychic_create_2_without_owner(game: &mut Game, pos: Vec2) -> u64 {
-    spawn_olmec_effect(game, pos, None)
-}
-
-fn spawn_olmec_effect(game: &mut Game, pos: Vec2, target: Option<Vec2>) -> u64 {
+/// Under Ignore, a missing owner still leaves a live newborn and lets
+/// Olmec finish its emissions. Step reports the missing direction separately.
+pub(crate) fn spawn_psychic_create_2(game: &mut Game, pos: Vec2, target: Option<Vec2>) -> u64 {
     let id = game.world.spawn("oPsychicCreate2", pos);
     let effect = game.world.entity_mut(id).unwrap();
     initialize_psychic_create_2(effect, target);

@@ -24,32 +24,63 @@ pub(super) enum Stomp {
     FloorGuarded,
     CeilDirect,
     AlienBoss,
+    Inherited,
+    Hawkman,
+    TombLord,
+    ManTrap,
+}
+
+pub(super) fn bounce_player(game: &mut Game) {
+    game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
+    game.player.set_value("fall_timer", 0.0);
 }
 
 // Classic casts before adding one except for the alien boss.
 pub(super) fn stomp(game: &mut Game, enemy: &mut Entity, rule: Stomp) {
-    let fall_units = game.player.value("fall_timer") / 16.0;
-    let (damage, bleed) = match rule {
-        Stomp::FloorGuarded => (
-            fall_units.floor() as i32 + 1,
-            enemy.value("bloodless") == 0.0,
-        ),
-        Stomp::CeilDirect => (fall_units.ceil() as i32, true),
-        Stomp::AlienBoss => (
-            (fall_units.floor() + 1.0) as i32,
-            enemy.value("bloodless") == 0.0,
-        ),
+    use Stomp::*;
+    let fall = game.player.value("fall_timer") / 16.0;
+    let damage = match rule {
+        AlienBoss => (fall.floor() + 1.0) as i32,
+        CeilDirect => fall.ceil() as i32,
+        _ => fall.floor() as i32 + 1,
     };
-    game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-    let spiked = game.player.has("SpikeShoes");
+    let spiked = match rule {
+        Inherited | Hawkman | TombLord => {
+            ["SpikeShoes", "spike_shoes", "Spike Shoes", "oSpikeShoes"]
+                .iter()
+                .any(|name| game.player.has(name))
+        }
+        _ => game.player.has("SpikeShoes"),
+    };
     enemy.health -= damage * if spiked { 3 } else { 1 };
-    if spiked && bleed {
-        game.spawn(
-            "oBlood",
-            Vec2::new(game.player.pos.x, game.player.pos.y + 8.0),
-        );
+    let wound = Vec2::new(game.player.pos.x, game.player.pos.y + 8.0);
+    match rule {
+        Inherited => {
+            if spiked {
+                super::create_blood(game, enemy, wound, 1);
+            }
+            if enemy.health <= 0 {
+                enemy.set_value("killed_by_player", 1.0);
+            }
+            bounce_player(game);
+        }
+        Hawkman | TombLord | ManTrap => {
+            bounce_player(game);
+            if matches!(rule, Hawkman | TombLord) {
+                super::set_counts_as_kill(enemy, true);
+            }
+            if matches!(rule, Hawkman | ManTrap) && spiked && enemy.value("bloodless") == 0.0 {
+                crate::world_events::spawn_detritus(game, "oBlood", wound);
+            }
+        }
+        FloorGuarded | CeilDirect | AlienBoss => {
+            game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
+            if spiked && (matches!(rule, CeilDirect) || enemy.value("bloodless") == 0.0) {
+                game.spawn("oBlood", wound);
+            }
+            game.player.set_value("fall_timer", 0.0);
+        }
     }
-    game.player.set_value("fall_timer", 0.0);
 }
 
 pub(super) fn stomp_for_credit(game: &mut Game, enemy: &mut Entity) {
@@ -57,6 +88,13 @@ pub(super) fn stomp_for_credit(game: &mut Game, enemy: &mut Entity) {
     super::set_counts_as_kill(enemy, true);
     stun_from_stomp(game, enemy);
     game.sound("sndHit", enemy.pos);
+}
+
+pub(super) fn stun_from_melee(enemy: &mut Entity, hit_from_left: bool) {
+    enemy.state = 98;
+    enemy.timer = enemy.value("stun_time") as u32;
+    enemy.vel = Vec2::new(if hit_from_left { 2.0 } else { -2.0 }, -3.0);
+    enemy.set_image_speed(0.5);
 }
 
 pub(super) fn stun_from_stomp(game: &Game, enemy: &mut Entity) {

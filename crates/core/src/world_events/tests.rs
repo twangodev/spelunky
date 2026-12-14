@@ -309,7 +309,7 @@ fn actual_olmec_create_effect_keeps_its_creation_heading_and_expires() {
     // whole-room effect eligible without changing its heading/lifetime.
     g.set_simulation_view_extent(320.0, 256.0).unwrap();
     let olmec = g.world.spawn("oOlmec", Vec2::new(200.0, 80.0));
-    let id = spawn_psychic_create_2(&mut g, Vec2::new(100.0, 96.0), Vec2::new(232.0, 96.0));
+    let id = spawn_psychic_create_2(&mut g, Vec2::new(100.0, 96.0), Some(Vec2::new(232.0, 96.0)));
     let effect = g.world.entity(id).unwrap();
     assert_eq!(effect.text.get("type").map(String::as_str), Some(""));
     assert_eq!(effect.value("blinkToggle"), 0.0);

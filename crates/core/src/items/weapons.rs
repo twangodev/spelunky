@@ -6,11 +6,13 @@
 use super::ProjectileMotion;
 use crate::characters::{self, Character};
 use crate::collision_queries::source_point_bbox;
+use crate::dispatcher::{self, Instance};
 use crate::economy::classic_pickup_price;
 use crate::enemies::shop_dialogue::pickup_buy_message;
 use crate::game::set_transition_carry;
 use crate::model::*;
 use crate::statistics::{EnemyDeath, LifetimeStats, MiscDeath};
+use crate::world_events::mask_distance;
 use std::f64::consts::PI;
 
 fn owned(e: &mut Entity, damage: f64) {
@@ -19,22 +21,12 @@ fn owned(e: &mut Entity, damage: f64) {
     e.set_value("damage", damage);
 }
 
-/// GameMaker uses the selected sprite's mask when no explicit mask is set.
-/// Preserve movement bounds and origin on both facing directions. Automatic
-/// Collision events independently use the current frame's precise alpha mask.
+/// Movement spans every frame of the selected mask. Automatic collisions use the current frame.
 fn selected_sprite_bounds(e: &mut Entity) {
-    let name = crate::catalog::object(&e.object)
-        .filter(|object| !object.mask.is_empty())
-        .map(|object| object.mask.as_str())
-        .unwrap_or(&e.sprite);
-    if let Some(sprite) = crate::catalog::sprite_def(name) {
-        let [left, top, right, bottom] = sprite.bounds;
-        e.set_movement_bounds([
-            f64::from(left - sprite.origin[0]),
-            f64::from(top - sprite.origin[1]),
-            f64::from(right + 1 - sprite.origin[0]),
-            f64::from(bottom + 1 - sprite.origin[1]),
-        ]);
+    let bounds = crate::catalog::sprite_mask_envelope(&e.object, &e.sprite, Vec2::default());
+    if bounds.is_valid() {
+        let Rect { x, y, w, h } = bounds;
+        e.set_movement_bounds([x, y, x + w, y + h]);
     }
 }
 
@@ -513,7 +505,7 @@ fn hit_player(game: &mut Game, projectile: &mut Entity, amount: i32) {
 
 /// The player rectangle gates an independent nearest search over the active
 /// family in dispatcher order, which can differ from world storage order.
-fn projectile_contact(game: &mut Game, object: &str) -> Option<Entity> {
+fn projectile_contact<'a>(game: &'a mut Game, object: &str) -> Option<&'a Entity> {
     let player_pos = game.player.pos;
     let first = player_pos.offset(-8.0, -8.0);
     let second = player_pos.offset(8.0, 8.0);
@@ -524,18 +516,15 @@ fn projectile_contact(game: &mut Game, object: &str) -> Option<Entity> {
     }) {
         return None;
     }
-    crate::dispatcher::register_instances(game);
+    dispatcher::register_instances(game);
     let origin = game.player.pos;
-    crate::dispatcher::active_descendant_entities(game, object)
-        .min_by(|a, b| {
-            let distance_squared = |entity: &Entity| {
-                let dx = entity.pos.x - origin.x;
-                let dy = entity.pos.y - origin.y;
-                dx * dx + dy * dy
-            };
-            distance_squared(a).total_cmp(&distance_squared(b))
-        })
-        .cloned()
+    let distance_squared = |entity: &Entity| {
+        let dx = entity.pos.x - origin.x;
+        let dy = entity.pos.y - origin.y;
+        dx * dx + dy * dy
+    };
+    dispatcher::active_descendant_entities(game, object)
+        .min_by(|a, b| distance_squared(a).total_cmp(&distance_squared(b)))
 }
 
 /// oPlayer1 Step checks rocks independently from Arrow collisions. Rocks
@@ -575,13 +564,13 @@ fn mattock_decorations(game: &mut Game, origin: Vec2) {
 }
 
 fn mattock_sweeps(game: &mut Game) {
-    crate::dispatcher::register_instances(game);
-    for instance in crate::dispatcher::descendant_instances(game, "oTreasure") {
+    dispatcher::register_instances(game);
+    for instance in dispatcher::descendant_instances(game, "oTreasure") {
         if let Some(treasure) = instance.live_entity_mut(&mut game.world) {
             treasure.state = 1;
         }
     }
-    for spike in crate::dispatcher::descendant_instances(game, "oSpikes") {
+    for spike in dispatcher::descendant_instances(game, "oSpikes") {
         let pos = spike.position(game);
         if !crate::collision_queries::registered_solid_at(game, Vec2::new(pos.x, pos.y + 16.0)) {
             super::remove_unsupported_spikes(game, spike);
@@ -594,11 +583,8 @@ fn mattock_break(game: &mut Game, origin: Vec2) {
     set_transition_carry(&mut game.flags, None);
     game.spawn_mut("oMattockHead", origin).vel.y = -2.0;
     game.sound("sndMattockBreak", origin);
-    for instance in crate::dispatcher::descendant_instances(game, "oMattock") {
-        let crate::dispatcher::Instance::Entity(id) = instance else {
-            continue;
-        };
-        if let Some(mattock) = game.world.entity_mut(id)
+    for instance in dispatcher::descendant_instances(game, "oMattock") {
+        if let Some(mattock) = instance.live_entity_mut(&mut game.world)
             && (!mattock.is_visible() || mattock.value("hidden") != 0.0)
         {
             mattock.alive = false;
@@ -638,41 +624,38 @@ fn legacy_mattock_target(game: &Game, e: &Entity) -> Option<DigTarget> {
 // A true gate with no precise receiver also retains legacy behavior: the
 // native noone property/error path is outside this admitted source correction.
 fn source_mattock_target(game: &mut Game, e: &Entity) -> Option<Option<DigTarget>> {
-    use crate::dispatcher::Instance;
     let valid_frame = |actor: &Entity| actor.animation.is_finite() && actor.animation >= 0.0;
     if !valid_frame(e) || !e.collision_mask().supports_source_unrotated_query_pixels() {
         return None;
     }
-    crate::dispatcher::register_instances(game);
-    let mut solids = Vec::new();
-    for instance in crate::dispatcher::descendant_instances(game, "oSolid") {
-        if instance == Instance::Entity(e.id) || !crate::dispatcher::is_active(game, instance) {
-            continue;
-        }
+    dispatcher::register_instances(game);
+    let candidates = dispatcher::descendant_instances(game, "oSolid");
+    let mut solids = Vec::with_capacity(candidates.len());
+    for instance in candidates {
         let (target, mask) = match instance {
-            Instance::Entity(id) => {
+            Instance::Entity(id) if id != e.id => {
                 let Some(body) = game.world.entity(id) else {
                     continue;
                 };
+                // An inactive first live slot can share its ID with an active one.
+                if !body.engine_active && !dispatcher::is_active(game, instance) {
+                    continue;
+                }
                 if !valid_frame(body) {
                     return None;
                 }
                 (DigTarget::Dynamic(id), body.collision_mask())
             }
-            Instance::Terrain(index) => {
+            Instance::Terrain(index) if dispatcher::is_active(game, instance) => {
                 let x = (index % game.world.width) as i32;
                 let y = (index / game.world.width) as i32;
-                // An explicit binding can override the first coordinate match.
-                if !game
-                    .world
-                    .tile_sprite_metadata(x, y)
-                    .is_none_or(valid_frame)
-                {
+                let provider = game.world.tile_sprite_metadata(x, y);
+                if !provider.is_none_or(valid_frame) {
                     return None;
                 }
                 (DigTarget::Tile(x, y), game.world.tile_collision_mask(x, y))
             }
-            Instance::Player => continue,
+            _ => continue,
         };
         if !mask.supports_source_unrotated_query_pixels() {
             return None;
@@ -708,40 +691,39 @@ fn mattock_dig(game: &mut Game, e: &Entity) {
     } else {
         legacy_mattock_target(game, e)
     };
-    if let Some(target) = target {
-        match target {
-            DigTarget::Tile(x, y) => {
-                let center = Vec2::new(f64::from(x) * 16.0 + 8.0, f64::from(y) * 16.0 + 8.0);
-                let protected = game
-                    .world
-                    .live_named("oTerrainMetadata")
-                    .any(|metadata| metadata.pos == center && metadata.value("invincible") != 0.0);
-                if protected || !game.world.tile(x, y).is_some_and(Tile::is_destructible) {
-                    return;
-                }
-                mattock_decorations(game, Vec2::new(f64::from(x) * 16.0, f64::from(y) * 16.0));
-                super::explosives::destroy_terrain(game, x as usize, y as usize);
+    let Some(target) = target else { return };
+    match target {
+        DigTarget::Tile(x, y) => {
+            let origin = Vec2::new(f64::from(x) * TILE_SIZE, f64::from(y) * TILE_SIZE);
+            let center = origin.offset(8.0, 8.0);
+            let protected = game
+                .world
+                .live_named("oTerrainMetadata")
+                .any(|metadata| metadata.pos == center && metadata.value("invincible") != 0.0);
+            if protected || !game.world.tile(x, y).is_some_and(Tile::is_destructible) {
+                return;
             }
-            DigTarget::Dynamic(id) => {
-                let Some(body) = game.world.entity(id) else {
-                    return;
-                };
-                if body.value("invincible") != 0.0 {
-                    return;
-                }
-                let origin = body.pos;
-                mattock_decorations(game, origin);
-                super::explosives::destroy_solid_instance(game, id);
+            mattock_decorations(game, origin);
+            super::explosives::destroy_terrain(game, x as usize, y as usize);
+        }
+        DigTarget::Dynamic(id) => {
+            let Some(body) = game.world.entity(id) else {
+                return;
+            };
+            if body.value("invincible") != 0.0 {
+                return;
             }
+            let origin = body.pos;
+            mattock_decorations(game, origin);
+            super::explosives::destroy_solid_instance(game, id);
         }
-        mattock_sweeps(game);
-        // Source evaluates rand before checking the character flag.
-        let breaks = game.rng.chance(1, 20) && !game.flags.contains("character_tunnelman");
-        if breaks {
-            mattock_break(game, e.pos);
-        } else {
-            game.sound("sndCrunch", e.pos);
-        }
+    }
+    mattock_sweeps(game);
+    // Source evaluates rand before checking the character flag.
+    if game.rng.chance(1, 20) && !game.flags.contains("character_tunnelman") {
+        mattock_break(game, e.pos);
+    } else {
+        game.sound("sndCrunch", e.pos);
     }
 }
 
@@ -912,10 +894,12 @@ pub fn attack_step(game: &mut Game) {
 
 /// Source oPlayer hurt queries run before later resource-ordered projectile Step.
 pub fn player_hurt_queries(game: &mut Game) {
-    if let Some(mut arrow) = projectile_contact(game, "oArrow") {
-        if arrow.vel.x.abs() > 3.0 && arrow.value("safe") == 0.0 {
-            hit_player(game, &mut arrow, 2);
-        }
+    if let Some(arrow) = projectile_contact(game, "oArrow")
+        && arrow.vel.x.abs() > 3.0
+        && arrow.value("safe") == 0.0
+    {
+        let mut arrow = arrow.clone();
+        hit_player(game, &mut arrow, 2);
         if let Some(original) = game.world.entity_mut(arrow.id) {
             *original = arrow;
         }
@@ -932,13 +916,14 @@ pub(super) fn collect_arrows(game: &mut Game) {
         return;
     };
     if arrow.vel.x.abs() < 1.0 && arrow.vel.y.abs() < 1.0 && arrow.value("stuck") == 0.0 {
+        let (id, held) = (arrow.id, arrow.held);
         *game.data.entry("arrows".into()).or_default() += 1.0;
         game.sound("sndPickup", game.player.pos);
         // Source with obj instance_destroy inherits Item's held backlink clear.
-        if arrow.held {
+        if held {
             game.player.held = None;
         }
-        if let Some(original) = game.world.entity_mut(arrow.id) {
+        if let Some(original) = game.world.entity_mut(id) {
             original.alive = false;
         }
     }
@@ -962,116 +947,40 @@ pub fn handles(object: &str) -> bool {
 }
 
 pub fn step_instance(game: &mut Game, id: u64) {
-    let Some(weapon) = game.world.entity(id).filter(|e| handles(&e.object)) else {
+    let Some(e) = game.world.entity_mut(id).filter(|e| handles(&e.object)) else {
         return;
     };
-    let mut e = weapon.clone();
-    init_entity(&mut e);
+    if matches!(e.object.as_str(), "oArrow" | "oFlare") {
+        let item = e.clone();
+        return step_fired_item(game, item);
+    }
+    init_entity(e);
     match e.object.as_str() {
-        "oBullet" => {
-            e.pos += e.vel;
-        }
-        "oArrow" => {
-            // Synchronous inherited Destroy retires the receiver, but does not
-            // abort this already-entered child Step or its Moon target tail.
-            inherited_item_step(game, &mut e);
-            let stuck_value = e.value("stuck");
-            // oArrow's `not stuck` tests finite numbers against exact 0.5.
-            // Historical/nonfinite operands retain the existing adapter policy.
-            let stuck = if game.generation_revision == GenerationRevision::SourceClassicV2
-                && stuck_value.is_finite()
-            {
-                stuck_value >= 0.5
-            } else {
-                stuck_value != 0.0
-            };
-            let (angle, source_image_angle) = item_orientation_with_revision(
-                e.vel,
-                stuck,
-                e.value("rotation"),
-                game.generation_revision,
-            );
-            e.set_value("rotation", angle);
-            if let Some(source_image_angle) = source_image_angle {
-                e.set_value("image_angle", source_image_angle);
-            }
-            if game.world.name == "rMoon" {
-                crate::dispatcher::register_instances(game);
-                let targets: Vec<_> =
-                    crate::dispatcher::active_descendant_entities(game, "oTarget").collect();
-                if let Some(first) = targets.first() {
-                    // Object-qualified x/y select the first active target;
-                    // distance_to_object considers the entire target family.
-                    let close = targets.iter().any(|target| {
-                        crate::world_events::mask_distance(
-                            e.collision_mask().point_bounds(),
-                            target.collision_mask().point_bounds(),
-                        ) < 4.0
-                    });
-                    if e.pos.x > first.pos.x
-                        && e.pos.y > first.pos.y - 16.0
-                        && e.pos.y < first.pos.y + 16.0
-                        && close
-                    {
-                        e.pos.x = first.pos.x + 4.0;
-                        e.vel = Vec2::default();
-                    }
-                }
-            }
-        }
-        "oFlare" => {
-            // The child event continues after inherited lava destruction.
-            inherited_item_step(game, &mut e);
-            e.set_value(
-                "dist_to_player",
-                crate::world_events::mask_distance(
-                    e.collision_mask().point_bounds(),
-                    game.player.collision_mask().point_bounds(),
-                ),
-            );
-            // Original -1 flags convert to false in the GM8 point wrapper.
-            if source_point_bbox(game, e.pos, "oWater") {
-                game.spawn("oSplash", e.pos);
-                game.sound("sndSplash", e.pos);
-                if e.held {
-                    game.player.clear_held_item();
-                    e.held = false;
-                }
-                e.alive = false;
-            }
-            e.set_value("light_radius", 96.0);
+        "oBullet" => e.pos += e.vel,
+        "oPsychicWaveP" if e.timer > 0 => {
+            e.timer -= 1;
+            e.pos.x += e.vel.x;
+            e.set_value("psychic_direction", if e.vel.x > 0.0 { 0.0 } else { PI });
         }
         "oPsychicWaveP" => {
-            if e.timer > 0 {
-                e.timer -= 1;
-                e.pos.x += e.vel.x;
-                e.set_value(
-                    "psychic_direction",
-                    if e.vel.x > 0.0 {
-                        0.0
-                    } else {
-                        std::f64::consts::PI
-                    },
-                );
-            } else {
-                let target = crate::dispatcher::active_descendant_entities(game, "oEnemy")
-                    .min_by(|a, b| e.pos.distance(a.pos).total_cmp(&e.pos.distance(b.pos)));
-                if let Some(target) = target {
-                    e.set_value(
-                        "psychic_direction",
-                        (e.pos.y - target.pos.y - 8.0).atan2(target.pos.x + 8.0 - e.pos.x),
-                    );
-                }
-                let direction = e.value("psychic_direction");
-                e.pos.x += 2.0 * direction.cos();
-                e.pos.y -= 2.0 * direction.sin();
+            let origin = e.pos;
+            let target = dispatcher::active_descendant_entities(game, "oEnemy")
+                .min_by(|a, b| origin.distance(a.pos).total_cmp(&origin.distance(b.pos)))
+                .map(|enemy| enemy.pos);
+            let wave = game.world.entity_mut(id).unwrap();
+            if let Some(pos) = target {
+                let direction = (origin.y - pos.y - 8.0).atan2(pos.x + 8.0 - origin.x);
+                wave.set_value("psychic_direction", direction);
             }
+            let direction = wave.value("psychic_direction");
+            wave.pos.x += 2.0 * direction.cos();
+            wave.pos.y -= 2.0 * direction.sin();
         }
         "oWebBall" => {
             if e.value("web_create_initialized") == 0.0 {
                 let life = e.data.get("life").copied();
                 let velocity = (e.vel != Vec2::default() || life.is_some()).then_some(e.vel);
-                initialize_web_ball(&mut game.rng, &mut e);
+                initialize_web_ball(&mut game.rng, e);
                 if let Some(life) = life {
                     e.set_value("life", life);
                 }
@@ -1083,9 +992,10 @@ pub fn step_instance(game: &mut Game, id: u64) {
             if e.vel.y < 6.0 {
                 e.vel.y += 0.2;
             }
-            if e.value("life") > 0.0 {
-                let life = e.value("life") - 1.0;
-                e.set_value("life", life);
+            if let Some(life) = e.data.get_mut("life")
+                && *life > 0.0
+            {
+                *life -= 1.0;
             } else {
                 e.set_sprite("sWebCreate");
                 e.state = 1;
@@ -1105,79 +1015,122 @@ pub fn step_instance(game: &mut Game, id: u64) {
                 // sprite chosen by the player Create path.
                 e.pos = Vec2::new(game.player.pos.x + 16.0 * direction, game.player.pos.y);
             }
-            selected_sprite_bounds(&mut e);
+            selected_sprite_bounds(e);
         }
         _ => {}
     }
-    let continue_retired = matches!(e.object.as_str(), "oArrow" | "oFlare");
-    if let Some(original) = game
-        .world
-        .entities
-        .iter_mut()
-        .find(|original| original.id == id && (original.alive || continue_retired))
+}
+
+fn step_fired_item(game: &mut Game, mut item: Entity) {
+    init_entity(&mut item);
+    let is_arrow = item.object == "oArrow";
+    if super::item_body_active(game, &item) {
+        if item.held {
+            super::align_held(game, &mut item);
+        } else {
+            ProjectileMotion::Fired.advance_or_sink(game, &mut item);
+        }
+        super::resolve_inherited_impacts(game, &mut item);
+    } else {
+        game.world.replace_stored_entity(item.id, item.clone());
+    }
+
+    // Inherited destruction retires the item without interrupting its child Step.
+    if is_arrow {
+        update_arrow(game, &mut item);
+    } else {
+        item.set_value(
+            "dist_to_player",
+            mask_distance(
+                item.collision_point_bounds(),
+                game.player.collision_mask().point_bounds(),
+            ),
+        );
+        // Original -1 flags convert to false in the GM8 point wrapper.
+        if source_point_bbox(game, item.pos, "oWater") {
+            game.spawn("oSplash", item.pos);
+            game.sound("sndSplash", item.pos);
+            if item.held {
+                game.player.clear_held_item();
+                item.held = false;
+            }
+            item.alive = false;
+        }
+        item.set_value("light_radius", 96.0);
+    }
+    game.world.replace_stored_entity(item.id, item);
+}
+
+fn update_arrow(game: &mut Game, arrow: &mut Entity) {
+    let stuck = arrow.value("stuck");
+    let revision = game.generation_revision;
+    let stuck = if revision == GenerationRevision::SourceClassicV2 && stuck.is_finite() {
+        stuck >= 0.5
+    } else {
+        stuck != 0.0
+    };
+    let (rotation, image_angle) =
+        item_orientation_with_revision(arrow.vel, stuck, arrow.value("rotation"), revision);
+    arrow.set_value("rotation", rotation);
+    if let Some(degrees) = image_angle {
+        arrow.set_value("image_angle", degrees);
+    }
+    if game.world.name == "rMoon" {
+        stop_at_moon_target(game, arrow);
+    }
+}
+
+fn stop_at_moon_target(game: &mut Game, arrow: &mut Entity) {
+    dispatcher::register_instances(game);
+    let mut targets = dispatcher::active_descendant_entities(game, "oTarget").peekable();
+    // Position comes from the first active target, proximity from the whole family.
+    let Some(&first) = targets.peek() else { return };
+    let bounds = arrow.collision_point_bounds();
+    if arrow.pos.x > first.pos.x
+        && arrow.pos.y > first.pos.y - 16.0
+        && arrow.pos.y < first.pos.y + 16.0
+        && targets.any(|target| mask_distance(bounds, target.collision_point_bounds()) < 4.0)
     {
-        *original = e;
+        arrow.pos.x = first.pos.x + 4.0;
+        arrow.vel = Vec2::default();
     }
-}
-
-fn inherited_item_step(game: &mut Game, e: &mut Entity) {
-    if move_if_active(game, e) {
-        super::resolve_inherited_impacts(game, e);
-    } else {
-        game.world.replace_stored_entity(e.id, e.clone());
-    }
-}
-
-fn move_if_active(game: &Game, e: &mut Entity) -> bool {
-    if !super::item_body_active(game, e) {
-        return false;
-    }
-    if e.held {
-        super::align_held(game, e);
-    } else {
-        ProjectileMotion::Fired.advance_or_sink(game, e);
-    }
-    true
 }
 
 /// These objects move through explicit Step code, not GM's speed variable.
 pub fn builtin_motion(_game: &mut Game, _id: u64) {}
 
-pub fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Instance) {
-    let Some(mut e) = game.world.entity(id).cloned() else {
+pub fn collision(game: &mut Game, id: u64, other: Instance) {
+    let Some(projectile) = game.world.entity(id) else {
         return;
     };
     let object = other.object(game);
-    match e.object.as_str() {
-        "oBullet" | "oPsychicWaveP"
-            if crate::catalog::is_a(object, "oEnemy") || object == "oDamsel" =>
-        {
-            if let crate::dispatcher::Instance::Entity(target) = other {
-                crate::enemies::projectile_collision(game, id, target);
+    let event = crate::catalog::selected_collision(&projectile.object, object);
+    match (event, other) {
+        (Some(("oBullet" | "oPsychicWaveP", "oEnemy" | "oDamsel")), Instance::Entity(target)) => {
+            crate::enemies::projectile_collision(game, id, target)
+        }
+        (Some(("oBullet", "oCharacter")), Instance::Player) => {
+            let mut bullet = projectile.clone();
+            hit_player(game, &mut bullet, 4);
+            if let Some(receiver) = game.world.entity_mut(id) {
+                *receiver = bullet;
             }
-            return;
         }
-        "oBullet" if other == crate::dispatcher::Instance::Player => hit_player(game, &mut e, 4),
-        "oBullet" if crate::catalog::is_a(object, "oSolid") => {
-            game.spawn("oSmokePuff", e.pos);
-            game.sound("sndHit", e.pos);
-            e.alive = false;
+        (Some(("oBullet", "oSolid")), _) => {
+            let pos = projectile.pos;
+            game.spawn("oSmokePuff", pos);
+            game.sound("sndHit", pos);
+            if let Some(bullet) = game.world.entity_mut(id) {
+                bullet.alive = false;
+            }
         }
-        "oWebBall"
-            if crate::catalog::is_a(object, "oSolid")
-                || crate::catalog::is_a(object, "oItem")
-                || crate::catalog::is_a(object, "oEnemy") && object != "oGiantSpider"
-                || crate::catalog::is_a(object, "oWater")
-                || object == "oWeb" =>
-        {
-            e.set_sprite("sWebCreate");
-            e.vel = Vec2::default();
-            e.state = 1;
+        (Some(("oWebBall", _)), _) if object != "oGiantSpider" => {
+            let web = game.world.entity_mut(id).unwrap();
+            web.set_sprite("sWebCreate");
+            web.vel = Vec2::default();
+            web.state = 1;
         }
         _ => {}
-    }
-    if let Some(original) = game.world.entity_mut(id) {
-        *original = e;
     }
 }
 
@@ -1222,9 +1175,9 @@ pub fn alarm(game: &mut Game, id: u64, number: u8) {
             e.set_value("invincible", 0.0);
         }
         ("oWebBall", 1) => {
-            crate::dispatcher::register_instances(game);
+            dispatcher::register_instances(game);
             const TRAIL_LIMIT: usize = 12;
-            let trails = crate::dispatcher::active_descendant_entities(game, "oYellowTrail")
+            let trails = dispatcher::active_descendant_entities(game, "oYellowTrail")
                 .take(TRAIL_LIMIT)
                 .count();
             if trails < TRAIL_LIMIT {

@@ -85,68 +85,57 @@ lifetime_counters! {
     ]
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(usize)]
-pub enum EnemyKill {
-    Bat = 0,
-    Snake = 1,
-    Spider = 2,
-    GiantSpider = 3,
-    Caveman = 4,
-    Skeleton = 5,
-    Zombie = 6,
-    Vampire = 7,
-    Frog = 8,
-    FireFrog = 9,
-    ManTrap = 10,
-    Piranha = 11,
-    Jaws = 12,
-    Yeti = 13,
-    YetiKing = 14,
-    Alien = 15,
-    Ufo = 16,
-    AlienBoss = 17,
-    Hawkman = 18,
-    Shopkeeper = 19,
-    TombLord = 20,
-    Olmec = 21,
+macro_rules! enemy_stat_table {
+    ($name:ident { $($last_rows:tt)* }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, VariantNames)]
+        #[strum(serialize_all = "UPPERCASE")]
+        #[repr(usize)]
+        pub enum $name {
+            Bat = 0,
+            Snake = 1,
+            Spider = 2,
+            #[strum(serialize = "G. SPIDER")]
+            GiantSpider = 3,
+            Caveman = 4,
+            Skeleton = 5,
+            Zombie = 6,
+            Vampire = 7,
+            Frog = 8,
+            #[strum(serialize = "FIRE FROG")]
+            FireFrog = 9,
+            ManTrap = 10,
+            Piranha = 11,
+            #[strum(serialize = "MEGAMOUTH")]
+            Jaws = 12,
+            Yeti = 13,
+            #[strum(serialize = "YETI KING")]
+            YetiKing = 14,
+            Alien = 15,
+            Ufo = 16,
+            #[strum(serialize = "ALIEN BOSS")]
+            AlienBoss = 17,
+            Hawkman = 18,
+            Shopkeeper = 19,
+            #[strum(serialize = "TOMB LORD")]
+            TombLord = 20,
+            $($last_rows)*
+        }
+    };
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, VariantNames)]
-#[strum(serialize_all = "UPPERCASE")]
-#[repr(usize)]
-pub enum EnemyDeath {
-    Bat = 0,
-    Snake = 1,
-    Spider = 2,
-    #[strum(serialize = "G. SPIDER")]
-    GiantSpider = 3,
-    Caveman = 4,
-    Skeleton = 5,
-    Zombie = 6,
-    Vampire = 7,
-    Frog = 8,
-    #[strum(serialize = "FIRE FROG")]
-    FireFrog = 9,
-    ManTrap = 10,
-    Piranha = 11,
-    #[strum(serialize = "MEGAMOUTH")]
-    Jaws = 12,
-    Yeti = 13,
-    #[strum(serialize = "YETI KING")]
-    YetiKing = 14,
-    Alien = 15,
-    Ufo = 16,
-    #[strum(serialize = "ALIEN BOSS")]
-    AlienBoss = 17,
-    Hawkman = 18,
-    Shopkeeper = 19,
-    #[strum(serialize = "TOMB LORD")]
-    TombLord = 20,
-    #[strum(serialize = "MAGMA MAN")]
-    MagmaMan = 21,
-    Olmec = 22,
-    Ghost = 23,
+enemy_stat_table! {
+    EnemyKill {
+        Olmec = 21,
+    }
+}
+
+enemy_stat_table! {
+    EnemyDeath {
+        #[strum(serialize = "MAGMA MAN")]
+        MagmaMan = 21,
+        Olmec = 22,
+        Ghost = 23,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, VariantNames)]
@@ -236,11 +225,8 @@ impl LifetimeStats {
         write_classic_table::<MiscDeath, _>(&mut report, MISC_DEATHS_HEADING, &self.misc_deaths);
 
         let _ = writeln!(report, "{ENEMY_KILLS_HEADING}\n{TABLE_DIVIDER}");
-        let kill_labels = EnemyDeath::VARIANTS[..EnemyDeath::MagmaMan as usize]
-            .iter()
-            .copied()
-            .chain([EnemyDeath::VARIANTS[EnemyDeath::Olmec as usize]]);
-        for (index, (label, &value)) in kill_labels.zip(&self.enemy_kills).enumerate() {
+        let kills = EnemyKill::VARIANTS.iter().zip(&self.enemy_kills);
+        for (index, (&label, &value)) in kills.enumerate() {
             if index == MONKEY_KILL_ROW {
                 write_classic_count(&mut report, "MONKEY", self.total_monkey_kills);
             }

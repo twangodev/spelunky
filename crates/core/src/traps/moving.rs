@@ -9,97 +9,67 @@ use crate::world_events::mask_distance;
 
 /// The global oGame platform pass precedes character input and object AI.
 pub fn pre_tick(game: &mut Game) {
-    // Source with(oMovingSolid), then with(oMoveableSolid), traverses the
-    // engine instance arrays. Storage order may differ after reactivation.
     crate::dispatcher::register_instances(game);
-    // `gameStepEvent.gml` resets viscidMovementOk once before the moving-solid
-    // loop, then each nearby oMovingSolid resets a successful carry to zero
-    // before the next instance is visited. A single solid can still carry on
-    // every pixel in its own movement loop.
+    // Both passes visit the engine instance arrays in registration order.
+    let [platforms, blocks] =
+        crate::dispatcher::descendant_families(game, ["oMovingSolid", "oMoveableSolid"]);
     let mut horizontal_carry_available = true;
-    // Neither platform-pass body creates, destroys, or activates instances.
-    let families = ["oMovingSolid", "oMoveableSolid"];
-    let instances = crate::dispatcher::descendant_families(game, families);
-    for (parent, instances) in families.into_iter().zip(instances) {
-        for instance in instances {
-            let Some(mut entity) = instance.live_entity(&game.world).cloned() else {
-                continue;
-            };
-            entity.solid = true;
-            if parent == "oMovingSolid" {
-                entity.vel.x += entity.value("xAcc");
-                entity.vel.y += entity.value("yAcc");
-                if entity.vel.x.abs() < 0.1 {
-                    entity.vel.x = 0.0;
-                }
-                if entity.vel.y.abs() < 0.1 {
-                    entity.vel.y = 0.0;
-                }
-                for key in ["xAcc", "yAcc"] {
-                    if entity.value(key).abs() < 0.1 {
-                        entity.set_value(key, 0.0);
-                    }
-                }
-                let velocity = entity.vel;
-                let (_, carried) =
-                    move_solid_with_carry(game, &mut entity, velocity, horizontal_carry_available);
-                if carried {
-                    horizontal_carry_available = false;
-                }
-            } else if super::in_trap_view(game, entity.pos, 16.0, 0.0) {
-                // Source oMoveableSolid is a separate global gravity pass.
-                let gravity = entity.value_or("push_gravity", 0.6);
-                entity.vel.y = (entity.vel.y + gravity).min(8.0);
-                let speed = entity.vel.y;
-                if move_moveable_solid_down(game, &mut entity, speed.ceil()) {
-                    if speed > 0.6 {
-                        game.sound("sndThud", entity.pos);
-                    }
-                    entity.vel.y = 0.0;
-                }
+    for platform in platforms {
+        let Some(mut entity) = platform.live_entity(&game.world).cloned() else {
+            continue;
+        };
+        entity.solid = true;
+        let mut velocity = entity.vel;
+        for (speed, key) in [(&mut velocity.x, "xAcc"), (&mut velocity.y, "yAcc")] {
+            let acceleration = entity.value(key);
+            *speed += acceleration;
+            if speed.abs() < 0.1 {
+                *speed = 0.0;
             }
-            // Find by identity: engine order deliberately does not index storage.
-            if let Some(current) = instance.live_entity_mut(&mut game.world) {
-                *current = entity;
+            if acceleration.abs() < 0.1 {
+                entity.set_value(key, 0.0);
             }
         }
+        entity.vel = velocity;
+        let (_, carried) =
+            move_solid_with_carry(game, &mut entity, velocity, horizontal_carry_available);
+        horizontal_carry_available &= !carried;
+        if let Some(current) = platform.live_entity_mut(&mut game.world) {
+            *current = entity;
+        }
     }
+    for block in blocks {
+        apply_block_gravity(game, block);
+    }
+}
+
+fn step_handler(object: &str) -> Option<fn(&mut Game, &mut Entity)> {
+    Some(match object {
+        "oSmashTrap" | "oSmashTrapLit" => smash,
+        "oBoulder" => boulder,
+        "oPushBlock" | "oIceBlock" => sinking_block,
+        "oSpringTrap" => spring,
+        "oThinIce" => thin_ice,
+        "oDarkFall" => dark_fall,
+        "oThwompTrap" => thwomp,
+        "oCeilingTrap" => ceiling,
+        "oDoor" => door,
+        _ => return None,
+    })
 }
 
 pub(super) fn handles(object: &str) -> bool {
-    matches!(
-        object,
-        "oSmashTrap"
-            | "oSmashTrapLit"
-            | "oBoulder"
-            | "oPushBlock"
-            | "oIceBlock"
-            | "oSpringTrap"
-            | "oThinIce"
-            | "oDarkFall"
-            | "oThwompTrap"
-            | "oCeilingTrap"
-            | "oDoor"
-    )
+    step_handler(object).is_some()
 }
 
 pub(super) fn step_instance(game: &mut Game, instance: Instance) {
-    let Some(mut entity) = instance.live_entity(&game.world).cloned() else {
-        return;
-    };
-    match entity.object.as_str() {
-        "oSmashTrap" | "oSmashTrapLit" => smash(game, &mut entity),
-        "oBoulder" => boulder(game, &mut entity),
-        "oPushBlock" | "oIceBlock" => sinking_block(game, &mut entity),
-        "oSpringTrap" => spring(game, &mut entity),
-        "oThinIce" => thin_ice(game, &mut entity),
-        "oDarkFall" => dark_fall(game, &mut entity),
-        "oThwompTrap" => thwomp(game, &mut entity),
-        "oCeilingTrap" => ceiling(game, &mut entity),
-        "oDoor" => door(game, &mut entity),
-        _ => return,
+    if let Some(receiver) = instance.live_entity(&game.world)
+        && let Some(step) = step_handler(&receiver.object)
+    {
+        let mut entity = receiver.clone();
+        step(game, &mut entity);
+        store(game, entity);
     }
-    store(game, entity);
 }
 
 fn store(game: &mut Game, entity: Entity) {
@@ -182,11 +152,8 @@ pub(super) fn create_local(rng: &mut crate::Rng, entity: &mut Entity, city: bool
     if !handles(&entity.object) || entity.data.contains_key("moving_context_initialized") {
         return;
     }
-    let direction = if matches!(entity.object.as_str(), "oSmashTrap" | "oSmashTrapLit") {
-        Some(f64::from(rng.range(4)))
-    } else {
-        None
-    };
+    let direction = matches!(entity.object.as_str(), "oSmashTrap" | "oSmashTrapLit")
+        .then(|| f64::from(rng.range(4)));
     entity.set_value("moving_context_initialized", 1.0);
     if entity.object == "oPushBlock" && city {
         entity.set_sprite("sGoldBlock");
@@ -194,17 +161,6 @@ pub(super) fn create_local(rng: &mut crate::Rng, entity: &mut Entity, city: bool
     if let Some(direction) = direction {
         entity.set_default("direction", direction);
     }
-}
-
-pub(super) fn create(game: &mut Game, instance: Instance) {
-    let Instance::Entity(id) = instance else {
-        return;
-    };
-    let city = game.world.name == "City of Gold" || game.has_city_of_gold_flag();
-    let Some(entity) = game.world.entity_mut(id) else {
-        return;
-    };
-    create_local(&mut game.rng, entity, city);
 }
 
 pub(super) fn animation_end(game: &mut Game, instance: Instance) {
@@ -371,19 +327,11 @@ fn nearest_active_smash(game: &Game, origin: Vec2) -> Option<&Entity> {
     let rank = crate::collision_queries::family_rank(game, "oSmashTrap");
     let mut candidates: Vec<_> = game.world.active_named("oSmashTrap").collect();
     candidates.sort_by_key(|entity| rank(entity));
-    let mut nearest = None;
-    let mut distance_squared = f64::INFINITY;
-    for candidate in candidates {
-        let dx = candidate.pos.x - origin.x;
-        let dy = candidate.pos.y - origin.y;
-        let squared = dx * dx + dy * dy;
-        // The original strict comparison keeps the first current-family tie.
-        if nearest.is_none() || squared < distance_squared {
-            nearest = Some(candidate);
-            distance_squared = squared;
-        }
-    }
-    nearest
+    super::nearest_trap(candidates, |trap| {
+        let dx = trap.pos.x - origin.x;
+        let dy = trap.pos.y - origin.y;
+        dx * dx + dy * dy
+    })
 }
 
 /// Source oPlayer1 Step1719/1740, once per family, independent of invincibility.
@@ -427,15 +375,14 @@ pub(crate) fn player_hurt(game: &mut Game) {
 }
 
 fn bounds(entity: &Entity) -> Rect {
+    let Vec2 { x, y } = entity.pos;
     match entity.object.as_str() {
-        "oBoulder" => Rect::new(entity.pos.x - 14.0, entity.pos.y - 16.0, 28.0, 32.0),
-        "oSmashTrap" | "oSmashTrapLit" => {
-            Rect::new(entity.pos.x + 1.0, entity.pos.y + 1.0, 14.0, 14.0)
-        }
-        "oDoor" => Rect::new(entity.pos.x + 1.0, entity.pos.y, 14.0, 32.0),
-        "oDarkFall" => Rect::new(entity.pos.x, entity.pos.y, 16.0, 8.0),
+        "oBoulder" => Rect::new(x - 14.0, y - 16.0, 28.0, 32.0),
+        "oSmashTrap" | "oSmashTrapLit" => Rect::new(x + 1.0, y + 1.0, 14.0, 14.0),
+        "oDoor" => Rect::new(x + 1.0, y, 14.0, 32.0),
+        "oDarkFall" => Rect::new(x, y, 16.0, 8.0),
         "oPushBlock" | "oIceBlock" | "oMovingSolid" | "oPlatform" | "oThwompTrap"
-        | "oCeilingTrap" => Rect::new(entity.pos.x, entity.pos.y, 16.0, 16.0),
+        | "oCeilingTrap" => Rect::new(x, y, 16.0, 16.0),
         _ => entity.bounds(),
     }
 }
@@ -512,15 +459,18 @@ fn touches_lava(game: &Game, rect: Rect) -> bool {
             .any(|e| e.sprite_bounds().intersects(rect))
 }
 
+fn stop_smash(entity: &mut Entity) {
+    for key in ["xv", "yv", "xa", "ya"] {
+        entity.set_value(key, 0.0);
+    }
+}
+
 fn smash(game: &mut Game, entity: &mut Entity) {
     if !super::in_trap_view(game, entity.pos, 16.0, 16.0) {
         return;
     }
     if entity.state == 99 {
-        entity.set_value("xv", 0.0);
-        entity.set_value("yv", 0.0);
-        entity.set_value("xa", 0.0);
-        entity.set_value("ya", 0.0);
+        stop_smash(entity);
         entity.pos.y += 0.05;
         if touches_lava(game, Rect::new(entity.pos.x, entity.pos.y - 1.0, 1.0, 1.0)) {
             entity.alive = false;
@@ -548,19 +498,17 @@ fn smash(game: &mut Game, entity: &mut Entity) {
         }
     } else if entity.state == 1 {
         let contacts = [0, 1, 2, 3].map(|direction| edge_blocked(game, entity, direction, 1.0));
-        let mut xv = entity.value("xv");
-        let mut yv = entity.value("yv");
-        if xv.abs() < 4.0 {
-            xv += entity.value("xa");
-        }
-        if yv.abs() < 4.0 {
-            yv += entity.value("ya");
-        }
-        entity.set_value("xv", xv);
-        entity.set_value("yv", yv);
         // Smash uses raw xv/yv, distinct from moveTo's quantized xVel/yVel.
-        entity.pos.x += xv;
-        entity.pos.y += yv;
+        let mut accelerate = |velocity: &str, acceleration: &str| {
+            let mut speed = entity.value(velocity);
+            if speed.abs() < 4.0 {
+                speed += entity.value(acceleration);
+            }
+            entity.set_value(velocity, speed);
+            speed
+        };
+        let movement = Vec2::new(accelerate("xv", "xa"), accelerate("yv", "ya"));
+        entity.pos += movement;
         let direction = entity.value("direction") as u8;
         let mut hit = entity.value("hit") != 0.0;
         if contacts[usize::from(direction.min(3))] {
@@ -583,16 +531,13 @@ fn smash(game: &mut Game, entity: &mut Entity) {
             .active_named("oTombLord")
             .any(|lord| lord.sprite_bounds().intersects(lord_probe));
         if hit {
-            entity.set_value("xv", 0.0);
-            entity.set_value("yv", 0.0);
-            entity.set_value("xa", 0.0);
-            entity.set_value("ya", 0.0);
-            entity.set_value("hit", 1.0);
-        }
-        if hit && !contacts.into_iter().any(|contact| contact) {
-            entity.state = 0;
-            entity.timer = 50;
-            entity.set_value("hit", 0.0);
+            stop_smash(entity);
+            let still_touching = contacts.contains(&true);
+            entity.set_value("hit", f64::from(still_touching));
+            if !still_touching {
+                entity.state = 0;
+                entity.timer = 50;
+            }
         }
     }
     if touches_lava(
@@ -609,42 +554,37 @@ fn move_solid(game: &mut Game, entity: &mut Entity, delta: Vec2) -> bool {
 }
 
 /// Source platform movement goes X then Y. The solid's own Step handles
-/// terrain contacts. Only a side-pushed character can stop this pass.
+/// terrain contacts. A blocked push or a blocked rising rider stops that axis.
 fn move_solid_with_carry(
     game: &mut Game,
     entity: &mut Entity,
     delta: Vec2,
     horizontal_carry_available: bool,
 ) -> (bool, bool) {
+    let tick = game.engine_time();
+    let dx = scheduled_delta(delta.x, tick);
+    let dy = scheduled_delta(delta.y, tick);
     if !game.player.engine_active {
-        let tick = game.engine_time();
-        entity.pos.x += scheduled_delta(delta.x, tick);
-        entity.pos.y += scheduled_delta(delta.y, tick);
+        entity.pos += Vec2::new(dx, dy);
         return (false, false);
     }
     let mut obstructed = false;
     let mut carried_horizontally = false;
-    let viscid = entity.value_or(
-        "viscidTop",
-        if entity.object == "oMovingSolid" {
-            0.0
-        } else {
-            1.0
-        },
-    ) != 0.0;
-    for (horizontal, speed) in [(true, delta.x), (false, delta.y)] {
-        let distance = scheduled_delta(speed, game.engine_time());
-        let step = if horizontal {
-            Vec2::new(distance.signum(), 0.0)
-        } else {
-            Vec2::new(0.0, distance.signum())
-        };
+    let viscid = entity.value_or("viscidTop", f64::from(entity.object != "oMovingSolid")) != 0.0;
+    // Classic resets viscidMovementOk between platforms, never between pixels.
+    let can_carry_horizontally = viscid && horizontal_carry_available;
+    for (distance, step) in [
+        (dx, Vec2::new(dx.signum(), 0.0)),
+        (dy, Vec2::new(0.0, dy.signum())),
+    ] {
+        let horizontal = step.x != 0.0;
+        let rising = step.y < 0.0;
         for _ in 0..distance.abs() as u32 {
             let player = game.player.bounds();
             let feet = horizontal_probe(player, player.y + player.h);
             let touches = |line| entity.mask_intersects(line, CollisionPrecision::Precise);
             let rider = if horizontal {
-                viscid && (horizontal_carry_available || carried_horizontally) && touches(feet)
+                can_carry_horizontally && touches(feet)
             } else if step.y > 0.0 {
                 viscid && touches(horizontal_probe(player, player.y + player.h + 1.0))
             } else {
@@ -665,27 +605,19 @@ fn move_solid_with_carry(
             let touching = touches(contact);
             // oGame cancels variable jumping under a rising platform without
             // attaching the character to its underside.
-            if !horizontal && step.y < 0.0 && touching && game.player.jump_time < 10 {
+            if rising && touching && game.player.jump_time < 10 {
                 game.player.vel.y = -2.0;
                 game.player.jump_time = 10;
             }
-            if rider {
+            if rider || (touching && !rising) {
                 if !precise_collides_except(game, obstruction, entity.id) {
                     game.player.pos += step;
-                    game.player.grounded = true;
-                    if horizontal {
-                        carried_horizontally = true;
-                    }
-                } else if !horizontal && step.y < 0.0 {
+                    game.player.grounded |= rider;
+                    carried_horizontally |= horizontal && rider;
+                } else if !rider || rising {
                     obstructed = true;
                     break;
                 }
-            } else if touching && (horizontal || step.y > 0.0) {
-                if precise_collides_except(game, obstruction, entity.id) {
-                    obstructed = true;
-                    break;
-                }
-                game.player.pos += step;
             }
             entity.pos += step;
         }
@@ -699,23 +631,20 @@ fn move_boulder_axis(game: &Game, entity: &mut Entity, delta: Vec2) {
         return;
     }
     let step = Vec2::new(delta.x / f64::from(steps), delta.y / f64::from(steps));
+    let leading_edge = |start: f64, length: f64, speed: f64| {
+        if speed > 0.0 {
+            start + length
+        } else {
+            start - 1.0
+        }
+    };
     for _ in 0..steps {
         let body = bounds(entity);
         let probe = if step.x != 0.0 {
             // moveTo's side probes start five pixels below the custom top.
-            let x = if step.x > 0.0 {
-                body.x + body.w
-            } else {
-                body.x - 1.0
-            };
-            vertical_probe(body, x, body.y + 5.0)
+            vertical_probe(body, leading_edge(body.x, body.w, step.x), body.y + 5.0)
         } else {
-            let y = if step.y > 0.0 {
-                body.y + body.h
-            } else {
-                body.y - 1.0
-            };
-            horizontal_probe(body, y)
+            horizontal_probe(body, leading_edge(body.y, body.h, step.y))
         };
         if precise_collides_except(game, probe, entity.id) {
             break;
@@ -727,18 +656,34 @@ fn move_boulder_axis(game: &Game, entity: &mut Entity, delta: Vec2) {
 /// Classic's moveable-solid gravity loop calls `place_meeting(x, y + 1,
 /// oSolid)` for every downward pixel, testing the entire translated sprite
 /// mask rather than only the leading edge.
-fn move_moveable_solid_down(game: &Game, entity: &mut Entity, distance: f64) -> bool {
-    for _ in 0..distance.max(0.0) as u32 {
-        let candidate = entity.collision_mask_at(Vec2::new(entity.pos.x, entity.pos.y + 1.0));
-        if game
-            .world
-            .mask_intersects_active_family_except(&candidate, "oSolid", Some(entity.id))
-        {
-            return true;
+fn apply_block_gravity(game: &mut Game, instance: Instance) {
+    let Some(block) = instance.live_entity(&game.world) else {
+        return;
+    };
+    let mut pos = block.pos;
+    let mut speed = block.vel.y;
+    if super::in_trap_view(game, pos, 16.0, 0.0) {
+        speed = (speed + block.value_or("push_gravity", 0.6)).min(8.0);
+        for _ in 0..speed.ceil() as u32 {
+            let candidate = block.collision_mask_at(Vec2::new(pos.x, pos.y + 1.0));
+            if game
+                .world
+                .mask_intersects_active_family_except(&candidate, "oSolid", Some(block.id))
+            {
+                if speed > 0.6 {
+                    game.sound("sndThud", pos);
+                }
+                speed = 0.0;
+                break;
+            }
+            pos.y += 1.0;
         }
-        entity.pos.y += 1.0;
     }
-    false
+    if let Some(block) = instance.live_entity_mut(&mut game.world) {
+        block.solid = true;
+        block.pos = pos;
+        block.vel.y = speed;
+    }
 }
 
 fn thwomp(game: &mut Game, entity: &mut Entity) {
@@ -802,7 +747,7 @@ fn clear_floor_overlap(game: &Game, entity: &mut Entity) {
     }
 }
 
-fn door(game: &Game, entity: &mut Entity) {
+fn door(game: &mut Game, entity: &mut Entity) {
     match entity.state {
         1 => {
             descend_to_floor(game, entity);
@@ -882,28 +827,22 @@ fn boulder(game: &mut Game, entity: &mut Entity) {
             entity.vel.x = 0.0;
         }
     }
-    if !game
-        .world
-        .active_solid_at(Vec2::new(entity.pos.x, entity.pos.y + 16.0))
-    {
+    let Vec2 { x, y } = entity.pos;
+    if !game.world.active_solid_at(Vec2::new(x, y + 16.0)) {
         // Classic uses collision_rectangle(..., oSolid, false, true), which
         // selects active family members regardless of their engine solid flag.
         let blocked = |left, right| {
             game.world.rectangle_family_except(
-                Vec2::new(left, entity.pos.y - 16.0),
-                Vec2::new(right, entity.pos.y + 16.0),
+                Vec2::new(left, y - 16.0),
+                Vec2::new(right, y + 16.0),
                 "oSolid",
                 Some(entity.id),
                 CollisionPrecision::BoundingBox,
             )
         };
-        let left = blocked(entity.pos.x - 16.0, entity.pos.x - 8.0);
-        let right = blocked(entity.pos.x + 8.0, entity.pos.x + 16.0);
-        if left && !right {
-            entity.pos.x += 1.0;
-        } else if right && !left {
-            entity.pos.x -= 1.0;
-        }
+        let left = blocked(x - 16.0, x - 8.0);
+        let right = blocked(x + 8.0, x + 16.0);
+        crate::movement::nudge_from_walls(&mut entity.pos, left, right);
     }
     entity.set_image_speed(entity.vel.x.abs() / 5.0);
     entity.set_sprite(if entity.vel.x < 0.0 {
@@ -1011,12 +950,7 @@ fn dark_fall_has_character_above(game: &mut Game, entity: &Entity) -> bool {
         .filter_map(|instance| match instance {
             Instance::Player => Some(game.player.bounds()),
             Instance::Entity(id) => game.world.entity(id).map(Entity::bounds),
-            Instance::Terrain(index) => {
-                game.world.tiles.get(index)?;
-                let x = (index % game.world.width) as i32;
-                let y = (index / game.world.width) as i32;
-                Some(game.world.tile_collision_mask(x, y).bounds())
-            }
+            Instance::Terrain(index) => Some(game.world.tile_bounds_at_index(index)),
         })
         .any(|character| {
             let feet = horizontal_probe(character, character.y + character.h);

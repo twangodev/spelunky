@@ -87,6 +87,42 @@ impl TemplateTile {
             }
     }
 
+    /// Complete represented source room-terrain Create before returning to its
+    /// literal caller. Historical decoding retains its deferred constructor tape.
+    fn set_terrain(
+        self,
+        world: &mut World,
+        rng: &mut Rng,
+        object: &str,
+        source_context: Option<GenerationContext>,
+    ) {
+        let Self { x, y, .. } = self;
+        world.set_tile(x, y, object);
+        if let Some(context) = source_context
+            && matches!(
+                object,
+                "oBrick" | "oLush" | "oDark" | "oTemple" | "oIce" | "oBlock"
+            )
+            && x < world.width
+            && y < world.height
+        {
+            super::initialize_source_room_terrain(world, rng, x, y, object, context);
+        }
+    }
+
+    fn place_climbable(self, world: &mut World, rng: &mut Rng, object: &str) {
+        // GameMaker can place a ladder atop an already created door support. Keep
+        // both collision layers rather than replacing the support with a ladder.
+        if world
+            .tile(self.x as i32, self.y as i32)
+            .is_some_and(|tile| tile.is_solid())
+        {
+            spawn(world, rng, object, self.origin());
+        } else {
+            world.set_tile(self.x, self.y, object);
+        }
+    }
+
     fn mark_shop_wall(self, world: &mut World, sprite: Option<&str>) {
         let wall = centered_metadata(world, self.x, self.y);
         wall.set_value("shopWall", 1.0);
@@ -160,24 +196,21 @@ fn stamp_tile_body(world: &mut World, rng: &mut Rng, room: &RoomStamp<'_>, tile:
         dialect,
         ..
     } = *room;
-    let TemplateTile {
-        symbol,
-        x: tx,
-        y: ty,
-    } = tile;
+    let symbol = tile.symbol;
     let p = tile.origin();
     let source_context = source.map(|source| source.context);
     match symbol {
         b'1' | b'2' => {
             let object = ground(world.area, yeti, symbol == b'1', rng);
-            room_terrain(world, rng, tx, ty, object, source_context);
+            tile.set_terrain(world, rng, object, source_context);
         }
         b'9' => {
+            let support = tile.below(1);
             let floor = super::base_room_material(world.area);
             // scrRoomGen5 uniquely births the door BEFORE its support.
             let door_first = source_context.is_some() && world.area == Area::Boss;
             if !door_first {
-                room_terrain(world, rng, tx, ty + 1, floor, source_context);
+                support.set_terrain(world, rng, floor, source_context);
             }
             let door = if is_start { "oEntrance" } else { "oExit" };
             spawn_mut(world, rng, door, p).set_value("level_exit", f64::from(!is_start));
@@ -187,10 +220,10 @@ fn stamp_tile_body(world: &mut World, rng: &mut Rng, room: &RoomStamp<'_>, tile:
                 world.exit = p.offset(8.0, 8.0);
             }
             if door_first {
-                room_terrain(world, rng, tx, ty + 1, floor, source_context);
+                support.set_terrain(world, rng, floor, source_context);
             }
             if !is_start || world.area == Area::Boss {
-                terrain_property(world, tx, ty + 1, "invincible", 1.0);
+                terrain_property(world, support.x, support.y, "invincible", 1.0);
             }
         }
         b'L' | b'P' => {
@@ -200,7 +233,7 @@ fn stamp_tile_body(world: &mut World, rng: &mut Rng, room: &RoomStamp<'_>, tile:
                 (_, _, b'L') => "oLadderOrange",
                 _ => "oLadderTop",
             };
-            climbable(world, rng, tx, ty, object, p);
+            tile.place_climbable(world, rng, object);
         }
         b'7' => place(world, rng, "oSpikes", p),
         b'4' => place(world, rng, "oPushBlock", p),
@@ -222,11 +255,11 @@ fn stamp_tile_body(world: &mut World, rng: &mut Rng, room: &RoomStamp<'_>, tile:
             } else {
                 super::base_room_material(world.area)
             };
-            room_terrain(world, rng, tx, ty, object, source_context);
+            tile.set_terrain(world, rng, object, source_context);
             tile.mark_shop_wall(world, None);
         }
         b'+' if world.area != Area::Boss => {
-            world.set_tile(tx, ty, "oSolid");
+            world.set_tile(tile.x, tile.y, "oSolid");
             tile.mark_shop_wall(world, Some("sIceBlock"));
         }
         b'K' if world.area != Area::Boss => {
@@ -289,11 +322,11 @@ fn stamp_tile_body(world: &mut World, rng: &mut Rng, room: &RoomStamp<'_>, tile:
                 Area::Temple => ("oTemple", source.is_none().then_some("sTemple")),
                 _ => ("oBrickSmooth", Some("sCaveSmooth")),
             };
-            room_terrain(world, rng, tx, ty, wall, source_context);
+            tile.set_terrain(world, rng, wall, source_context);
             tile.mark_shop_wall(world, sprite);
         }
         b':' if world.area == Area::Ice && !yeti => {
-            world.set_tile(tx, ty, "oBrickSmooth");
+            world.set_tile(tile.x, tile.y, "oBrickSmooth");
             tile.mark_shop_wall(world, Some("sDarkSmooth"));
         }
         _ => stamp_biome(world, rng, dialect, tile, source_context),
@@ -338,29 +371,6 @@ fn requires_clear_cell(dialect: Generator, symbol: u8) -> bool {
 #[cfg(test)]
 #[path = "source_tile_predicate_tests.rs"]
 mod source_tile_predicate_tests;
-
-/// Complete represented source room-terrain Create before returning to its
-/// literal caller. Historical decoding retains its deferred constructor tape.
-fn room_terrain(
-    world: &mut World,
-    rng: &mut Rng,
-    x: usize,
-    y: usize,
-    object: &str,
-    source_context: Option<super::GenerationContext>,
-) {
-    world.set_tile(x, y, object);
-    if let Some(context) = source_context
-        && matches!(
-            object,
-            "oBrick" | "oLush" | "oDark" | "oTemple" | "oIce" | "oBlock"
-        )
-        && x < world.width
-        && y < world.height
-    {
-        super::initialize_source_room_terrain(world, rng, x, y, object, context);
-    }
-}
 
 /// Both literal Temple Lava births finish own Create before the room caller
 /// proceeds. The random `3` predicate remains outside this helper, so its
@@ -448,50 +458,33 @@ fn stamp_biome(
             origin,
             dialect == Temple || source_context.is_none(),
         ),
-        (Ice | Yeti, b'i' | b'j') => room_terrain(world, rng, x, y, "oIce", source_context),
+        (Ice | Yeti, b'i' | b'j') => tile.set_terrain(world, rng, "oIce", source_context),
         (Mines, b'B') => tiki(world, rng, origin),
-        (Mines, b's') => {
-            if rng.chance(1, 10) {
-                spawn(world, rng, "oSnake", origin);
-            } else if rng.chance(1, 2) {
-                room_terrain(world, rng, x, y, "oBrick", source_context);
-            }
-        }
+        (Mines, b's') if rng.chance(1, 10) => place(world, rng, "oSnake", origin),
+        (Mines, b's') if rng.chance(1, 2) => tile.set_terrain(world, rng, "oBrick", source_context),
         (Mines, b'M') => {
-            room_terrain(world, rng, x, y, "oBrick", source_context);
+            tile.set_terrain(world, rng, "oBrick", source_context);
             free_item(world, rng, "oMattock", center);
         }
-        (Jungle | Market, b't') => room_terrain(world, rng, x, y, "oTemple", source_context),
+        (Jungle | Market, b't') => tile.set_terrain(world, rng, "oTemple", source_context),
         (Jungle, b'r') => {
             let object = if rng.chance(1, 2) { "oTemple" } else { "oLush" };
-            room_terrain(world, rng, x, y, object, source_context);
+            tile.set_terrain(world, rng, object, source_context);
         }
-        (Jungle | Market, b'3') => {
-            if rng.chance(1, 2) {
-                spawn(world, rng, "oWaterSwim", origin);
-            } else {
-                room_terrain(world, rng, x, y, "oLush", source_context);
+        (Jungle | Market, b'3') if rng.chance(1, 2) => place(world, rng, "oWaterSwim", origin),
+        (Jungle | Market, b'3') => tile.set_terrain(world, rng, "oLush", source_context),
+        (Market, b'G') => tile.place_climbable(world, rng, "oLadderOrange"),
+        (Market, b'H') => tile.place_climbable(world, rng, "oLadderTop"),
+        (Jungle | Market, b'd') | (Jungle, b'J') => {
+            spawn(world, rng, "oWaterSwim", origin);
+            let object = if symbol == b'd' { "oChest" } else { "oJaws" };
+            spawn(world, rng, object, origin);
+        }
+        (Jungle, b'v' | b',') => {
+            spawn(world, rng, "oWaterSwim", origin);
+            if symbol == b'v' || rng.chance(1, 2) {
+                tile.set_terrain(world, rng, "oLush", source_context);
             }
-        }
-        (Market, b'G') => climbable(world, rng, x, y, "oLadderOrange", origin),
-        (Market, b'H') => climbable(world, rng, x, y, "oLadderTop", origin),
-        (Jungle | Market, b'd') => {
-            spawn(world, rng, "oWaterSwim", origin);
-            spawn(world, rng, "oChest", origin);
-        }
-        (Jungle, b'v') => {
-            spawn(world, rng, "oWaterSwim", origin);
-            room_terrain(world, rng, x, y, "oLush", source_context);
-        }
-        (Jungle, b',') => {
-            spawn(world, rng, "oWaterSwim", origin);
-            if rng.chance(1, 2) {
-                room_terrain(world, rng, x, y, "oLush", source_context);
-            }
-        }
-        (Jungle, b'J') => {
-            spawn(world, rng, "oWaterSwim", origin);
-            spawn(world, rng, "oJaws", origin);
         }
         (Jungle, b'C') => {
             spawn(world, rng, "oCrystalSkull", origin.offset(16.0, 12.0));
@@ -520,9 +513,7 @@ fn stamp_biome(
         (Jungle | Market, b'T') => tree(
             world,
             rng,
-            x,
-            y,
-            origin,
+            tile,
             source_context.is_some_and(|context| context.has_cemetery),
         ),
         (Yeti, b't') => place(world, rng, "oThinIce", origin),
@@ -530,15 +521,11 @@ fn stamp_biome(
         (Yeti, b'Y') => place(world, rng, "oYetiKing", origin),
         (Yeti, b'y') | (Ice, b'Y') => place(world, rng, "oYeti", origin),
         (Ice, b'A') => ship(world, rng, tile, "sAlienTop", 9005.0),
-        (Ice, b'B') => ship(world, rng, tile, "sAlienFloor", 9005.0),
-        (Ice, b'b') => {
-            if rng.chance(1, 2) {
-                let obj = ground(Area::Ice, false, true, rng);
-                room_terrain(world, rng, x, y, obj, source_context);
-            } else {
-                ship(world, rng, tile, "sAlienFloor", 9005.0);
-            }
+        (Ice, b'b') if rng.chance(1, 2) => {
+            let object = ground(Area::Ice, false, true, rng);
+            tile.set_terrain(world, rng, object, source_context);
         }
+        (Ice, b'B' | b'b') => ship(world, rng, tile, "sAlienFloor", 9005.0),
         (Ice, b'C') => {
             ship(world, rng, tile, "sAlienFront", 9005.0);
             ship(world, rng, tile.below(1), "sAlienFront", 160.0);
@@ -554,28 +541,23 @@ fn stamp_biome(
         }
         (Ice, b'X') => place(world, rng, "oAlienBoss", origin),
         (Ice, b'T') => {
-            room_terrain(world, rng, x, y, "oDark", source_context);
+            tile.set_terrain(world, rng, "oDark", source_context);
             free_item(world, rng, "oJetpack", center);
         }
         (Ice, b't') => place(world, rng, "oBarrierEmitter", origin),
         (Ice, b'c') => place(world, rng, "oThinIce", origin),
         (Ice, b'M') => moai(world, rng, origin),
         (Ice, b'm') => {
-            room_terrain(world, rng, x, y, "oDark", source_context);
+            tile.set_terrain(world, rng, "oDark", source_context);
             terrain_property(world, x, y, "invincible", 1.0);
         }
         (Ice, b'f') => {
             spawn_mut(world, rng, "oDarkFall", origin).set_movement_bounds([0.0, 0.0, 16.0, 8.0])
         }
-        (Temple, b'3') => {
-            if rng.chance(1, 2) {
-                room_lava(world, rng, origin, source_context);
-            } else {
-                room_terrain(world, rng, x, y, "oTemple", source_context);
-            }
-        }
+        (Temple, b'3') if rng.chance(1, 2) => room_lava(world, rng, origin, source_context),
+        (Temple, b'3') => tile.set_terrain(world, rng, "oTemple", source_context),
         (Temple, b'R') => {
-            room_terrain(world, rng, x, y, "oTemple", source_context);
+            tile.set_terrain(world, rng, "oTemple", source_context);
             terrain_treasure(world, x, y, "Big Ruby");
         }
         (Temple, b'a') => place(world, rng, "oChest", center),
@@ -593,7 +575,7 @@ fn stamp_biome(
                 .unwrap_or("oGoldBars");
             place_treasure(world, rng, object, origin);
         }
-        (Temple, b'X') => xoc(world, rng, x, y, origin),
+        (Temple, b'X') => xoc(world, rng, tile),
         (Temple, b';') => {
             free_item(world, rng, "oDamsel", origin.offset(8.0, 8.0));
             spawn(world, rng, "oGoldIdol", origin.offset(24.0, 12.0));
@@ -605,11 +587,9 @@ fn stamp_biome(
         (Temple, b'?') => place(world, rng, "oTombLord", origin),
         (Temple, b'p') => place(world, rng, "oLampRed", origin),
         (Temple, b'w') => room_lava(world, rng, origin, source_context),
-        (Temple, b'd') => room_terrain(world, rng, x, y, "oLush", source_context),
-        (Temple, b'e') if rng.chance(1, 2) => {
-            room_terrain(world, rng, x, y, "oLush", source_context)
-        }
-        (Temple, b'T') => tree(world, rng, x, y, origin, false),
+        (Temple, b'd') => tile.set_terrain(world, rng, "oLush", source_context),
+        (Temple, b'e') if rng.chance(1, 2) => tile.set_terrain(world, rng, "oLush", source_context),
+        (Temple, b'T') => tree(world, rng, tile, false),
         (Boss, b'T') => {
             let treasure = rng.first_successful_roll(&[
                 ("oChest", 15),
@@ -623,7 +603,7 @@ fn stamp_biome(
                 place_treasure(world, rng, object, origin);
             } else {
                 let object = ground(Area::Boss, false, true, rng);
-                room_terrain(world, rng, x, y, object, source_context);
+                tile.set_terrain(world, rng, object, source_context);
             }
         }
         (Boss, b't') => place(world, rng, "oThwompTrap", origin),
@@ -660,7 +640,8 @@ fn moai(w: &mut World, r: &mut Rng, p: Vec2) {
     exit.text.insert("type".into(), "Moai Exit".into());
     free_item(w, r, "oCrown", p.offset(24.0, 56.0));
 }
-fn xoc(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2) {
+fn xoc(w: &mut World, r: &mut Rng, tile: TemplateTile) {
+    let TemplateTile { x, y, .. } = tile;
     for dy in 0..6 {
         for dx in 0..5 {
             w.set_tile(x + dx, y + dy, "oXocBlock");
@@ -675,7 +656,7 @@ fn xoc(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2) {
                 terrain_treasure(w, x + dx, y + dy, treasure);
             }
             let source = Vec2::new(dx as f64 * 16.0, dy as f64 * 16.0);
-            let origin = p + source;
+            let origin = tile.origin() + source;
             decoration_tile(w, r, "bgLadyXoc", origin, source, 99.0);
         }
     }
@@ -699,18 +680,6 @@ fn solid_point(world: &World, point: Vec2) -> bool {
     world.solid_point_except(point, 0)
 }
 
-fn climbable(world: &mut World, rng: &mut Rng, x: usize, y: usize, object: &str, point: Vec2) {
-    // GameMaker can place a ladder atop an already created door support. Keep
-    // both collision layers rather than replacing the support with a ladder.
-    if world
-        .tile(x as i32, y as i32)
-        .is_some_and(|tile| tile.is_solid())
-    {
-        spawn(world, rng, object, point);
-    } else {
-        world.set_tile(x, y, object);
-    }
-}
 fn free_item(world: &mut World, rng: &mut Rng, object: &str, origin: Vec2) {
     crate::economy::clear_sale(spawn_mut(world, rng, object, origin));
 }
@@ -801,7 +770,9 @@ fn ship(world: &mut World, rng: &mut Rng, tile: TemplateTile, sprite: &str, dept
     );
 }
 
-fn tree(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2, cemetery: bool) {
+fn tree(w: &mut World, r: &mut Rng, tile: TemplateTile, cemetery: bool) {
+    let TemplateTile { x, y, .. } = tile;
+    let p = tile.origin();
     w.set_tile(x, y, "oTree");
     crate::world_events::initialize_tree(w, x, y);
     let mut ty = y as i32 - 1;
@@ -999,9 +970,11 @@ mod tests {
         tree(
             &mut world,
             &mut Rng::new(42),
-            10,
-            10,
-            Vec2::new(160.0, 160.0),
+            TemplateTile {
+                symbol: b'T',
+                x: 10,
+                y: 10,
+            },
             false,
         );
         let trunks: Vec<_> = world
@@ -1146,9 +1119,11 @@ mod tests {
         tree(
             &mut world,
             &mut Rng::new(42),
-            10,
-            10,
-            Vec2::new(160.0, 160.0),
+            TemplateTile {
+                symbol: b'T',
+                x: 10,
+                y: 10,
+            },
             false,
         );
         assert_eq!(world.entities[0].id, prior);

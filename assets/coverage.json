@@ -360,10 +360,6 @@
           "module": "crates/core/src/items/weapons.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/weapons.rs"
-        },
-        {
           "kind": "instance_event_family_registration",
           "module": "crates/core/src/items/weapons.rs"
         },
@@ -403,14 +399,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -437,14 +425,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
           "module": "crates/core/src/traps/detectors.rs"
         },
         {
@@ -479,14 +459,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -513,14 +485,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -541,14 +505,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
           "module": "crates/core/src/traps/detectors.rs"
         },
         {
@@ -579,14 +535,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/world_events/source_create.rs"
         }
       ],
@@ -602,7 +550,7 @@
       "category": "gameplay",
       "handlers": [
         {
-          "kind": "instance_event_family_registration",
+          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/traps/detectors.rs"
         }
       ],
@@ -738,10 +686,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/enemies/npcs.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/enemies.rs"
         },
         {
@@ -833,10 +777,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/utility.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/utility.rs"
@@ -1096,6 +1036,14 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/generation/terrain.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/generation/terrain.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -1264,14 +1212,6 @@
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "generic_item_body_registration",
-          "module": "crates/core/src/items/collectibles.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -1321,14 +1261,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "generic_item_body_registration",
           "module": "crates/core/src/items/collectibles.rs"
         }
       ],
@@ -1462,10 +1394,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/moving.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
           "module": "crates/core/src/traps/moving.rs"
         }
       ],
@@ -1670,18 +1598,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/weapons.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/weapons.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/weapons.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/weapons.rs"
@@ -2080,10 +1996,6 @@
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/traps/moving.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
-          "module": "crates/core/src/traps/moving.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -2268,10 +2180,6 @@
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
-          "kind": "generic_item_body_registration",
-          "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/world_events/source_create.rs"
         }
@@ -2369,10 +2277,6 @@
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
-          "kind": "generic_item_body_registration",
-          "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/world_events/source_create.rs"
         }
@@ -2467,6 +2371,10 @@
     {
       "category": "gameplay",
       "handlers": [
+        {
+          "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/enemies/shop_dialogue.rs"
+        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/collectibles.rs"
@@ -2569,6 +2477,10 @@
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/enemies/npcs.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/enemies/shop_dialogue.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -2736,10 +2648,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/moving.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
           "module": "crates/core/src/traps/moving.rs"
         },
         {
@@ -2991,10 +2899,6 @@
           "module": "crates/core/src/items/utility.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/utility.rs"
-        },
-        {
           "kind": "instance_event_family_registration",
           "module": "crates/core/src/items/utility.rs"
         },
@@ -3032,10 +2936,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/moving.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
           "module": "crates/core/src/traps/moving.rs"
         }
       ],
@@ -3732,10 +3632,6 @@
           "module": "crates/core/src/items/weapons.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/weapons.rs"
-        },
-        {
           "kind": "instance_event_family_registration",
           "module": "crates/core/src/items/weapons.rs"
         }
@@ -3757,10 +3653,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "generic_item_body_registration",
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
@@ -4769,6 +4661,10 @@
         },
         {
           "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/generation/terrain.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/world_events/direct_terrain_create.rs"
         },
         {
@@ -4796,10 +4692,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/moving.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
           "module": "crates/core/src/traps/moving.rs"
         },
         {
@@ -5106,6 +4998,10 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/enemies/shop_dialogue.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
@@ -5188,6 +5084,10 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/enemies/shop_dialogue.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
@@ -5218,10 +5118,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "generic_item_body_registration",
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
@@ -5366,10 +5262,6 @@
           "module": "crates/core/src/items/utility.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/utility.rs"
-        },
-        {
           "kind": "instance_event_family_registration",
           "module": "crates/core/src/items/utility.rs"
         },
@@ -5428,10 +5320,6 @@
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/buried_create.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/utility.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -5929,10 +5817,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "generic_item_body_registration",
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
@@ -8017,7 +7901,7 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/moving.rs"
+          "module": "crates/core/src/level.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -8028,7 +7912,7 @@
           "module": "crates/core/src/traps/moving.rs"
         },
         {
-          "kind": "instance_event_family_registration",
+          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/traps/moving.rs"
         }
       ],
@@ -8190,10 +8074,6 @@
           "module": "crates/core/src/items/explosives.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/explosives.rs"
-        },
-        {
           "kind": "instance_event_family_registration",
           "module": "crates/core/src/items/explosives.rs"
         },
@@ -8227,10 +8107,6 @@
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/collectibles.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8246,10 +8122,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/explosives.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/explosives.rs"
@@ -8292,14 +8164,6 @@
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "generic_item_body_registration",
-          "module": "crates/core/src/items/collectibles.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -8331,10 +8195,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/explosives.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/explosives.rs"
@@ -8582,6 +8442,10 @@
         },
         {
           "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/items/explosives.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/traps.rs"
         },
         {
@@ -8754,6 +8618,10 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/enemies/shop_dialogue.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/weapons.rs"
         },
         {
@@ -8843,6 +8711,10 @@
         {
           "kind": "enemy_dispatch_registration",
           "module": "crates/core/src/enemies.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/level.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -9359,10 +9231,6 @@
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/traps/moving.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
-          "module": "crates/core/src/traps/moving.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -9394,10 +9262,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/moving.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
           "module": "crates/core/src/traps/moving.rs"
         }
       ],
@@ -9551,18 +9415,10 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
+          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
           "module": "crates/core/src/traps/detectors.rs"
         }
       ],
@@ -9584,18 +9440,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
           "module": "crates/core/src/traps/detectors.rs"
         }
       ],
@@ -9648,18 +9492,10 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
+          "module": "crates/core/src/items/explosives.rs"
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
           "module": "crates/core/src/traps/detectors.rs"
         }
       ],
@@ -9681,10 +9517,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
           "module": "crates/core/src/traps/detectors.rs"
         }
       ],
@@ -9973,10 +9805,6 @@
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/traps/moving.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
-          "module": "crates/core/src/traps/moving.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -10159,10 +9987,6 @@
           "module": "crates/core/src/items/utility.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/utility.rs"
-        },
-        {
           "kind": "instance_event_family_registration",
           "module": "crates/core/src/items/utility.rs"
         }
@@ -10198,14 +10022,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/detectors.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
           "module": "crates/core/src/traps/detectors.rs"
         },
         {
@@ -10321,10 +10137,6 @@
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/traps/moving.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
-          "module": "crates/core/src/traps/moving.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -10351,10 +10163,6 @@
         },
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/traps/moving.rs"
-        },
-        {
-          "kind": "instance_event_family_registration",
           "module": "crates/core/src/traps/moving.rs"
         }
       ],
@@ -10903,6 +10711,10 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/enemies/shop_dialogue.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
@@ -11171,10 +10983,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/weapons.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/weapons.rs"

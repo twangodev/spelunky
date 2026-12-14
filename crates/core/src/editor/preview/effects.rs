@@ -4,7 +4,7 @@
 //! destroyed. It changes preview instances only; the serialized grid keeps its
 //! authored spike character, exactly as oSolid's Destroy event does.
 
-use super::{PreviewInstance, PreviewRoom, PreviewSourceError};
+use super::{PreviewInstance, PreviewRoom, PreviewSourceError, border_masks};
 use crate::{CollisionPrecision, Vec2, catalog};
 use std::sync::Arc;
 
@@ -27,21 +27,11 @@ pub(super) fn inherited_spike_target(
     room: &PreviewRoom,
     receiver: &PreviewInstance,
 ) -> Option<u64> {
-    if !inherits_solid_destroy(receiver.object) {
-        return None;
-    }
     let probe = receiver.pos.offset(8.0, -1.0);
     if !room.family_bbox_contains(probe, "oSpikes") {
         return None;
     }
-    let translated = catalog::instance_mask(
-        receiver.object,
-        receiver.sprite,
-        probe,
-        0.0,
-        Vec2::new(1.0, 1.0),
-        0.0,
-    );
+    let translated = super::preview_mask(receiver.object, receiver.sprite, probe, 0.0);
     room.family("oSpikes")
         .find(|spike| spike.id != receiver.id && translated.intersects_mask(&spike.mask()))
         .map(|spike| spike.id)
@@ -49,55 +39,32 @@ pub(super) fn inherited_spike_target(
 
 /// Run the two Block/Destroy child families before resource812 Editor/Step.
 /// `treasure_vision` is global.hasSpectacles || global.hasUdjatEye.
-pub(super) fn step(room: &mut PreviewRoom, camera: Vec2, treasure_vision: bool) {
+pub(super) fn step(room: &mut PreviewRoom, camera: Vec2) {
     let mut receivers: Vec<_> = room
         .ordered_instances()
         .filter(|instance| instance.body.is_some())
-        .map(|instance| instance.id)
+        .map(|instance| (catalog::class_resource_id(instance.object), instance.id))
         .collect();
     // The engine visits object resources ascending, preserving each current
     // descendant-array order. All four child resources precede Editor812.
-    receivers.sort_by_key(|&id| {
-        catalog::object(room.instance(id).unwrap().object)
-            .unwrap()
-            .id
-    });
-    for id in receivers {
-        let Some(mut receiver) = room.instance(id).cloned() else {
+    receivers.sort_by_key(|(resource, _)| resource.unwrap());
+    for (_, id) in receivers {
+        let Some(slot) = room.live_slot(id) else {
             continue;
         };
+        let mut receiver = room.instances[slot].as_ref().clone();
         if catalog::is_a(receiver.object, "oRubblePiece") {
             rubble_step(room, &mut receiver, camera);
         } else if matches!(receiver.object, "oGoldChunk" | "oGoldNugget") {
-            if let Some(error) = treasure_step(room, &mut receiver, camera, treasure_vision) {
+            if let Some(error) = treasure_step(room, &mut receiver, camera) {
                 room.source_error.get_or_insert(error);
             }
         } else {
             super::dark_fall::step_effect(room, &mut receiver);
         }
-        let alive = receiver.alive;
-        if let Some(slot) = room.live_slot(id) {
-            Arc::make_mut(&mut room.instances)[slot] = Arc::new(receiver);
-        }
-        if !alive {
-            room.destroyed_room_instance = true;
-        }
+        room.destroyed_room_instance |= !receiver.alive;
+        Arc::make_mut(&mut room.instances)[slot] = Arc::new(receiver);
     }
-}
-
-fn point_family(room: &PreviewRoom, point: Vec2, family: &str) -> bool {
-    room.family_bbox_contains(point, family)
-        || (family == "oSolid"
-            && border_masks().any(|mask| mask.contains(point, CollisionPrecision::BoundingBox)))
-}
-
-/// The 148 literal oHardBlock room instances in rLevelEditor are independent
-/// of the authored 40x32 grid. Their oSolid ancestry matters even though the
-/// resource's engine `solid` property is false.
-fn border_masks() -> impl Iterator<Item = catalog::CollisionMask> {
-    super::border_positions().map(|pos| {
-        catalog::instance_mask("oHardBlock", "sBrick", pos, 0.0, Vec2::new(1.0, 1.0), 0.0)
-    })
 }
 
 // Objects/Basis/oRubblePiece.events/Step.xml. The Block descendants have
@@ -106,12 +73,12 @@ fn rubble_step(room: &PreviewRoom, receiver: &mut PreviewInstance, camera: Vec2)
     let body = receiver.body.as_mut().unwrap();
     receiver.pos += body.vel;
     body.vel.y += body.data.get("gravity").copied().unwrap_or(0.6);
-    if point_family(room, receiver.pos, "oWaterSwim") {
+    if room.family_bbox_contains(receiver.pos, "oWaterSwim") {
         body.vel.y = 0.2;
-    } else if point_family(room, receiver.pos, "oLava") {
+    } else if room.family_bbox_contains(receiver.pos, "oLava") {
         receiver.alive = false;
     }
-    if point_family(room, receiver.pos, "oSolid")
+    if room.family_bbox_contains(receiver.pos, "oSolid")
         || receiver.pos.x < camera.x - 32.0
         || receiver.pos.x > camera.x + 320.0 + 32.0
         || receiver.pos.y < camera.y - 32.0
@@ -122,12 +89,10 @@ fn rubble_step(room: &PreviewRoom, receiver: &mut PreviewInstance, camera: Vec2)
 }
 
 fn solid_line(room: &PreviewRoom, excluded: u64, first: Vec2, second: Vec2) -> bool {
-    room.family("oSolid").any(|solid| {
-        solid.id != excluded
-            && solid
-                .mask()
-                .intersects_axis_line(first, second, CollisionPrecision::Precise)
-    }) || border_masks()
+    room.family("oSolid")
+        .filter(|solid| solid.id != excluded)
+        .map(PreviewInstance::mask)
+        .chain(border_masks())
         .any(|mask| mask.intersects_axis_line(first, second, CollisionPrecision::Precise))
 }
 
@@ -169,7 +134,6 @@ fn treasure_step(
     room: &PreviewRoom,
     receiver: &mut PreviewInstance,
     camera: Vec2,
-    vision: bool,
 ) -> Option<PreviewSourceError> {
     if receiver.body.as_ref().unwrap().state != 1
         || receiver.pos.x <= camera.x - 16.0
@@ -253,7 +217,7 @@ fn treasure_step(
         body.vel.y = 0.0;
     }
     crate::movement::nudge_from_walls(&mut receiver.pos, left, right);
-    receiver.depth = if vision { 0 } else { 101 };
+    receiver.depth = if room.context.treasure_vision { 0 } else { 101 };
     // Palette LavaTile is not oLava; retain the literal family selection.
     let lava = room.family("oLava").any(|instance| {
         instance.mask().intersects_rectangle_bbox(
@@ -268,11 +232,7 @@ fn treasure_step(
         body.vel = Vec2::default();
         receiver.pos.y += 0.05;
     }
-    if point_family(
-        room,
-        Vec2::new(receiver.pos.x, receiver.pos.y - 5.0),
-        "oLava",
-    ) {
+    if room.family_bbox_contains(Vec2::new(receiver.pos.x, receiver.pos.y - 5.0), "oLava") {
         receiver.alive = false;
     }
     None

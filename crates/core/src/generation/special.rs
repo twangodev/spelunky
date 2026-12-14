@@ -412,11 +412,10 @@ mod tests {
             state.probabilities.dark_level,
         );
         super::super::population::initialize_source_schedules(&mut rng, 0, &flags);
-        super::super::terrain::setup_generated_with_revision(
+        super::super::terrain::RoomLayout::Generated(state.revision).setup_walls(
             &mut world,
             &mut rng,
             graphics_high,
-            state.revision,
             false,
         );
         if graphics_high {

@@ -5,6 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::borrow::{Borrow, Cow};
 
 pub const MAX_REPLAY_TICKS: u32 = 100_000;
 /// The same bounded recording transport is accepted by native tools and Wasm.
@@ -160,8 +161,7 @@ pub fn parse_recording_json(text: &str) -> Result<ReplayRecording, String> {
         (None, None, None) => {
             // Old replay JSON was numeric-u64 and used SplitMix before generation.
             let seed = seed
-                .as_ref()
-                .and_then(Value::as_u64)
+                .and_then(|seed| seed.as_u64())
                 .ok_or("Historical replay seed must be an unsigned integer")?;
             (
                 RngAlgorithm::LegacySplitMix64V1,
@@ -170,15 +170,13 @@ pub fn parse_recording_json(text: &str) -> Result<ReplayRecording, String> {
             )
         }
         (Some(version), Some(algorithm), Some(simulation_version)) => {
-            if !matches!(version.as_u64(), Some(1 | 2)) {
+            if version != REPLAY_VERSION && version != ADAPTIVE_REPLAY_VERSION {
                 return Err("Unsupported replay version; expected version 1 or 2".into());
             }
-            let algorithm: RngAlgorithm = serde_json::from_value(algorithm)
+            let algorithm = serde_json::from_value(algorithm)
                 .map_err(|error| format!("Invalid replay algorithm: {error}"))?;
-            let simulation_version = simulation_version
-                .as_u64()
-                .and_then(|version| u32::try_from(version).ok())
-                .ok_or("Replay simulation version must be an unsigned 32-bit integer")?;
+            let simulation_version = serde_json::from_value(simulation_version)
+                .map_err(|_| "Replay simulation version must be an unsigned 32-bit integer")?;
             validate_simulation_version(algorithm, simulation_version)?;
             let Some(Value::String(seed_text)) = seed else {
                 return Err("Versioned replay seed must be a decimal string".into());
@@ -200,8 +198,7 @@ pub fn parse_recording_json(text: &str) -> Result<ReplayRecording, String> {
             );
         }
     };
-    let adaptive =
-        version.as_ref().and_then(Value::as_u64) == Some(u64::from(ADAPTIVE_REPLAY_VERSION));
+    let adaptive = version.is_some_and(|v| v == ADAPTIVE_REPLAY_VERSION);
     let adaptive_view = match (adaptive, timeline) {
         (true, Some(view)) => Some(
             serde_json::from_value::<ReplayViewTimeline>(view)
@@ -250,12 +247,15 @@ pub fn parse_recording_json(text: &str) -> Result<ReplayRecording, String> {
 
 /// Evaluate the exact same recording transport on native and Wasm hosts.
 pub fn from_recording_json(text: &str) -> Result<ReplayResult, String> {
-    let parsed = parse_recording_json(text)?;
+    let mut parsed = parse_recording_json(text)?;
+    if let Some(view) = &mut parsed.adaptive_view {
+        view.changes.shrink_to_fit();
+    }
     ReplayStart::Recorded(parsed.algorithm, parsed.simulation_version).run(
         parsed.seed,
         parsed.rules,
         parsed.frames.into_iter(),
-        parsed.adaptive_view.as_ref(),
+        parsed.adaptive_view.map(Cow::Owned),
     )
 }
 
@@ -309,7 +309,7 @@ pub fn from_frames_with_algorithm(
     frames: &[InputFrame],
     algorithm: RngAlgorithm,
 ) -> Result<ReplayResult, String> {
-    ReplayStart::Fresh(algorithm).run(seed, rules, frames.iter().copied(), None)
+    ReplayStart::Fresh(algorithm).run(seed, rules, frames.iter(), None)
 }
 
 /// Decode a recording's generation contract as well as its random algorithm.
@@ -321,12 +321,8 @@ pub fn from_frames_with_simulation_version(
     algorithm: RngAlgorithm,
     simulation_version: u32,
 ) -> Result<ReplayResult, String> {
-    ReplayStart::Recorded(algorithm, simulation_version).run(
-        seed,
-        rules,
-        frames.iter().copied(),
-        None,
-    )
+    let start = ReplayStart::Recorded(algorithm, simulation_version);
+    start.run(seed, rules, frames.iter(), None)
 }
 
 /// Explicit adaptive replay identity; original recording APIs keep version 1.
@@ -338,12 +334,8 @@ pub fn from_frames_with_view_timeline(
     simulation_version: u32,
     view: &ReplayViewTimeline,
 ) -> Result<ReplayResult, String> {
-    ReplayStart::Recorded(algorithm, simulation_version).run(
-        seed,
-        rules,
-        frames.iter().copied(),
-        Some(view),
-    )
+    let start = ReplayStart::Recorded(algorithm, simulation_version);
+    start.run(seed, rules, frames.iter(), Some(Cow::Borrowed(view)))
 }
 
 pub fn try_scripted_with_view_timeline(
@@ -353,7 +345,8 @@ pub fn try_scripted_with_view_timeline(
     algorithm: RngAlgorithm,
     view: &ReplayViewTimeline,
 ) -> Result<ReplayResult, String> {
-    ReplayStart::Fresh(algorithm).run(seed, rules, (0..ticks).map(scripted_input), Some(view))
+    let frames = (0..ticks).map(scripted_input);
+    ReplayStart::Fresh(algorithm).run(seed, rules, frames, Some(Cow::Borrowed(view)))
 }
 
 pub fn validate_simulation_version(algorithm: RngAlgorithm, version: u32) -> Result<(), String> {
@@ -384,10 +377,11 @@ impl ReplayStart {
         self,
         seed: u64,
         rules: RulesPreset,
-        frames: impl ExactSizeIterator<Item = InputFrame>,
-        view: Option<&ReplayViewTimeline>,
+        frames: impl ExactSizeIterator<Item: Borrow<InputFrame>>,
+        timeline: Option<Cow<'_, ReplayViewTimeline>>,
     ) -> Result<ReplayResult, String> {
         let requested_ticks = frames.len();
+        let view = timeline.as_deref();
         if let Some(view) = view {
             view.validate(requested_ticks)?;
         } else {
@@ -420,7 +414,7 @@ impl ReplayStart {
             if let Some(extent) = current_extent {
                 extent.apply(&mut game);
             }
-            game.step(&input);
+            game.step(input.borrow());
         }
         Ok(ReplayResult {
             version: if view.is_some() {
@@ -440,7 +434,7 @@ impl ReplayStart {
             level: game.world.level,
             entities: game.world.entities.len(),
             state: game.state,
-            adaptive_view: view.cloned(),
+            adaptive_view: timeline.map(Cow::into_owned),
         })
     }
 }
