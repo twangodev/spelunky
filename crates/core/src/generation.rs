@@ -17,6 +17,7 @@ mod selectors;
 mod selectors_tests;
 mod special;
 mod terrain;
+use terrain::Boundary;
 mod tiles;
 #[cfg(test)]
 #[path = "generation/traversal.rs"]
@@ -24,7 +25,11 @@ mod traversal;
 mod water;
 
 pub(crate) use special::create_runtime_boss_temple;
-pub(crate) use terrain::{BuriedTreasure, GroundSurface};
+pub use terrain::initialize_custom as initialize_custom_terrain;
+pub(crate) use terrain::{
+    BuriedTreasure, GroundSurface, initialize_authored_lava_create,
+    initialize_custom_terrain_with_context, initialize_source_room_terrain,
+};
 
 static ARCHIVE: LazyLock<Archive> = LazyLock::new(|| {
     postcard::from_bytes(include_bytes!(concat!(env!("OUT_DIR"), "/generation.bin")))
@@ -758,11 +763,7 @@ pub(crate) fn generate_campaign_result_for_route(
             // creating a floor across the open abyss or moving its death threshold.
             for x in [0.0, 656.0] {
                 let id = world.spawn("oDark", Vec2::new(x, 608.0));
-                world
-                    .entity_mut(id)
-                    .unwrap()
-                    .data
-                    .insert("invincible".into(), 1.0);
+                world.entity_mut(id).unwrap().set_value("invincible", 1.0);
             }
         }
     }
@@ -1029,25 +1030,6 @@ pub(crate) fn initialize_authored_setup_walls(
     true
 }
 
-/// Run one source terrain parent Create at its authored room-instance slot.
-pub(crate) fn initialize_source_room_terrain(
-    world: &mut World,
-    rng: &mut Rng,
-    x: usize,
-    y: usize,
-    object: &str,
-    context: GenerationContext,
-) {
-    terrain::create_source_room_terrain_for_object(world, rng, x, y, object, context);
-}
-
-/// Run one authored room's `oLava.Create` in its source instance-order slot.
-/// The later SetupWalls lava pass sees the initialized marker and does not
-/// consume the Create RNG a second time.
-pub(crate) fn initialize_authored_lava_create(world: &mut World, rng: &mut Rng, id: u64) {
-    terrain::initialize_authored_lava_create(world, rng, id);
-}
-
 /// The only authored oBricks room with this family is rSun (12 Vines).
 /// Its SetupWalls Vine pass runs even when the Brick fringe is disabled.
 pub(crate) fn initialize_hub_canopy(world: &mut World, revision: crate::GenerationRevision) {
@@ -1104,7 +1086,7 @@ fn apply_wanted_posters(world: &mut World, flags: &BTreeSet<String>) {
             ("source_w", 32.0),
             ("source_h", 32.0),
         ] {
-            poster.data.insert(key.into(), value);
+            poster.set_value(key, value);
         }
     }
     world.entities.retain(|entity| entity.alive);
@@ -1146,12 +1128,13 @@ fn source_boundaries(world: &mut World, rng: &mut Rng, lake: bool, city: bool) {
     } else {
         base_room_material(world.area)
     };
-    for (x, y) in boundary_cells(world.area, lake) {
-        terrain::create_source_boundary(world, rng, x, y, object, city, true);
+    let wall = Boundary::Wall { object, city };
+    for cell in boundary_cells(world.area, lake) {
+        wall.create(world, rng, cell);
     }
     if world.area == Area::Ice {
         for i in 0..=42 {
-            terrain::create_source_boundary(world, rng, i, 40, "oDark", city, false);
+            Boundary::IceFloor.create(world, rng, (i, 40));
         }
     }
 }
@@ -1160,8 +1143,8 @@ fn source_boundaries(world: &mut World, rng: &mut Rng, lake: bool, city: bool) {
 /// boundary positions. Classic creates a second invincible object there, so
 /// retain those room instances and add the boundary as a separate entity.
 fn source_tutorial_boundaries(world: &mut World, rng: &mut Rng) {
-    for (x, y) in boundary_cells(Area::Mines, false) {
-        terrain::create_source_boundary_instance(world, rng, x, y, "oBrick", false, true);
+    for cell in boundary_cells(Area::Mines, false) {
+        Boundary::Tutorial.create(world, rng, cell);
     }
 }
 
@@ -1181,8 +1164,8 @@ fn boundary_tile(world: &mut World, x: usize, y: usize, object: &str) {
     world.set_tile(x, y, object);
     let center = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
     let metadata = world.spawn_hidden_terrain_metadata(center);
-    metadata.data.insert("invincible".into(), 1.0);
-    metadata.data.insert("source_boundary".into(), 1.0);
+    metadata.set_value("invincible", 1.0);
+    metadata.set_value("source_boundary", 1.0);
 }
 
 pub fn tutorial() -> World {
@@ -1202,21 +1185,6 @@ pub(crate) fn tutorial_with_context(
     generate_with_context(rng, 0, &flags, context)
 }
 
-/// Run custom-room terrain Create events without generated-room SetupWalls.
-/// scrCreateTileObj subsequently forces base sprites, while buried contents
-/// created before those assignments remain present.
-pub fn initialize_custom_terrain(world: &mut World, rng: &mut Rng) {
-    terrain::initialize_custom(world, rng);
-}
-
-pub(crate) fn initialize_custom_terrain_with_context(
-    world: &mut World,
-    rng: &mut Rng,
-    context: GenerationContext,
-) {
-    terrain::initialize_custom_with_context(world, rng, context);
-}
-
 /// Finish the `scrInitLevel` work that still runs after Classic loads a custom
 /// room. The loader has already created its authored instances row-major;
 /// `oGame.Create` then creates boundaries, builds `roomPath`, runs the
@@ -1230,8 +1198,8 @@ pub(crate) fn initialize_custom_source_setup(game: &mut crate::Game) {
     // oLoadLevel Create resets these source globals on every custom-room
     // entry; scrInitLevel then derives levelType zero and clears dark history
     // for the reset currLevel one before building boundaries and roomPath.
-    game.data.insert("currLevel".into(), 1.0);
-    game.data.insert("levelType".into(), 0.0);
+    game.set_value("currLevel", 1.0);
+    game.set_value("levelType", 0.0);
     reset_dark_history(&mut game.flags, 1);
 
     // `Level::to_world` uses hard blocks as a temporary closed perimeter.

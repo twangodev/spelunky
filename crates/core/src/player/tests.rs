@@ -203,9 +203,9 @@ fn natural_yeti_throw_keeps_source_standing_trait_for_long_fall_injury() {
     assert_eq!(game.player.stun, 0);
     // The late enemy throw leaves the earlier FALLING trait intact for
     // the following prelude; only the next skipped controller forces it.
-    assert_eq!(value(&game.player, "source_platform_grounded", 0.0), 0.0);
+    assert_eq!(game.player.value("source_platform_grounded"), 0.0);
     game.step(&InputFrame::default());
-    assert_eq!(value(&game.player, "source_platform_grounded", 0.0), 1.0);
+    assert_eq!(game.player.value("source_platform_grounded"), 1.0);
     let mut injured = false;
     for _ in 0..120 {
         game.step(&InputFrame::default());
@@ -220,7 +220,7 @@ fn natural_yeti_throw_keeps_source_standing_trait_for_long_fall_injury() {
     );
     assert_eq!(game.state, RunState::Dead);
     assert_eq!(game.lifetime_stats.misc_deaths[3], 1);
-    assert_eq!(value(&game.player, "wall_hurt", 0.0), 0.0);
+    assert_eq!(game.player.value("wall_hurt"), 0.0);
     assert_eq!(game.player.stun, 60);
 }
 
@@ -242,7 +242,7 @@ fn natural_long_fall_creates_source_blood_then_poofs_with_immediate_rng() {
                 continue;
             }
             observed = true;
-            let fall_before = value(&before.player, "fall_timer", 0.0);
+            let fall_before = before.player.value("fall_timer");
             assert!(
                 fall_before > 16.0,
                 "source long-fall injury requires a prior fallTimer > 16, got {fall_before}"
@@ -258,8 +258,8 @@ fn natural_long_fall_creates_source_blood_then_poofs_with_immediate_rng() {
             );
             assert_eq!(game.player.stun, 60);
             assert_eq!(game.player.invincible, 0);
-            assert_eq!(value(&game.player, "fall_timer", -1.0), 0.0);
-            assert_eq!(value(&game.player, "bounced", -1.0), 1.0);
+            assert_eq!(game.player.value_or("fall_timer", -1.0), 0.0);
+            assert_eq!(game.player.value_or("bounced", -1.0), 1.0);
             assert!(
                 game.events
                     .iter()
@@ -312,7 +312,7 @@ fn natural_long_fall_creates_source_blood_then_poofs_with_immediate_rng() {
             if injury == 1 {
                 assert!(game.player.is_stunned());
                 assert_eq!(
-                    value(&game.player, "source_platform_grounded", 0.0),
+                    game.player.value("source_platform_grounded"),
                     1.0,
                     "the skipped controller preserves source STANDING during the injury"
                 );
@@ -357,14 +357,14 @@ fn natural_landing_in_new_water_runs_fall_injury_before_bubble_create() {
     for _ in 0..120 {
         if grounded_state(game.player.state)
             && game.player.vel.y == 0.0
-            && value(&game.player, "fall_timer", 0.0) > 48.0
+            && game.player.value("fall_timer") > 48.0
         {
             break;
         }
         game.step(&InputFrame::default());
     }
     assert_eq!(game.player.health, 4.0);
-    assert!(value(&game.player, "fall_timer", 0.0) > 48.0);
+    assert!(game.player.value("fall_timer") > 48.0);
     // Add an ordinary water instance at the natural landing, before the
     // next Player Step recognizes the landing injury. Player position,
     // velocity, fall timer, health, and swimming state are never injected.
@@ -382,10 +382,10 @@ fn natural_landing_in_new_water_runs_fall_injury_before_bubble_create() {
     }
     game.step(&InputFrame::default());
     assert_eq!(game.player.health, 0.0);
-    assert_eq!(value(&game.player, "fall_timer", -1.0), 0.0);
+    assert_eq!(game.player.value_or("fall_timer", -1.0), 0.0);
     // Dry Player Steps keep bubbleTimer at its maximum. Water entry ticks
     // it down after the injury; it does not create an immediate bubble.
-    assert_eq!(value(&game.player, "bubble_timer", -1.0), 19.0);
+    assert_eq!(game.player.value_or("bubble_timer", -1.0), 19.0);
     let effects: Vec<_> = game
         .world
         .entities
@@ -407,7 +407,7 @@ fn natural_landing_in_new_water_runs_fall_injury_before_bubble_create() {
     for _ in 0..20 {
         game.step(&InputFrame::default());
     }
-    assert_eq!(value(&game.player, "bubble_timer", -1.0), 20.0);
+    assert_eq!(game.player.value_or("bubble_timer", -1.0), 20.0);
     let bubble = game.world.first_stored("oBubble").unwrap();
     assert_eq!(bubble.vel.y, bubble_velocity);
     assert_eq!(game.rng.clone().next_u64(), expected_rng.next_u64());
@@ -568,7 +568,7 @@ fn real_ankh_pickup_then_exit_lava_revives_without_interrupting_exit_animation()
             assert!(game.events.contains(&GameEvent::Damage { amount: 99 }));
             assert_eq!(game.player.health, 4.0, "{rules:?}/{character:?}");
             assert!(!game.player.has("Ankh"));
-            assert_eq!(value(&game.player, "active", 0.), 1.);
+            assert_eq!(game.player.value("active"), 1.);
             assert_eq!(game.player.pos, entrance);
             assert_eq!(game.player.vel, Vec2::default());
             assert_eq!(game.player.sprite, sprite);
@@ -640,11 +640,11 @@ fn natural_cape_open_then_jetpack_pickup_stops_cape_drag_on_following_tick() {
         // still present for this tick's drag and its falling-time reset.
         let cape_drag = (falling_before_open + 1.0) * 0.5;
         assert_eq!(g.player.vel.y, cape_drag);
-        assert_eq!(value(&g.player, "cape_open", 0.0), 1.0);
+        assert_eq!(g.player.value("cape_open"), 1.0);
         g.step(&InputFrame::default());
-        assert_eq!(value(&g.player, "cape_open", -1.0), 0.0);
+        assert_eq!(g.player.value_or("cape_open", -1.0), 0.0);
         assert_eq!(g.player.vel.y, cape_drag + 1.0);
-        assert!(value(&g.player, "fall_timer", 0.0) > 0.0);
+        assert!(g.player.value("fall_timer") > 0.0);
         g.step(&InputFrame::default());
         assert_eq!(g.player.vel.y, cape_drag + 2.0);
     }
@@ -771,13 +771,13 @@ fn actual_water_entry_splashes_once_and_bubbles_on_source_twenty_one_tick_cycle(
     let mut g = room(RulesPreset::Classic);
     fill_bath(&mut g, 0);
     g.step(&InputFrame::default());
-    assert_eq!(value(&g.player, "swimming", 0.0), 1.0);
+    assert_eq!(g.player.value("swimming"), 1.0);
     assert_eq!(g.world.stored_named("oSplash").count(), 1);
     let splash = g.world.first_stored("oSplash").unwrap();
     assert_eq!(splash.text.get("type").map(String::as_str), Some(""));
     assert_eq!(splash.value("blinkToggle"), 0.0);
     assert_eq!(g.world.stored_named("oBubble").count(), 1);
-    assert_eq!(value(&g.player, "bubble_timer", -1.0), 20.0);
+    assert_eq!(g.player.value_or("bubble_timer", -1.0), 20.0);
     assert!(
         g.events
             .iter()
@@ -791,11 +791,11 @@ fn actual_water_entry_splashes_once_and_bubbles_on_source_twenty_one_tick_cycle(
                 .any(|e| matches!(e, GameEvent::Sound { name, .. } if name == "sndSplash"))
         );
     }
-    assert_eq!(value(&g.player, "bubble_timer", -1.0), 0.0);
+    assert_eq!(g.player.value_or("bubble_timer", -1.0), 0.0);
     assert_eq!(g.world.stored_named("oBubble").count(), 1);
     g.step(&InputFrame::default());
     assert_eq!(g.world.stored_named("oBubble").count(), 2);
-    assert_eq!(value(&g.player, "fall_timer", -1.0), 0.0);
+    assert_eq!(g.player.value_or("fall_timer", -1.0), 0.0);
 }
 #[test]
 fn actual_projectile_knockback_into_water_runs_effects_before_stunned_return() {
@@ -807,19 +807,19 @@ fn actual_projectile_knockback_into_water_runs_effects_before_stunned_return() {
     g.world.entity_mut(bullet).unwrap().vel.x = 8.0;
     g.step(&InputFrame::default());
     assert!(g.player.is_stunned());
-    assert_eq!(value(&g.player, "swimming", 0.0), 0.0);
+    assert_eq!(g.player.value("swimming"), 0.0);
     g.step(&InputFrame::default());
     assert!(g.player.pos.x >= 96.0);
     g.step(&InputFrame::default());
     assert!(g.player.is_stunned());
-    assert_eq!(value(&g.player, "swimming", 0.0), 1.0);
+    assert_eq!(g.player.value("swimming"), 1.0);
     assert_eq!(g.world.stored_named("oSplash").count(), 1);
     assert!(
         g.events
             .iter()
             .any(|e| matches!(e, GameEvent::Sound { name, .. } if name == "sndSplash"))
     );
-    assert_eq!(value(&g.player, "fall_timer", -1.0), 0.0);
+    assert_eq!(g.player.value_or("fall_timer", -1.0), 0.0);
 }
 #[test]
 fn lava_death_burns_after_leaving_lava_and_counter_eventually_expires() {
@@ -827,8 +827,8 @@ fn lava_death_burns_after_leaving_lava_and_counter_eventually_expires() {
     g.world.set_tile(5, 9, "oLava");
     g.step(&InputFrame::default());
     assert_eq!(g.state, RunState::Dead);
-    assert_eq!(value(&g.player, "swimming", 0.0), 0.0);
-    assert_eq!(value(&g.player, "burning", 0.0), 100.0);
+    assert_eq!(g.player.value("swimming"), 0.0);
+    assert_eq!(g.player.value("burning"), 100.0);
     assert!(
         !g.world
             .entities
@@ -841,7 +841,7 @@ fn lava_death_burns_after_leaving_lava_and_counter_eventually_expires() {
     for n in 1..=100 {
         g.step(&InputFrame::default());
         produced |= g.world.has_stored("oBurn");
-        assert_eq!(value(&g.player, "burning", -1.0), f64::from(100 - n));
+        assert_eq!(g.player.value_or("burning", -1.0), f64::from(100 - n));
     }
     assert!(produced);
     for burn in g.world.stored_named("oBurn") {
@@ -863,20 +863,20 @@ fn real_contact_blink_alternates_every_authoritative_tick_and_stops_at_expiry() 
         let snake = g.world.spawn("oSnake", Vec2::new(80.0, 144.0));
         g.step(&InputFrame::default());
         assert_eq!(g.player.health, 19.0, "real contact {character:?}");
-        assert_eq!(value(&g.player, "blink", -1.0), 30.0);
-        assert_eq!(value(&g.player, "blink_toggle", 0.0), -1.0);
+        assert_eq!(g.player.value_or("blink", -1.0), 30.0);
+        assert_eq!(g.player.value("blink_toggle"), -1.0);
         g.world.entity_mut(snake).unwrap().alive = false;
         for n in 1..=30 {
             g.step(&InputFrame::default());
-            assert_eq!(value(&g.player, "blink", -1.0), f64::from(30 - n));
+            assert_eq!(g.player.value_or("blink", -1.0), f64::from(30 - n));
             assert_eq!(
-                value(&g.player, "blink_toggle", 0.0),
+                g.player.value("blink_toggle"),
                 if n % 2 == 1 { 1.0 } else { -1.0 }
             );
         }
         for _ in 0..5 {
             g.step(&InputFrame::default());
-            assert_eq!(value(&g.player, "blink_toggle", 0.0), -1.0);
+            assert_eq!(g.player.value("blink_toggle"), -1.0);
         }
     }
 }
@@ -886,7 +886,7 @@ fn invulnerability_without_blink_stays_visible_and_does_not_count_down_on_corpse
     g.player.invincible = 60;
     g.step(&InputFrame::default());
     assert_eq!(g.player.invincible, 59);
-    assert_eq!(value(&g.player, "blink_toggle", 0.0), -1.0);
+    assert_eq!(g.player.value("blink_toggle"), -1.0);
     let bullet = g.world.spawn("oBullet", Vec2::new(80.0, 152.0));
     g.world.entity_mut(bullet).unwrap().vel.x = 8.0;
     g.step(&InputFrame::default());
@@ -899,7 +899,7 @@ fn invulnerability_without_blink_stays_visible_and_does_not_count_down_on_corpse
         g.step(&InputFrame::default());
     }
     assert_eq!(g.player.invincible, remaining);
-    assert_eq!(value(&g.player, "blink_toggle", 0.0), -1.0);
+    assert_eq!(g.player.value("blink_toggle"), -1.0);
 }
 #[test]
 fn repeated_actual_web_jumps_consume_source_twelve_life_until_eleven_jumps() {
@@ -961,16 +961,16 @@ fn sustained_wall_push_uses_selected_pose_and_clears_on_release_or_jump() {
             g.step(&frame!(right));
         }
         assert_eq!(g.player.sprite, sprite);
-        assert!(value(&g.player, "push_timer", 0.0) > 20.0);
+        assert!(g.player.value("push_timer") > 20.0);
         g.step(&InputFrame::default());
-        assert_eq!(value(&g.player, "push_timer", -1.0), 0.0);
+        assert_eq!(g.player.value_or("push_timer", -1.0), 0.0);
         assert_ne!(g.player.sprite, sprite);
         for _ in 0..130 {
             g.step(&frame!(right));
         }
-        assert_eq!(value(&g.player, "push_timer", -1.0), 100.0);
+        assert_eq!(g.player.value_or("push_timer", -1.0), 100.0);
         g.step(&frame!(jump, jump_pressed));
-        assert_eq!(value(&g.player, "push_timer", -1.0), 0.0);
+        assert_eq!(g.player.value_or("push_timer", -1.0), 0.0);
         assert!(g.player.vel.y < 0.0);
         g.step(&frame!(jump));
         assert_ne!(g.player.sprite, sprite);
@@ -996,7 +996,7 @@ fn moveable_solid_push_reaches_pose_after_two_ticks_on_either_side() {
                     ..Default::default()
                 });
             }
-            assert_eq!(value(&g.player, "push_timer", -1.0), 22.0);
+            assert_eq!(g.player.value_or("push_timer", -1.0), 22.0);
             assert_eq!(g.player.sprite, sprite);
         }
     }
@@ -1099,12 +1099,12 @@ fn yeti_throw_expires_wall_injury_during_long_fall() {
         g.player.is_stunned(),
         "fixture must enter the real Yeti grab event"
     );
-    assert_eq!(value(&g.player, "wall_hurt", 0.0), 1.0);
+    assert_eq!(g.player.value("wall_hurt"), 1.0);
     for _ in 0..40 {
         g.step(&InputFrame::default());
     }
-    assert!(value(&g.player, "fall_timer", 0.0) > 16.0);
-    assert_eq!(value(&g.player, "wall_hurt", -1.0), 0.0);
+    assert!(g.player.value("fall_timer") > 16.0);
+    assert_eq!(g.player.value_or("wall_hurt", -1.0), 0.0);
     assert_eq!(g.player.health, 20.0);
 }
 #[test]
@@ -1233,7 +1233,7 @@ fn projectile_stun_interrupts_attack_and_held_bow_then_restores_controls() {
                 g.step(&InputFrame::default());
             }
             assert_eq!(g.player.stun, 0);
-            assert_eq!(value(&g.player, "bounced", -1.0), 0.0);
+            assert_eq!(g.player.value_or("bounced", -1.0), 0.0);
             g.step(&frame!(jump, jump_pressed));
             assert!(g.player.vel.y < 0.0, "{character:?}/bow={bow}");
         }
@@ -1415,12 +1415,12 @@ fn new_room_airborne_spawn_keeps_full_gravity_until_first_jump() {
     game.step(&InputFrame::default());
     assert_eq!(game.player.pos.y, spawn.y + 1.0);
     assert_eq!(game.player.vel.y, 1.0);
-    assert_eq!(value(&game.player, "gravity_intensity", -1.0), 1.0);
+    assert_eq!(game.player.value_or("gravity_intensity", -1.0), 1.0);
 
     game.step(&InputFrame::default());
     assert_eq!(game.player.pos.y, spawn.y + 3.0);
     assert_eq!(game.player.vel.y, 2.0);
-    assert_eq!(value(&game.player, "gravity_intensity", -1.0), 1.0);
+    assert_eq!(game.player.value_or("gravity_intensity", -1.0), 1.0);
 }
 #[test]
 fn sprint_reaches_original_six_pixel_limit() {
@@ -1504,7 +1504,7 @@ fn fall_injury_uses_descending_ticks_and_bypasses_hit_flash() {
         let mut g = room(RulesPreset::Classic);
         g.player.health = 20.0;
         g.player.invincible = 30;
-        set(&mut g.player, "fall_timer", ticks);
+        g.player.set_value("fall_timer", ticks);
         step(&mut g, InputFrame::default());
         assert_eq!(
             g.player.health,
@@ -1529,7 +1529,7 @@ fn open_room_bottom_does_not_act_as_an_invisible_floor() {
 fn mattock_prevents_jump_for_twenty_active_ticks_in_both_presets() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut g = room(rules);
-        set(&mut g.player, "cantJump", 20.0);
+        g.player.set_value("cantJump", 20.0);
         for _ in 0..20 {
             step(&mut g, frame!(jump, jump_pressed));
             assert_eq!(g.player.pos.y, 152.0);
@@ -1546,15 +1546,12 @@ fn flat_ground_preserves_running_distance_through_slope_path() {
     for _ in 0..4 {
         crate::dispatcher::register_instances(&mut g);
         let solid_order = crate::dispatcher::descendant_instances(&g, "oSolid");
-        slope_move(
-            &mut g.world,
-            &mut g.player,
-            1,
-            false,
-            false,
-            &solid_order,
-            &mut g.events,
-        );
+        PlayerMotion {
+            tick: 1,
+            down: false,
+            solids: &solid_order,
+        }
+        .follow_slope(&mut g, false);
     }
     assert_eq!(g.player.pos, Vec2::new(100.0, 152.0));
 }
@@ -1567,15 +1564,12 @@ fn low_step_is_climbed_with_slope_distance_damping() {
     g.world.entity_mut(id).unwrap().solid = true;
     crate::dispatcher::register_instances(&mut g);
     let solid_order = crate::dispatcher::descendant_instances(&g, "oSolid");
-    slope_move(
-        &mut g.world,
-        &mut g.player,
-        1,
-        false,
-        false,
-        &solid_order,
-        &mut g.events,
-    );
+    PlayerMotion {
+        tick: 1,
+        down: false,
+        solids: &solid_order,
+    }
+    .follow_slope(&mut g, false);
     assert_eq!(g.player.pos, Vec2::new(97.0, 148.0));
     assert!(!solid(&g.world, &g.player, g.player.pos));
 }
@@ -1588,15 +1582,12 @@ fn full_height_block_remains_a_wall_under_slope_movement() {
     g.player.pos.x = 90.0;
     crate::dispatcher::register_instances(&mut g);
     let solid_order = crate::dispatcher::descendant_instances(&g, "oSolid");
-    slope_move(
-        &mut g.world,
-        &mut g.player,
-        1,
-        false,
-        false,
-        &solid_order,
-        &mut g.events,
-    );
+    PlayerMotion {
+        tick: 1,
+        down: false,
+        solids: &solid_order,
+    }
+    .follow_slope(&mut g, false);
     assert!(g.player.pos.x <= 91.0);
     assert_eq!(g.player.pos.y, 152.0);
 }
@@ -1622,12 +1613,12 @@ fn suspended_ball_tether_swings_toward_ball_and_resets_fall_ticks() {
     g.player.pos = Vec2::new(88.0, 100.0);
     g.player.state = PlayerState::Falling;
     g.player.vel.y = 3.0;
-    set(&mut g.player, "fall_timer", 12.0);
+    g.player.set_value("fall_timer", 12.0);
     g.world.spawn("oBall", Vec2::new(80.0, 40.0));
     step(&mut g, InputFrame::default());
     assert_eq!(g.player.vel.y, 0.0);
     assert_eq!(g.player.vel.x, -1.0);
-    assert_eq!(value(&g.player, "fall_ticks", -1.0), 0.0);
+    assert_eq!(g.player.value_or("fall_ticks", -1.0), 0.0);
 }
 #[test]
 fn branch_tile_is_a_one_way_platform_but_ice_bottom_is_decoration() {
@@ -1669,7 +1660,7 @@ fn empty_handed_tunnel_attack_blocks_jump_until_attack_sprite_ends() {
     step(&mut g, frame!(jump, jump_pressed));
     assert_eq!(g.player.vel.y, 0.0);
     assert_eq!(g.player.buffered_jump_ticks, 0);
-    assert_eq!(value(&g.player, "cantJump", 0.0), -1.0);
+    assert_eq!(g.player.value("cantJump"), -1.0);
     g.player.sprite = "sTunnelLeft".into();
     g.player.attack_timer = 0;
     step(&mut g, frame!(jump, jump_pressed));
@@ -1719,7 +1710,7 @@ fn actual_ledge_grab_can_jump_around_corner_and_land_above_both_sides() {
                     g.player.vel.y, -5.0,
                     "ledge jump must include detached-support impulse"
                 );
-                assert_eq!(value(&g.player, "hang_count", 0.0), 4.0);
+                assert_eq!(g.player.value("hang_count"), 4.0);
                 let mut landed_above = false;
                 for _ in 0..14 {
                     g.step(&InputFrame {
@@ -1751,7 +1742,7 @@ fn restored_falling_head_mask_can_escape_ceiling_overlap_without_false_landing()
             g.player.state = PlayerState::Falling;
             g.player.vel = Vec2::new(0.0, 2.0);
             g.player.facing = facing;
-            set(&mut g.player, "collision_top", -8.0);
+            g.player.set_value("collision_top", -8.0);
             g.step(&InputFrame::default());
             assert_eq!(g.player.pos.y, 169.0);
             assert!(!g.player.grounded);
@@ -1769,8 +1760,7 @@ fn movement_head_band_can_skim_ledge_corner_in_both_directions() {
         g.player.state = PlayerState::Jumping;
         g.player.vel.y = -1.0;
         g.player.facing = facing;
-        set(
-            &mut g.player,
+        g.player.set_value(
             if facing > 0 {
                 "right_steps"
             } else {
@@ -1793,12 +1783,12 @@ fn landing_clears_jetpack_release_latch_before_a_fresh_jump() {
     let mut g = room(RulesPreset::Classic);
     g.player.state = PlayerState::Falling;
     g.player.equipment.insert("Jetpack".into());
-    set(&mut g.player, "jumped", 1.0);
-    set(&mut g.player, "jetpack_fuel", 10.0);
+    g.player.set_value("jumped", 1.0);
+    g.player.set_value("jetpack_fuel", 10.0);
     g.step(&frame!(jump, jump_pressed));
-    assert_eq!(value(&g.player, "jumped", -1.0), 0.0);
+    assert_eq!(g.player.value_or("jumped", -1.0), 0.0);
     g.step(&frame!(jump));
-    assert_eq!(value(&g.player, "jetpack_fuel", -1.0), 10.0);
+    assert_eq!(g.player.value_or("jetpack_fuel", -1.0), 10.0);
     assert!((g.player.vel.y + 3.9).abs() < 1e-12);
 }
 #[test]
@@ -1841,10 +1831,7 @@ fn grabbing_and_jumping_away_uses_three_tick_lockout_not_down_jump_lockout() {
             jump_pressed: true,
             ..Default::default()
         });
-        assert_eq!(
-            value(&g.player, "hang_count", 0.0),
-            if down { 5.0 } else { 3.0 }
-        );
+        assert_eq!(g.player.value("hang_count"), if down { 5.0 } else { 3.0 });
         assert_eq!(g.player.vel.y, -1.0);
     }
 }
@@ -1875,16 +1862,12 @@ fn destroyed_dynamic_solid_does_not_block_a_same_tick_push() {
     crate::dispatcher::register_instances(&mut g);
     let solid_order = crate::dispatcher::descendant_instances(&g, "oSolid");
     assert!(solid_order.contains(&crate::dispatcher::Instance::Entity(destroyed)));
-    let mut events = Vec::new();
-    move_by(
-        &mut g.world,
-        &mut g.player,
-        1,
-        false,
-        Vec2::new(1.0, 0.0),
-        &solid_order,
-        &mut events,
-    );
+    PlayerMotion {
+        tick: 1,
+        down: false,
+        solids: &solid_order,
+    }
+    .move_by(&mut g, Vec2::new(1.0, 0.0));
 
     assert_eq!(g.world.entity(block).unwrap().pos.x, 101.0);
     assert_eq!(g.player.pos.x, 96.0);
@@ -1909,7 +1892,7 @@ fn underwater_jump_uses_current_head_edge_mask_instead_of_fixed_center_point() {
     g.player.pos = Vec2::new(88.0, 88.0);
     g.player.state = PlayerState::Falling;
     g.player.vel.y = 1.0;
-    set(&mut g.player, "collision_top", -6.0);
+    g.player.set_value("collision_top", -6.0);
     g.step(&frame!(jump, jump_pressed));
     assert!(g.player.vel.y < 0.0);
     assert!(g.player.pos.y < 88.0);
@@ -1923,10 +1906,10 @@ fn thrown_wall_injury_bypasses_hit_flash_and_is_consumed_once() {
     g.player.stun = 20;
     g.player.invincible = 60;
     g.player.sprite = "sDieLR".into();
-    set(&mut g.player, "wall_hurt", 1.0);
+    g.player.set_value("wall_hurt", 1.0);
     g.step(&InputFrame::default());
     assert_eq!(g.player.health, 3.0);
-    assert_eq!(value(&g.player, "wall_hurt", -1.0), 0.0);
+    assert_eq!(g.player.value_or("wall_hurt", -1.0), 0.0);
     assert!(g.events.contains(&GameEvent::Damage { amount: 1 }));
     g.step(&InputFrame::default());
     assert_eq!(g.player.health, 3.0);
@@ -1938,9 +1921,9 @@ fn attack_animation_does_not_leave_falling_collision_mask_shrunk_next_tick() {
     g.player.state = PlayerState::Falling;
     g.player.vel.y = 1.0;
     g.player.attack_timer = 5;
-    set(&mut g.player, "collision_top", -6.0);
+    g.player.set_value("collision_top", -6.0);
     g.step(&InputFrame::default());
-    assert_eq!(value(&g.player, "collision_top", 0.0), -8.0);
+    assert_eq!(g.player.value("collision_top"), -8.0);
 }
 #[test]
 fn natural_grid_spawn_walk_fall_grab_release_repress_sequence_climbs_ledge() {

@@ -28,22 +28,20 @@ pub(super) fn create(game: &mut Game, id: u64) -> bool {
         return true;
     }
     if matches!(entity.object.as_str(), "oTreeBranch" | "oFrozenCaveman") {
-        entity.data.insert("blinkToggle".into(), 0.0);
+        entity.set_value("blinkToggle", 0.0);
         entity.text.insert("type".into(), String::new());
     } else {
         super::initialize_solid(entity, "None");
     }
-    entity
-        .data
-        .insert("runtime_terrain_create_initialized".into(), 1.0);
+    entity.set_value("runtime_terrain_create_initialized", 1.0);
     match entity.object.as_str() {
         "oMoai" | "oMoai2" | "oMoai3" | "oMoaiInside" => {
-            entity.data.insert("invincible".into(), 1.0);
+            entity.set_value("invincible", 1.0);
         }
         "oIceBlock" => {
             // Solid -> MoveableSolid -> IceBlock, including the script bounds.
             entity.vel = Vec2::default();
-            entity.data.insert("push_gravity".into(), 0.6);
+            entity.set_value("push_gravity", 0.6);
             entity.set_movement_bounds([0.0, 0.0, 16.0, 16.0]);
             if city {
                 entity.set_sprite("sGoldBlock");

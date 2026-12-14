@@ -56,21 +56,21 @@ pub(crate) fn init_entity(entity: &mut Entity) {
     moving::init_entity(entity);
     curses::init_entity(entity);
     if entity.object == "oWeb" {
-        entity.data.entry("life".into()).or_insert(12.);
-        entity.data.entry("dying".into()).or_insert(0.);
+        entity.set_default("life", 12.);
+        entity.set_default("dying", 0.);
     }
     if entity.object == "oTrapBlock" {
-        entity.data.entry("dying".into()).or_insert(0.);
-        entity.data.entry("deathTimer".into()).or_insert(0.);
+        entity.set_default("dying", 0.);
+        entity.set_default("deathTimer", 0.);
     }
     if entity.object == "oSpikes" {
         // oSpikes inherits oDrawnSprite Create, then explicitly sets
         // invincible=false in its own Create event.
         entity.text.insert("type".into(), String::new());
-        entity.data.insert("blinkToggle".into(), 0.);
-        entity.data.insert("invincible".into(), 0.);
+        entity.set_value("blinkToggle", 0.);
+        entity.set_value("invincible", 0.);
     }
-    entity.data.insert("traps_fixed_initialized".into(), 1.);
+    entity.set_value("traps_fixed_initialized", 1.);
 }
 
 /// oKaliHead Create runs at birth, before subsequent generation RNG draws.
@@ -82,7 +82,7 @@ pub(crate) fn initialize_kali_head(world: &mut crate::World, rng: &mut crate::Rn
         return;
     }
     entity.set_sprite(&format!("sKaliHead{}", rng.range(3) + 1));
-    entity.data.insert("kali_create_initialized".into(), 1.);
+    entity.set_value("kali_create_initialized", 1.);
 }
 
 /// World/RNG-only trap Create bodies also run at generated instance birth.
@@ -109,7 +109,7 @@ pub(crate) fn create(game: &mut Game, instance: Instance) {
             if entity.value("traps_create_initialized") != 0. {
                 return;
             }
-            entity.data.insert("traps_create_initialized".into(), 1.);
+            entity.set_value("traps_create_initialized", 1.);
         }
         Instance::Terrain(index) => {
             if game
@@ -192,7 +192,7 @@ pub(crate) fn alarm(game: &mut Game, instance: Instance, index: u8) {
             for _ in 0..6 {
                 let id = game.spawn("oSpider", pos);
                 let velocity = Vec2::new(
-                    f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
+                    game.rng.scatter_axis(0.0, 4),
                     -(1. + f64::from(game.rng.range(3))),
                 );
                 game.world.entity_mut(id).unwrap().vel = velocity;
@@ -211,14 +211,14 @@ pub(crate) fn initialize_level(game: &mut Game) {
 }
 
 fn web_step(game: &mut Game, instance: Instance) {
-    let Some(web) = live_entity_mut(game, instance) else {
+    let Some(web) = instance.live_entity_mut(&mut game.world) else {
         return;
     };
-    let life = web.data.get("life").copied().unwrap_or(12.);
-    web.data.insert("image_alpha".into(), life / 12.);
+    let life = web.value_or("life", 12.);
+    web.set_value("image_alpha", life / 12.);
     let decay = if web.value("dying") != 0. { 0.02 } else { 0. };
     let remaining = life - decay;
-    web.data.insert("life".into(), remaining);
+    web.set_value("life", remaining);
     if remaining <= 1. {
         web.alive = false;
     }
@@ -235,37 +235,46 @@ fn web_collision(game: &mut Game, this: Instance, other: Instance) {
     {
         entity.alive = false;
     }
-    let Some(entity) = live_entity_mut(game, other) else {
-        return;
-    };
-    let enemy = families.contains(&"oEnemy");
-    let item = families.contains(&"oItem");
-    let rubble = families.contains(&"oRubblePiece");
-    let source_type = crate::items::explosives::source_type(entity);
-    let anger_keeper = enemy && source_type == "Shopkeeper" && entity.health > 0;
-    let burns_web = enemy && source_type == "Magma Man";
-    if enemy && !matches!(source_type, "Spider" | "Giant Spider")
-        || item && !entity.held && source_type != "Rope"
-        || rubble
-        || families.contains(&"oTreasure")
-    {
-        entity.vel = Vec2::default();
-        entity.data.insert("xVel".into(), 0.0);
-        entity.data.insert("yVel".into(), 0.0);
-    }
-    if anger_keeper {
-        entity.state = 2;
-    }
-    if rubble {
-        entity.set_image_speed(0.);
-    }
+    let burns_web = entangle_in_web(game, other, families, crate::items::explosives::source_type);
     if burns_web && let Some(entity) = game.world.entity_mut(web) {
         entity.alive = false;
     }
 }
 
+pub(crate) fn entangle_in_web(
+    game: &mut Game,
+    other: Instance,
+    families: &[&str],
+    kind: impl FnOnce(&Entity) -> &str,
+) -> bool {
+    let Some(target) = other.live_entity_mut(&mut game.world) else {
+        return false;
+    };
+    let source_type = kind(target);
+    let enemy = families.contains(&"oEnemy");
+    let rubble = families.contains(&"oRubblePiece");
+    let burns_web = enemy && source_type == "Magma Man";
+    let anger_keeper = enemy && source_type == "Shopkeeper" && target.health > 0;
+    if enemy && !matches!(source_type, "Spider" | "Giant Spider")
+        || families.contains(&"oItem") && !target.held && source_type != "Rope"
+        || rubble
+        || families.contains(&"oTreasure")
+    {
+        target.vel = Vec2::default();
+        target.set_value("xVel", 0.);
+        target.set_value("yVel", 0.);
+    }
+    if anger_keeper {
+        target.state = 2;
+    }
+    if rubble {
+        target.set_image_speed(0.);
+    }
+    burns_web
+}
+
 fn trap_block_step(game: &mut Game, instance: Instance) {
-    let Some(entity) = live_entity_mut(game, instance) else {
+    let Some(entity) = instance.live_entity_mut(&mut game.world) else {
         return;
     };
     if entity.value("dying") == 0. {
@@ -277,7 +286,7 @@ fn trap_block_step(game: &mut Game, instance: Instance) {
         .copied()
         .unwrap_or_else(|| entity.value("deathTimer"));
     if timer > 0. {
-        entity.data.insert("deathTimer".into(), timer - 1.);
+        entity.set_value("deathTimer", timer - 1.);
         entity.data.remove("death_timer");
     } else {
         entity.alive = false;
@@ -335,23 +344,9 @@ fn active_instances(game: &Game, family: &str) -> impl Iterator<Item = Instance>
         .filter(move |instance| crate::dispatcher::is_active(game, *instance))
 }
 
-fn live_entity(game: &Game, instance: Instance) -> Option<&Entity> {
-    match instance {
-        Instance::Entity(id) => game.world.entity(id),
-        _ => None,
-    }
-}
-
-fn live_entity_mut(game: &mut Game, instance: Instance) -> Option<&mut Entity> {
-    match instance {
-        Instance::Entity(id) => game.world.entity_mut(id),
-        _ => None,
-    }
-}
-
 // Activity belongs to the registered ID. Its first live slot supplies geometry.
 fn active_traps<'a>(game: &'a Game, family: &str) -> impl Iterator<Item = &'a Entity> {
-    active_instances(game, family).filter_map(move |instance| live_entity(game, instance))
+    active_instances(game, family).filter_map(move |instance| instance.live_entity(&game.world))
 }
 
 #[cfg(test)]
@@ -406,7 +401,7 @@ pub(crate) fn player_health_prelude(game: &mut Game) {
     }
     if game.player.health < -99.0 && game.player.is_visible() {
         crate::player::script_player_blood(game, 3);
-        game.player.data.insert("hidden".into(), 1.0);
+        game.player.set_value("hidden", 1.0);
     }
 }
 
@@ -435,11 +430,11 @@ pub(crate) fn player_lava(game: &mut Game) {
         }
         lethal(game);
         game.player.vel = Vec2::new(0., 0.1);
-        game.player.data.insert("burning".into(), 100.);
-        game.player.data.insert("gravity".into(), 0.);
-        game.player.data.insert("my_gravity".into(), 0.);
-        game.player.data.insert("bounced".into(), 1.);
-        game.player.data.insert("depth".into(), 999.);
+        game.player.set_value("burning", 100.);
+        game.player.set_value("gravity", 0.);
+        game.player.set_value("my_gravity", 0.);
+        game.player.set_value("bounced", 1.);
+        game.player.set_value("depth", 999.);
     }
 }
 
@@ -451,7 +446,8 @@ pub(crate) fn player_spikes(game: &mut Game) {
     let pos = game.player.pos;
     let area = Rect::new(pos.x - 4., pos.y - 4., 9., 13.);
     let on_spikes = active_instances(game, "oSpikes").any(|spike| {
-        let bounds = live_entity(game, spike)
+        let bounds = spike
+            .live_entity(&game.world)
             .map(Entity::sprite_bounds)
             .unwrap_or_else(|| crate::catalog::bounds(spike.object(game), spike.position(game)));
         spike != Instance::Player && area.intersects(bounds)
@@ -464,12 +460,12 @@ pub(crate) fn player_spikes(game: &mut Game) {
     {
         game.player.pos.y += 0.05;
     } else {
-        game.player.data.insert("my_gravity".into(), 0.6);
+        game.player.set_value("my_gravity", 0.6);
     }
     if !on_spikes {
         return;
     }
-    let fall = game.player.data.get("fall_ticks").copied().unwrap_or(0.);
+    let fall = game.player.value("fall_ticks");
     if game.player.vel.y > 0. && (fall > 4. || game.player.is_stunned()) {
         if game.state != crate::RunState::Dead {
             if crate::statistics::is_real_level(game) {
@@ -479,42 +475,43 @@ pub(crate) fn player_spikes(game: &mut Game) {
             crate::player::script_player_blood(game, 3);
             lethal(game);
             game.player.vel = Vec2::default();
-            game.player.data.insert("my_gravity".into(), 0.0);
+            game.player.set_value("my_gravity", 0.0);
         }
         crate::dispatcher::register_instances(game);
         let player_mask = game.player.collision_mask();
         let selected = crate::collision_queries::registered_family_masks(game, "oSpikes")
             .find(|target| player_mask.intersects_mask(&target.mask))
             .map(|target| target.instance);
-        match selected {
-            Some(Instance::Entity(id)) => {
-                game.world
-                    .entity_mut(id)
-                    .unwrap()
-                    .set_sprite("sSpikesBlood");
-            }
-            Some(Instance::Terrain(index)) => {
-                let origin = game.world.tile_origin(index);
-                let metadata = game
-                    .world
-                    .entities
-                    .iter()
-                    .find(|entity| {
-                        entity.alive
-                            && entity.object == "oTerrainMetadata"
-                            && (entity.pos.x / 16.0).floor() == (origin.x / 16.0).floor()
-                            && (entity.pos.y / 16.0).floor() == (origin.y / 16.0).floor()
-                    })
-                    .map(|entity| entity.id)
-                    .unwrap_or_else(|| game.spawn("oTerrainMetadata", origin.offset(8.0, 8.0)));
-                game.world
-                    .entity_mut(metadata)
-                    .unwrap()
-                    .text
-                    .insert("terrain_sprite".into(), "sSpikesBlood".into());
-            }
-            _ => {}
+        stain_spikes(game, selected, |game, center| {
+            game.spawn("oTerrainMetadata", center)
+        });
+    }
+}
+
+pub(crate) fn stain_spikes(
+    game: &mut Game,
+    spike: Option<Instance>,
+    spawn_metadata: impl FnOnce(&mut Game, Vec2) -> u64,
+) {
+    match spike {
+        Some(Instance::Entity(id)) => {
+            game.world
+                .entity_mut(id)
+                .unwrap()
+                .set_sprite("sSpikesBlood");
         }
+        Some(Instance::Terrain(index)) => {
+            let origin = game.world.tile_origin(index);
+            let id = game
+                .world
+                .terrain_metadata_in_cell(origin.x / 16., origin.y / 16.)
+                .map(|metadata| metadata.id)
+                .unwrap_or_else(|| spawn_metadata(game, origin.offset(8., 8.)));
+            let metadata = game.world.entity_mut(id).unwrap();
+            let sprite = metadata.text.entry("terrain_sprite".into()).or_default();
+            crate::animation::assign(sprite, &mut metadata.animation, "sSpikesBlood");
+        }
+        _ => {}
     }
 }
 

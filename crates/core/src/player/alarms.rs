@@ -2,7 +2,7 @@
 
 use crate::model::{Game, GameEvent, SourceMessage, Vec2};
 
-use super::{has, set, value};
+use super::has;
 
 struct Announcement {
     first: &'static str,
@@ -69,7 +69,7 @@ impl Announcement {
         if let Some(next) = self.follow_up {
             game.player.alarms[next] = 210;
         }
-        game.data.insert("message_timer".into(), 200.0);
+        game.set_value("message_timer", 200.0);
         game.events.push(GameEvent::Dialogue(SourceMessage {
             first: self.first.into(),
             second: self.second.into(),
@@ -102,29 +102,25 @@ pub fn alarm(game: &mut Game, number: u8) {
             } else {
                 ("walk_sound_toggle", "sndStep1", "sndStep2")
             };
-            let toggle = value(&game.player, key, 0.0) != 0.0;
+            let toggle = game.player.value(key) != 0.0;
             game.sound(if toggle { first } else { second }, game.player.pos);
-            set(&mut game.player, key, f64::from(!toggle));
+            game.player.set_value(key, f64::from(!toggle));
         }
         10 => {
             let pos = game.rng.scatter(game.player.pos, 4);
             let id = crate::world_events::spawn_effect(game, "oFlareSpark", pos);
             let vy = f64::from(1 + game.rng.range(3));
-            let vx = f64::from(game.rng.range(4)) - f64::from(game.rng.range(4));
+            let vx = game.rng.scatter_axis(0.0, 4);
             if let Some(spark) = game.world.entity_mut(id) {
                 spark.vel = Vec2::new(vx, vy);
             }
             game.sound("sndJetpack", game.player.pos);
         }
-        11 => {
-            // Classic Alarm 11 is keyed to `holdArrow`, not `bowArmed`: a
-            // bomb-arrow fuse can clear the held visual while a fully charged
-            // bow remains armed.
-            if value(&game.player, "hold_arrow", 0.0) > 0.0 {
-                let toggle = value(&game.player, "bow_arrow_toggle", 0.0) == 0.0;
-                set(&mut game.player, "bow_arrow_toggle", f64::from(toggle));
-                game.player.alarms[11] = 1;
-            }
+        // A fuse can clear the held arrow while the bow stays armed.
+        11 if game.player.value("hold_arrow") > 0.0 => {
+            let toggle = game.player.value("bow_arrow_toggle") == 0.0;
+            game.player.set_value("bow_arrow_toggle", f64::from(toggle));
+            game.player.alarms[11] = 1;
         }
         _ => {}
     }

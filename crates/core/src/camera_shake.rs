@@ -4,33 +4,32 @@ use crate::Game;
 /// scrShake: retain the longer request, clamp negative durations, and capture
 /// the current view even when the request does not extend the duration.
 pub(crate) fn request(game: &mut Game, duration: f64) {
-    let current = game.data.get("shake").copied().unwrap_or(0.0);
-    game.data
-        .insert("shake".into(), current.max(duration).max(0.0));
-    game.data.insert("xview".into(), game.camera.x);
-    game.data.insert("yview".into(), game.camera.y);
+    let current = game.value("shake");
+    game.set_value("shake", current.max(duration).max(0.0));
+    game.set_value("xview", game.camera.x);
+    game.set_value("yview", game.camera.y);
 }
 
 /// oLevel Step, before region activation. Expiry restores the follow border;
 /// it deliberately retains the alternating phase and the current view Y.
 pub(crate) fn level_step(game: &mut Game) {
-    let duration = game.data.get("shake").copied().unwrap_or(0.0);
+    let duration = game.value("shake");
     let mut border = 96.0;
     if duration > 0.0 {
         if game.player.pos.y < 96.0 || game.player.pos.y > game.world.height as f64 * 16.0 - 96.0 {
             border = 0.0;
         }
-        let toggle = game.data.get("shake_toggle").copied().unwrap_or(0.0) != 0.0;
+        let toggle = game.value("shake_toggle") != 0.0;
         if toggle || game.camera.y <= 0.0 {
             game.camera.y += 3.0;
-            game.data.insert("shake_toggle".into(), 0.0);
+            game.set_value("shake_toggle", 0.0);
         } else {
             game.camera.y -= 3.0;
-            game.data.insert("shake_toggle".into(), 1.0);
+            game.set_value("shake_toggle", 1.0);
         }
-        game.data.insert("shake".into(), duration - 1.0);
+        game.set_value("shake", duration - 1.0);
     }
-    game.data.insert("camera_vborder".into(), border);
+    game.set_value("camera_vborder", border);
 }
 
 #[cfg(test)]

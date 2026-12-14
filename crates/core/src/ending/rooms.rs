@@ -98,16 +98,16 @@ pub fn load_room(game: &mut Game, name: &str) {
     game.camera = Vec2::default();
     game.previous_camera = game.camera;
     game.level_tick = 0;
-    game.player.data.insert("hidden".into(), 1.);
-    game.data.insert("darkness".into(), 0.);
-    game.data.insert("darkness_lerp".into(), 0.);
+    game.player.set_value("hidden", 1.);
+    game.set_value("darkness", 0.);
+    game.set_value("darkness_lerp", 0.);
     game.flags.insert("render_discontinuity".into());
 }
 
 pub(super) fn enter(game: &mut Game, s: &mut EndingState, stage: EndingStage, room: &str) {
     // oEnd.events/Room End clears global.shake when leaving rEnd.
     if game.world.name == "rEnd" {
-        game.data.insert("shake".into(), 0.);
+        game.set_value("shake", 0.);
     }
     load_room(game, room);
     if stage == EndingStage::Transition {
@@ -177,7 +177,7 @@ pub(super) fn enter(game: &mut Game, s: &mut EndingState, stage: EndingStage, ro
                 game.flags.remove("tutorial");
                 game.flags.remove("first_time");
                 game.flags.insert("onboarding_consumed".into());
-                game.data.insert("next_level".into(), 1.);
+                game.set_value("next_level", 1.);
                 s.source_time_ms = 0;
                 s.level_time_ms = 0;
                 s.level_money = 0;
@@ -196,14 +196,7 @@ pub(super) fn enter(game: &mut Game, s: &mut EndingState, stage: EndingStage, ro
             s.draw_pos = transition::LOOT_START;
             s.alarms[0] = 10;
             s.alarms[1] = 30;
-            if game
-                .data
-                .get("pending_damsel_kisses")
-                .copied()
-                .unwrap_or(0.)
-                > 0.
-                || game.flags.contains("damsel_rescued")
-            {
+            if game.value("pending_damsel_kisses") > 0. || game.flags.contains("damsel_rescued") {
                 spawn(game, s, "oDamselKiss", Vec2::new(184., 184.));
             }
             add_carry_ornaments(game, s);
@@ -216,7 +209,7 @@ pub(super) fn enter(game: &mut Game, s: &mut EndingState, stage: EndingStage, ro
 pub(super) fn set_menu(game: &mut Game, visible: bool) {
     for e in &mut game.world.entities {
         if crate::catalog::is_a(&e.object, "oMenu") {
-            e.data.insert("visible".into(), f64::from(visible));
+            e.set_value("visible", f64::from(visible));
         }
     }
 }

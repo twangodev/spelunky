@@ -4,7 +4,7 @@ use crate::model::{Game, InputFrame, Player, PlayerState, World};
 
 use super::ledges::duck_to_hang_end;
 use super::probes::{ledge_point, solid_point};
-use super::{grounded_state, has, platform_state, set, value};
+use super::{grounded_state, has, platform_state};
 
 /// Dispatch oPlayer1's Animation End after the engine has advanced and wrapped
 /// image_index. The controller never advances animation during Step.
@@ -14,8 +14,8 @@ pub fn animation_end(game: &mut Game) {
             game.player.attack_timer = 0;
             game.player.data.remove("whip_elapsed");
             if let Some(held) = game.player.held.and_then(|id| game.world.entity_mut(id)) {
-                held.data.insert("visible".into(), 1.0);
-                held.data.insert("hidden".into(), 0.0);
+                held.set_value("visible", 1.0);
+                held.set_value("hidden", 0.0);
             }
             crate::characters::animation_end(game);
         }
@@ -33,7 +33,7 @@ pub fn animation_end(game: &mut Game) {
 /// after automatic Collision. Physical presentation frames only read it.
 pub(crate) fn draw_event(player: &mut Player) {
     let scale = if player.facing > 0 { -1.0 } else { 1.0 };
-    set(player, "image_xscale", scale);
+    player.set_value("image_xscale", scale);
 }
 
 /// oPlayer1's separate End Step event runs after automatic Collision. It
@@ -48,16 +48,16 @@ pub(crate) fn end_step(game: &mut Game) {
         0.0
     };
     if let Some(held) = p.held.and_then(|id| game.world.entity_mut(id)) {
-        held.data.insert("depth".into(), depth);
+        held.set_value("depth", depth);
     }
     let p = &mut game.player;
-    if value(p, "duck_to_hang", 0.0) > 0.0
+    if p.value("duck_to_hang") > 0.0
         && !matches!(
             p.sprite.as_str(),
             "sDuckToHangL" | "sDamselDtHL" | "sTunnelDtHL"
         )
     {
-        set(p, "duck_to_hang", 0.0);
+        p.set_value("duck_to_hang", 0.0);
         // Classic's state=STANDING leaves its independent dead/stunned flags
         // intact. Keep the port's enum representation of those flags as well,
         // including enemy throws whose stun timer is zero.
@@ -85,9 +85,9 @@ pub(super) fn animate(p: &mut Player, input: &InputFrame, w: &World) {
     } else {
         5.0
     };
-    set(p, "collision_top", -8.0);
-    set(p, "collision_half_width", half_width);
-    if value(p, "duck_to_hang", 0.0) > 0.0 {
+    p.set_value("collision_top", -8.0);
+    p.set_value("collision_half_width", half_width);
+    if p.value("duck_to_hang") > 0.0 {
         play_duck_to_hang(p);
     } else if p.attack_timer > 0 {
         // Starting an attack later in this Step overrides the first frame to 0.6.
@@ -126,7 +126,7 @@ fn movement_sprite(p: &mut Player, input: &InputFrame, w: &World, fast: bool) {
             speed = p.vel.x.abs() * 0.1 + 0.1;
             if p.vel.x == 0.0 {
                 "sLookLeft"
-            } else if value(p, "character_tunnelman", 0.0) > 0.0 {
+            } else if p.value("character_tunnelman") > 0.0 {
                 // Tunnel Man's LOOKING_UP branch differs from RUNNING with Up.
                 "sRunLeft"
             } else {
@@ -135,7 +135,7 @@ fn movement_sprite(p: &mut Player, input: &InputFrame, w: &World, fast: bool) {
         }
         PlayerState::Jumping => "sJumpLeft",
         PlayerState::Falling => {
-            if value(p, "fall_state_ticks", 2.0) >= 2.0 {
+            if p.value_or("fall_state_ticks", 2.0) >= 2.0 {
                 "sFallLeft"
             } else {
                 crate::catalog::sprite_key(&p.sprite).unwrap_or("sJumpLeft")
@@ -157,7 +157,7 @@ fn movement_sprite(p: &mut Player, input: &InputFrame, w: &World, fast: bool) {
         }
         PlayerState::Dead => "sDieL",
     };
-    let pushing = value(p, "push_timer", 0.0) > 20.0 && p.state != PlayerState::Climbing;
+    let pushing = p.value("push_timer") > 20.0 && p.state != PlayerState::Climbing;
     p.set_sprite(character_sprite(
         p,
         if pushing { "sPushLeft" } else { name },
@@ -172,11 +172,11 @@ fn movement_sprite(p: &mut Player, input: &InputFrame, w: &World, fast: bool) {
 /// completed FALLING states when the cache is absent after Create/reset.
 fn remember_controller_history(p: &mut Player) {
     let fall_count = if p.state == PlayerState::Falling {
-        value(p, "fall_state_ticks", 2.0) + 1.0
+        p.value_or("fall_state_ticks", 2.0) + 1.0
     } else {
         0.0
     };
-    set(p, "fall_state_ticks", fall_count);
+    p.set_value("fall_state_ticks", fall_count);
 }
 
 pub(super) fn character_sprite(p: &Player, name: &'static str) -> &'static str {
@@ -203,9 +203,9 @@ pub(super) fn character_sprite(p: &Player, name: &'static str) -> &'static str {
         "sDieLR" => ("sDamselDieLR", "sTunnelDieLR"),
         _ => return name,
     };
-    if value(p, "character_tunnelman", 0.0) > 0.0 {
+    if p.value("character_tunnelman") > 0.0 {
         tunnelman
-    } else if value(p, "character_damsel", 0.0) > 0.0 {
+    } else if p.value("character_damsel") > 0.0 {
         damsel
     } else {
         name

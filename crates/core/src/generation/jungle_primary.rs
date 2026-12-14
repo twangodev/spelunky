@@ -2,6 +2,7 @@
 //! Earlier room/boundary construction and shared Treasure helper limitations
 //! remain separate from this phase's live receivers and statement ordering.
 use super::*;
+use crate::creation::spawn_generated_jungle_child as spawn;
 
 #[cfg(test)]
 struct MarketTrace {
@@ -53,18 +54,14 @@ fn retire(world: &mut World, rng: &mut Rng, receiver: &mut SolidReceiver, specta
     );
     remove_clean_support(world, receiver);
 }
-fn spawn(world: &mut World, rng: &mut Rng, object: &str, position: Vec2, spectacles: bool) -> u64 {
-    crate::creation::spawn_generated_jungle_child(world, rng, object, position, spectacles)
-}
 
 pub(super) fn populate(
     world: &mut World,
     rng: &mut Rng,
     water: &WaterMasks,
     treasure_state: &mut TreasureState,
-    campaign: &mut super::super::GenerationState,
+    mut market: Option<&mut super::super::GenerationState>,
     room_path: &[[u8; 4]; 5],
-    gen_market: bool,
     spectacles: bool,
 ) {
     let entrance = family_origins(world, "oEntrance")
@@ -96,7 +93,7 @@ pub(super) fn populate(
         }
         if origin.y > 32.0
             && point(world, above, "oSolid")
-            && gen_market
+            && let Some(campaign) = market.as_deref_mut()
             && !campaign.made_market_entrance
         {
             let upper = place_solid(world, &receiver, above)
@@ -225,7 +222,9 @@ pub(super) fn populate(
     }
     // Outer guard only: original source deliberately keeps visiting every
     // eligible receiver after its first forced birth, including shop rooms.
-    if gen_market && !campaign.made_market_entrance {
+    if let Some(campaign) = market
+        && !campaign.made_market_entrance
+    {
         for support in family_instances(world, "oSolid") {
             let Some(receiver) = SolidReceiver::capture(world, support, Activity::Active) else {
                 continue;

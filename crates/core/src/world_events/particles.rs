@@ -31,7 +31,7 @@ pub(super) fn initialize_effect(game: &mut Game, e: &mut Entity) {
         }
         _ => {}
     }
-    e.data.insert("world_effect_initialized".into(), 1.0);
+    e.set_value("world_effect_initialized", 1.0);
 }
 
 pub(super) fn effect(game: &mut Game, e: &mut Entity) {
@@ -82,7 +82,7 @@ pub(super) fn flame(game: &mut Game, e: &mut Entity) {
         e.id,
     ) && e.value("life") > 20.0
     {
-        e.data.insert("life".into(), 20.0);
+        e.set_value("life", 20.0);
     }
 }
 
@@ -110,10 +110,10 @@ fn outside(game: &Game, p: Vec2, margin: f64) -> bool {
 /// The source's two dark-debris Outside Room events contain action_kill_object.
 /// Boundary eligibility belongs to the engine phase, after Normal Step/motion.
 pub(crate) fn outside_room(game: &mut Game, id: u64) {
-    if let Some(e) = game.world.entity_mut(id) {
-        if matches!(e.object.as_str(), "oRubbleDark" | "oRubbleDarkSmall") {
-            e.alive = false;
-        }
+    if let Some(e) = game.world.entity_mut(id)
+        && matches!(e.object.as_str(), "oRubbleDark" | "oRubbleDarkSmall")
+    {
+        e.alive = false;
     }
 }
 
@@ -122,10 +122,10 @@ pub(super) fn rubble(game: &Game, e: &mut Entity) {
         if e.object == "oLeaf" {
             e.vel.y = 0.4;
         }
-        e.data.insert("world_effect_initialized".into(), 1.0);
+        e.set_value("world_effect_initialized", 1.0);
     }
     e.pos += e.vel;
-    e.vel.y += e.data.get("gravity").copied().unwrap_or(0.6);
+    e.vel.y += e.value_or("gravity", 0.6);
     if point_family(game, e.pos, "oWaterSwim") {
         if e.object == "oDrip" {
             e.alive = false;
@@ -167,26 +167,28 @@ pub(crate) fn spawn_detritus(game: &mut Game, object: &str, pos: Vec2) -> u64 {
     id
 }
 
-/// scrCreateFlame checks the shared detritus cap before each synchronous Create.
-/// The graphics setting belongs to each caller, rather than this script.
-pub(crate) fn create_flames(game: &mut Game, pos: Vec2, count: usize) {
-    for _ in 0..count {
-        if detritus_instance_count(game) < 16 {
-            game.spawn("oFlame", pos);
-        }
+pub(crate) fn explosion_flames(game: &mut Game, pos: Vec2) {
+    if !game.flags.contains("low_graphics") {
+        detritus_burst(game, 3, |game| game.spawn("oFlame", pos));
     }
 }
 
-/// GameMaker's `instance_number(oDetritus)` excludes instances deactivated by
-/// the level controller, which the dispatcher keeps in hidden storage.
-pub(crate) fn detritus_instance_count(game: &Game) -> usize {
-    game.world.active_family_entities("oDetritus", None).count()
+/// A synchronous Create can change the active count before the next particle.
+pub(crate) fn detritus_burst(game: &mut Game, count: u32, spawn: impl Fn(&mut Game) -> u64) {
+    const LIMIT: usize = 16;
+    for _ in 0..count {
+        let active = game.world.active_family_entities("oDetritus", None);
+        if active.take(LIMIT).count() == LIMIT {
+            break;
+        }
+        spawn(game);
+    }
 }
 
 pub(super) fn initialize_blood(entity: &mut Entity) {
-    entity.data.insert("invincible".into(), 1.0);
-    entity.data.insert("bounce".into(), 0.0);
-    entity.data.insert("collectible".into(), 0.0);
+    entity.set_value("invincible", 1.0);
+    entity.set_value("bounce", 0.0);
+    entity.set_value("collectible", 0.0);
     entity.alarms[..3].copy_from_slice(&[1, 1, 5]);
 }
 
@@ -198,11 +200,11 @@ pub(crate) fn initialize_detritus(game: &mut Game, e: &mut Entity) {
     if e.value("world_effect_initialized") != 0.0 {
         return;
     }
-    e.data.insert("world_effect_initialized".into(), 1.0);
+    e.set_value("world_effect_initialized", 1.0);
     // oDrawnSprite Create, then oDetritus Create, before the child's
     // image_speed/random/alarms action.
     e.text.insert("type".into(), String::new());
-    e.data.insert("blinkToggle".into(), 0.0);
+    e.set_value("blinkToggle", 0.0);
     e.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
     for (key, value) in [
         ("life", 60.0),
@@ -211,7 +213,7 @@ pub(crate) fn initialize_detritus(game: &mut Game, e: &mut Entity) {
         ("dying", 0.0),
         ("invincible", 0.0),
     ] {
-        e.data.insert(key.into(), value);
+        e.set_value(key, value);
     }
     // The current receiver has already been registered; include it even when
     // an actor adapter temporarily owns it outside world storage.
@@ -233,8 +235,7 @@ pub(crate) fn initialize_detritus(game: &mut Game, e: &mut Entity) {
         game.rng.unit() * 4.0 - game.rng.unit() * 4.0,
         -1.0 - game.rng.unit() * 2.0,
     );
-    e.data
-        .insert("gravity".into(), f64::from(1 + game.rng.range(6)) * 0.1);
+    e.set_value("gravity", f64::from(1 + game.rng.range(6)) * 0.1);
     match e.object.as_str() {
         "oBlood" => initialize_blood(e),
         "oFlame" | "oMagma" => {
@@ -255,7 +256,7 @@ pub(crate) fn detritus(game: &mut Game, e: &mut Entity) {
     }
     let life = e.value("life");
     if life > 0.0 {
-        e.data.insert("life".into(), life - 1.0);
+        e.set_value("life", life - 1.0);
     } else {
         destroy_detritus(game, e);
     }
@@ -287,11 +288,11 @@ pub(crate) fn detritus(game: &mut Game, e: &mut Entity) {
             destroy_detritus(game, e);
         }
         if bottom && e.value("life") > 20.0 {
-            e.data.insert("life".into(), 20.0);
+            e.set_value("life", 20.0);
         }
     } else if e.object == "oBone" && bottom {
         e.set_sprite("sSmokePuff");
-        e.data.insert("dying".into(), 1.0);
+        e.set_value("dying", 1.0);
     }
 }
 
@@ -307,16 +308,15 @@ pub(super) fn fallen_decoration(game: &mut Game, e: &mut Entity) {
     }
     if !point_family(game, e.pos.offset(8.0, 16.0), "oSolid") {
         e.pos.y += e.vel.y;
-        e.vel.y += e.data.get("gravity").copied().unwrap_or(0.2);
+        e.vel.y += e.value_or("gravity", 0.2);
     }
     if point_family(game, e.pos.offset(8.0, 15.0), "oSolid") {
         e.pos.y -= 1.0;
     }
-    if e.object == "oFakeBones" {
-        if (game.player.pos.y - (e.pos.y + 8.0)).abs() < 8.0
-            && (game.player.pos.x - (e.pos.x + 8.0)).abs() < 64.0
-        {
-            e.set_sprite("sSkeletonCreateL");
-        }
+    if e.object == "oFakeBones"
+        && (game.player.pos.y - (e.pos.y + 8.0)).abs() < 8.0
+        && (game.player.pos.x - (e.pos.x + 8.0)).abs() < 64.0
+    {
+        e.set_sprite("sSkeletonCreateL");
     }
 }

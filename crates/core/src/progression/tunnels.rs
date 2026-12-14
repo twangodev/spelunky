@@ -107,9 +107,7 @@ impl TunnelStage {
     }
 
     pub(crate) fn write_actor(self, actor: &mut Entity) {
-        actor
-            .data
-            .insert(Self::ACTOR_STAGE.into(), f64::from(self.0));
+        actor.set_value(Self::ACTOR_STAGE, f64::from(self.0));
     }
 
     pub(crate) fn number(self) -> u8 {
@@ -317,19 +315,15 @@ pub(crate) fn tunnel_step(game: &mut Game, input: &InputFrame) {
     } else {
         0.
     };
-    entity.data.insert("donation_hold".into(), held);
+    entity.set_value("donation_hold", held);
     if held > 20. {
         let delta = if held > 100. { 1000. } else { 100. };
         amount += if input.up { delta } else { -delta };
     }
     amount = amount.max(0.).min(remaining).min(game.player.money as f64);
-    entity.data.insert("donate".into(), amount);
+    entity.set_value("donate", amount);
     if input.pay_pressed && amount > 0. {
         apply_donation(game, stage.0, amount as u32);
-        game.world
-            .entity_mut(id)
-            .unwrap()
-            .data
-            .insert("donate".into(), 0.);
+        game.world.entity_mut(id).unwrap().set_value("donate", 0.);
     }
 }

@@ -84,7 +84,7 @@ pub(super) fn sign(game: &mut Game, e: &Entity) {
         return;
     }
     // The source collision refreshes the global display lifetime every tick.
-    game.data.insert("message_timer".into(), 200.0);
+    game.set_value("message_timer", 200.0);
     // Collision assigns both globals EVERY time, including an empty first
     // line and after another producer assigned a message earlier this tick.
     game.events.push(GameEvent::Dialogue(crate::SourceMessage {

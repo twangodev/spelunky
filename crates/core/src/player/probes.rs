@@ -1,17 +1,16 @@
 //! Character-body collision queries, including the distinct moveTo edge probes.
 
-use crate::collision_queries::RegisteredMask;
+use crate::collision_queries::active_receiver;
 use crate::dispatcher::{Instance, descendant_families};
 use crate::model::{CollisionPrecision, Game, Player, Rect, Vec2, World};
 
-use super::ladders::cached_ladder_collision;
-use super::{gm_round, set, value};
+use super::gm_round;
 
 pub(super) struct StepReceivers {
     pub solids: Vec<Instance>,
-    pub arrows: Vec<u64>,
+    pub arrows: Vec<Instance>,
     pub ladders: Vec<Instance>,
-    pub webs: Vec<u64>,
+    webs: Vec<Instance>,
 }
 
 impl StepReceivers {
@@ -20,21 +19,22 @@ impl StepReceivers {
             descendant_families(game, ["oSolid", "oArrow", "oLadder", "oWeb"]);
         Self {
             solids,
-            arrows: entity_receivers(arrows),
+            arrows,
             ladders,
-            webs: entity_receivers(webs),
+            webs,
         }
     }
-}
-
-fn entity_receivers(instances: Vec<Instance>) -> Vec<u64> {
-    instances
-        .into_iter()
-        .filter_map(|instance| match instance {
-            Instance::Entity(id) => Some(id),
-            _ => None,
-        })
-        .collect()
+    pub(super) fn weaken_touching_web(&self, world: &mut World, player: &Player) {
+        let mask = player.collision_mask();
+        let touching = self.webs.iter().find(|instance| {
+            instance.live_entity(world).is_some_and(|web| {
+                web.is_active_member_of("oWeb") && mask.intersects_mask(&web.collision_mask())
+            })
+        });
+        if let Some(web) = touching.and_then(|instance| instance.live_entity_mut(world)) {
+            *web.data.entry("life".into()).or_insert(12.0) -= 1.0;
+        }
+    }
 }
 
 /// Snapshot before the controller changes its collision mask or snaps to a ladder.
@@ -63,8 +63,8 @@ impl ControllerContacts {
         let left = touches(Side::Left, "oSolid");
         let right = touches(Side::Right, "oSolid");
         let ceiling = touches(Side::Top, "oSolid");
-        let ladder = cached_ladder_collision(world, bounds);
-        set(player, "colTop", f64::from(ceiling));
+        let ladder = crate::collision_queries::ladder_contact(world, bounds, None);
+        player.set_value("colTop", f64::from(ceiling));
         Self {
             solid_below,
             supported: solid_below || (!overlapping_platform && platform_below),
@@ -83,8 +83,8 @@ impl ControllerContacts {
 }
 
 pub(super) fn bounds_at(p: &Player, pos: Vec2) -> Rect {
-    let half = value(p, "collision_half_width", 5.0);
-    let top = value(p, "collision_top", -8.0);
+    let half = p.value_or("collision_half_width", 5.0);
+    let top = p.value_or("collision_top", -8.0);
     Rect::new(pos.x - half, pos.y + top, half * 2.0, 8.0 - top)
 }
 #[cfg(test)]
@@ -111,38 +111,6 @@ pub(super) fn precise_line(w: &World, r: Rect, group: &str) -> bool {
     let first = Vec2::new(r.x, r.y);
     let second = Vec2::new(r.x + r.w - 1.0, r.y + r.h - 1.0);
     w.line_family_except(first, second, group, None)
-}
-
-/// Character probes require the first live slot itself to be active. A
-/// different active slot with the same ID cannot supply that bit here.
-pub(super) fn active_receiver(
-    world: &World,
-    instance: Instance,
-    family: Option<&str>,
-) -> Option<RegisteredMask> {
-    let matches = |object: &str| family.is_none_or(|group| crate::catalog::is_a(object, group));
-    let (origin, mask) = match instance {
-        Instance::Terrain(index) => {
-            let tile = world.tiles.get(index)?;
-            if !tile.engine_active || !matches(&tile.object) {
-                return None;
-            }
-            (world.tile_origin(index), world.tile_mask_at_index(index))
-        }
-        Instance::Entity(id) => {
-            let entity = world.entity(id)?;
-            if !entity.engine_active || !matches(&entity.object) {
-                return None;
-            }
-            (entity.pos, entity.collision_mask())
-        }
-        Instance::Player => return None,
-    };
-    Some(RegisteredMask {
-        instance,
-        origin,
-        mask,
-    })
 }
 
 pub(super) fn first_solid_line(w: &World, r: Rect, order: &[Instance]) -> Option<Instance> {

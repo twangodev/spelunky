@@ -22,7 +22,7 @@ pub(crate) fn final_boss_step(game: &mut Game, id: Option<u64>) {
             return;
         }
         // Classic closes this controller’s one-shot guard before creating the exit.
-        controller.data.insert("doorOpen".into(), 1.0);
+        controller.set_value("doorOpen", 1.0);
     }
     game.flags.insert("boss_door_open".into());
     // Classic continues after this source query even when it has no receiver.
@@ -33,13 +33,13 @@ pub(crate) fn final_boss_step(game: &mut Game, id: Option<u64>) {
     if let Some(exit) = game.world.entity_mut(exit) {
         // oXEnd has no own Create; it inherits these oDrawnSprite assignments.
         exit.text.insert("type".into(), String::new());
-        exit.data.insert("blinkToggle".into(), 0.0);
+        exit.set_value("blinkToggle", 0.0);
     }
     let point = Vec2::new(640.0, 560.0);
     match crate::collision_queries::first_registered_point(game, "oSolid", point) {
         Some(Instance::Entity(id)) => {
             if let Some(entity) = game.world.entity_mut(id) {
-                entity.data.insert("invincible".into(), 1.0);
+                entity.set_value("invincible", 1.0);
             }
         }
         Some(Instance::Terrain(index)) => set_terrain_instance_invincible(game, index),
@@ -67,7 +67,7 @@ fn set_terrain_instance_invincible(game: &mut Game, index: usize) {
         Some(id) => game.world.entity_mut(id).unwrap(),
         None => game.world.spawn_hidden_terrain_metadata(center),
     };
-    metadata.data.insert("invincible".into(), 1.0);
+    metadata.set_value("invincible", 1.0);
 }
 
 pub(crate) fn gold_door_collision(game: &mut Game, door_id: u64, other: Instance) {
@@ -92,8 +92,7 @@ pub(crate) fn gold_door_collision(game: &mut Game, door_id: u64, other: Instance
             item.alive = false;
             item.held = false;
         }
-        game.player.held = None;
-        game.player.pickup_item_type.clear();
+        game.player.clear_held_item();
         // Classic clears and destroys the held Sceptre, plays the sound,
         // creates oXGold, then destroys the Gold Door. Keep these synchronous
         // effects in the source event order.

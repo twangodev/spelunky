@@ -119,14 +119,11 @@ pub(super) fn observe_before(
     x: usize,
     y: usize,
     id: u64,
-    custom: bool,
 ) -> Option<CreateTrace> {
-    if custom
-        || !matches!(
-            world.tiles[y * world.width + x].object.as_str(),
-            "oLush" | "oTemple"
-        )
-        || !TRACES.with(|traces| traces.borrow().is_some())
+    if !matches!(
+        world.tiles[y * world.width + x].object.as_str(),
+        "oLush" | "oTemple"
+    ) || !TRACES.with(|traces| traces.borrow().is_some())
     {
         return None;
     }

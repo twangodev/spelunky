@@ -13,12 +13,12 @@ pub(crate) use moon::{
 };
 
 pub(super) fn initialize(game: &mut Game, kind: HubKind) {
-    game.data.insert("source_hub_music_alarm".into(), 100.0);
-    game.data.insert("challenge_highscore".into(), 0.);
+    game.set_value("source_hub_music_alarm", 100.0);
+    game.set_value("challenge_highscore", 0.);
     game.player.health = 8.0;
-    game.data.insert("points".into(), 0.0);
-    game.data.insert("baskets".into(), 0.0);
-    game.data.insert("stars_kills".into(), 0.0);
+    game.set_value("points", 0.0);
+    game.set_value("baskets", 0.0);
+    game.set_value("stars_kills", 0.0);
     let hazard = if kind == HubKind::Sun {
         game.data
             .get("hub_alarm0")
@@ -27,19 +27,19 @@ pub(super) fn initialize(game: &mut Game, kind: HubKind) {
     } else {
         100.0
     };
-    game.data.insert("hub_alarm0".into(), hazard);
+    game.set_value("hub_alarm0", hazard);
     // The countdown starts in Alarm 1 on every challenge controller.
-    game.data.insert("hub_alarm1".into(), 30.0);
-    game.data.insert("hub_alarm2".into(), -1.0);
-    game.data.insert("hub_alarm3".into(), -1.0);
+    game.set_value("hub_alarm1", 30.0);
+    game.set_value("hub_alarm2", -1.0);
+    game.set_value("hub_alarm3", -1.0);
     if kind == HubKind::Moon {
-        game.data.insert("timer".into(), 60.0);
-        game.data.insert("arrows".into(), 100.0);
-        game.data.insert("hub_alarm11".into(), -1.0);
-        game.data.insert("hub_alarm10".into(), -1.0);
+        game.set_value("timer", 60.0);
+        game.set_value("arrows", 100.0);
+        game.set_value("hub_alarm11", -1.0);
+        game.set_value("hub_alarm10", -1.0);
     } else {
         let delay = if kind == HubKind::Stars { 110.0 } else { 100.0 };
-        game.data.insert("hub_alarm11".into(), delay);
+        game.set_value("hub_alarm11", delay);
     }
 }
 
@@ -61,9 +61,9 @@ pub(super) fn step(game: &mut Game, kind: HubKind) {
         return;
     }
     match kind {
-        HubKind::Sun if game.player_is_dead() => record(game, "mini1", value(game, "points")),
+        HubKind::Sun if game.player_is_dead() => record(game, "mini1", game.value("points")),
         HubKind::Stars if game.player.health <= 0.0 || game.player_is_dead() => {
-            record(game, "mini3", value(game, "stars_kills"));
+            record(game, "mini3", game.value("stars_kills"));
         }
         _ => {}
     }
@@ -74,18 +74,15 @@ pub(super) fn step_legacy_objects(game: &mut Game) {
     moon::static_targets(game);
 }
 
-fn value(game: &Game, key: &str) -> f64 {
-    game.data.get(key).copied().unwrap_or(0.0)
-}
 pub(super) fn record(game: &mut Game, key: &str, score: f64) {
     let score = score.clamp(0.0, 99.0);
-    let best = value(game, &format!("best_{key}"));
+    let best = game.value(&format!("best_{key}"));
     let score_eligible = !game.flags.contains("scores_disabled");
-    game.data.insert(
-        "challenge_highscore".into(),
+    game.set_value(
+        "challenge_highscore",
         f64::from(score_eligible && score > best),
     );
-    game.data.insert(key.into(), score);
+    game.set_value(key, score);
     game.flags.insert("hub_challenge_finished".into());
     if score_eligible {
         // Host persistence consumes this once after the source callback. The
@@ -108,11 +105,11 @@ pub(crate) fn player_death_step(game: &mut Game) {
     }
 
     if game.flags.contains("hub_sun") && !game.flags.contains("hub_challenge_finished") {
-        record(game, "mini1", value(game, "points"));
-    } else if game.flags.contains("hub_moon") && value(game, "moon_death_recorded") == 0.0 {
+        record(game, "mini1", game.value("points"));
+    } else if game.flags.contains("hub_moon") && game.value("moon_death_recorded") == 0.0 {
         moon::record_death(game);
     } else if game.flags.contains("hub_stars") && !game.flags.contains("hub_challenge_finished") {
-        record(game, "mini3", value(game, "stars_kills"));
+        record(game, "mini3", game.value("stars_kills"));
     }
 }
 
@@ -169,22 +166,22 @@ pub(crate) fn challenge_alarm(game: &mut Game, index: u8) {
     }
     // Later alarm slots run in this same pass, so a chained countdown loses its first tick.
     if (1..=3).contains(&index) {
-        game.data.insert("hub_draw_status".into(), f64::from(index));
+        game.set_value("hub_draw_status", f64::from(index));
     }
     // Player Step resolves fatal health after the alarms. Moon has no death guard.
     let dead = game.player_is_dead();
     match (kind, index) {
         (_, 1) => {
-            game.data.insert("hub_alarm2".into(), 30.0);
+            game.set_value("hub_alarm2", 30.0);
         }
         (_, 2) => {
-            game.data.insert("hub_alarm3".into(), 10.0);
+            game.set_value("hub_alarm3", 10.0);
         }
         (HubKind::Moon, 3) => moon::spawn_opening_targets(game),
-        (HubKind::Moon, 0) if value(game, "timer") == 60.0 => {
-            game.data.insert("hub_alarm11".into(), 1.0);
+        (HubKind::Moon, 0) if game.value("timer") == 60.0 => {
+            game.set_value("hub_alarm11", 1.0);
         }
-        (HubKind::Moon, 10) if value(game, "timer") < 0.0 => {
+        (HubKind::Moon, 10) if game.value("timer") < 0.0 => {
             game.game_over.draw_status = game.game_over.draw_status.max(3);
             game.flags.insert("source_music_stopped".into());
             crate::music::stop_all(game);
@@ -192,17 +189,17 @@ pub(crate) fn challenge_alarm(game: &mut Game, index: u8) {
         (HubKind::Moon, 11) => moon::moon_alarm11(game),
         (HubKind::Sun, 0) if !dead => sun_alarm0(game),
         (HubKind::Sun, 11) if !dead => {
-            let score = (value(game, "points") + 1.0).min(99.0);
-            game.data.insert("points".into(), score);
-            game.data.insert("hub_alarm11".into(), 30.0);
+            let score = (game.value("points") + 1.0).min(99.0);
+            game.set_value("points", score);
+            game.set_value("hub_alarm11", 30.0);
         }
         (HubKind::Stars, 0) if !dead => stars_alarm0(game),
         (HubKind::Stars, 11) if !dead => {
-            if f64::from(1 + game.rng.range(100)) < value(game, "stars_kills") {
+            if f64::from(1 + game.rng.range(100)) < game.value("stars_kills") {
                 let x = 32.0 + 80.0 * f64::from(game.rng.range(4));
                 game.spawn("oSpider", Vec2::new(x, 0.0));
             }
-            game.data.insert("hub_alarm11".into(), 20.0);
+            game.set_value("hub_alarm11", 20.0);
         }
         // Stars rolls even when dead. Historical recordings skipped this draw.
         (HubKind::Stars, 11) if game.generation_revision == GenerationRevision::SourceClassicV2 => {
@@ -215,10 +212,10 @@ pub(crate) fn challenge_alarm(game: &mut Game, index: u8) {
 fn sun_alarm0(game: &mut Game) {
     let x = game.player.pos.x.clamp(40.0, 280.0);
     if game.world.active_solid_at(Vec2::new(x, 32.0)) {
-        game.data.insert("hub_alarm0".into(), 1.0);
+        game.set_value("hub_alarm0", 1.0);
         return;
     }
-    let score = value(game, "points");
+    let score = game.value("points");
     if score >= 80.0 {
         if !game.world.has_live("oGhost") {
             let spawn_x = if game.player.pos.x > 160.0 {
@@ -238,22 +235,22 @@ fn sun_alarm0(game: &mut Game) {
         e.alarms[0] = 80;
         e.alarms[2] = 10;
         e.set_image_speed(0.2);
-        e.data.insert("armed".into(), 1.0);
+        e.set_value("armed", 1.0);
         spawn_horizontal_poofs(game, Vec2::new(x, 32.0));
     }
     let delay = 100 + game.rng.range(101);
-    game.data.insert("hub_alarm0".into(), f64::from(delay));
+    game.set_value("hub_alarm0", f64::from(delay));
 }
 fn stars_alarm0(game: &mut Game) {
-    let kills = value(game, "stars_kills");
+    let kills = game.value("stars_kills");
     let x = 32.0 + 80.0 * f64::from(game.rng.range(4));
     let e = game.spawn_mut("oShopkeeper2", Vec2::new(x, 0.0));
     e.text.insert("source_object".into(), "oShopkeeper2".into());
     e.state = 2;
-    e.data.insert("hasGun".into(), 0.0);
-    e.data.insert("has_gun".into(), 0.0);
-    e.data.insert("deathTimer".into(), 200.0);
+    e.set_value("hasGun", 0.0);
+    e.set_value("has_gun", 0.0);
+    e.set_value("deathTimer", 200.0);
     let speed_tier = (kills as u32 / 10).min(4);
     let delay = 200.0 - 25.0 * f64::from(speed_tier);
-    game.data.insert("hub_alarm0".into(), delay);
+    game.set_value("hub_alarm0", delay);
 }

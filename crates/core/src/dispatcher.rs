@@ -1,8 +1,9 @@
 //! Source resource dispatch and independent engine activation membership.
-use crate::{Entity, Game, InputFrame, Rect, RunStats, Tile, Vec2, activation, catalog};
+use crate::{Entity, Game, InputFrame, Rect, RunStats, Tile, Vec2, World, activation, catalog};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 mod automatic_collision;
 mod collision_events;
@@ -19,8 +20,8 @@ pub(crate) use membership::{
 #[cfg(test)]
 use registry::resource;
 pub(crate) use registry::{
-    active_descendant_entities, descendant_families, live_entity_source_name,
-    sync_newborns as register_instances,
+    active_descendant_entities, descendant_families, first_active_descendant_position,
+    live_entity_source_name, sync_newborns as register_instances,
 };
 pub use registry::{changed_instance, descendant_instances};
 use registry::{remove_entity_registrations, source_name, sync_newborns};
@@ -32,6 +33,20 @@ pub enum Instance {
     Terrain(usize),
 }
 impl Instance {
+    pub(crate) fn live_entity(self, world: &World) -> Option<&Entity> {
+        match self {
+            Self::Entity(id) => world.entity(id),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn live_entity_mut(self, world: &mut World) -> Option<&mut Entity> {
+        match self {
+            Self::Entity(id) => world.entity_mut(id),
+            _ => None,
+        }
+    }
+
     pub fn object(self, game: &Game) -> &str {
         match self {
             Self::Player => "oPlayer1",
@@ -127,7 +142,7 @@ pub struct State {
     #[serde(skip)]
     pub(crate) detached_actor_slots: Vec<(u64, usize)>,
     #[serde(default)]
-    known_terrain: BTreeMap<usize, (u64, String)>,
+    known_terrain: Arc<BTreeMap<usize, (u64, String)>>,
     #[serde(skip)]
     synced_revision: Option<(u64, u64, u64)>,
     // Source xprevious is unchanged while inactive, but it must not replay
@@ -201,8 +216,8 @@ impl State {
                     && Rect::new(
                         tile.pos.x,
                         tile.pos.y,
-                        tile.data.get("source_w").copied().unwrap_or(16.0),
-                        tile.data.get("source_h").copied().unwrap_or(16.0),
+                        tile.value_or("source_w", 16.0),
+                        tile.value_or("source_h", 16.0),
                     )
                     .contains(point)
             })
@@ -351,7 +366,7 @@ fn inventory_input(game: &Game, input: InputFrame, container_consumed: bool) -> 
         return InputFrame::default();
     }
     // DUCKTOHANG and exits skip characterStepEvent. Keep its previous key samples.
-    let cached = |name: &str| game.player.data.get(name).copied().unwrap_or(0.0) >= 0.5;
+    let cached = |name: &str| game.player.value(name) >= 0.5;
     let in_level = game.is_level();
     // Step448–452 suppresses supplies before the later Ankh revival.
     let supplies_disabled = !in_level || game.player.health <= 0.0;
@@ -434,7 +449,7 @@ fn player_step(game: &mut Game, input: &InputFrame) {
         crate::player::enter_dead(game);
         game.state = crate::RunState::Dead;
         if first {
-            game.data.insert("death_ticks".into(), 0.0);
+            game.set_value("death_ticks", 0.0);
             game.events.push(crate::GameEvent::Died);
             game.sound("sndDie", game.player.pos);
         }
@@ -455,23 +470,17 @@ enum EntityHandler {
     World,
 }
 
-enum ItemTrapPrecedence {
-    ItemFirst,
-    TrapFirst,
-}
-
 impl EntityHandler {
-    fn for_event(object: &str, precedence: ItemTrapPrecedence) -> Self {
+    fn for_object(object: &str) -> Self {
         if crate::enemies::handles(object) {
-            return Self::Enemy;
+            Self::Enemy
+        } else if crate::traps::handles(object) {
+            Self::Trap
+        } else if crate::items::handles(object) {
+            Self::Item
+        } else {
+            Self::World
         }
-        let item = || crate::items::handles(object).then_some(Self::Item);
-        let trap = || crate::traps::handles(object).then_some(Self::Trap);
-        match precedence {
-            ItemTrapPrecedence::ItemFirst => item().or_else(trap),
-            ItemTrapPrecedence::TrapFirst => trap().or_else(item),
-        }
-        .unwrap_or(Self::World)
     }
 }
 
@@ -482,7 +491,7 @@ fn normal_instance(game: &mut Game, i: Instance, input: &InputFrame) {
             let object = source_name(game, i);
             let final_boss = object == "oFinalBoss";
             let tunnel_man = object == "oTunnelMan";
-            match EntityHandler::for_event(object, ItemTrapPrecedence::TrapFirst) {
+            match EntityHandler::for_object(object) {
                 EntityHandler::Enemy => crate::enemies::step_instance(game, id),
                 EntityHandler::Trap => crate::traps::step_instance(game, i),
                 EntityHandler::Item => crate::items::step_instance(game, id),
@@ -525,7 +534,7 @@ fn outside_room(game: &mut Game, instance: Instance) {
         x < 0.0 || x > width || y < 0.0 || y > height
     };
     if outside {
-        match EntityHandler::for_event(source_name(game, instance), ItemTrapPrecedence::TrapFirst) {
+        match EntityHandler::for_object(source_name(game, instance)) {
             EntityHandler::Enemy => crate::enemies::outside_room(game, id),
             EntityHandler::Trap => crate::traps::outside_room(game, instance),
             EntityHandler::Item => crate::items::outside_room(game, id),
@@ -553,7 +562,7 @@ fn advance_one(game: &mut Game, i: Instance) {
             if !crate::animation::advance(&mut e.animation, speed, frames) {
                 return;
             }
-            match EntityHandler::for_event(source_name(game, i), ItemTrapPrecedence::ItemFirst) {
+            match EntityHandler::for_object(source_name(game, i)) {
                 EntityHandler::Enemy => crate::enemies::animation_end(game, id),
                 EntityHandler::Item => crate::items::animation_end(game, id),
                 EntityHandler::Trap => crate::traps::animation_end(game, i),
@@ -563,15 +572,12 @@ fn advance_one(game: &mut Game, i: Instance) {
         Instance::Terrain(_) => {}
     }
 }
-fn sort_draw_order(game: &mut Game) -> FxHashMap<u64, usize> {
+fn sort_draw_order(game: &mut Game) -> FxHashMap<u64, membership::ActorSlots> {
     // Classic sorts the global active list in place before Draw. Object event
     // arrays remain independent until an activation change rebuilds them from
     // this newly sorted global order.
     let entities = &game.world.entities;
-    let mut slots = FxHashMap::with_capacity_and_hasher(entities.len(), Default::default());
-    for (slot, actor) in entities.iter().enumerate() {
-        slots.entry(actor.id).or_insert(slot);
-    }
+    let slots = membership::actor_slots(entities);
     let terrain = registry::terrain_names(&game.world, &game.dispatcher.hidden_tiles);
     let default = |object: &str| catalog::object(object).map_or(0.0, |o| f64::from(o.depth));
     let depth = |instance| {
@@ -579,10 +585,10 @@ fn sort_draw_order(game: &mut Game) -> FxHashMap<u64, usize> {
             Instance::Player => ("oPlayer1", &game.player.data),
             Instance::Terrain(index) => return default(terrain(index)),
             Instance::Entity(id) => {
-                let Some(&slot) = slots.get(&id) else {
+                let Some(slot) = slots.get(&id) else {
                     return default(instance.object(game));
                 };
-                let actor = &entities[slot];
+                let actor = &entities[slot.stored];
                 (actor.object.as_str(), &actor.data)
             }
         };
@@ -643,6 +649,17 @@ pub fn animate_entities(game: &mut Game) {
         }
     }
 }
+fn visit_active_actors(game: &mut Game, mut visit: impl FnMut(&mut Entity)) {
+    let slots = membership::actor_slots(&game.world.entities);
+    for instance in &game.dispatcher.active_order {
+        if let Instance::Entity(id) = instance
+            && let Some(index) = slots.get(id).and_then(|actor| actor.live)
+        {
+            visit(&mut game.world.entities[index]);
+        }
+    }
+}
+
 fn finish_storage(game: &mut Game) {
     restore_hidden(game);
     activation::restore_entity_order(&mut game.world.entities, &game.dispatcher.storage_order);
@@ -690,18 +707,13 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
     game.dispatcher.storage_order = game.world.entities.iter().map(|e| e.id).collect();
     game.dispatcher.running = true;
     partition(game);
-    for &instance in &game.dispatcher.active_order {
-        match instance {
-            Instance::Player => game.player.previous_pos = game.player.pos,
-            Instance::Entity(id) => {
-                if let Some(e) = game.world.entity_mut(id) {
-                    e.previous_pos = e.pos;
-                    e.age = e.age.saturating_add(1);
-                }
-            }
-            _ => {}
-        }
+    if game.dispatcher.active_order.contains(&Instance::Player) {
+        game.player.previous_pos = game.player.pos;
     }
+    visit_active_actors(game, |actor| {
+        actor.previous_pos = actor.pos;
+        actor.age = actor.age.saturating_add(1);
+    });
     game.previous_camera = game.camera;
     game.tick += 1;
     game.level_tick += 1;
@@ -720,14 +732,10 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
     crate::ending::live_exit_step(game);
     game.dispatcher.phase = Phase::BuiltinMotion;
     sync_newborns(game);
-    for &instance in &game.dispatcher.active_order {
-        if let Instance::Entity(id) = instance
-            && let Some(e) = game.world.entity_mut(id)
-        {
-            e.pos.x += e.value("hspeed");
-            e.pos.y += e.value("vspeed");
-        }
-    }
+    visit_active_actors(game, |actor| {
+        actor.pos.x += actor.value("hspeed");
+        actor.pos.y += actor.value("vspeed");
+    });
     game.dispatcher.phase = Phase::OutsideRoom;
     phases::visit_resources(game, outside_room);
     game.dispatcher.phase = Phase::AutomaticCollision;
@@ -755,8 +763,8 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
             crate::player::draw_event(&mut game.player);
         }
         if let Instance::Entity(id) = i
-            && let Some(&slot) = slots.get(&id)
-            && let entity = &mut game.world.entities[slot]
+            && let Some(slot) = slots.get(&id)
+            && let entity = &mut game.world.entities[slot.stored]
             && entity.alive
             && entity.is_visible()
         {
@@ -769,10 +777,8 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
     // Presentation-only phase records preserve timer1's final visible frame.
     // The authoritative global already contains both callback decrements.
     if let Some(view) = game.draw_view.as_mut() {
-        view.data
-            .insert("source_message_begin_timer".into(), message_begin_timer);
-        view.data
-            .insert("source_message_draw_timer".into(), message_draw_timer);
+        view.set_value("source_message_begin_timer", message_begin_timer);
+        view.set_value("source_message_draw_timer", message_draw_timer);
     }
     game.dispatcher.phase = Phase::Animation;
     let room_tick = game.level_tick;
@@ -790,6 +796,16 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
     } else {
         game.dispatcher = Default::default();
         game.draw_view = None;
+    }
+}
+
+#[test]
+fn item_and_trap_event_handlers_are_disjoint() {
+    for object in catalog::object_names() {
+        assert!(
+            !(crate::items::handles(object) && crate::traps::handles(object)),
+            "{object} needs phase-specific event routing"
+        );
     }
 }
 

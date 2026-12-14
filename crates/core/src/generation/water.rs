@@ -12,19 +12,8 @@ fn water_receivers(world: &World, active_only: bool) -> Vec<Receiver> {
     }
 }
 
-fn receiver_origin(world: &World, cell: Receiver) -> Vec2 {
-    match cell.instance {
-        Instance::Tile(_) => cell.origin,
-        Instance::Entity(id) => world.entity(id).unwrap().pos,
-    }
-}
-
 fn lava(world: &World, cell: Receiver) -> bool {
-    let object = match cell.instance {
-        Instance::Tile(index) => &world.tiles[index].object,
-        Instance::Entity(id) => &world.entity(id).unwrap().object,
-    };
-    catalog::is_a(object, "oLava")
+    catalog::is_a(cell.instance.object(world), "oLava")
 }
 
 fn bounds(world: &World, cell: Receiver) -> Rect {
@@ -52,14 +41,9 @@ fn sprite(world: &World, cell: Receiver) -> &str {
 fn set_sprite(world: &mut World, cell: Receiver, sprite: &str) {
     match cell.instance {
         Instance::Entity(id) => world.entity_mut(id).unwrap().sprite = sprite.into(),
-        Instance::Tile(_) => {
-            let p = cell.origin;
-            let center = p.offset(8.0, 8.0);
-            let id = world
-                .terrain_metadata_at_center(center)
-                .map(|e| e.id)
-                .unwrap_or_else(|| world.spawn("oTerrainMetadata", center));
-            let metadata = world.entity_mut(id).unwrap();
+        Instance::Tile(index) => {
+            let metadata =
+                super::terrain::centered_metadata(world, index % world.width, index / world.width);
             metadata.sprite.clear();
             metadata.text.insert("terrain_sprite".into(), sprite.into());
         }
@@ -87,7 +71,7 @@ fn place(
     source: Receiver,
     destination: Vec2,
 ) -> Option<Receiver> {
-    let origin = receiver_origin(world, source);
+    let origin = source.instance.origin(world);
     let r = bounds(world, source);
     let shifted = Rect::new(
         r.x + destination.x - origin.x,
@@ -116,7 +100,7 @@ pub(super) fn setup_with_revision(world: &mut World, rng: &mut Rng, revision: Ge
         }
         #[cfg(test)]
         let stock_prefix = stock_prefix_tests::observe_before(world, rng, cell);
-        let p = receiver_origin(world, cell);
+        let p = cell.instance.origin(world);
         let above = Vec2::new(p.x, p.y - 16.0);
         let below = Vec2::new(p.x, p.y + 16.0);
         let up_water = point(world, above, "oWater", revision);
@@ -167,7 +151,7 @@ pub(super) fn propagate_surface(world: &mut World, active_only: bool) {
         }
         stack.extend(sides(seed));
         while let Some((cell, dx)) = stack.pop() {
-            let p = receiver_origin(world, cell);
+            let p = cell.instance.origin(world);
             let destination = Vec2::new(p.x + dx, p.y);
             let Some(next) = place(world, &cells, cell, destination) else {
                 continue;

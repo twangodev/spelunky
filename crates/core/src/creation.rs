@@ -109,9 +109,7 @@ pub(crate) fn initialize_source_jungle_market(entity: &mut crate::Entity) {
     {
         entity.text.insert("leadsTo".into(), String::new());
         entity.text.insert("type".into(), "Market Exit".into());
-        entity
-            .data
-            .insert("source_jungle_market_create_initialized".into(), 1.0);
+        entity.set_value("source_jungle_market_create_initialized", 1.0);
     }
 }
 
@@ -139,8 +137,8 @@ pub(crate) fn initialize_entity_local(world: &mut World, rng: &mut Rng, id: u64)
         // No own Create: it inherits oDrawnSprite's empty type and blinkToggle.
         // Its live Step/Destroy receiver is created at the Ice parent's origin.
         entity.text.insert("type".into(), String::new());
-        entity.data.insert("blinkToggle".into(), 0.0);
-        entity.data.insert("frozen_create_initialized".into(), 1.0);
+        entity.set_value("blinkToggle", 0.0);
+        entity.set_value("frozen_create_initialized", 1.0);
     }
     let mut context = EntityCreateContext { world, rng };
     crate::enemies::create_local(&mut context, &mut entity);

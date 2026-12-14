@@ -1,5 +1,5 @@
 //! Tile decoding from Classic's scrRoomGen*, preserving area-dependent alphabets.
-use super::GenerationContext;
+use super::{GenerationContext, terrain::centered_metadata};
 use crate::economy::{classic_pickup_price, classic_shop_price, high_end_prize};
 use crate::model::{Area, Entity, Rng, Vec2, World};
 
@@ -79,9 +79,9 @@ impl TemplateTile {
     }
 
     fn mark_shop_wall(self, world: &mut World, sprite: Option<&str>) {
-        let id = terrain_property(world, self.x, self.y, "shopWall", 1.0);
+        let wall = centered_metadata(world, self.x, self.y);
+        wall.set_value("shopWall", 1.0);
         if let Some(sprite) = sprite {
-            let wall = world.entity_mut(id).unwrap();
             wall.text.insert("terrain_sprite".into(), sprite.into());
         }
     }
@@ -192,8 +192,7 @@ fn stamp_tile_body(
             world
                 .entity_mut(id)
                 .unwrap()
-                .data
-                .insert("level_exit".into(), if is_start { 0.0 } else { 1.0 });
+                .set_value("level_exit", if is_start { 0.0 } else { 1.0 });
             if door_first {
                 room_terrain(world, rng, tx, ty + 1, floor, source_context);
             }
@@ -256,13 +255,13 @@ fn stamp_tile_body(
         // stamping, retaining this exact template-authored position.
         b'W' => {
             let poster = decoration(world, rng, "bgWanted", p);
-            poster.data.insert("wanted_marker".into(), 1.0);
+            poster.set_value("wanted_marker", 1.0);
         }
         b'q' if world.area != Area::Boss => {
             rng.range(6); // Source's unused dice roll still consumes a draw.
             let object = high_end_prize(rng);
             let prize = spawn_mut(world, rng, object, p.offset(8.0, 8.0));
-            prize.data.insert("inDiceHouse".into(), 1.0);
+            prize.set_value("inDiceHouse", 1.0);
         }
         b'i' if world.area != Area::Ice && world.area != Area::Boss => {
             shop_item(world, rng, p, shop_type)
@@ -382,7 +381,7 @@ fn room_terrain(
         && x < world.width
         && y < world.height
     {
-        super::terrain::create_source_room_terrain_for_object(world, rng, x, y, object, context);
+        super::initialize_source_room_terrain(world, rng, x, y, object, context);
     }
 }
 
@@ -526,7 +525,7 @@ fn stamp_biome(
         }
         (Market, b'A') => {
             let ankh = spawn_mut(world, rng, "oAnkh", center);
-            ankh.data.insert("cost".into(), 50000.0);
+            ankh.set_value("cost", 50000.0);
         }
         (Jungle | Market, b'B') => {
             let id = spawn(world, rng, "oTrapBlock", origin);
@@ -534,8 +533,8 @@ fn stamp_biome(
                 let idol = world
                     .first_stored("oGoldIdol")
                     .map_or(origin.x, |e| e.pos.x);
-                world.entity_mut(id).unwrap().data.insert(
-                    "deathTimer".into(),
+                world.entity_mut(id).unwrap().set_value(
+                    "deathTimer",
                     (40.0 - (origin.x - (idol - 8.0)).abs()).max(0.0),
                 );
             }
@@ -575,8 +574,7 @@ fn stamp_biome(
         (Ice, b'D') => ship(world, rng, tile, "sAlienFront3", 9005.0),
         (Ice, b'E') => {
             let ship = decoration(world, rng, "bgAlienShip", origin);
-            ship.data
-                .insert("variant".into(), f64::from(rng.chance(1, 3)));
+            ship.set_value("variant", f64::from(rng.chance(1, 3)));
         }
         (Ice, b'G') => {
             decoration(world, rng, "bgAlienShip2", origin);
@@ -661,7 +659,7 @@ fn stamp_biome(
 fn tiki(w: &mut World, r: &mut Rng, p: Vec2) {
     spawn(w, r, "oGiantTikiHead", p.offset(16.0, 12.0));
     let body = decoration(w, r, "bgTiki", p.offset(0.0, 32.0));
-    body.data.insert("depth".into(), 10001.0);
+    body.set_value("depth", 10001.0);
     for (dx, source_y) in [(32.0, 0.0), (-16.0, 16.0)] {
         let source_x = f64::from(r.range(3)) * 16.0;
         let source = Vec2::new(source_x, source_y);
@@ -677,7 +675,7 @@ fn moai(w: &mut World, r: &mut Rng, p: Vec2) {
         ("oMoaiInside", 16.0, 16.0),
     ] {
         let segment = spawn_mut(w, r, object, p.offset(dx, dy));
-        segment.data.insert("invincible".into(), 1.0);
+        segment.set_value("invincible", 1.0);
     }
     for dy in [16.0, 32.0] {
         super::terrain::decoration(w, "bgAlienShip3", p.offset(16.0, dy), 0.0, 16.0, 150.0);
@@ -729,8 +727,8 @@ fn spawn_mut<'a>(
         // betValue=1000+global.currLevel*500. The shop-symbol producer writes
         // style after this synchronous Create returns.
         let bet_value = 1000.0 + f64::from(level) * 500.0;
-        entity.data.insert("favor".into(), 12.0);
-        entity.data.insert("betValue".into(), bet_value);
+        entity.set_value("favor", 12.0);
+        entity.set_value("betValue", bet_value);
     }
     // Entity::new derives collision membership from the original parent chain.
     // In particular, oTreeBranch is a one-way oPlatform and oTempleFake is
@@ -766,10 +764,10 @@ fn free_item(world: &mut World, rng: &mut Rng, object: &str, origin: Vec2) {
 fn sale_damsel(world: &mut World, rng: &mut Rng, origin: Vec2) {
     let cost = 15000.0 * f64::from(world.level);
     let damsel = spawn_mut(world, rng, "oDamsel", origin.offset(8.0, 8.0));
-    damsel.data.insert("forSale".into(), 1.0);
-    damsel.data.insert("status".into(), 5.0);
+    damsel.set_value("forSale", 1.0);
+    damsel.set_value("status", 5.0);
     damsel.state = 5;
-    damsel.data.insert("cost".into(), cost);
+    damsel.set_value("cost", cost);
 }
 
 fn fake_door(w: &mut World, r: &mut Rng, p: Vec2, door_first: bool) {
@@ -790,7 +788,7 @@ fn decoration<'a>(
 ) -> &'a mut Entity {
     let tile = spawn_mut(world, rng, "oGenerationDecoration", origin);
     tile.sprite = background.into();
-    tile.data.insert("decoration".into(), 1.0);
+    tile.set_value("decoration", 1.0);
     tile
 }
 
@@ -810,7 +808,7 @@ fn decoration_tile(
         ("source_h", 16.0),
         ("depth", depth),
     ] {
-        tile.data.insert(key.into(), value);
+        tile.set_value(key, value);
     }
 }
 
@@ -833,30 +831,20 @@ fn altar(w: &mut World, r: &mut Rng, p: Vec2, sacrifice: bool) {
 
 // World tiles currently carry names only. Invisible overlays preserve source per-instance properties.
 pub(super) fn terrain_property(w: &mut World, x: usize, y: usize, key: &str, value: f64) -> u64 {
-    let p = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
-    let existing = w.terrain_metadata_at_center(p).map(|e| e.id);
-    let metadata = match existing {
-        Some(id) => w.entity_mut(id).unwrap(),
-        None => w.spawn_hidden_terrain_metadata(p),
-    };
-    metadata.data.insert(key.into(), value);
+    let metadata = centered_metadata(w, x, y);
+    metadata.set_value(key, value);
     metadata.id
 }
 fn terrain_treasure(w: &mut World, x: usize, y: usize, treasure: &str) {
-    let id = terrain_property(w, x, y, "embedded_treasure", 1.0);
-    w.entity_mut(id)
-        .unwrap()
-        .text
-        .insert("treasure".into(), treasure.into());
+    let metadata = centered_metadata(w, x, y);
+    metadata.set_value("embedded_treasure", 1.0);
+    metadata.text.insert("treasure".into(), treasure.into());
 }
 fn ship(world: &mut World, rng: &mut Rng, tile: TemplateTile, sprite: &str, depth: f64) {
     world.set_tile(tile.x, tile.y, "oAlienShip");
-    let id = terrain_property(world, tile.x, tile.y, "alien_ship", 1.0);
-    world
-        .entity_mut(id)
-        .unwrap()
-        .text
-        .insert("terrain_sprite".into(), sprite.into());
+    let metadata = centered_metadata(world, tile.x, tile.y);
+    metadata.set_value("alien_ship", 1.0);
+    metadata.text.insert("terrain_sprite".into(), sprite.into());
     decoration_tile(
         world,
         rng,
@@ -989,8 +977,8 @@ fn shop_item(world: &mut World, rng: &mut Rng, origin: Vec2, style: &str) {
     let level = world.level;
     let item = spawn_mut(world, rng, object, origin.offset(8.0, dy));
     let cost = classic_shop_price(classic_pickup_price(object), level);
-    item.data.insert("cost".into(), cost);
-    item.data.insert("forSale".into(), 1.0);
+    item.set_value("cost", cost);
+    item.set_value("forSale", 1.0);
     if level > 2 {
         // scrShopItemsGen updates buyMessage after Create alongside the
         // inflated price. Generated stock predates Game Create, so its source

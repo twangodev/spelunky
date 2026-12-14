@@ -4,7 +4,7 @@ use super::{
     registry::{metadata_index, rebuild_resources, sync_newborns},
 };
 use crate::{Entity, Game, Rect, Vec2, activation, catalog};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 pub(super) fn stored_entity(game: &Game, id: u64) -> Option<&Entity> {
     game.entities_including_hidden()
@@ -84,20 +84,38 @@ pub fn is_active(game: &Game, instance: Instance) -> bool {
 }
 
 pub(super) fn can_receive_events(game: &Game, instance: Instance) -> bool {
-    let Instance::Entity(id) = instance else {
-        return is_active(game, instance);
-    };
-    // Duplicate entries can satisfy liveness and activity separately.
-    let mut any_alive = false;
-    let mut any_active = false;
-    for entity in game.world.entities.iter().filter(|entity| entity.id == id) {
-        any_alive |= entity.alive;
-        any_active |= entity.engine_active;
-        if any_alive && any_active {
-            return true;
-        }
+    // Different records can satisfy liveness and activation for one ID.
+    match instance {
+        Instance::Entity(id) => game
+            .world
+            .entity(id)
+            .is_some_and(|actor| actor.engine_active || is_active(game, instance)),
+        _ => is_active(game, instance),
     }
-    false
+}
+
+// A retired record can precede its live replacement. Slots expire at the
+// next callback or storage change.
+pub(super) struct ActorSlots {
+    pub(super) stored: usize,
+    pub(super) live: Option<usize>,
+    pub(super) any_active: bool,
+}
+
+pub(super) fn actor_slots(entities: &[Entity]) -> FxHashMap<u64, ActorSlots> {
+    let mut slots = FxHashMap::with_capacity_and_hasher(entities.len(), Default::default());
+    for (index, actor) in entities.iter().enumerate() {
+        let entry = slots.entry(actor.id).or_insert(ActorSlots {
+            stored: index,
+            live: None,
+            any_active: false,
+        });
+        if actor.alive {
+            entry.live.get_or_insert(index);
+        }
+        entry.any_active |= actor.engine_active;
+    }
+    slots
 }
 
 pub(super) fn restore_hidden(game: &mut Game) {
@@ -241,7 +259,7 @@ impl RegionUpdate {
 }
 
 fn stashed_entity_id(game: &Game) -> u64 {
-    game.player.data.get("stash_id").copied().unwrap_or(0.0) as u64
+    game.player.value("stash_id") as u64
 }
 
 fn apply_region_hits(game: &mut Game, hits: &RegionHits, update: RegionUpdate) {

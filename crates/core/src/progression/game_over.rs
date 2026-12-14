@@ -76,11 +76,7 @@ pub fn acknowledge_game_over(game: &mut Game, input: &InputFrame) -> bool {
         return false;
     }
     if crate::statistics::is_real_level(game) {
-        let level = game
-            .data
-            .get("next_level")
-            .copied()
-            .unwrap_or(game.world.level as f64);
+        let level = game.value_or("next_level", game.world.level as f64);
         if (1.0..=16.0).contains(&level) {
             game.lifetime_stats.level_death(level as usize - 1);
         }

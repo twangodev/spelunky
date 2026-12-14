@@ -116,57 +116,44 @@ pub fn init_entity(entity: &mut Entity) {
     if entity.value("collectibles_initialized") > 0. {
         return;
     }
-    entity.data.insert("collectibles_initialized".into(), 1.);
+    entity.set_value("collectibles_initialized", 1.);
     if entity.object == "oFlareCrate" {
         entity.alarms[0] = 1;
     }
-    let (left, top, right, bottom) = match entity.object.as_str() {
-        "oGoldChunk" | "oEmerald" | "oSapphire" | "oRuby" => (-2., -2., 2., 2.),
-        "oGoldBars" => (-7., -8., 7., 8.),
+    let bounds = match entity.object.as_str() {
+        "oGoldChunk" | "oEmerald" | "oSapphire" | "oRuby" => [-2., -2., 2., 2.],
+        "oGoldBars" => [-7., -8., 7., 8.],
         "oGoldNugget" | "oGoldBar" | "oEmeraldBig" | "oSapphireBig" | "oRubyBig" | "oDiamond"
-        | "oKey" => (-4., -4., 4., 4.),
-        "oCrate" | "oChest" | "oFlareCrate" => (-6., 0., 6., 8.),
-        "oLockedChest" | "oBombBox" => (-6., -2., 6., 8.),
-        "oBombBag" | "oPaste" => (-6., -2., 6., 6.),
-        "oRopePile" => (-6., -5., 6., 5.),
-        "oJetpack" => (-5., -5., 5., 8.),
-        "oAnkh" => (-4., -6., 4., 8.),
-        "oGloves" | "oMitt" | "oCrown" | "oKapala" => (-6., -6., 6., 8.),
-        _ => (-6., -6., 6., 6.),
+        | "oKey" => [-4., -4., 4., 4.],
+        "oCrate" | "oChest" | "oFlareCrate" => [-6., 0., 6., 8.],
+        "oLockedChest" | "oBombBox" => [-6., -2., 6., 8.],
+        "oBombBag" | "oPaste" => [-6., -2., 6., 6.],
+        "oRopePile" => [-6., -5., 6., 5.],
+        "oJetpack" => [-5., -5., 5., 8.],
+        "oAnkh" => [-4., -6., 4., 8.],
+        "oGloves" | "oMitt" | "oCrown" | "oKapala" => [-6., -6., 6., 8.],
+        _ => [-6., -6., 6., 6.],
     };
-    for (key, value) in [
-        ("bboxLeft", left),
-        ("bboxTop", top),
-        ("bboxRight", right),
-        ("bboxBottom", bottom),
-    ] {
-        entity.data.entry(key.into()).or_insert(value);
-    }
+    entity.ensure_item_bounds(bounds);
     if let Some(value) = treasure_value(&entity.object) {
         // oTreasure Create marks its independent movement engine ACTIVE.
         entity.state = 1;
-        entity
-            .data
-            .entry("value".into())
-            .or_insert(f64::from(value));
+        entity.set_default("value", f64::from(value));
         // oTreasure inherits oDrawnSprite, not oItem; it cannot be carried.
-        entity.data.insert("canPickUp".into(), 0.);
+        entity.set_value("canPickUp", 0.);
         let gold = entity.object.starts_with("oGold");
-        entity
-            .data
-            .entry("canCollect".into())
-            .or_insert(if gold { 1. } else { 0. });
+        entity.set_default("canCollect", if gold { 1. } else { 0. });
         if !gold {
             entity.alarms[0] = 20;
         }
     }
     let cost = classic_pickup_price(&entity.object);
-    entity.data.entry("cost".into()).or_insert(cost);
+    entity.set_default("cost", cost);
     if matches!(
         entity.object.as_str(),
         "oCrate" | "oChest" | "oFlareCrate" | "oLockedChest" | "oBombBox" | "oJetpack"
     ) {
-        entity.data.entry("heavy".into()).or_insert(1.);
+        entity.set_default("heavy", 1.);
     }
 }
 
@@ -199,7 +186,7 @@ pub(crate) fn destroy_gold(game: &mut Game, id: u64) -> bool {
     let pos = source.pos;
     let big = source.object == "oGoldBig";
     source.alive = false;
-    source.data.insert("gold_destroyed".into(), 1.0);
+    source.set_value("gold_destroyed", 1.0);
     if big {
         spawn_gold_fragment(game, "oGoldNugget", pos);
         let mut index = 0;
@@ -223,7 +210,7 @@ fn spawn_gold_fragment(game: &mut Game, object: &str, origin: Vec2) {
     // two horizontal and one vertical velocity draws, preserving source order.
     let id = game.spawn(object, pos);
     let velocity = Vec2::new(
-        f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
+        game.rng.scatter_axis(0.0, 4),
         3.0 + f64::from(game.rng.range(4)),
     );
     game.world.entity_mut(id).unwrap().vel = velocity;
@@ -294,9 +281,7 @@ pub fn grant(game: &mut Game, id: u64) -> bool {
         entity.alive = false;
         entity.held = false;
     }
-    if game.player.held == Some(id) {
-        game.player.held = None;
-    }
+    game.player.detach_held_instance(id);
     let second = match object.as_str() {
         "oGloves" if game.player.pickup_item_type == "Web Cannon" => "YOUR SPIDER SENSE TINGLES!",
         "oUdjatEye" => "YOU FEEL AWAKENED.",
@@ -350,10 +335,10 @@ pub fn player_step(game: &mut Game) {
     for entity in &mut game.world.entities {
         init_entity(entity);
     }
-    let counter = game.data.get("collectCounter").copied().unwrap_or(0.);
-    let pending = game.data.get("collect").copied().unwrap_or(0.);
+    let counter = game.value("collectCounter");
+    let pending = game.value("collect");
     if counter > 0. {
-        game.data.insert("collectCounter".into(), counter - 1.);
+        game.set_value("collectCounter", counter - 1.);
     } else if pending > 0. {
         let amount = pending.min(100.) as u32;
         let previous_money = game.player.money;
@@ -362,8 +347,7 @@ pub fn player_step(game: &mut Game) {
         // its resulting delta to the current level's earnings (global.xmoney).
         *game.data.entry("xmoney".into()).or_default() +=
             f64::from(game.player.money - previous_money);
-        game.data
-            .insert("collect".into(), pending - f64::from(amount));
+        game.set_value("collect", pending - f64::from(amount));
     }
 
     super::weapons::collect_arrows(game);
@@ -438,9 +422,9 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
     // oJetpack inherits Item Step, then checks the existing Player's visibility.
     if entity.object == "oJetpack"
         && game.player.engine_active
-        && (game.player.data.get("visible").copied().unwrap_or(1.) == 0.
+        && (game.player.value_or("visible", 1.) == 0.
             || (game.generation_revision == crate::model::GenerationRevision::SourceClassicV2
-                && game.player.data.get("hidden").copied().unwrap_or(0.) != 0.))
+                && game.player.value("hidden") != 0.))
     {
         entity.alive = false;
         // Inherited oItem Destroy clears only holdItem when held.
@@ -460,7 +444,7 @@ pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {
             "oGoldChunk" | "oGoldBar" | "oGoldBars"
         )
     {
-        entity.data.insert("canCollect".into(), 1.);
+        entity.set_value("canCollect", 1.);
     }
 }
 
@@ -487,8 +471,7 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Inst
         let key = game.world.entity_mut(other_id).unwrap();
         key.held = false;
         key.alive = false;
-        game.player.held = None;
-        game.player.pickup_item_type.clear();
+        game.player.clear_held_item();
         let chest = game.world.entity_mut(id).unwrap();
         chest.set_sprite("sLockedChestOpen");
         game.sound("sndChestOpen", pos);
@@ -546,10 +529,7 @@ pub fn interact(game: &mut Game, input: &InputFrame) -> bool {
         spawn(game, loot, pos, Vec2::default());
     }
     game.sound("sndPickup", pos);
-    if game.player.held == Some(id) {
-        game.player.held = None;
-        game.player.pickup_item_type.clear();
-    }
+    game.player.clear_held_item_if(id);
     // oPlayer1 Step686/708 creates its Poof before retiring the crate.
     game.spawn("oPoof", pos);
     game.world.entity_mut(id).unwrap().alive = false;
@@ -601,11 +581,7 @@ fn open_chest(game: &mut Game, id: u64, pos: Vec2) {
     chest.set_sprite("sChestOpen");
     chest.state = 1;
     let trap_roll = game.rng.range(12) == 0;
-    let current_level = game
-        .data
-        .get("currLevel")
-        .copied()
-        .unwrap_or(f64::from(game.world.level));
+    let current_level = game.value_or("currLevel", f64::from(game.world.level));
     if trap_roll && current_level > 0.0 {
         let bomb = chest_drop(game, "oBomb", pos);
         let e = game.world.entity_mut(bomb).unwrap();

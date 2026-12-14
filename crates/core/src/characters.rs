@@ -80,12 +80,12 @@ fn swing_part(game: &mut Game, front: bool) {
         if facing < 0 { "L" } else { "R" }
     ));
     part.timer = if front { 5 } else { 3 };
-    part.data.insert("owner".into(), 1.0);
-    part.data.insert("owner_player".into(), 1.0);
-    part.data.insert("damage".into(), 2.0);
-    part.data.insert("character_mattock".into(), 1.0);
+    part.set_value("owner", 1.0);
+    part.set_value("owner_player", 1.0);
+    part.set_value("damage", 2.0);
+    part.set_value("character_mattock", 1.0);
     if front {
-        part.data.insert("puncture".into(), 1.0);
+        part.set_value("puncture", 1.0);
     }
 }
 
@@ -94,13 +94,7 @@ fn swing_part(game: &mut Game, front: bool) {
 /// The first attack frame advances by 0.6; characterStepEvent sets whipping
 /// animation speed to 1 on subsequent ticks. No inventory item is granted.
 pub fn tick(game: &mut Game, input: &InputFrame) {
-    let active = game
-        .player
-        .data
-        .get("character_attack_active")
-        .copied()
-        .unwrap_or(0.0)
-        != 0.0;
+    let active = game.player.value("character_attack_active") != 0.0;
     if selected(game) != Character::TunnelMan || game.player_is_incapacitated() {
         if active {
             game.player.attack_timer = 0;
@@ -124,16 +118,12 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
             || !crate::player::source_platform_grounded(game)
             || crate::player::source_ducking(game)
             || game.player.attack_timer > 0
-            || game.player.data.get("duck_to_hang").copied().unwrap_or(0.0) > 0.0
+            || game.player.value("duck_to_hang") > 0.0
         {
             return;
         }
-        game.player
-            .data
-            .insert("character_attack_active".into(), 1.0);
-        game.player
-            .data
-            .insert("character_attack_elapsed".into(), 0.0);
+        game.player.set_value("character_attack_active", 1.0);
+        game.player.set_value("character_attack_elapsed", 0.0);
         game.player.set_sprite("sTunnelAttackL");
         game.player.animation = 0.0;
         game.player.set_image_speed(0.6);

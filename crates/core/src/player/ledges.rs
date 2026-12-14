@@ -1,5 +1,6 @@
 //! Ledge grabs and the duck-to-hang animation transition.
 
+use crate::dispatcher::Instance;
 use crate::model::{Entity, Game, InputFrame, Player, PlayerState, Vec2, World};
 
 use super::animation::play_duck_to_hang;
@@ -7,7 +8,7 @@ use super::injury::record_fall_time;
 use super::ladders::duck_to_hang_ladder;
 use super::probes::{ControllerContacts, ledge_point, solid_point};
 use super::{
-    CLIMBING_GLOVES, gm_round, grounded_state, has, platform_state, remember_platform_traits, set,
+    CLIMBING_GLOVES, gm_round, grounded_state, has, platform_state, remember_platform_traits,
 };
 
 pub(super) fn duck_to_hang_end(game: &mut Game) {
@@ -19,15 +20,15 @@ pub(super) fn duck_to_hang_end(game: &mut Game) {
     let canonical = platform_state::canonical(game);
     let p = &mut game.player;
     if canonical {
-        set(p, "duck_to_hang", 0.0);
+        p.set_value("duck_to_hang", 0.0);
     }
     // Animation End writes the platform state without clearing the independent
     // stunned flag. Preserve a zero-timer automatic throw before replacing its enum.
     let stunned = p.is_stunned();
     p.vel = Vec2::default();
-    set(p, "xAcc", 0.0);
-    set(p, "yAcc", 0.0);
-    set(p, "source_stunned", f64::from(stunned));
+    p.set_value("xAcc", 0.0);
+    p.set_value("yAcc", 0.0);
+    p.set_value("source_stunned", f64::from(stunned));
     p.pos.y = y;
     if let Some(ladder) = ladder {
         p.pos.x = ladder.x;
@@ -45,12 +46,12 @@ pub(super) fn duck_to_hang_end(game: &mut Game) {
     }
     // The source callback changes movement state, leaving sprite/index/speed
     // untouched until characterSprite runs during the following Step.
-    set(p, "duck_to_hang", 0.0);
-    set(p, "gravity", 0.0);
+    p.set_value("duck_to_hang", 0.0);
+    p.set_value("gravity", 0.0);
     record_fall_time(p, 0.0);
 }
 
-pub(super) fn arrow_ledge(w: &World, point: Vec2, arrow_order: &[u64]) -> bool {
+pub(super) fn arrow_ledge(w: &World, point: Vec2, arrow_order: &[Instance]) -> bool {
     let upper = Vec2::new(point.x, point.y - 5.0);
     if !(ledge_point(w, upper, "oArrow")
         || ledge_point(w, Vec2::new(point.x, point.y - 6.0), "oArrow"))
@@ -68,7 +69,7 @@ pub(super) fn arrow_ledge(w: &World, point: Vec2, arrow_order: &[u64]) -> bool {
     };
     arrow_order
         .iter()
-        .filter_map(|id| w.entity(*id))
+        .filter_map(|arrow| arrow.live_entity(w))
         .filter(|entity| entity.is_active_member_of("oArrow"))
         .reduce(|nearest, candidate| {
             if squared_distance(candidate) < squared_distance(nearest) {
@@ -87,7 +88,7 @@ pub(super) fn grab_ledge(
     input: &InputFrame,
     contacts: &ControllerContacts,
     cooldown: f64,
-    arrows: &[u64],
+    arrows: &[Instance],
 ) -> bool {
     let can_reach =
         !contacts.ceiling && cooldown == 0.0 && p.pos.y > 16.0 && !grounded_state(p.state);
@@ -122,7 +123,7 @@ pub(super) fn grab_ledge(
     if grab {
         p.place_at(Vec2::new(gm_round(p.pos.x), gm_round(p.pos.y / 8.0) * 8.0));
     } else if p.state == PlayerState::Falling && arrow_ledge(w, p.pos, arrows) {
-        set(p, "hanging_arrow", 1.0);
+        p.set_value("hanging_arrow", 1.0);
     } else {
         return false;
     }
@@ -146,7 +147,7 @@ pub(super) fn can_duck_to_hang(w: &World, p: &Player, input: &InputFrame) -> boo
 
 pub(super) fn begin_duck_to_hang(game: &mut Game) {
     let p = &mut game.player;
-    set(p, "duck_to_hang", 1.0);
+    p.set_value("duck_to_hang", 1.0);
     p.vel = Vec2::default();
     play_duck_to_hang(p);
     platform_state::cache_traits(p, false, false);
@@ -167,8 +168,8 @@ pub(super) fn begin_duck_to_hang(game: &mut Game) {
         if monkey.state == 7 {
             monkey.vel = Vec2::new(direction, -4.0);
             monkey.state = 1;
-            monkey.data.insert("vine_counter".into(), 20.0);
-            monkey.data.insert("grab_counter".into(), 60.0);
+            monkey.set_value("vine_counter", 20.0);
+            monkey.set_value("grab_counter", 60.0);
         }
     }
 }

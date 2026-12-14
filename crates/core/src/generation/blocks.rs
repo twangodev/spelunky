@@ -30,34 +30,22 @@ fn point(world: &World, origin: Vec2, family: &str, revision: GenerationRevision
 
 impl Block {
     pub(super) fn capture(world: &World, receiver: Receiver) -> Option<Self> {
-        let origin = receiver.live_origin(world, BLOCK, Activity::All)?;
-        Some(Self::capture_live(world, receiver, origin))
+        receiver
+            .is_live(world, BLOCK, Activity::All)
+            .then(|| Self::capture_live(world, receiver))
     }
 
-    fn capture_live(world: &World, receiver: Receiver, origin: Vec2) -> Self {
-        let (source, metadata_id) = match receiver.instance {
-            Instance::Tile(_) => {
-                let center = origin.offset(8.0, 8.0);
-                let metadata = world.terrain_metadata_at_center(center);
-                let mut source = Entity::new(0, "oBlock", origin);
-                source.creation_serial = receiver.serial;
-                if let Some(metadata) = metadata {
-                    source.data = metadata.data.clone();
-                    source.text = metadata.text.clone();
-                }
-                (source, metadata.map(|entity| entity.id))
-            }
-            Instance::Entity(id) => (world.entity(id).unwrap().clone(), None),
-        };
+    fn capture_live(world: &World, receiver: Receiver) -> Self {
+        let (source, metadata) = receiver.capture_parent(world);
         Self {
             receiver,
             source,
-            metadata_id,
+            metadata_id: metadata.map(|entity| entity.id),
         }
     }
 
     pub(super) fn mark_clean(&mut self, world: &mut World) {
-        self.source.data.insert("cleanDeath".into(), 1.0);
+        self.source.set_value("cleanDeath", 1.0);
         let id = match self.receiver.instance {
             Instance::Tile(_) => *self.metadata_id.get_or_insert_with(|| {
                 let origin = self.source.pos;
@@ -66,7 +54,7 @@ impl Block {
             Instance::Entity(id) => id,
         };
         if let Some(state) = world.entity_mut(id) {
-            state.data.insert("cleanDeath".into(), 1.0);
+            state.set_value("cleanDeath", 1.0);
         }
     }
 
@@ -84,10 +72,7 @@ impl Block {
         destroy(world, rng, &self.source, city);
         let state_id = match self.receiver.instance {
             Instance::Tile(index) => {
-                // oBlock's own Destroy does not schedule a fluid check.
-                let was_dirty = world.fluid_dirty;
-                world.set_tile(index % world.width, index / world.width, "");
-                world.fluid_dirty = was_dirty;
+                receivers::clear_tile_without_fluid_check(world, index);
                 self.metadata_id
             }
             Instance::Entity(id) => Some(id),
@@ -129,7 +114,7 @@ pub(super) fn setup(world: &mut World, rng: &mut Rng, revision: GenerationRevisi
         // including unsupported receivers and those beside lava.
         let promotes = rng.range(4) == 0;
         if supported && !beside_lava && promotes {
-            let old_block = Block::capture_live(world, block, origin);
+            let old_block = Block::capture_live(world, block);
             crate::creation::spawn_generated_entity(world, rng, "oPushBlock", origin);
             old_block.retire(world, rng, BlockReplacement::PushBlock);
         }

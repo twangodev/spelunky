@@ -57,7 +57,9 @@ impl FluidCell {
         {
             return None;
         }
-        let sprite = terrain_metadata(game, f64::from(x), f64::from(y))
+        let sprite = game
+            .world
+            .terrain_metadata_in_cell(f64::from(x), f64::from(y))
             .and_then(|entity| entity.text.get("terrain_sprite"));
         Some(sprite.is_some_and(|sprite| is_surface_sprite(sprite)))
     }
@@ -70,8 +72,10 @@ impl FluidCell {
         }
 
         let origin = self.origin;
-        let existing =
-            terrain_metadata(game, origin.x / 16.0, origin.y / 16.0).map(|entity| entity.id);
+        let existing = game
+            .world
+            .terrain_metadata_in_cell(origin.x / 16.0, origin.y / 16.0)
+            .map(|entity| entity.id);
         let metadata = match existing {
             Some(id) => game.world.entity_mut(id).unwrap(),
             None => game
@@ -105,12 +109,6 @@ impl FluidCell {
             game.world.replace_stored_entity(id, flame);
         }
     }
-}
-
-fn terrain_metadata(game: &Game, x: f64, y: f64) -> Option<&Entity> {
-    game.world
-        .live_named("oTerrainMetadata")
-        .find(|entity| (entity.pos.x / 16.0).floor() == x && (entity.pos.y / 16.0).floor() == y)
 }
 
 fn is_surface_sprite(sprite: &str) -> bool {
@@ -165,12 +163,12 @@ fn surface_and_drain(game: &mut Game, cell: FluidCell, lava: bool) -> bool {
 /// Destroying a solid requests this pass; a quiet contained pool stays intact.
 pub(crate) fn fluid_tick(game: &mut Game) {
     if !game.world.fluid_dirty {
-        game.data.insert("water_loop_safety".into(), 0.0);
+        game.set_value("water_loop_safety", 0.0);
         return;
     }
     if game.world.area == crate::Area::Boss && !game.flags.contains("custom") {
         game.world.fluid_dirty = false;
-        game.data.insert("water_counter".into(), 0.0);
+        game.set_value("water_counter", 0.0);
         return;
     }
     // Canonical with(object) snapshots its count, but rereads the live
@@ -196,7 +194,7 @@ pub(crate) fn fluid_tick(game: &mut Game) {
             game.world.fluid_dirty = false;
         }
     }
-    game.data.insert("water_counter".into(), f64::from(drained));
+    game.set_value("water_counter", f64::from(drained));
     if drained == 0 {
         game.world.fluid_dirty = false;
     }
@@ -210,15 +208,15 @@ pub(super) fn initialize_lava(e: &mut Entity, rng: &mut Rng, revision: Generatio
         .data
         .entry("spurt_time".into())
         .or_insert_with(|| f64::from(100 + rng.range(201)));
-    e.data.entry("spurt_counter".into()).or_insert(time);
-    e.data.entry("spurt".into()).or_insert(0.0);
+    e.set_default("spurt_counter", time);
+    e.set_default("spurt", 0.0);
     if revision == GenerationRevision::SourceClassicV2 {
         e.text.insert("type".into(), "Lava".into());
         // rand.gml stores the requested range width on its receiver.
-        e.data.insert("randNum".into(), 201.0);
+        e.set_value("randNum", 201.0);
         e.set_image_speed(0.4);
     }
-    e.data.insert("lava_initialized".into(), 1.0);
+    e.set_value("lava_initialized", 1.0);
 }
 
 /// Authored cinematic rooms bypass ordinary instance creation. Preserve the
@@ -248,10 +246,10 @@ pub(super) fn lava(game: &mut Game, e: &mut Entity) {
     }
     if e.value("spurt_counter") > 0.0 {
         let counter = e.value("spurt_counter") - 1.0;
-        e.data.insert("spurt_counter".into(), counter);
+        e.set_value("spurt_counter", counter);
         return;
     }
-    e.data.insert("spurt_counter".into(), e.value("spurt_time"));
+    e.set_value("spurt_counter", e.value("spurt_time"));
     let object = if game.rng.chance(1, 8) {
         "oMagma"
     } else {
@@ -264,7 +262,7 @@ pub(super) fn lava(game: &mut Game, e: &mut Entity) {
     initialize_detritus(game, &mut particle);
     if object == "oMagma" {
         crate::enemies::init_entity(&mut particle);
-        particle.data.insert("started".into(), 1.0);
+        particle.set_value("started", 1.0);
         particle.set_movement_bounds([-8.0, -8.0, 8.0, 8.0]);
     }
     particle.vel.y = -f64::from(1 + game.rng.range(4));

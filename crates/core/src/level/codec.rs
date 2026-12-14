@@ -132,9 +132,7 @@ impl Level {
 
     fn parse_lines(lines: &[Cow<'_, str>], inventory: InventoryMode) -> Result<Self, String> {
         let mut tiles = vec![EMPTY_SOURCE_CELL; LEVEL_WIDTH * LEVEL_HEIGHT];
-        // Classic reads exactly 40 cells per row. Empty source cells stay
-        // distinct from an explicit '0' when we serialize the level again.
-        for (row, line) in tiles.chunks_exact_mut(LEVEL_WIDTH).zip(lines) {
+        for (row, line) in tiles.chunks_mut(LEVEL_WIDTH).zip(lines) {
             for (cell, symbol) in row.iter_mut().zip(line.chars()) {
                 *cell = symbol;
             }

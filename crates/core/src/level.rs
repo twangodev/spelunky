@@ -7,6 +7,7 @@ pub const LEVEL_HEIGHT: usize = 32;
 const ROOM_WIDTH: usize = LEVEL_WIDTH + 2;
 const ROOM_HEIGHT: usize = LEVEL_HEIGHT + 2;
 const DEFAULT_STARTING_INVENTORY: i32 = 4;
+// Missing cells round-trip separately from a literal '0'.
 const EMPTY_SOURCE_CELL: char = '\0';
 
 mod codec;
@@ -242,7 +243,7 @@ impl Level {
                         RecordKind::Sign => ("message", "sign_index"),
                     };
                     entity.text.insert(text_field.into(), text.into());
-                    entity.data.insert(index_field.into(), index as f64);
+                    entity.set_value(index_field, index as f64);
                 }
             }
         }

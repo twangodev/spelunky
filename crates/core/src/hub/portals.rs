@@ -53,11 +53,7 @@ pub(crate) fn begin_title_exit(game: &mut Game) -> bool {
 
 fn release_portal_item(game: &mut Game) {
     game.player.pickup_item_type.clear();
-    if let Some(id) = game.player.held.take()
-        && let Some(item) = game.world.entity_mut(id)
-    {
-        item.held = false;
-    }
+    game.release_held_entity();
 }
 
 pub(super) fn activate_portal(game: &mut Game) {
@@ -144,8 +140,8 @@ pub fn complete_portal(game: &mut Game, portal: HubPortal) {
         crate::player::assign_platform(game, PlayerState::Standing);
         game.player.vel.x = 0.;
         game.player.invincible = 0;
-        game.player.data.insert("active".into(), 1.);
-        game.player.data.insert("depth".into(), 50.);
+        game.player.set_value("active", 1.);
+        game.player.set_value("depth", 50.);
         game.player.facing = if portal == HubPortal::Change { -1 } else { 1 };
         game.state = RunState::Playing;
         return;

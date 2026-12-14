@@ -143,7 +143,7 @@ pub(crate) fn start_music(game: &mut Game) {
     }
     let track = if level_room(game) {
         let area = if game.is_load_level() {
-            match game.data.get("custom_music").copied().unwrap_or_default() {
+            match game.value("custom_music") {
                 1.0 => Area::Jungle,
                 2.0 => Area::Ice,
                 3.0 => Area::Temple,
@@ -162,7 +162,7 @@ pub(crate) fn start_music(game: &mut Game) {
     if let Some(track) = track {
         emit_play(game, track, true, true);
         game.set_music_frequency(track, 44_100);
-        game.data.insert("music_frequency".into(), 44_100.0);
+        game.set_value("music_frequency", 44_100.0);
     }
 }
 
@@ -170,14 +170,11 @@ pub(crate) fn room_create(game: &mut Game) {
     if !level_room(game) || game.data.contains_key("source_music_room_created") {
         return;
     }
-    game.data.insert("source_music_room_created".into(), 1.0);
+    game.set_value("source_music_room_created", 1.0);
     game.flags.remove("music_fade");
-    game.data.insert("music_fade_timer".into(), 0.0);
+    game.set_value("music_fade_timer", 0.0);
     if let Some(track) = level_track(game) {
-        game.data.insert(
-            "music_frequency".into(),
-            game.source_music.frequency(track) as f64,
-        );
+        game.set_value("music_frequency", game.source_music.frequency(track) as f64);
     }
     start_music(game);
 }

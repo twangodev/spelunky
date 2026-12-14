@@ -2,10 +2,8 @@
 //! Instances retain original GameMaker sprite origins; probes use collision centers.
 mod aquatic;
 mod mantrap;
-#[cfg(test)]
-use super::event_bounds;
 use super::{
-    center, contact, countdown, create_blood, distance_to_player, move_body,
+    center, contact, countdown, create_blood, distance_to_player, motion, move_body,
     move_body_preserving_velocity,
 };
 #[cfg(test)]
@@ -34,15 +32,15 @@ pub fn init(e: &mut Entity) {
             e.health = 40;
             e.set_sprite("sJawsLeft");
             e.facing = -1;
-            e.data.insert("dir".into(), 180.0);
+            e.set_value("dir", 180.0);
         }
         // Monkey and Piranha retain the definition sprite until the first Step.
         "oMonkey" => {
             e.state = 5;
-            e.data.insert("throw_counter".into(), 60.0);
+            e.set_value("throw_counter", 60.0);
         }
         "oPiranha" => {
-            e.data.insert("can_bite".into(), 1.0);
+            e.set_value("can_bite", 1.0);
         }
         "oManTrap" => {
             e.health = 3;
@@ -62,7 +60,7 @@ pub(super) fn create_local(ctx: &mut crate::creation::EntityCreateContext<'_>, e
     if !matches(&e.object) || e.value("jungle_context_created") != 0.0 {
         return;
     }
-    e.data.insert("jungle_context_created".into(), 1.0);
+    e.set_value("jungle_context_created", 1.0);
     if matches!(
         e.object.as_str(),
         "oFrog" | "oFireFrog" | "oMonkey" | "oPiranha"
@@ -70,7 +68,7 @@ pub(super) fn create_local(ctx: &mut crate::creation::EntityCreateContext<'_>, e
         e.facing = if ctx.rng.range(2) == 0 { -1 } else { 1 };
         // Create probes the exact origin. The Step probes use the body center.
         if e.object != "oPiranha" && water(ctx.world, e.pos) {
-            e.data.insert("swimming".into(), 1.0);
+            e.set_value("swimming", 1.0);
         }
     }
 }
@@ -141,7 +139,7 @@ fn die(game: &mut Game, e: &mut Entity) {
         let id = game.spawn("oFireFrogBomb", e.pos.offset(8.0, 8.0));
         if let Some(bomb) = game.world.entity_mut(id) {
             bomb.timer = 120;
-            bomb.data.insert("heavy".into(), 1.0);
+            bomb.set_value("heavy", 1.0);
         }
     }
     // Source instance_destroy is immediate. Mark removal so a death caused
@@ -185,9 +183,7 @@ fn frog(game: &mut Game, e: &mut Entity) {
     match e.state {
         0 => {
             e.vel.x = 0.0;
-            if e.timer > 0 {
-                e.timer -= 1;
-            } else if distance_to_player(game, e) < 64.0 {
+            if motion::tick_delay(&mut e.timer) && distance_to_player(game, e) < 64.0 {
                 e.state = 1;
                 game.sound("sndFrog", e.pos);
             }
@@ -224,7 +220,7 @@ fn frog(game: &mut Game, e: &mut Entity) {
 }
 
 fn monkey(game: &mut Game, e: &mut Entity) {
-    e.data.insert("depth".into(), 40.0);
+    e.set_value("depth", 40.0);
     let entry_y_velocity = e.vel.y;
     let gravity = if matches!(e.state, 5..=7) {
         0.0
@@ -242,7 +238,7 @@ fn monkey(game: &mut Game, e: &mut Entity) {
         game.spawn("oSplash", Vec2::new(e.pos.x + 8.0, e.pos.y));
         game.sound("sndSplash", e.pos);
     }
-    e.data.insert("swimming".into(), f64::from(swimming));
+    e.set_value("swimming", f64::from(swimming));
     resolve_jump_contacts(game, e);
     let grounded = super::body_contacts(&game.world, e).bottom;
     for key in ["grab_counter", "vine_counter", "throw_counter"] {
@@ -252,9 +248,7 @@ fn monkey(game: &mut Game, e: &mut Entity) {
     match e.state {
         0 => {
             e.vel.x = 0.0;
-            if e.timer > 0 {
-                e.timer -= 1;
-            } else {
+            if motion::tick_delay(&mut e.timer) {
                 e.state = 3;
             }
             if dist < 64.0 {
@@ -280,7 +274,8 @@ fn monkey(game: &mut Game, e: &mut Entity) {
                 e.state = 0;
                 e.vel = Vec2::default();
                 e.timer = 10 + game.rng.range(31);
-            } else if super::body_overlaps_ladder(&game.world, e) && e.value("vine_counter") == 0.0
+            } else if crate::collision_queries::ladder_contact(&game.world, e.bounds(), Some(e.id))
+                && e.value("vine_counter") == 0.0
             {
                 e.state = 5;
                 e.vel = Vec2::default();
@@ -294,17 +289,11 @@ fn monkey(game: &mut Game, e: &mut Entity) {
                 e.facing *= -1;
             }
             e.vel.x = 2.0 * e.facing as f64;
-            if game.rng.chance(1, 100) {
-                e.state = 0;
-                e.timer = 20 + game.rng.range(31);
-                e.vel.x = 0.0;
-            }
+            motion::roll_patrol_pause(game, e, 0);
         }
         5 => {
             e.vel = Vec2::default();
-            if e.timer > 0 {
-                e.timer -= 1;
-            } else {
+            if motion::tick_delay(&mut e.timer) {
                 e.state = 6;
             }
         }
@@ -315,28 +304,25 @@ fn monkey(game: &mut Game, e: &mut Entity) {
                 &game.world,
                 e.pos.offset(8.0, if e.vel.y < 0.0 { 0.0 } else { 22.0 }),
             ) {
-                e.data
-                    .insert("dir".into(), if e.vel.y < 0.0 { 1.0 } else { 0.0 });
+                e.set_value("dir", if e.vel.y < 0.0 { 1.0 } else { 0.0 });
                 e.state = 5;
                 e.timer = 10 + game.rng.range(31);
             }
             if dist < 64.0 && game.player.pos.y > e.pos.y {
                 e.state = 1;
-                e.data.insert("vine_counter".into(), 30.0);
+                e.set_value("vine_counter", 30.0);
                 leap_toward_player(game, e);
             }
         }
         7 => {
-            e.data.insert("depth".into(), 120.0);
+            e.set_value("depth", 120.0);
             e.vel = Vec2::default();
             e.pos = Vec2::new(
                 game.player.pos.x + e.value("grab_x"),
                 game.player.pos.y + e.value("grab_y"),
             );
             e.facing = game.player.facing;
-            if e.timer > 0 {
-                e.timer -= 1;
-            } else {
+            if motion::tick_delay(&mut e.timer) {
                 monkey_steal(game, e);
                 release_monkey(game, e);
             }
@@ -362,8 +348,8 @@ fn monkey(game: &mut Game, e: &mut Entity) {
 
 fn release_monkey(game: &mut Game, e: &mut Entity) {
     e.state = 1;
-    e.data.insert("vine_counter".into(), 20.0);
-    e.data.insert("grab_counter".into(), 60.0);
+    e.set_value("vine_counter", 20.0);
+    e.set_value("grab_counter", 60.0);
     e.facing = if game.player.pos.x > center(e).x {
         -1
     } else {
@@ -406,11 +392,11 @@ fn monkey_steal(game: &mut Game, e: &Entity) {
         crate::items::init_entity(item);
         item.vel = velocity;
         if object == "oGoldNugget" {
-            item.data.insert("canCollect".into(), 0.0);
+            item.set_value("canCollect", 0.0);
             item.alarms[0] = 20;
         }
         if armed {
-            item.data.insert("armed".into(), 1.0);
+            item.set_value("armed", 1.0);
             item.timer = 40;
             item.alarms[1] = 40;
             item.set_sprite("sBombArmed");
@@ -418,10 +404,6 @@ fn monkey_steal(game: &mut Game, e: &Entity) {
         }
     }
     game.sound("sndThrow", e.pos);
-}
-
-pub(super) fn alarm(game: &mut Game, e: &mut Entity, index: u8) {
-    aquatic::alarm(game, e, index);
 }
 
 /// Automatic collision dispatch already selected this exact overlapping pair.
@@ -446,15 +428,15 @@ fn monkey_collision(game: &mut Game, e: &mut Entity, other: crate::dispatcher::I
         }
         if contact::jumping_on(game, e.pos.y + 2.0) {
             game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-            game.player.data.insert("fall_timer".into(), 0.0);
+            game.player.set_value("fall_timer", 0.0);
             e.health -= 1;
             game.sound("sndHit", e.pos);
         } else if game.player.invincible == 0 && e.value("grab_counter") == 0.0 {
             e.pos.y = (e.pos.y + 8.0).clamp(game.player.pos.y - 2.0, game.player.pos.y + 2.0) - 8.0;
             e.state = 7;
             e.vel = Vec2::default();
-            e.data.insert("grab_x".into(), e.pos.x - game.player.pos.x);
-            e.data.insert("grab_y".into(), e.pos.y - game.player.pos.y);
+            e.set_value("grab_x", e.pos.x - game.player.pos.x);
+            e.set_value("grab_y", e.pos.y - game.player.pos.y);
             e.timer = 40 + game.rng.range(41);
         }
         return true;
@@ -473,7 +455,7 @@ fn monkey_collision(game: &mut Game, e: &mut Entity, other: crate::dispatcher::I
         || e.state == 7
         || e.value("throw_counter") != 0.0
         || item.held
-        || item.data.get("active").copied().unwrap_or(1.0) == 0.0
+        || item.value_or("active", 1.0) == 0.0
     {
         return true;
     }
@@ -491,7 +473,7 @@ fn monkey_collision(game: &mut Game, e: &mut Entity, other: crate::dispatcher::I
             item.pos.y = if rope { e.pos.y - 2.0 } else { pos.y - 2.0 };
         }
     }
-    e.data.insert("throw_counter".into(), 60.0);
+    e.set_value("throw_counter", 60.0);
     e.state = 0;
     e.timer = 20 + game.rng.range(41);
     true
@@ -796,7 +778,7 @@ mod tests {
         super::super::init_entity(&mut e);
         game.player.pos = Vec2::new(55.0, 50.0);
         game.player.state = PlayerState::Standing;
-        assert!(event_bounds(&e).intersects(game.player.bounds()));
+        assert!(e.sprite_bounds().intersects(game.player.bounds()));
         collision(&mut game, &mut e, crate::dispatcher::Instance::Player);
         assert_ne!(e.state, 7);
         assert_eq!(game.player.health, 4.0);

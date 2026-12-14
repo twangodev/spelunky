@@ -13,11 +13,13 @@
 //! `Alarm 0.xml`/`Alarm 1.xml` and `Step.xml` define recovery and drowning.
 
 use super::contact::{self, Stomp};
-use super::motion::{self, StunPose, floor_ahead, solid_above, solid_below, wall_ahead};
-use super::{
-    bounds, center, distance_to_object, move_body, move_body_preserving_velocity, steer_toward,
+use super::motion::{
+    self, StunPose, floor_ahead, solid_above, solid_below, solid_side_strip, wall_ahead,
 };
-use crate::{Entity, Game, Rect, Vec2, World};
+use super::{center, distance_to_object, move_body, move_body_preserving_velocity, steer_toward};
+#[cfg(test)]
+use crate::Rect;
+use crate::{Entity, Game, Vec2, World};
 
 pub fn matches(object: &str) -> bool {
     matches!(
@@ -45,9 +47,9 @@ pub fn init(e: &mut Entity) {
         "oGiantSpider" => (28.0, 16.0, 10.0),
         _ => (12.0, 16.0, 0.0),
     };
-    e.data.insert("size_width".into(), width);
-    e.data.insert("size_height".into(), height);
-    e.data.insert("hit_cooldown".into(), hit_cooldown);
+    e.set_value("size_width", width);
+    e.set_value("size_height", height);
+    e.set_value("hit_cooldown", hit_cooldown);
     match e.object.as_str() {
         "oSnake" => {
             e.vel.x = 2.5;
@@ -67,23 +69,23 @@ pub fn init(e: &mut Entity) {
             e.set_movement_bounds([0.0, 0.0, 32.0, 16.0]);
         }
         "oGiantSpider" => {
-            e.data.insert("contact_damage".into(), 2.0);
+            e.set_value("contact_damage", 2.0);
             e.set_sprite("sGiantSpiderFlip");
             e.set_image_speed(0.8);
             // Context-dependent Create supplies the source RNG draw.
-            e.data.insert("squirt_timer".into(), -1.0);
+            e.set_value("squirt_timer", -1.0);
         }
         "oCaveman" => {
             e.vel.x = 2.5;
             e.set_sprite("sCavemanLeft");
             e.set_image_speed(0.5);
-            e.data.insert("stun_time".into(), 200.0);
+            e.set_value("stun_time", 200.0);
         }
         "oEnemySight" => {
             e.set_sprite("sSight");
-            e.data.insert("visible".into(), 0.0);
+            e.set_value("visible", 0.0);
             e.set_image_speed(0.0);
-            e.data.insert("enemy".into(), 0.0);
+            e.set_value("enemy", 0.0);
         }
         _ => {}
     }
@@ -100,7 +102,7 @@ pub(super) fn on_spawn(world: &mut World, id: u64) {
     if spider.value("hanging_webs_created") > 0.0 {
         return;
     }
-    spider.data.insert("hanging_webs_created".into(), 1.0);
+    spider.set_value("hanging_webs_created", 1.0);
     let pos = spider.pos;
     world.spawn("oWeb", Vec2::new(pos.x, pos.y + 16.0));
     world.spawn("oWeb", pos.offset(16.0, 16.0));
@@ -109,9 +111,8 @@ pub(super) fn on_spawn(world: &mut World, id: u64) {
 /// Context-dependent source Create actions use the game's authoritative RNG.
 pub(super) fn create(game: &mut Game, e: &mut Entity) {
     if e.object == "oGiantSpider" && e.value("cave_create_done") == 0.0 {
-        e.data.insert("cave_create_done".into(), 1.0);
-        e.data
-            .insert("squirt_timer".into(), f64::from(100 + game.rng.range(901)));
+        e.set_value("cave_create_done", 1.0);
+        e.set_value("squirt_timer", f64::from(100 + game.rng.range(901)));
         game.sound("sndGiantSpider", e.pos);
     }
 }
@@ -131,9 +132,8 @@ pub fn tick(game: &mut Game, e: &mut Entity) {
     }
 }
 
-/// Spider's water check is outside its viewport-guarded Step body.
-pub(super) fn tick_independent_events(game: &mut Game, e: &mut Entity) {
-    if e.object == "oSpider" && e.state != 4 && in_water(game, e.pos.offset(8.0, 8.0)) {
+pub(super) fn check_spider_drowning(game: &mut Game, e: &mut Entity) {
+    if e.state != 4 && in_water(game, e.pos.offset(8.0, 8.0)) {
         e.state = 4;
         e.set_sprite("sSpiderDrowning");
         e.alarms[1] = 30;
@@ -143,24 +143,19 @@ pub(super) fn tick_independent_events(game: &mut Game, e: &mut Entity) {
     }
 }
 
-pub(super) fn alarm(game: &mut Game, e: &mut Entity, alarm: u8) {
-    match (e.object.as_str(), alarm) {
-        ("oSpider", 0) => {
-            e.state = 1;
-            if solid_below(&game.world, e) {
-                launch_spider(game, e, 2, 0.0);
-            }
+pub(super) fn recover_spider(game: &mut Game, e: &mut Entity) {
+    if e.object == "oSpider" {
+        e.state = 1;
+        if solid_below(&game.world, e) {
+            launch_spider(game, e, 2, 0.0);
         }
-        ("oGiantSpider", 0) if e.sprite != "sGiantSpiderSquirt" => {
-            e.state = 1;
-            e.set_sprite("sGiantSpiderJump");
-            if solid_below(&game.world, e) {
-                e.set_sprite("sGiantSpider");
-                launch_spider(game, e, 2, 16.0);
-            }
+    } else if e.sprite != "sGiantSpiderSquirt" {
+        e.state = 1;
+        e.set_sprite("sGiantSpiderJump");
+        if solid_below(&game.world, e) {
+            e.set_sprite("sGiantSpider");
+            launch_spider(game, e, 2, 16.0);
         }
-        ("oSpider", 1) => e.alive = false,
-        _ => {}
     }
 }
 
@@ -273,16 +268,12 @@ fn cave_contact_damage(
     game.sound("sndHurt", game.player.pos);
 }
 
-fn blood(game: &mut Game, e: &Entity, pos: Vec2, count: usize) {
+fn blood(game: &mut Game, e: &Entity, pos: Vec2, count: u32) {
     // Classic's `if (bloodless)` treats every nonzero numeric value as true.
     if e.value("bloodless") != 0.0 {
         return;
     }
-    for _ in 0..count {
-        if crate::world_events::detritus_instance_count(game) < 16 {
-            game.spawn("oBlood", pos);
-        }
-    }
+    crate::world_events::detritus_burst(game, count, |game| game.spawn("oBlood", pos));
 }
 
 fn spider_death(game: &mut Game, e: &mut Entity, giant: bool) {
@@ -295,7 +286,7 @@ fn spider_death(game: &mut Game, e: &mut Entity, giant: bool) {
                 _ => "oRubyBig",
             };
             let id = game.spawn(object, pos);
-            let vx = f64::from(game.rng.range(4)) - f64::from(game.rng.range(4));
+            let vx = game.rng.scatter_axis(0.0, 4);
             let gem = game.world.entity_mut(id).unwrap();
             gem.vel = Vec2::new(vx, -2.0);
         }
@@ -336,20 +327,6 @@ fn hanging_spider(game: &mut Game, e: &mut Entity, giant: bool) {
     }
 }
 
-fn side(world: &World, e: &Entity, direction: i8) -> bool {
-    let r = bounds(e);
-    super::solid_mask(
-        world,
-        Rect::new(
-            if direction < 0 { r.x - 1.0 } else { r.x + r.w },
-            r.y,
-            1.0,
-            r.h,
-        ),
-        e.id,
-    )
-}
-
 fn snake(game: &mut Game, e: &mut Entity) {
     // Snake's source moveTo preserves yVel on vertical obstruction. Its own
     // following bottom probe is the only place that settles velocity, and it
@@ -367,14 +344,12 @@ fn snake(game: &mut Game, e: &mut Entity) {
         super::record_death_and_destroy(game, e);
     }
     if e.state == 0 {
-        if e.timer > 0 {
-            e.timer -= 1;
-        } else {
+        if motion::tick_delay(&mut e.timer) {
             e.facing = super::random_facing(game);
             e.state = 1;
         }
     } else if e.state == 1 {
-        if side(&game.world, e, -1) || side(&game.world, e, 1) {
+        if solid_side_strip(&game.world, e, -1) || solid_side_strip(&game.world, e, 1) {
             e.facing *= -1;
         }
         if !floor_ahead(&game.world, e, e.facing) {
@@ -395,11 +370,7 @@ fn snake(game: &mut Game, e: &mut Entity) {
         } else {
             f64::from(e.facing)
         };
-        if game.rng.chance(1, 100) {
-            e.state = 0;
-            e.timer = 20 + game.rng.range(31);
-            e.vel.x = 0.0;
-        }
+        motion::roll_patrol_pause(game, e, 0);
     }
     if super::body_overlaps_solid(&game.world, e) {
         e.pos.y -= 2.0;
@@ -458,7 +429,7 @@ fn bat(game: &mut Game, e: &mut Entity) {
         } else {
             0
         };
-        if target_side != 0 && side(&game.world, e, target_side) {
+        if target_side != 0 && solid_side_strip(&game.world, e, target_side) {
             e.vel = Vec2::new(0.0, if target.y < body_center.y { -1.0 } else { 1.0 });
         }
         if ((solid_above(&game.world, e) && target.y < body_center.y)
@@ -528,10 +499,10 @@ fn spider(game: &mut Game, e: &mut Entity, giant: bool) {
     }
     let grounded = grounded || solid_below(&game.world, e);
     let ceiling = solid_above(&game.world, e);
-    if side(&game.world, e, 1) {
+    if solid_side_strip(&game.world, e, 1) {
         e.vel.x = 1.0;
     }
-    if side(&game.world, e, -1) {
+    if solid_side_strip(&game.world, e, -1) {
         e.vel.x = -1.0;
     }
 
@@ -582,9 +553,9 @@ fn spider(game: &mut Game, e: &mut Entity, giant: bool) {
             e.set_sprite("sGiantSpiderCrawl");
             if !ceiling || !grounded {
                 e.state = 0;
-            } else if side(&game.world, e, 1) {
+            } else if solid_side_strip(&game.world, e, 1) {
                 e.vel.x = -1.0;
-            } else if side(&game.world, e, -1) {
+            } else if solid_side_strip(&game.world, e, -1) {
                 e.vel.x = 1.0;
             }
         }
@@ -607,7 +578,7 @@ fn spider(game: &mut Game, e: &mut Entity, giant: bool) {
         e.vel.y = 1.0;
     }
     if giant {
-        e.data.insert("squirt_timer".into(), squirt);
+        e.set_value("squirt_timer", squirt);
     }
 }
 
@@ -632,15 +603,13 @@ pub(super) fn cast_sight(game: &mut Game, e: &mut Entity) {
         let owner = continuation_sight_owner(game, e);
         if let Some(sight) = game.world.entity_mut(id) {
             // Source direction/speed are engine motion, distinct from xVel/yVel.
-            sight
-                .data
-                .insert("hspeed".into(), f64::from(e.facing) * 10.0);
-            sight.data.insert("vspeed".into(), 0.0);
-            sight.data.insert("owner".into(), owner);
+            sight.set_value("hspeed", f64::from(e.facing) * 10.0);
+            sight.set_value("vspeed", 0.0);
+            sight.set_value("owner", owner);
         }
-        e.data.insert("sight_timer".into(), 5.0);
+        e.set_value("sight_timer", 5.0);
     } else {
-        e.data.insert("sight_timer".into(), sight_timer - 1.0);
+        e.set_value("sight_timer", sight_timer - 1.0);
     }
 }
 
@@ -666,7 +635,7 @@ fn caveman(game: &mut Game, e: &mut Entity) {
     let casts_sight = e.state < 2;
     match e.state {
         0 => {
-            e.data.insert("bounced".into(), 0.0);
+            e.set_value("bounced", 0.0);
             motion::idle_walker(game, e, grounded, contacts.top);
         }
         1 => {
@@ -674,16 +643,11 @@ fn caveman(game: &mut Game, e: &mut Entity) {
                 e.facing *= -1;
             }
             if !floor_ahead(&game.world, e, e.facing) {
-                e.state = 0;
-                e.timer = 20 + game.rng.range(31);
+                motion::pause_patrol(game, e, 0);
             }
             // Source assigns walking speed even after its ledge state change.
             e.vel.x = f64::from(e.facing) * 1.5;
-            if game.rng.chance(1, 100) {
-                e.state = 0;
-                e.timer = 20 + game.rng.range(31);
-                e.vel.x = 0.0;
-            }
+            motion::roll_patrol_pause(game, e, 0);
         }
         2 => {
             e.set_image_speed(1.0);
@@ -701,7 +665,7 @@ fn caveman(game: &mut Game, e: &mut Entity) {
                 StunPose::HitStill => "sCavemanDieLR",
             });
             if grounded && e.value("bounced") == 0.0 {
-                e.data.insert("bounced".into(), 1.0);
+                e.set_value("bounced", 1.0);
                 blood(game, e, e.pos.offset(8.0, 8.0), 1);
             }
             // Destroy may have already released the player while leaving this actor held.
@@ -712,7 +676,7 @@ fn caveman(game: &mut Game, e: &mut Entity) {
             e.set_sprite("sCavemanDeadL");
             if e.value("death_sound") == 0.0 {
                 game.sound("sndCavemanDie", e.pos);
-                e.data.insert("death_sound".into(), 1.0);
+                e.set_value("death_sound", 1.0);
             }
             if e.vel.x.abs() > 0.0 || e.vel.y.abs() > 0.0 {
                 e.state = 98;

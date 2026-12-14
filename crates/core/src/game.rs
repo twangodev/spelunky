@@ -101,7 +101,7 @@ impl Game {
             .as_ref()
             .filter(|ending| ending.stage != crate::ending::EndingStage::Exit)
             .map(|ending| ending.source_time_ms)
-            .unwrap_or_else(|| self.data.get("time").copied().unwrap_or(0.).max(0.) as u64)
+            .unwrap_or_else(|| self.value("time").max(0.) as u64)
     }
 
     pub fn source_elapsed_seconds(&self) -> u64 {

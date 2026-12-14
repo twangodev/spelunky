@@ -10,11 +10,7 @@ pub(super) const LOOT_START: Vec2 = Vec2::new(100., 83.);
 const KILLS_START: Vec2 = Vec2::new(96., 91.);
 
 pub(super) fn transition_room(game: &Game) -> &'static str {
-    let next = game
-        .data
-        .get("next_level")
-        .copied()
-        .unwrap_or(game.world.level as f64 + 1.) as u32;
+    let next = game.value_or("next_level", game.world.level as f64 + 1.) as u32;
     TunnelStage::transition_room(next).unwrap_or(match game.world.area {
         Area::Mines => "rTransition1",
         Area::Jungle => "rTransition2",
@@ -67,9 +63,9 @@ pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &Inpu
         let mut donate = tunnel.value("donate");
         if input.up_pressed {
             donate = (donate + 100.).min(remaining).min(game.player.money as f64);
-            tunnel.data.insert("donate".into(), donate);
+            tunnel.set_value("donate", donate);
         } else if input.down_pressed {
-            tunnel.data.insert("donate".into(), (donate - 100.).max(0.));
+            tunnel.set_value("donate", (donate - 100.).max(0.));
         }
     }
     if s.draw_loot == 2 && s.money_count < s.level_money {
@@ -159,13 +155,12 @@ pub(super) fn setup_tunnel(game: &mut Game, s: &mut EndingState, room: &str) {
     if remaining <= 0. {
         return;
     }
-    game.data
-        .insert(stage.legacy_progress_key().into(), remaining);
+    game.set_value(stage.legacy_progress_key(), remaining);
     let id = spawn(game, s, "oTunnelMan", Vec2::new(104., 184.));
     let e = game.world.entity_mut(id).unwrap();
     stage.write_actor(e);
-    e.data.insert("talk".into(), 0.);
-    e.data.insert("donate".into(), 0.);
+    e.set_value("talk", 0.);
+    e.set_value("donate", 0.);
 }
 pub(super) fn tunnel_step(game: &mut Game, e: &mut Entity, input: &InputFrame) {
     let stage = TunnelStage::from_actor(e);
@@ -173,20 +168,17 @@ pub(super) fn tunnel_step(game: &mut Game, e: &mut Entity, input: &InputFrame) {
     let mut donate = e.value("donate");
     let talk = e.value("talk") as u8;
     if input.attack_pressed && talk == 1 {
-        e.data.insert("talk".into(), 2.);
+        e.set_value("talk", 2.);
     } else if input.attack_pressed && talk == 2 {
         let new_talk = if donate > 0. {
             if donate >= remaining { 5 } else { 3 }
         } else {
             4
         };
-        e.data.insert("talk".into(), new_talk as f64);
+        e.set_value("talk", new_talk as f64);
         if donate > 0. {
             crate::progression::apply_donation(game, stage.number(), donate as u32);
-            game.data.insert(
-                stage.legacy_progress_key().into(),
-                (remaining - donate).max(0.),
-            );
+            game.set_value(stage.legacy_progress_key(), (remaining - donate).max(0.));
         }
         let sprite = selected_sprite(game, "sRunLeft", "sDamselRunL", "sRunLeft");
         if let Some(dummy) = game.world.first_stored_mut("oPDummy") {
@@ -200,22 +192,22 @@ pub(super) fn tunnel_step(game: &mut Game, e: &mut Entity, input: &InputFrame) {
             (input.down && !input.up, -100., "down_counter", "down_held"),
         ] {
             if !pressed {
-                e.data.insert(counter_key.into(), 0.);
-                e.data.insert(hold_key.into(), 0.);
+                e.set_value(counter_key, 0.);
+                e.set_value(hold_key, 0.);
                 continue;
             }
             let held = e.value(hold_key) + 1.;
             let counter = e.value(counter_key);
-            e.data.insert(hold_key.into(), held);
+            e.set_value(hold_key, held);
             if counter < 20. {
-                e.data.insert(counter_key.into(), counter + 1.);
+                e.set_value(counter_key, counter + 1.);
             } else {
                 donate += if held > 100. { step * 10. } else { step };
             }
         }
     }
-    e.data.insert(
-        "donate".into(),
+    e.set_value(
+        "donate",
         donate.max(0.).min(remaining).min(game.player.money as f64),
     );
 }

@@ -13,7 +13,7 @@ pub(super) fn player_alive_and_unstunned(game: &Game) -> bool {
 pub(super) fn airborne_above(game: &Game, ceiling: f64) -> bool {
     crate::player::source_airborne(game)
         && game.player.pos.y < ceiling
-        && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0
+        && game.player.value("swimming") == 0.0
 }
 
 pub(crate) fn jumping_on(game: &Game, ceiling: f64) -> bool {
@@ -28,7 +28,7 @@ pub(super) enum Stomp {
 
 // Classic casts before adding one except for the alien boss.
 pub(super) fn stomp(game: &mut Game, enemy: &mut Entity, rule: Stomp) {
-    let fall_units = game.player.data.get("fall_timer").copied().unwrap_or(0.0) / 16.0;
+    let fall_units = game.player.value("fall_timer") / 16.0;
     let (damage, bleed) = match rule {
         Stomp::FloorGuarded => (
             fall_units.floor() as i32 + 1,
@@ -49,7 +49,7 @@ pub(super) fn stomp(game: &mut Game, enemy: &mut Entity, rule: Stomp) {
             Vec2::new(game.player.pos.x, game.player.pos.y + 8.0),
         );
     }
-    game.player.data.insert("fall_timer".into(), 0.0);
+    game.player.set_value("fall_timer", 0.0);
 }
 
 pub(super) fn stomp_for_credit(game: &mut Game, enemy: &mut Entity) {
@@ -73,7 +73,7 @@ pub(super) fn stun_from_stomp(game: &Game, enemy: &mut Entity) {
 
 pub(super) fn push_sideways(game: &mut Game, enemy: &Entity) {
     game.player.invincible = 30;
-    game.player.data.insert("blink".into(), 30.0);
+    game.player.set_value("blink", 30.0);
     game.player.vel.x = if game.player.pos.x < enemy.pos.x {
         -6.0
     } else {
@@ -106,7 +106,7 @@ pub(super) fn throw_player(game: &mut Game, enemy: &mut Entity) {
     ));
     game.player.vel = Vec2::new(6.0 * f64::from(enemy.facing), -6.0);
     crate::player::enter_stunned(game);
-    game.player.data.insert("bounced".into(), 0.0);
+    game.player.set_value("bounced", 0.0);
 }
 
 pub(super) struct MeleeHit {

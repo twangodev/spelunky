@@ -67,7 +67,7 @@ pub(super) fn canonical(game: &Game) -> bool {
 }
 
 pub(super) fn read(player: &Player, canonical: bool) -> Option<State> {
-    if canonical && super::value(player, "duck_to_hang", 0.0) != 0.0 {
+    if canonical && player.value("duck_to_hang") != 0.0 {
         return Some(State::DuckToHang);
     }
     State::from_host(player.state).or_else(|| {
@@ -80,13 +80,21 @@ pub(super) fn read(player: &Player, canonical: bool) -> Option<State> {
 }
 
 pub(super) fn remember(player: &mut Player, state: State) {
-    super::set(player, KEY, state.code());
+    player.set_value(KEY, state.code());
     cache_traits(player, state.grounded(), state == State::Climbing);
 }
 
 pub(super) fn cache_traits(player: &mut Player, grounded: bool, climbing: bool) {
-    super::set(player, "source_platform_grounded", f64::from(grounded));
-    super::set(player, "source_platform_climbing", f64::from(climbing));
+    player.set_value("source_platform_grounded", f64::from(grounded));
+    player.set_value("source_platform_climbing", f64::from(climbing));
+}
+
+pub(super) fn settle_after_injury(player: &mut Player, canonical: bool) {
+    if !canonical {
+        cache_traits(player, player.value("duck_to_hang") == 0.0, false);
+    } else if !matches!(read(player, true), Some(State::Ducking | State::DuckToHang)) {
+        assign(player, State::Standing, true);
+    }
 }
 
 pub(super) fn capture(player: &mut Player, canonical: bool) {
@@ -101,9 +109,9 @@ pub(super) fn assign(player: &mut Player, state: State, canonical: bool) {
         // A literal state=DUCKING (12) replaces DUCKTOHANG (24); callers
         // assigning the DTH state must request it explicitly.
         if state == State::DuckToHang {
-            super::set(player, "duck_to_hang", 1.0);
-        } else if super::value(player, "duck_to_hang", 0.0) != 0.0 {
-            super::set(player, "duck_to_hang", 0.0);
+            player.set_value("duck_to_hang", 1.0);
+        } else if player.value("duck_to_hang") != 0.0 {
+            player.set_value("duck_to_hang", 0.0);
         }
         if matches!(player.state, PlayerState::Stunned | PlayerState::Dead) {
             remember(player, state);
@@ -146,7 +154,7 @@ pub(super) fn prelude_grounded(player: &Player, canonical: bool) -> bool {
     } else {
         super::grounded_state(player.state)
             || (matches!(player.state, PlayerState::Stunned | PlayerState::Dead)
-                && super::value(player, "source_platform_grounded", 0.0) != 0.0)
+                && player.value("source_platform_grounded") != 0.0)
     }
 }
 
@@ -164,7 +172,7 @@ pub(crate) fn source_airborne(game: &Game) -> bool {
 pub(super) fn prelude_climbing(player: &Player, canonical: bool) -> bool {
     match read(player, canonical) {
         Some(state) => state == State::Climbing,
-        None => super::value(player, "source_platform_climbing", 0.0) != 0.0,
+        None => player.value("source_platform_climbing") != 0.0,
     }
 }
 
@@ -192,7 +200,7 @@ pub(crate) fn enter_stunned(game: &mut Game) {
     let player = &mut game.player;
     capture(player, canonical);
     if canonical {
-        super::set(player, "source_stunned", 1.0);
+        player.set_value("source_stunned", 1.0);
     }
     if !canonical || player.state != PlayerState::Dead {
         player.state = PlayerState::Stunned;

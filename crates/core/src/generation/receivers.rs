@@ -1,9 +1,25 @@
-use crate::{Vec2, World, catalog};
+use crate::{Entity, Vec2, World, catalog};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum Instance {
     Tile(usize),
     Entity(u64),
+}
+
+impl Instance {
+    pub(super) fn object(self, world: &World) -> &str {
+        match self {
+            Self::Tile(index) => &world.tiles[index].object,
+            Self::Entity(id) => &world.entity(id).unwrap().object,
+        }
+    }
+
+    pub(super) fn origin(self, world: &World) -> Vec2 {
+        match self {
+            Self::Tile(index) => world.tile_origin(index),
+            Self::Entity(id) => world.entity(id).unwrap().pos,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -41,6 +57,24 @@ impl Activity {
 }
 
 impl Receiver {
+    /// Take the parent's state before a replacement runs its own Create.
+    /// Tile metadata carries the variables, while the grid owns the birth.
+    pub(super) fn capture_parent(self, world: &World) -> (Entity, Option<&Entity>) {
+        match self.instance {
+            Instance::Tile(index) => {
+                let mut parent = Entity::new(0, &world.tiles[index].object, self.origin);
+                parent.creation_serial = self.serial;
+                let metadata = world.terrain_metadata_at_center(self.origin.offset(8.0, 8.0));
+                if let Some(metadata) = metadata {
+                    parent.data = metadata.data.clone();
+                    parent.text = metadata.text.clone();
+                }
+                (parent, metadata)
+            }
+            Instance::Entity(id) => (world.entity(id).unwrap().clone(), None),
+        }
+    }
+
     pub fn is_live(self, world: &World, selection: Selection<'_>, activity: Activity) -> bool {
         self.live_origin(world, selection, activity).is_some()
     }
@@ -71,6 +105,13 @@ impl Receiver {
                 .map(|entity| entity.pos),
         }
     }
+}
+
+/// The source Destroy callback decides whether this removal requests checkWater.
+pub(super) fn clear_tile_without_fluid_check(world: &mut World, index: usize) {
+    let dirty = world.fluid_dirty;
+    world.set_tile(index % world.width, index / world.width, "");
+    world.fluid_dirty = dirty;
 }
 
 pub(super) fn collect(

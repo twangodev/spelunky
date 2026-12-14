@@ -561,7 +561,7 @@ fn rotated_active_arrow_satisfies_source_arrow_ledge_point_predicate() {
         .insert("rotation".into(), -std::f64::consts::FRAC_PI_4);
 
     let point = Vec2::new(21.5, 102.0);
-    let arrow_order = [arrow_id];
+    let arrow_order = [crate::dispatcher::Instance::Entity(arrow_id)];
     assert!(
         game.world
             .point_family_active(Vec2::new(point.x, point.y - 5.0), "oArrow")

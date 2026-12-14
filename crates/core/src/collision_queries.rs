@@ -1,11 +1,71 @@
 use crate::catalog::{self, CollisionMask};
 use crate::dispatcher::{Instance, descendant_instances, register_instances};
-use crate::{CollisionPrecision, Entity, Game, Vec2};
+use crate::{CollisionPrecision, Entity, Game, Rect, Vec2, World};
+
+/// Ladder insets can reverse the corners or leave both endpoints equal.
+pub(crate) fn ladder_contact(world: &World, bounds: Rect, excluded: Option<u64>) -> bool {
+    let first = Vec2::new(bounds.x + 8.0, bounds.y + 8.0);
+    let last = Vec2::new(bounds.x + bounds.w - 8.0, bounds.y + bounds.h - 8.0);
+    ["oLadderTop", "oLadder"].into_iter().any(|family| {
+        world.rectangle_family_except(first, last, family, excluded, CollisionPrecision::Precise)
+    })
+}
+
+pub(crate) fn solid_mask(world: &World, r: Rect, excluded: u64) -> bool {
+    // Round complete endpoints independently. Held solids remain eligible.
+    world.solid_line_except(
+        Vec2::new(r.x.round_ties_even(), r.y.round_ties_even()),
+        Vec2::new(
+            (r.x + r.w - 1.0).round_ties_even(),
+            (r.y + r.h - 1.0).round_ties_even(),
+        ),
+        excluded,
+    )
+}
 
 pub(crate) struct RegisteredMask {
     pub(crate) instance: Instance,
     pub(crate) origin: Vec2,
     pub(crate) mask: CollisionMask,
+}
+
+fn receiver_mask(
+    world: &World,
+    instance: Instance,
+    accepts: impl FnOnce(bool, &str) -> bool,
+) -> Option<RegisteredMask> {
+    let (origin, mask) = match instance {
+        Instance::Terrain(index) => {
+            world
+                .tiles
+                .get(index)
+                .filter(|tile| accepts(tile.engine_active, &tile.object))?;
+            (world.tile_origin(index), world.tile_mask_at_index(index))
+        }
+        Instance::Entity(id) => {
+            let entity = world
+                .entity(id)
+                .filter(|entity| accepts(entity.engine_active, &entity.object))?;
+            (entity.pos, entity.collision_mask())
+        }
+        Instance::Player => return None,
+    };
+    Some(RegisteredMask {
+        instance,
+        origin,
+        mask,
+    })
+}
+
+/// The first live slot must itself be active, even when another slot shares its ID.
+pub(crate) fn active_receiver(
+    world: &World,
+    instance: Instance,
+    family: Option<&str>,
+) -> Option<RegisteredMask> {
+    receiver_mask(world, instance, |active, object| {
+        active && family.is_none_or(|group| catalog::is_a(object, group))
+    })
 }
 
 /// Activity can come from any slot with the ID. Geometry and position
@@ -14,20 +74,7 @@ fn registered_mask(game: &Game, instance: Instance) -> Option<RegisteredMask> {
     if !crate::dispatcher::is_active(game, instance) {
         return None;
     }
-    let world = &game.world;
-    let (origin, mask) = match instance {
-        Instance::Entity(id) => {
-            let entity = world.entity(id)?;
-            (entity.pos, entity.collision_mask())
-        }
-        Instance::Terrain(index) => (instance.position(game), world.tile_mask_at_index(index)),
-        Instance::Player => return None,
-    };
-    Some(RegisteredMask {
-        instance,
-        origin,
-        mask,
-    })
+    receiver_mask(&game.world, instance, |_, _| true)
 }
 
 /// Registered terrain and actors only. No Create or compatibility births.
@@ -38,6 +85,18 @@ pub(crate) fn registered_family_masks(
     descendant_instances(game, family)
         .into_iter()
         .filter_map(move |instance| registered_mask(game, instance))
+}
+
+/// The mattock checks every registered support, including inactive instances.
+pub(crate) fn registered_solid_at(game: &Game, point: Vec2) -> bool {
+    descendant_instances(game, "oSolid")
+        .into_iter()
+        .filter_map(|instance| {
+            receiver_mask(&game.world, instance, |_, object| {
+                !matches!(instance, Instance::Terrain(_)) || !object.is_empty()
+            })
+        })
+        .any(|solid| solid.mask.contains(point, CollisionPrecision::BoundingBox))
 }
 
 pub(crate) fn first_registered_point(game: &Game, family: &str, point: Vec2) -> Option<Instance> {
@@ -191,20 +250,12 @@ pub(crate) fn any_active_family_mask(
     let world = &game.world;
     ordered_family_candidates(game, family)
         .into_iter()
-        .filter_map(|instance| match instance {
-            Instance::Entity(id) => world
-                .entity(id)
-                .filter(|entity| entity.engine_active)
-                .map(Entity::collision_mask),
-            Instance::Terrain(index) => {
-                world
-                    .tiles
-                    .get(index)
-                    .filter(|tile| tile.engine_active && !tile.object.is_empty())?;
-                Some(world.tile_mask_at_index(index))
-            }
-            Instance::Player => None,
+        .filter_map(|instance| {
+            receiver_mask(world, instance, |active, object| {
+                active && (!matches!(instance, Instance::Terrain(_)) || !object.is_empty())
+            })
         })
+        .map(|receiver| receiver.mask)
         .any(matches)
 }
 
@@ -294,6 +345,28 @@ mod registered_mask_tests {
         game.world.entities[0].engine_active = false;
         game.world.tiles[26].engine_active = false;
         assert!(hits(&game).is_empty());
+    }
+
+    #[test]
+    fn registered_support_includes_inactive_solids_and_excludes_unregistered_births() {
+        let mut game = Game::shell(7, RulesPreset::Classic);
+        game.world = World::new(8, 8, Area::Mines, 1);
+        let actor = Vec2::new(32.0, 48.0);
+        let tile = Vec2::new(64.0, 48.0);
+        let id = game.world.spawn("oBlock", actor);
+        game.world.set_tile(4, 3, "oBrick");
+        for point in [actor, tile] {
+            assert!(game.world.point_family_active(point, "oSolid"));
+            assert!(!registered_solid_at(&game, point));
+        }
+
+        game.dispatcher.registration_order = vec![Instance::Entity(id), Instance::Terrain(28)];
+        game.world.entity_mut(id).unwrap().engine_active = false;
+        game.world.tiles[28].engine_active = false;
+        for point in [actor, tile] {
+            assert!(registered_solid_at(&game, point));
+            assert!(!game.world.point_family_active(point, "oSolid"));
+        }
     }
 
     #[test]

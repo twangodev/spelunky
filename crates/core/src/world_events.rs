@@ -33,8 +33,8 @@ pub use light::screen_red_lamp_distances;
 pub(crate) use light::{lighting_tick, sample_light_distances};
 pub(crate) use messages::{begin_step, message_draw};
 pub(crate) use particles::{
-    create_flames, detritus, detritus_instance_count, initialize_detritus, outside_room,
-    spawn_detritus, spawn_effect,
+    detritus, detritus_burst, explosion_flames, initialize_detritus, outside_room, spawn_detritus,
+    spawn_effect,
 };
 pub(crate) use psychic::{
     psychic_direction, qualified_olmec_target, spawn_psychic_create_2,
@@ -66,7 +66,7 @@ pub(crate) fn prepare_tick(game: &mut Game) {
             && let Some(value) = e.data.get("drip_alarm")
         {
             e.alarms[0] = *value as i32;
-            e.data.insert("drip_alarm_adapted".into(), 1.0);
+            e.set_value("drip_alarm_adapted", 1.0);
         }
         if e.object != "oTerrainMetadata" {
             continue;
@@ -79,7 +79,7 @@ pub(crate) fn prepare_tick(game: &mut Game) {
             .is_some_and(|tile| tile.object == "oLava")
         {
             let metadata = &mut game.world.entities[index];
-            metadata.data.entry("animation_speed".into()).or_insert(0.4);
+            metadata.set_default("animation_speed", 0.4);
             if let Some(object) = catalog::object("oLava") {
                 metadata
                     .text
@@ -157,7 +157,7 @@ pub(crate) fn follow_dummy_cape(cape: &mut Entity, dummy: &Entity) {
     };
     cape.pos = dummy.pos.offset(dx, dy);
     cape.set_sprite(sprite);
-    cape.data.insert("depth".into(), depth);
+    cape.set_value("depth", depth);
 }
 
 fn step_cape(game: &Game, cape: &mut Entity) {
@@ -174,11 +174,11 @@ fn step_cape(game: &Game, cape: &mut Entity) {
         .data
         .get("cape_open")
         .is_some_and(|&value| value > 0.0);
-    cape.data.insert("open".into(), f64::from(open));
+    cape.set_value("open", f64::from(open));
     if (crate::player::source_climbing(game) || player.is_exiting()) && player.attack_timer == 0 {
         cape.pos = Vec2::new(player.pos.x, player.pos.y + 4.0);
         cape.set_sprite("sCapeBack");
-        cape.data.insert("depth".into(), 0.0);
+        cape.set_value("depth", 0.0);
     } else {
         let (left, right) = if open {
             ("sCapeUL", "sCapeUR")
@@ -194,7 +194,7 @@ fn step_cape(game: &Game, cape: &mut Entity) {
         };
         cape.pos = player.pos.offset(dx, -2.0);
         cape.set_sprite(sprite);
-        cape.data.insert("depth".into(), 100.0);
+        cape.set_value("depth", 100.0);
     }
     if player.data.get("visible") == Some(&0.0) {
         cape.alive = false;
@@ -267,9 +267,9 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
             // Classic updates alpha from the current life before aging the
             // dying web, then destroys it once life reaches one.
             let life = e.value("life");
-            e.data.insert("image_alpha".into(), life / 12.0);
+            e.set_value("image_alpha", life / 12.0);
             if e.value("dying") != 0.0 {
-                e.data.insert("life".into(), life - 0.02);
+                e.set_value("life", life - 0.02);
             }
             if e.value("life") <= 1.0 {
                 e.alive = false;
@@ -307,11 +307,11 @@ pub(crate) fn alarm(game: &mut Game, id: u64, index: u8) {
             e.alive = false
         }
         ("oBlood", 1) => {
-            e.data.insert("invincible".into(), 0.0);
-            e.data.insert("bounce".into(), 1.0);
+            e.set_value("invincible", 0.0);
+            e.set_value("bounce", 1.0);
         }
         ("oBlood", 2) => {
-            e.data.insert("collectible".into(), 1.0);
+            e.set_value("collectible", 1.0);
         }
         ("oBlood" | "oFlame", 0) => {
             let blood = e.object == "oBlood";
@@ -400,7 +400,18 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Inst
     };
     let families = catalog::object_ancestors(other.object(game)).unwrap_or_default();
     match e.object.as_str() {
-        "oWeb" => collide_web(game, &mut e, other, families),
+        "oWeb" => {
+            let destroyed = ["oWater", "oLaser", "oSlash"]
+                .iter()
+                .any(|family| families.contains(family));
+            if destroyed
+                || crate::traps::entangle_in_web(game, other, families, |target| {
+                    target.text.get("type").map_or("", String::as_str)
+                })
+            {
+                e.alive = false;
+            }
+        }
         "oEntranceCheck" if families.contains(&"oSolid") => {
             if entrance_check_arrow_type(game, other) {
                 other.destroy_solid_self(game);
@@ -422,64 +433,12 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Inst
             {
                 spawn_runtime_object(game, "oParaUsed", e.pos);
                 e.alive = false;
-                game.player.data.insert("parachute_open".into(), 0.0);
+                game.player.set_value("parachute_open", 0.0);
             }
         }
         _ => {}
     }
     game.world.replace_stored_entity(id, e);
-}
-
-fn collide_web(
-    game: &mut Game,
-    web: &mut Entity,
-    other: crate::dispatcher::Instance,
-    families: &[&str],
-) {
-    if ["oWater", "oLaser", "oSlash"]
-        .iter()
-        .any(|family| families.contains(family))
-    {
-        // These source handlers destroy the web instead of trapping a target.
-        web.alive = false;
-        return;
-    }
-    let crate::dispatcher::Instance::Entity(id) = other else {
-        return;
-    };
-    let Some(target) = game.world.entity_mut(id) else {
-        return;
-    };
-
-    let source_type = target
-        .text
-        .get("type")
-        .map(String::as_str)
-        .unwrap_or_default();
-    if families.contains(&"oEnemy") {
-        match source_type {
-            "Spider" | "Giant Spider" => return,
-            "Magma Man" => web.alive = false,
-            "Shopkeeper" if target.health > 0 => target.state = 2,
-            _ => {}
-        }
-        stop_source_motion(target);
-    } else if families.contains(&"oItem") {
-        if !target.held && source_type != "Rope" {
-            stop_source_motion(target);
-        }
-    } else if families.contains(&"oRubblePiece") {
-        stop_source_motion(target);
-        target.set_image_speed(0.0);
-    } else if families.contains(&"oTreasure") {
-        stop_source_motion(target);
-    }
-}
-
-fn stop_source_motion(entity: &mut Entity) {
-    entity.vel = Vec2::default();
-    entity.data.insert("xVel".into(), 0.0);
-    entity.data.insert("yVel".into(), 0.0);
 }
 
 /// Legacy focused harness; production uses the source phase dispatcher.
@@ -520,7 +479,7 @@ pub(crate) fn destroy_frozen_caveman(game: &mut Game, id: u64) {
         return;
     }
     stored.alive = false;
-    stored.data.insert("destroy_done".into(), 1.0);
+    stored.set_value("destroy_done", 1.0);
     let pos = stored.pos;
     // Generated ice stores the frozen occupant on terrain metadata, whose
     // destruction adapter already owns its release. Explicit instances (e.g.
@@ -532,26 +491,17 @@ pub(crate) fn destroy_frozen_caveman(game: &mut Game, id: u64) {
             && (other.pos.x / 16.0).floor() == (pos.x / 16.0).floor()
             && (other.pos.y / 16.0).floor() == (pos.y / 16.0).floor()
     });
-    if adapted
-        || game.flags.contains("cleanSolids")
-        || game.data.get("cleanSolids").copied().unwrap_or(0.0) != 0.0
-    {
+    if adapted || game.flags.contains("cleanSolids") || game.value("cleanSolids") != 0.0 {
         return;
     }
     let caveman = game.spawn_mut("oCaveman", pos);
     caveman.state = 98;
     caveman.timer = caveman.value("stun_time") as u32;
-    caveman.data.insert("invincible".into(), 20.0);
+    caveman.set_value("invincible", 20.0);
 }
 
 pub(crate) fn sync_parachute(game: &mut Game) {
-    let open = game
-        .player
-        .data
-        .get("parachute_open")
-        .copied()
-        .unwrap_or(0.0)
-        != 0.0
+    let open = game.player.value("parachute_open") != 0.0
         && game.player.health > 0.0
         && game.player.state != crate::PlayerState::Dead
         && !game.player.is_stunned();
@@ -563,7 +513,7 @@ pub(crate) fn sync_parachute(game: &mut Game) {
             .spawn("oParachute", game.player.pos.offset(-8.0, -16.0));
     }
     if !open {
-        game.player.data.insert("parachute_open".into(), 0.0);
+        game.player.set_value("parachute_open", 0.0);
         for id in existing {
             if let Some(e) = game.world.entity_mut(id) {
                 e.alive = false;

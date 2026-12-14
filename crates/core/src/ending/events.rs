@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, HashMap};
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::collections::BTreeMap;
 
 use crate::{
     dispatcher::advance_alarm,
@@ -142,44 +143,28 @@ fn capture_and_animate(game: &mut Game, state: &mut EndingState) {
 }
 
 fn prepare_draw_order(game: &Game, state: &mut EndingState) {
-    struct DrawOrderEntry {
-        depth: f64,
-        in_previous_order: bool,
+    let previous: FxHashSet<_> = state.animation_order.iter().copied().collect();
+    let mut depths =
+        FxHashMap::with_capacity_and_hasher(game.world.entities.len(), Default::default());
+    let mut births = Vec::new();
+    for actor in game.world.entities.iter().filter(|actor| actor.alive) {
+        depths.entry(actor.id).or_insert_with(|| {
+            actor.data.get("depth").copied().unwrap_or_else(|| {
+                crate::catalog::object(&actor.object).map_or(0.0, |object| f64::from(object.depth))
+            })
+        });
+        if !previous.contains(&actor.id) {
+            births.push((actor.creation_serial, actor.id));
+        }
     }
-
-    let mut live_actors = HashMap::with_capacity(game.world.entities.len());
-    for entity in game.world.entities.iter().filter(|entity| entity.alive) {
-        // Like World::entity, use the first live actor for duplicate IDs.
-        live_actors
-            .entry(entity.id)
-            .or_insert_with(|| DrawOrderEntry {
-                depth: entity.data.get("depth").copied().unwrap_or_else(|| {
-                    crate::catalog::object(&entity.object).map_or(0., |object| object.depth as f64)
-                }),
-                in_previous_order: false,
-            });
-    }
-    state.animation_order.retain(|id| {
-        let Some(actor) = live_actors.get_mut(id) else {
-            return false;
-        };
-        actor.in_previous_order = true;
-        true
-    });
-    let mut births: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|entity| entity.alive && !live_actors[&entity.id].in_previous_order)
-        .map(|entity| (entity.creation_serial, entity.id))
-        .collect();
+    state.animation_order.retain(|id| depths.contains_key(id));
     births.sort_unstable();
     state
         .animation_order
         .extend(births.into_iter().map(|(_, id)| id));
     state
         .animation_order
-        .sort_by(|a, b| live_actors[b].depth.total_cmp(&live_actors[a].depth));
+        .sort_by(|a, b| depths[b].total_cmp(&depths[a]));
 }
 
 #[derive(Clone, Copy)]

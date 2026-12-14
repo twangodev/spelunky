@@ -55,9 +55,9 @@ pub(crate) fn step_impacts(game: &mut Game, item_id: u64) -> bool {
             } else {
                 game.spawn("oBlood", target.pos.offset(8.0, 8.0));
                 target.health -= 1;
-                target.data.insert("origX".into(), target.pos.x);
-                target.data.insert("origY".into(), target.pos.y);
-                target.data.insert("shakeCounter".into(), 10.0);
+                target.set_value("origX", target.pos.x);
+                target.set_value("origY", target.pos.y);
+                target.set_value("shakeCounter", 10.0);
                 game.sound("sndHit", target.pos);
             }
             target.vel.x = item.vel.x * 0.3;

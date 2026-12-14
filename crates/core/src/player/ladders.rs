@@ -1,21 +1,21 @@
 //! Ladder point and placement queries in source receiver order.
 
 use crate::catalog::CollisionMask;
+use crate::collision_queries::active_receiver;
 use crate::dispatcher::{Instance, descendant_instances};
-use crate::model::{CollisionPrecision, Game, Player, Rect, Vec2, World};
+use crate::model::{CollisionPrecision, Game, Player, PlayerState, Vec2, World};
 
-use super::probes::{active_receiver, ledge_point};
+use super::probes::ledge_point;
 
-/// isCollisionLadder samples the cached controller bounds, before movement
-/// and the later falling-body update. Its precise rectangle allows reversed
-/// corners and equal endpoints; scan its rounded inclusive rows, retaining
-/// the source raw cached-bbox rejection before selected-mask rasterization.
-pub(super) fn cached_ladder_collision(w: &World, bounds: Rect) -> bool {
-    let first = Vec2::new(bounds.x + 8.0, bounds.y + 8.0);
-    let last = Vec2::new(bounds.x + bounds.w - 8.0, bounds.y + bounds.h - 8.0);
-    ["oLadderTop", "oLadder"].into_iter().any(|family| {
-        w.rectangle_family_except(first, last, family, None, CollisionPrecision::Precise)
-    })
+pub(super) fn try_attach(p: &mut Player, ladder: Vec2, acceleration: &mut Vec2) -> bool {
+    let in_reach = (p.pos.x - ladder.x).abs() < 4.0;
+    if in_reach {
+        p.pos.x = ladder.x;
+        p.vel = Vec2::default();
+        *acceleration = Vec2::default();
+        p.state = PlayerState::Climbing;
+    }
+    in_reach
 }
 
 pub(super) fn source_ladder_at(world: &World, point: Vec2) -> bool {

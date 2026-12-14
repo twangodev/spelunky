@@ -12,9 +12,7 @@ mod boss_with_order_tests;
 #[cfg(test)]
 use super::motion::idle_wall as hawk_idle_wall;
 use super::motion::{self, StunPose, solid_below};
-use super::{
-    center, contact, countdown, damage_living_player, move_body, move_body_preserving_velocity,
-};
+use super::{contact, damage_living_player, move_body, move_body_preserving_velocity};
 use crate::dispatcher::Instance;
 #[cfg(test)]
 use crate::model::World;
@@ -40,7 +38,7 @@ pub fn init(e: &mut Entity) {
     if e.object == "oMagmaTrail" {
         // Its inherited oDrawnSprite Create runs before the child's Create.
         e.text.insert("type".into(), String::new());
-        e.data.insert("blinkToggle".into(), 0.0);
+        e.set_value("blinkToggle", 0.0);
     }
     e.set_image_speed(match e.object.as_str() {
         "oHawkman" | "oMagmaMan" => 0.5,
@@ -54,14 +52,14 @@ pub fn init(e: &mut Entity) {
             e.health = 4;
             e.vel.x = 2.5;
             e.set_sprite("sHawkLeft");
-            e.data.insert("contact_damage".into(), 0.0);
+            e.set_value("contact_damage", 0.0);
         }
         "oTombLord" => {
             e.health = 20;
-            e.data.insert("bloodless".into(), 1.0);
+            e.set_value("bloodless", 1.0);
             e.vel.x = 2.5;
             e.set_sprite("sTombLordLeft");
-            e.data.insert("contact_damage".into(), 2.0);
+            e.set_value("contact_damage", 2.0);
         }
         "oOlmec" | "oOlmecSlam" => olmec::init(e),
         "oMagmaMan" | "oMagma" => {
@@ -70,17 +68,17 @@ pub fn init(e: &mut Entity) {
                 e.alarms[0] = 2;
                 e.alarms[1] = 50;
                 // Airborne oMagma inherits oDetritus, outside enemy projectile handlers.
-                e.data.insert("invincible".into(), 1.0);
+                e.set_value("invincible", 1.0);
             } else {
                 e.vel.x = 2.5;
             }
             // oMagmaMan owns a harmless oWhip callback, while its rear-whip
             // collision inherits oEnemy's damaging oWhipPre event.
-            e.data.insert("no_stomp".into(), 1.0);
-            e.data.insert("contact_damage".into(), 2.0);
+            e.set_value("no_stomp", 1.0);
+            e.set_value("contact_damage", 2.0);
         }
         "oYellowBall" => {
-            e.data.insert("launch".into(), 1.0);
+            e.set_value("launch", 1.0);
             e.alarms[1] = 1;
         }
         _ => {}
@@ -143,7 +141,7 @@ fn character_collision(game: &mut Game, e: &mut Entity) {
         contact::push_sideways(game, e);
         crate::player::enter_stunned(game);
         game.player.stun = 20;
-        game.player.data.insert("burning".into(), 100.0);
+        game.player.set_value("burning", 100.0);
         game.player.vel.y = -4.0;
         crate::world_events::spawn_detritus(game, "oBlood", game.player.pos);
         damage_living_player(
@@ -181,12 +179,12 @@ fn character_collision(game: &mut Game, e: &mut Entity) {
         && contact::airborne_above(game, e.pos.y + top);
     if stomp {
         game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-        let fall = game.player.data.get("fall_timer").copied().unwrap_or(0.0);
+        let fall = game.player.value("fall_timer");
         let spiked = ["SpikeShoes", "spike_shoes", "Spike Shoes", "oSpikeShoes"]
             .iter()
             .any(|name| game.player.has(name));
         e.health -= ((fall / 16.0).floor() as i32 + 1) * if spiked { 3 } else { 1 };
-        game.player.data.insert("fall_timer".into(), 0.0);
+        game.player.set_value("fall_timer", 0.0);
         super::set_counts_as_kill(e, true);
         if hawk {
             if spiked && e.value("bloodless") == 0.0 {
@@ -211,7 +209,7 @@ fn character_collision(game: &mut Game, e: &mut Entity) {
             e.set_sprite("sHawkThrowL");
             contact::throw_player(game, e);
             super::drop_from_throw(game);
-            game.player.data.insert("wall_hurt".into(), 1.0);
+            game.player.set_value("wall_hurt", 1.0);
         }
         return;
     }
@@ -232,9 +230,9 @@ pub(super) fn create(game: &mut Game, e: &mut Entity) {
         // oFly/Create: xVel=0; yVel=-random(3)+0.5. The parentless effect
         // still receives a synchronous source Create through Game::spawn.
         e.vel.x = 0.0;
-        e.data.insert("xVel".into(), 0.0);
+        e.set_value("xVel", 0.0);
         e.vel.y = 0.5 - 3.0 * game.rng.unit();
-        e.data.insert("yVel".into(), e.vel.y);
+        e.set_value("yVel", e.vel.y);
     } else {
         olmec::create(game, e);
     }
@@ -267,7 +265,7 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
                 target.state = 98;
                 target.timer = 20;
                 if target.object == "oYetiKing" {
-                    target.data.insert("counter".into(), 20.0);
+                    target.set_value("counter", 20.0);
                 }
                 game.sound("sndHit", pos);
                 e.alive = false;
@@ -296,7 +294,7 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
                 let pos = target.pos;
                 target.health -= 2;
                 target.vel = Vec2::new(if e.pos.x < target.pos.x { -3.0 } else { 3.0 }, -4.0);
-                target.data.insert("burning".into(), 100.0);
+                target.set_value("burning", 100.0);
                 if e.object == "oMagma"
                     || !matches!(target.object.as_str(), "oTombLord" | "oYetiKing")
                 {
@@ -398,19 +396,11 @@ fn temple_patrol(game: &mut Game, e: &mut Entity, wall: bool) {
         e.facing = -e.facing;
     }
     e.vel.x = 1.5 * f64::from(e.facing);
-    let ahead = e.pos.offset(if e.facing < 0 { -1.0 } else { 16.0 }, 16.0);
-    let mut idle = |game: &mut Game| {
-        e.state = 0;
-        e.timer = 20 + game.rng.range(31);
-        e.vel.x = 0.0;
-    };
-    if !game.world.point_family_active(ahead, "oSolid") {
-        idle(game);
+    if !motion::floor_ahead(&game.world, e, e.facing) {
+        motion::pause_patrol(game, e, 0);
     }
     // The random stop can replace a timer just drawn at a ledge.
-    if game.rng.chance(1, 100) {
-        idle(game);
-    }
+    motion::roll_patrol_pause(game, e, 0);
 }
 
 fn hawk(game: &mut Game, e: &mut Entity) {
@@ -418,15 +408,7 @@ fn hawk(game: &mut Game, e: &mut Entity) {
     let mut impact_y = e.vel.y;
     let wall = contacts.left || contacts.right;
     let grounded = motion.grounded;
-    // oHawkman Step checks the lower corpse origin after moveTo, and the
-    // center for a live, unheld actor. This must not run before movement.
-    if motion::walker_crushed(&game.world, e) {
-        super::create_blood(game, e, e.pos.offset(8.0, 8.0), 3);
-        e.alive = false;
-        game.sound("sndCavemanDie", e.pos);
-        // The own Step resumes after the synchronous inherited Destroy.
-        super::destroyed(game, e);
-    }
+    motion::check_walker_crush(game, e);
     if e.state != 98 && e.state != 99 && e.health < 1 {
         e.state = 99;
     }
@@ -436,14 +418,7 @@ fn hawk(game: &mut Game, e: &mut Entity) {
     }
     let body_step = e.state >= 98;
     if e.state == 99 {
-        // A moving corpse may return to STUNNED, but the source DEAD entry
-        // credits the kill and plays its sound only once.
-        if e.value("dead") == 0.0 {
-            super::record_death(game, e);
-            game.sound("sndCavemanDie", e.pos);
-            e.data.insert("dead".into(), 1.0);
-        }
-        e.set_sprite("sHawkDeadL");
+        motion::enter_walker_death(game, e, "sHawkDeadL");
         if e.vel.x != 0.0 || e.vel.y != 0.0 {
             e.state = 98;
         }
@@ -518,7 +493,7 @@ fn hawk(game: &mut Game, e: &mut Entity) {
 }
 
 fn tomb_lord(game: &mut Game, e: &mut Entity) {
-    let wall = move_body_preserving_velocity(&game.world, e, 0.6).hit_wall;
+    let hit_wall = move_body_preserving_velocity(&game.world, e, 0.6).hit_wall;
     motion::check_boss_crush(&game.world, e);
     if e.health <= 0 {
         motion::scatter_boss_debris(game, e, 4, 12.0);
@@ -543,79 +518,18 @@ fn tomb_lord(game: &mut Game, e: &mut Entity) {
     {
         e.vel.y = 0.0;
     }
-    countdown(e, "attack_cooldown");
-    countdown(e, "hit_cooldown");
-    if matches!(e.state, 0 | 1) {
-        e.timer = e.timer.saturating_sub(1);
-    }
-    match e.state {
-        0 if e.timer == 0 => e.state = 1,
-        1 => {
-            let body_center = center(e);
-            let facing_distance = (game.player.pos.x - body_center.x) * f64::from(e.facing);
-            if wall
-                || (facing_distance < 0.0
-                    && (game.player.pos.y - (e.pos.y + 32.0)).abs() < 16.0
-                    && e.timer == 0)
-            {
-                e.state = 2;
-                e.timer = 30;
-                // TURN clears xVel in its own next Step, after moveTo has
-                // consumed the velocity retained by this WALK branch.
-                e.set_sprite(if e.facing < 0 {
-                    "sTombLordTurnR"
-                } else {
-                    "sTombLordTurnL"
-                });
-            } else if facing_distance > 0.0
-                && (game.player.pos.y - body_center.y).abs() < 32.0
-                && e.value("attack_cooldown") == 0.0
-            {
-                e.state = 3;
-                e.animation = 0.0;
-                e.vel.x = 0.0;
-                e.set_sprite(if e.facing < 0 {
-                    "sTombLordAttackL"
-                } else {
-                    "sTombLordAttackR"
-                });
-            } else {
-                e.vel.x = f64::from(e.facing);
-            }
+    motion::BossPatrol::TombLord { hit_wall }.step(game, e, |game, e| {
+        let pos = Vec2::new(
+            e.pos.x + if e.facing < 0 { 8.0 } else { 24.0 },
+            e.pos.y + 12.0 + f64::from(game.rng.range(5)),
+        );
+        let id = spawn(game, "oFly", pos);
+        let vx = f64::from(3 + game.rng.range(3)) * f64::from(e.facing);
+        if let Some(fly) = game.world.entity_mut(id) {
+            fly.vel.x = vx;
+            fly.set_value("xVel", vx);
         }
-        2 => e.vel.x = 0.0,
-        3 => {
-            e.vel.x = 0.0;
-            e.set_image_speed(0.5);
-            // Step refreshes attackTimer throughout the attack animation.
-            e.data.insert("attack_cooldown".into(), 100.0);
-            if (7.0..=12.0).contains(&e.animation) {
-                let pos = Vec2::new(
-                    e.pos.x + if e.facing < 0 { 8.0 } else { 24.0 },
-                    e.pos.y + 12.0 + f64::from(game.rng.range(5)),
-                );
-                let id = spawn(game, "oFly", pos);
-                let vx = f64::from(3 + game.rng.range(3)) * f64::from(e.facing);
-                if let Some(f) = game.world.entity_mut(id) {
-                    f.vel.x = vx;
-                    f.data.insert("xVel".into(), vx);
-                }
-            }
-        }
-        98.. => e.state = 1,
-        _ => {}
-    }
-    // The source's post-state correction also executes after destruction.
-    if super::body_overlaps_solid(&game.world, e) {
-        e.pos.y -= 2.0;
-    }
-    match (e.state, e.facing < 0) {
-        (0, true) => e.set_sprite("sTombLordLeft"),
-        (0, false) => e.set_sprite("sTombLordRight"),
-        (1, true) => e.set_sprite("sTombLordWalkL"),
-        (1, false) => e.set_sprite("sTombLordWalkR"),
-        _ => {}
-    }
+    });
 }
 
 fn fly(_game: &mut Game, e: &mut Entity) {
@@ -633,9 +547,6 @@ fn fly(_game: &mut Game, e: &mut Entity) {
 pub(super) fn alarm(game: &mut Game, e: &mut Entity, index: u8) {
     match (e.object.as_str(), index) {
         ("oOlmec" | "oOlmecSlam" | "oYellowBall", _) => olmec::alarm(game, e, index),
-        ("oHawkman" | "oMagmaMan", 0) => {
-            e.data.insert("whipped".into(), 0.0);
-        }
         ("oMagma", 0) => {
             spawn(game, "oMagmaTrail", e.pos);
             e.alarms[0] = 2;
@@ -662,46 +573,26 @@ fn magma_man(game: &mut Game, e: &mut Entity) {
         // instance_destroy continues the source event, including its burn roll.
     }
     super::tick_body_burn(game, e, 20);
-    let b = e.bounds();
-    let wall = if game.generation_revision == crate::GenerationRevision::HistoricalV1 {
-        super::solid_mask(
-            &game.world,
-            Rect::new(
-                if e.facing < 0 { b.x - 1.0 } else { b.x + b.w },
-                b.y,
-                1.0,
-                b.h,
-            ),
-            e.id,
-        )
-    } else {
-        false
-    };
+    let legacy_wall = game.generation_revision == crate::GenerationRevision::HistoricalV1
+        && motion::solid_side_strip(&game.world, e, e.facing);
     e.vel.y = 0.0;
     if e.state == 0 {
-        if grounded && e.timer > 0 {
-            e.timer -= 1;
-        }
-        if e.timer == 0 {
-            e.facing = if game.rng.chance(1, 2) { -1 } else { 1 };
-            e.state = 1;
-            if game.rng.chance(1, 6) {
-                let id =
-                    crate::world_events::spawn_detritus(game, "oMagma", e.pos.offset(8.0, 8.0));
-                if let Some(m) = game.world.entity_mut(id) {
-                    m.health = e.health;
-                }
-                e.alive = false;
+        if motion::resume_patrol(game, e, grounded) && game.rng.chance(1, 6) {
+            let id = crate::world_events::spawn_detritus(game, "oMagma", e.pos.offset(8.0, 8.0));
+            if let Some(m) = game.world.entity_mut(id) {
+                m.health = e.health;
             }
+            e.alive = false;
         }
     } else if e.state == 1 {
         let wall = if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
             // GML evaluates both helpers, left before right, before moveTo.
+            let b = e.bounds();
             let left = motion::side_contact_at(&game.world, e.id, b, b.x - 1.0);
             let right = motion::side_contact_at(&game.world, e.id, b, b.x + b.w);
             left || right
         } else {
-            wall
+            legacy_wall
         };
         temple_patrol(game, e, wall);
     }
@@ -720,11 +611,11 @@ fn magma_man(game: &mut Game, e: &mut Entity) {
 fn magma(game: &mut Game, e: &mut Entity) {
     if e.value("started") == 0.0 {
         crate::world_events::initialize_detritus(game, e);
-        e.data.insert("started".into(), 1.0);
+        e.set_value("started", 1.0);
     } else if e.value("world_effect_initialized") == 0.0 {
         // Existing launch overrides are already post-Create. Preserve them.
-        e.data.insert("world_effect_initialized".into(), 1.0);
-        e.data.entry("life".into()).or_insert(60.0);
+        e.set_value("world_effect_initialized", 1.0);
+        e.set_default("life", 60.0);
     }
     crate::world_events::detritus(game, e);
     // The child action continues after inherited instance_destroy.
@@ -735,7 +626,7 @@ fn magma(game: &mut Game, e: &mut Entity) {
     ) {
         e.vel = Vec2::default();
         e.set_sprite("sMagmaManCreate");
-        e.data.insert("dying".into(), 1.0);
+        e.set_value("dying", 1.0);
     }
 }
 

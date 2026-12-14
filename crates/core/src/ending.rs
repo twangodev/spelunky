@@ -160,11 +160,9 @@ impl EndingState {
             bonus_scheduled: false,
             hurry_up: false,
             draw_pos: transition::LOOT_START,
-            level_money: game.data.get("xmoney").copied().unwrap_or(0.).max(0.) as u32,
+            level_money: game.value("xmoney").max(0.) as u32,
             pickup_item: game
-                .player
-                .held
-                .and_then(|id| game.world.entity(id))
+                .held_entity()
                 .map(|entity| entity.object.as_str())
                 .or_else(|| game.transition_carry())
                 .unwrap_or_default()
@@ -187,8 +185,8 @@ pub fn begin_exit(game: &mut Game, kind: EndingKind) {
     let sprite = selected_sprite(game, "sPExit", "sDamselExit", "sTunnelExit");
     game.player.set_sprite(sprite);
     game.player.set_image_speed(0.5);
-    game.player.data.insert("active".into(), 0.);
-    game.player.data.insert("depth".into(), 999.);
+    game.player.set_value("active", 0.);
+    game.player.set_value("depth", 999.);
     game.player.invincible = 999;
     game.ending = Some(ending);
     game.state = RunState::Ending;
@@ -235,8 +233,8 @@ pub fn begin_title_credits(game: &mut Game) {
     actor.sprite = if tunnel { "sTunnelClimb2" } else { "sClimbUp2" }.into();
     actor.vel.y = -1.;
     actor.set_image_speed(0.6);
-    game.player.data.insert("hidden".into(), 1.);
-    game.player.data.insert("active".into(), 0.);
+    game.player.set_value("hidden", 1.);
+    game.player.set_value("active", 0.);
     crate::dispatcher::destroy_player_instance(game);
     game.ending = Some(ending);
     game.state = RunState::Ending;
@@ -274,7 +272,7 @@ pub(crate) fn player_animation_end(game: &mut Game) {
     // Classic writes global.cleanSolids at the end of every Player Animation
     // End exit branch. Keep it before portal completion, which may return for
     // an in-place character change or hand control to a direct hub destination.
-    game.data.insert("cleanSolids".into(), 1.0);
+    game.set_value("cleanSolids", 1.0);
     if let Some(portal) = s.portal {
         if portal == crate::hub::HubPortal::End {
             // Classic xEND follows the shared exit animation directly into

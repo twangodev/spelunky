@@ -27,7 +27,7 @@ pub(super) fn controller_alarm(game: &mut Game, s: &mut EndingState, i: usize) {
             for (object, pos) in scenery.into_iter().chain(rows) {
                 let id = spawn(game, s, object, pos);
                 if let Some(entity) = game.world.entity_mut(id) {
-                    entity.data.insert("scroll".into(), 1.);
+                    entity.set_value("scroll", 1.);
                 }
             }
             enable_scrolling(game, ScrollLayers::All);
@@ -43,7 +43,7 @@ pub(super) fn controller_alarm(game: &mut Game, s: &mut EndingState, i: usize) {
             s.scrolling = false;
             for e in &mut game.world.entities {
                 if ScrollLayers::All.includes(&e.object) {
-                    e.data.insert("scroll".into(), 0.0);
+                    e.set_value("scroll", 0.0);
                 }
                 if matches!(e.object.as_str(), "oCamel" | "oCaravan") {
                     e.state = 2;
@@ -115,7 +115,7 @@ impl ScrollLayers {
 fn enable_scrolling(game: &mut Game, layers: ScrollLayers) {
     for entity in &mut game.world.entities {
         if entity.alive && layers.includes(&entity.object) {
-            entity.data.insert("scroll".into(), 1.0);
+            entity.set_value("scroll", 1.0);
         }
     }
 }
@@ -143,7 +143,7 @@ pub(super) fn step_end_backdrop(game: &Game, s: &EndingState, e: &mut Entity) {
     if s.stage == EndingStage::Credits && game.world.has_stored("oCamel") {
         let offset = e.value("x_off");
         e.pos.x = game.camera.x + offset;
-        e.data.insert("x_off".into(), offset + 0.02);
+        e.set_value("x_off", offset + 0.02);
     }
 }
 pub(super) fn step_intro_backdrop(game: &Game, e: &mut Entity) {
@@ -153,7 +153,7 @@ pub(super) fn step_intro_backdrop(game: &Game, e: &mut Entity) {
     let mut offset = e.value("x_off");
     if game.camera.x != 0. && !has_credits_camel {
         offset -= 0.02;
-        e.data.insert("x_off".into(), offset);
+        e.set_value("x_off", offset);
     }
     e.pos.x = game.camera.x + offset;
 }
