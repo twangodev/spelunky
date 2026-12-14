@@ -1,7 +1,7 @@
 //! oTunnelMan's Step uses checkUp/checkDown held-state queries only during the
 //! donation dialogue. oTransition separately handles fresh direction presses.
 
-use super::{Game, InputFrame, Vec2, transition::tunnel_step};
+use super::{Game, Vec2, transition::tunnel_step};
 use crate::RulesPreset;
 use crate::model::Entity;
 #[test]
@@ -15,11 +15,7 @@ fn tunnel_selection_requires_the_active_dialogue_and_a_held_direction() {
             actor.data.insert("tunnel_stage".into(), 1.);
             actor.data.insert("talk".into(), talk);
             actor.data.insert("donate".into(), 300.);
-            let input = InputFrame {
-                up: true,
-                up_pressed: true,
-                ..Default::default()
-            };
+            let input = frame!(up, up_pressed);
             tunnel_step(&mut game, &mut actor, &input);
             assert_eq!(actor.value("donate"), 300., "talk state {talk}");
         }
@@ -32,24 +28,10 @@ fn tunnel_selection_requires_the_active_dialogue_and_a_held_direction() {
         actor.data.insert("talk".into(), 2.);
         actor.data.insert("donate".into(), 300.);
 
-        tunnel_step(
-            &mut game,
-            &mut actor,
-            &InputFrame {
-                up_pressed: true,
-                ..Default::default()
-            },
-        );
+        tunnel_step(&mut game, &mut actor, &frame!(up_pressed));
         assert_eq!(actor.value("donate"), 300., "edge without held direction");
 
-        tunnel_step(
-            &mut game,
-            &mut actor,
-            &InputFrame {
-                up: true,
-                ..Default::default()
-            },
-        );
+        tunnel_step(&mut game, &mut actor, &frame!(up));
         assert_eq!(actor.value("donate"), 300., "held direction repeat delay");
     }
 }
@@ -64,10 +46,7 @@ fn tunnel_selection_matches_source_repeat_boundaries() {
         actor.data.insert("tunnel_stage".into(), 1.);
         actor.data.insert("talk".into(), 2.);
         actor.data.insert("donate".into(), 0.);
-        let up = InputFrame {
-            up: true,
-            ..Default::default()
-        };
+        let up = frame!(up);
 
         for _ in 0..20 {
             tunnel_step(&mut game, &mut actor, &up);

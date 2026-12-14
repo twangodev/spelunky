@@ -2102,46 +2102,30 @@ mod tests {
         let mut game = game();
         game.world = World::new(80, 40, Area::Mines, 1);
         game.world.name = "fixture".into();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 5, "oBrick");
-        }
-        game.player.pos = Vec2::new(72.0, 72.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..game.world.width, 5, "oBrick");
+        game.player.place_at(Vec2::new(72.0, 72.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game
     }
 
     fn pickup_query_input() -> InputFrame {
-        InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..InputFrame::default()
-        }
+        frame!(down, attack, attack_pressed)
     }
 
     fn reservation_fixture(bombs: f64) -> (Game, u64) {
         let mut game = game();
         game.world = World::new(30, 20, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oHardBlock");
-        }
-        game.player.pos = Vec2::new(88.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..game.world.width, 10, "oHardBlock");
+        game.player.place_at(Vec2::new(88.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game.player.facing = 1;
         game.player.bombs = bombs;
         game.player.ropes = 4.0;
         let rock = game.spawn("oRock", game.player.pos);
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.held, Some(rock));
         game.step(&InputFrame::default());
         (game, rock)
@@ -2154,11 +2138,8 @@ mod tests {
                 let mut game = game();
                 game.world = World::new(30, 20, Area::Mines, 1);
                 game.world.name = "rLevel".into();
-                for x in 0..game.world.width {
-                    game.world.set_tile(x, 13, "oHardBlock");
-                }
-                game.player.pos = Vec2::new(88.0, 200.0);
-                game.player.previous_pos = game.player.pos;
+                game.world.tile_row(0..game.world.width, 13, "oHardBlock");
+                game.player.place_at(Vec2::new(88.0, 200.0));
                 game.player.state = PlayerState::Standing;
                 game.player.grounded = true;
                 let held = game.spawn(
@@ -2354,8 +2335,7 @@ mod tests {
         let mut game = game();
         game.world = World::new(42, 34, Area::Temple, 1);
         game.world.name = "rLevel".into();
-        game.player.pos = Vec2::new(80.0, 80.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(80.0, 80.0));
         game.player.state = PlayerState::Ducking;
         game.player.set_sprite("sDuckLeft");
         game.player.grounded = true;
@@ -2364,15 +2344,7 @@ mod tests {
         game.player.data.insert("bow_armed".into(), 1.0);
         game.player.data.insert("bow_strength".into(), 0.0);
 
-        player_step(
-            &mut game,
-            &InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            },
-        );
+        player_step(&mut game, &frame!(down, attack, attack_pressed));
 
         assert_eq!(game.player.held, Some(idol));
         assert!(game.world.entity(idol).unwrap().held);
@@ -2397,22 +2369,13 @@ mod tests {
     fn normal_idol_pickup_does_not_report_action_abort() {
         let mut game = game();
         game.world.area = Area::Mines;
-        game.player.pos = Vec2::new(80.0, 80.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(80.0, 80.0));
         game.player.state = PlayerState::Ducking;
         game.player.set_sprite("sDuckLeft");
         game.player.grounded = true;
         let idol = game.spawn("oGoldIdol", game.player.pos);
 
-        let action_aborted = player_step(
-            &mut game,
-            &InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            },
-        );
+        let action_aborted = player_step(&mut game, &frame!(down, attack, attack_pressed));
 
         assert!(!action_aborted, "normal pickup is not an Action abort");
         assert_eq!(game.player.held, Some(idol));
@@ -2467,24 +2430,12 @@ mod tests {
         game.player.vel = Vec2::default();
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.state, PlayerState::Ducking);
         assert_eq!(game.player.held, Some(id));
         assert!(game.world.entity(id).unwrap().held);
-        game.step(&InputFrame {
-            attack_released: true,
-            ..Default::default()
-        });
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_released));
+        game.step(&frame!(attack, attack_pressed));
         assert_eq!(game.player.held, None);
         let head = game.world.entity(id).unwrap();
         assert!(!head.held);
@@ -2503,10 +2454,7 @@ mod tests {
         let rock = game.world.spawn("oRock", game.player.pos);
         game.world.entity_mut(rock).unwrap().held = true;
         game.player.held = Some(rock);
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_pressed));
         assert!((game.world.entity(rock).unwrap().vel.y + 0.3).abs() < 1e-9);
         assert_eq!(game.world.entity(rock).unwrap().value("gravity"), 0.6);
         game.step(&InputFrame::default());
@@ -2615,9 +2563,7 @@ mod tests {
         for object in ["oRock", "oSkull", "oJar"] {
             let mut game = game();
             game.player.pos = Vec2::new(200.0, 200.0);
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 4, "oBlock");
-            }
+            game.world.tile_row(0..game.world.width, 4, "oBlock");
             let y = if object == "oJar" { 59.0 } else { 61.0 };
             let item = game.world.spawn(object, Vec2::new(100.0, y));
             game.step(&InputFrame::default());
@@ -2654,9 +2600,7 @@ mod tests {
     #[test]
     fn game_step_treasure_keeps_active_state_after_source_status_assignment() {
         let mut game = game();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 4, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 4, "oBlock");
         game.player.pos = Vec2::new(40.0, 56.0);
         let gold = game.spawn("oGoldNugget", Vec2::new(100.0, 54.0));
         game.world.entity_mut(gold).unwrap().vel.y = 6.0;
@@ -2689,9 +2633,7 @@ mod tests {
     fn gold_bars_set_static_status_without_changing_the_active_step_state() {
         let mut game = game();
         game.generation_revision = crate::GenerationRevision::SourceClassicV2;
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 4, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 4, "oBlock");
         let id = game.spawn("oGoldBars", Vec2::new(100.0, 56.0));
         let mut gold = game.world.entity(id).unwrap().clone();
 
@@ -2745,9 +2687,7 @@ mod tests {
             ("oCaveman", 0, false),
         ] {
             let mut game = game();
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 8, "oHardBlock");
-            }
+            game.world.tile_row(0..game.world.width, 8, "oHardBlock");
             game.player.pos = Vec2::new(100.0, 120.0);
             game.player.grounded = true;
             game.player.state = PlayerState::Standing;
@@ -2759,11 +2699,7 @@ mod tests {
                 assert_eq!(game.world.entity(id).unwrap().state, 4);
                 assert_eq!(game.world.entity(id).unwrap().value("canPickUp"), 0.0);
             }
-            game.step(&InputFrame {
-                down: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down, attack_pressed));
             assert_eq!(game.player.held, expected.then_some(id), "{object}/{state}");
         }
     }
@@ -2779,22 +2715,8 @@ mod tests {
         }
         let jar = game.world.spawn("oJar", Vec2::new(100.0, 100.0));
         break_item(&mut game, jar);
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oSmokePuff")
-                .count(),
-            1
-        );
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oRubbleSmall")
-                .count(),
-            3
-        );
+        assert_eq!(game.world.stored_named("oSmokePuff").count(), 1);
+        assert_eq!(game.world.stored_named("oRubbleSmall").count(), 3);
         assert!(
             game.world
                 .entities
@@ -2820,12 +2742,7 @@ mod tests {
         }
         let skull = game.world.spawn("oSkull", Vec2::new(100.0, 100.0));
         break_item(&mut game, skull);
-        let bones: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oBone")
-            .collect();
+        let bones: Vec<_> = game.world.stored_named("oBone").collect();
         assert_eq!(bones.len(), 2);
         assert_eq!(bones[0].vel, Vec2::new(-2.0, -3.0));
         assert_eq!(bones[1].vel, Vec2::new(-1.0, -1.0));
@@ -2853,23 +2770,14 @@ mod tests {
         for object in ["oJar", "oSkull"] {
             let mut game = game();
             game.player.pos = Vec2::new(200.0, 200.0);
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 6, "oHardBlock");
-            }
+            game.world.tile_row(0..game.world.width, 6, "oHardBlock");
             let id = game.world.spawn(object, Vec2::new(80.0, 80.0));
             game.world.entity_mut(id).unwrap().vel.y = 6.0;
             for _ in 0..3 {
                 game.step(&InputFrame::default());
             }
             assert!(game.world.entity(id).is_none());
-            assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oSmokePuff")
-                    .count(),
-                1
-            );
+            assert_eq!(game.world.stored_named("oSmokePuff").count(), 1);
             let fragment = if object == "oJar" {
                 "oRubbleSmall"
             } else {
@@ -2892,9 +2800,7 @@ mod tests {
     #[test]
     fn game_step_throwing_damsel_uses_source_thrown_state_and_origin_shift() {
         let mut game = game();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 8, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 8, "oBlock");
         game.player.pos = Vec2::new(100.0, 120.0);
         game.player.grounded = true;
         game.player.state = PlayerState::Standing;
@@ -2902,10 +2808,7 @@ mod tests {
         crate::enemies::init_entity(game.world.entity_mut(damsel).unwrap());
         game.world.entity_mut(damsel).unwrap().held = true;
         game.player.held = Some(damsel);
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_pressed));
         let damsel = game.world.entity(damsel).unwrap();
         assert_eq!(game.player.held, None);
         assert_eq!(damsel.state, 2);
@@ -2936,9 +2839,7 @@ mod tests {
     #[test]
     fn game_step_held_die_uses_own_standing_and_ducking_offsets() {
         let mut game = game();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 8, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 8, "oBlock");
         game.player.pos = Vec2::new(100.0, 120.0);
         game.player.grounded = true;
         game.player.state = PlayerState::Standing;
@@ -2950,10 +2851,7 @@ mod tests {
             game.world.entity(die).unwrap().pos.y,
             game.player.pos.y - 2.0
         );
-        game.step(&InputFrame {
-            down: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down));
         assert_eq!(game.world.entity(die).unwrap().pos.y, game.player.pos.y);
     }
 
@@ -3034,9 +2932,7 @@ mod tests {
     #[test]
     fn game_step_dead_latch_blocks_item_actions_even_with_positive_life() {
         let mut game = game();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 4, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 4, "oBlock");
         game.player.pos = Vec2::new(40.0, 56.0);
         game.player.state = PlayerState::Dead;
         game.state = RunState::Dead;
@@ -3044,15 +2940,14 @@ mod tests {
         game.world.spawn("oRock", Vec2::new(40.0, 60.0));
         game.world.spawn("oGoldNugget", Vec2::new(40.0, 56.0));
         let before = (game.player.bombs, game.player.ropes);
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            bomb_pressed: true,
-            rope_pressed: true,
-            cycle_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(
+            down,
+            attack,
+            attack_pressed,
+            bomb_pressed,
+            rope_pressed,
+            cycle_pressed
+        ));
         assert!(game.player.held.is_none());
         assert_eq!((game.player.bombs, game.player.ropes), before);
         assert_eq!(game.player.attack_timer, 0);
@@ -3113,16 +3008,11 @@ mod tests {
     #[test]
     fn game_step_stun_cancels_whip_before_forward_hit_is_created() {
         let mut game = game();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 4, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 4, "oBlock");
         game.player.pos = Vec2::new(40.0, 56.0);
         game.player.grounded = true;
         game.player.state = PlayerState::Standing;
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_pressed));
         for _ in 0..4 {
             game.step(&InputFrame::default());
         }
@@ -3139,47 +3029,25 @@ mod tests {
         for _ in 0..12 {
             game.step(&InputFrame::default());
         }
-        assert!(!game.world.entities.iter().any(|e| e.object == "oWhip"));
+        assert!(!game.world.stored_named("oWhip").next().is_some());
     }
     #[test]
     fn whip_has_rear_windup_and_delayed_forward_hit() {
         let mut game = game();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 4, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 4, "oBlock");
         game.player.pos = Vec2::new(40.0, 56.0);
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(attack_pressed));
         assert_eq!(game.player.sprite, "sAttackLeft");
         assert_eq!(game.player.animation, 0.6);
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oWhipPre")
-        );
+        assert!(!game.world.live_named("oWhipPre").next().is_some());
         game.step(&InputFrame::default());
-        let pre = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oWhipPre")
-            .unwrap();
+        let pre = game.world.live_named("oWhipPre").next().unwrap();
         assert_eq!(pre.pos.x, 24.0);
         assert_eq!(pre.alarms[0], 3);
         for _ in 0..3 {
             game.step(&InputFrame::default());
         }
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oWhip")
-        );
+        assert!(!game.world.live_named("oWhip").next().is_some());
         game.step(&InputFrame::default());
         assert!(
             game.world
@@ -3193,11 +3061,8 @@ mod tests {
     fn game_step_whip_only_breaks_ground_jars_among_treasure_and_containers() {
         fn attack_room(target: &str, facing: i8) -> (Game, u64) {
             let mut game = game();
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 4, "oBlock");
-            }
-            game.player.pos = Vec2::new(32.0, 56.0);
-            game.player.previous_pos = game.player.pos;
+            game.world.tile_row(0..game.world.width, 4, "oBlock");
+            game.player.place_at(Vec2::new(32.0, 56.0));
             game.player.state = PlayerState::Standing;
             game.player.grounded = true;
             // Place the target with its source body bounds on the floor, then
@@ -3258,10 +3123,7 @@ mod tests {
                 "oFlareCrate",
             ] {
                 let (mut game, target) = attack_room(target_type, facing);
-                game.step(&InputFrame {
-                    attack_pressed: true,
-                    ..InputFrame::default()
-                });
+                game.step(&frame!(attack_pressed));
                 for frame in 2..=5 {
                     game.step(&InputFrame::default());
                     assert!(
@@ -3269,11 +3131,7 @@ mod tests {
                         "{target_type}, frame {frame}"
                     );
                     assert!(
-                        !game
-                            .world
-                            .entities
-                            .iter()
-                            .any(|entity| entity.alive && entity.object == "oWhip"),
+                        !game.world.live_named("oWhip").next().is_some(),
                         "forward hit spawned early: {target_type}, frame {frame}"
                     );
                 }
@@ -3287,12 +3145,7 @@ mod tests {
                     target_entity.engine_active,
                     "inactive ground target: {target_type}"
                 );
-                let forward = game
-                    .world
-                    .entities
-                    .iter()
-                    .find(|entity| entity.alive && entity.object == "oWhip")
-                    .unwrap();
+                let forward = game.world.live_named("oWhip").next().unwrap();
                 assert!(
                     forward.engine_active,
                     "inactive forward Whip: {target_type}"
@@ -3364,10 +3217,7 @@ mod tests {
         );
         for facing in [-1, 1] {
             let (mut game, jar) = attack_room("oJar", facing);
-            game.step(&InputFrame {
-                attack_pressed: true,
-                ..InputFrame::default()
-            });
+            game.step(&frame!(attack_pressed));
             for frame in 2..=5 {
                 game.step(&InputFrame::default());
                 assert!(
@@ -3397,12 +3247,9 @@ mod tests {
     fn tunnel_man_innate_attack_digs_and_damages_through_game_step() {
         let mut game = game();
         crate::characters::apply(&mut game, crate::characters::Character::TunnelMan);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 4, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 4, "oBlock");
         game.world.set_tile(3, 3, "oBlock");
-        game.player.pos = Vec2::new(40.0, 56.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(40.0, 56.0));
         game.player.grounded = true;
         game.player.state = PlayerState::Standing;
         let mut damage_game = game.clone();
@@ -3413,17 +3260,11 @@ mod tests {
         damage_game.world.entity_mut(enemy).unwrap().state = 0;
         damage_game.world.entity_mut(enemy).unwrap().timer = 200;
         damage_game.world.entity_mut(enemy).unwrap().vel = Vec2::default();
-        damage_game.step(&InputFrame {
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        damage_game.step(&frame!(attack_pressed));
         for _ in 0..11 {
             damage_game.step(&InputFrame::default());
         }
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(attack_pressed));
         assert_eq!(game.player.sprite, "sTunnelAttackL");
         assert!(
             !game
@@ -3469,10 +3310,7 @@ mod tests {
         let rock = game.world.spawn("oRock", game.player.pos);
         game.world.entity_mut(rock).unwrap().held = true;
         game.player.held = Some(rock);
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(attack_pressed));
         let rock = game.world.entity(rock).unwrap();
         assert_eq!(rock.vel.x, 9.0);
         assert_eq!(rock.vel.y, 0.6);
@@ -3482,9 +3320,7 @@ mod tests {
     fn resting_items_apply_floor_friction_without_a_vertical_move() {
         let mut game = game();
         game.player.pos = Vec2::new(200.0, 200.0);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 4, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 4, "oBlock");
         let rock = game.world.spawn("oRock", Vec2::new(100.0, 60.0));
         game.world.entity_mut(rock).unwrap().vel.x = 1.0;
         for _ in 0..4 {
@@ -3524,11 +3360,7 @@ mod tests {
         let weapon = game.world.spawn("oShotgun", game.player.pos);
         game.world.entity_mut(weapon).unwrap().held = true;
         game.player.held = Some(weapon);
-        game.step(&InputFrame {
-            down: true,
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(down, attack_pressed));
         assert_eq!(game.player.held, Some(weapon));
         assert_eq!(game.world.entity(weapon).unwrap().vel, Vec2::default());
         game.world.entity_mut(weapon).unwrap().alive = false;
@@ -3564,15 +3396,7 @@ mod tests {
         // This subsystem fixture bypasses Game.step; synchronous Create must
         // register the crate before the source parent-array container query.
         let crate_id = game.spawn("oCrate", pos);
-        tick(
-            &mut game,
-            &InputFrame {
-                up: true,
-                attack: true,
-                attack_pressed: true,
-                ..InputFrame::default()
-            },
-        );
+        tick(&mut game, &frame!(up, attack, attack_pressed));
         assert!(game.world.entity(crate_id).is_none());
         assert!(!game.player.data.contains_key("character_attack_active"));
         assert!(
@@ -3627,27 +3451,18 @@ mod tests {
     #[test]
     fn game_step_throwing_reserved_bomb_restores_the_picked_up_item() {
         let (mut game, old_rock) = reservation_fixture(4.0);
-        game.step(&InputFrame {
-            cycle_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(cycle_pressed));
         let bomb = game.player.held.unwrap();
         assert!(game.world.entity(old_rock).is_none());
         assert_eq!(game.world.entity(bomb).unwrap().object, "oBomb");
         assert_eq!(game.player.pickup_item_type, "Rock");
         assert_eq!(game.player.bombs, 3.0);
 
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(attack_pressed));
         assert_eq!(game.player.held, Some(bomb));
         assert_eq!(game.world.entity(bomb).unwrap().sprite, "sBombArmed");
         game.step(&InputFrame::default());
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(attack_pressed));
 
         let restored = game.player.held.unwrap();
         assert_ne!(
@@ -3664,20 +3479,14 @@ mod tests {
     #[test]
     fn game_step_using_reserved_rope_restores_the_picked_up_item_once() {
         let (mut game, old_rock) = reservation_fixture(0.0);
-        game.step(&InputFrame {
-            cycle_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(cycle_pressed));
         let rope = game.player.held.unwrap();
         assert!(game.world.entity(old_rock).is_none());
         assert_eq!(game.world.entity(rope).unwrap().object, "oRopeThrow");
         assert_eq!(game.player.pickup_item_type, "Rock");
         assert_eq!(game.player.ropes, 3.0);
 
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(attack_pressed));
 
         let launched = game.world.entity(rope).unwrap();
         assert!(!launched.held);
@@ -3706,11 +3515,8 @@ mod tests {
         let mut game = game();
         game.world = World::new(30, 20, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oHardBlock");
-        }
-        game.player.pos = Vec2::new(88.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..game.world.width, 10, "oHardBlock");
+        game.player.place_at(Vec2::new(88.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game.player.bombs = 1.0;
@@ -3720,12 +3526,7 @@ mod tests {
         game.player.held = Some(machete);
         game.player.pickup_item_type = "Machete".into();
 
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.state, PlayerState::Ducking);
         assert_eq!(game.player.held, None);
         assert!(!game.world.entity(machete).unwrap().held);
@@ -3734,28 +3535,18 @@ mod tests {
             "scrUseItem clears pickupItemType after a specialized drop"
         );
 
-        game.step(&InputFrame {
-            cycle_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(cycle_pressed));
         let bomb = game.player.held.unwrap();
         assert_eq!(game.world.entity(bomb).unwrap().object, "oBomb");
         assert!(game.player.pickup_item_type.is_empty());
         assert_eq!(game.player.bombs, 0.0);
 
-        game.step(&InputFrame {
-            cycle_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(cycle_pressed));
         assert!(game.player.held.is_none());
         assert!(game.player.pickup_item_type.is_empty());
         assert!(!game.world.entity(machete).unwrap().held);
         assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oMachete")
-                .count(),
+            game.world.stored_named("oMachete").count(),
             1,
             "cycling must not recreate the weapon that was dropped"
         );
@@ -4319,11 +4110,8 @@ mod teleporter_uninitialized_target_tests {
     fn free_teleporter_player_step_reaches_target_read_without_shop_query() {
         let mut game = Game::shell(7, RulesPreset::Classic);
         game.world = World::new(40, 25, Area::Mines, 1);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
-        game.player.pos = Vec2::new(160.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.player.place_at(Vec2::new(160.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game.player.sprite = "sStandLeft".into();
@@ -4339,11 +4127,7 @@ mod teleporter_uninitialized_target_tests {
         // so the free Teleporter skips target assignment before reading tx/ty.
         game.player.data.insert("weapon_cooldown".into(), 2.0);
 
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
 
         assert_eq!(game.data["source_runtime_errors"], 1.0);
         assert!(game.events.iter().any(|event| matches!(event,
@@ -4363,8 +4147,7 @@ mod viewport_edge_impact_tests {
         let mut game = Game::shell(7, RulesPreset::Classic);
         game.world.name = "rLevel".into();
         game.camera = Vec2::default();
-        game.player.pos = Vec2::new(40.0, 40.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(40.0, 40.0));
         let item = game.spawn("oRock", Vec2::new(335.0, 96.0));
         game.world.entity_mut(item).unwrap().vel = Vec2::new(8.0, 0.0);
         let enemy = game.spawn("oCaveman", Vec2::new(342.0, 96.0));

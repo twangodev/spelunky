@@ -1747,11 +1747,8 @@ mod tests {
             (true, 120.0, true, 4.0),
         ] {
             let mut game = Game::shell(7, RulesPreset::Classic);
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 10, "oBlock");
-            }
-            game.player.pos = Vec2::new(32.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.world.tile_row(0..game.world.width, 10, "oBlock");
+            game.player.place_at(Vec2::new(32.0, 152.0));
             game.player.grounded = true;
             game.world.set_tile(8, 9, "oSpearTrapTop");
             if two_traps {
@@ -1803,12 +1800,7 @@ mod tests {
                 // equal-distance result must retain its registered order.
                 game.world.entities.reverse();
                 assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .find(|e| e.object == "oSpearsLeft")
-                        .unwrap()
-                        .pos,
+                    game.world.stored_named("oSpearsLeft").next().unwrap().pos,
                     Vec2::new(128.0, 144.0)
                 );
             }
@@ -1911,10 +1903,7 @@ mod tests {
         game.world.entity_mut(id).unwrap().held = true;
         game.player.held = Some(id);
 
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(attack_pressed));
         assert_eq!(game.world.entity(id).unwrap().value("safe"), 1.0);
         assert_eq!(game.world.entity(id).unwrap().alarms[2], 10);
 
@@ -1957,8 +1946,7 @@ mod tests {
     fn actual_room() -> Game {
         let mut g = Game::shell(123, RulesPreset::Classic);
         g.world = World::new(30, 20, Area::Mines, 1);
-        g.player.pos = Vec2::new(240.0, 128.0);
-        g.player.previous_pos = g.player.pos;
+        g.player.place_at(Vec2::new(240.0, 128.0));
         g
     }
 
@@ -1984,7 +1972,7 @@ mod tests {
             // oDeadFish Create sets bloodless=true. Its lethal bullet hit
             // consumes the bullet and bloodLeft, but the source blood script
             // creates no drop and consumes no random draws.
-            assert!(!game.world.entities.iter().any(|e| e.object == "oBlood"));
+            assert!(!game.world.stored_named("oBlood").next().is_some());
             assert_eq!(target.value("bloodless"), 1.0);
             assert_eq!(target.value("blood_left"), 3.0);
             assert_eq!(target.vel, Vec2::new(0.0, -4.0));
@@ -2008,9 +1996,7 @@ mod tests {
     #[test]
     fn actual_step_natural_ghost_contact_preserves_valid_animation_phase() {
         let mut g = actual_room();
-        for x in 0..30 {
-            g.world.set_tile(x, 9, "oBlock");
-        }
+        g.world.tile_row(0..30, 9, "oBlock");
         g.player.pos = Vec2::new(104.0, 136.0);
         let id = g.spawn("oGhost", Vec2::new(64.0, 120.0));
         let mut previous = 0.0;
@@ -2032,18 +2018,11 @@ mod tests {
     #[test]
     fn actual_step_damsel_pickup_walk_throw_uses_parent_item_attachment() {
         let mut g = actual_room();
-        for x in 0..30 {
-            g.world.set_tile(x, 6, "oBlock");
-        }
+        g.world.tile_row(0..30, 6, "oBlock");
         g.player.pos = Vec2::new(64.0, 88.0);
         let id = g.spawn("oDamsel", g.player.pos);
         assert_eq!(g.world.entity(id).unwrap().value("heavy"), 1.0);
-        g.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down, attack, attack_pressed));
         assert_eq!(g.player.held, Some(id));
         assert_eq!(
             g.world.entity(id).unwrap().pos,
@@ -2051,20 +2030,13 @@ mod tests {
         );
         assert_eq!(g.lifetime_stats.damsels_grabbed, 0);
         for _ in 0..3 {
-            g.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            g.step(&frame!(right));
             assert_eq!(
                 g.world.entity(id).unwrap().pos,
                 Vec2::new(g.player.pos.x + 4.0, g.player.pos.y)
             );
         }
-        g.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(attack, attack_pressed));
         assert_eq!(g.player.held, None);
         assert_eq!(g.world.entity(id).unwrap().state, 2);
         assert_eq!(g.lifetime_stats.damsels_grabbed, 1);
@@ -2244,15 +2216,13 @@ mod tests {
         assert_eq!(g.lifetime_stats.enemy_kills[19], 0);
         assert!(!g.flags.contains("murderer"));
         assert!(!g.flags.contains("shopkeepers_angry"));
-        assert!(!g.world.entities.iter().any(|e| e.object == "oGoldNugget"));
+        assert!(!g.world.stored_named("oGoldNugget").next().is_some());
     }
 
     #[test]
     fn actual_step_keeper_ceiling_contact_records_lethal_attribution() {
         let mut g = actual_room();
-        for x in 0..30 {
-            g.world.set_tile(x, 6, "oBlock");
-        }
+        g.world.tile_row(0..30, 6, "oBlock");
         g.world.set_tile(6, 4, "oBlock");
         g.player.pos = Vec2::new(104.0, 88.0);
         g.player.health = 1.0;
@@ -2266,18 +2236,11 @@ mod tests {
 
     fn shoot_natural_target(object: &str, pos: Vec2) -> (Game, u64) {
         let mut g = actual_room();
-        for x in 0..30 {
-            g.world.set_tile(x, 6, "oBlock");
-        }
+        g.world.tile_row(0..30, 6, "oBlock");
         g.player.pos = Vec2::new(64.0, 88.0);
         g.world.spawn("oShotgun", g.player.pos);
         let id = g.world.spawn(object, pos);
-        g.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down, attack, attack_pressed));
         assert!(g.player.held.is_some(), "natural shotgun pickup");
         if object == "oShopkeeper" {
             // This regression isolates the source stunned-body settlement
@@ -2288,11 +2251,7 @@ mod tests {
             g.world.entity_mut(id).unwrap().health = 4;
         }
         g.step(&InputFrame::default());
-        g.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(attack, attack_pressed));
         for _ in 0..20 {
             if g.world.entity(id).is_some_and(|e| e.health <= 0) {
                 return (g, id);
@@ -2448,9 +2407,7 @@ mod tests {
     #[test]
     fn actual_step_ghost_bone_creates_precede_skull_launch_draws() {
         let mut g = actual_room();
-        for x in 0..30 {
-            g.world.set_tile(x, 9, "oBlock");
-        }
+        g.world.tile_row(0..30, 9, "oBlock");
         g.player.pos = Vec2::new(104.0, 136.0);
         g.world.spawn("oGhost", Vec2::new(96.0, 120.0));
         let mut source_rng = g.rng.clone();
@@ -2462,12 +2419,7 @@ mod tests {
         g.step(&InputFrame::default());
         assert_eq!(g.player.health, -99.0);
         assert_eq!(g.state, RunState::Playing);
-        let actual_bones = g
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oBone")
-            .collect::<Vec<_>>();
+        let actual_bones = g.world.stored_named("oBone").collect::<Vec<_>>();
         assert_eq!(actual_bones.len(), 3);
         for (bone, (velocity, gravity)) in actual_bones.into_iter().zip(bones) {
             assert_eq!(bone.value("world_effect_initialized"), 1.0);
@@ -2476,20 +2428,13 @@ mod tests {
             assert_eq!(bone.vel.y, velocity.y);
             assert_eq!(bone.value("gravity"), gravity);
         }
-        let skull = g
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oSkull")
-            .unwrap();
+        let skull = g.world.stored_named("oSkull").next().unwrap();
         assert_eq!(skull.pos, Vec2::new(104.0, 134.0));
         assert_eq!(skull.vel, Vec2::new(skull_vx, skull_vy));
         assert_eq!(g.rng.next_u64(), source_rng.next_u64());
         let newborns = g
             .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oBone")
+            .stored_named("oBone")
             .map(|e| (e.id, e.vel.y, e.value("gravity")))
             .collect::<Vec<_>>();
         g.step(&InputFrame::default());
@@ -2511,12 +2456,7 @@ mod tests {
             .collect::<Vec<_>>();
         g.step(&InputFrame::default());
         assert!(g.world.entity(id).is_none());
-        let actual_bones = g
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oBone")
-            .collect::<Vec<_>>();
+        let actual_bones = g.world.stored_named("oBone").collect::<Vec<_>>();
         assert_eq!(actual_bones.len(), 3);
         for (bone, (velocity, gravity)) in actual_bones.into_iter().zip(bones) {
             assert_eq!(bone.value("world_effect_initialized"), 1.0);
@@ -2528,9 +2468,7 @@ mod tests {
         assert_eq!(g.rng.next_u64(), source_rng.next_u64());
         let newborns = g
             .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oBone")
+            .stored_named("oBone")
             .map(|e| (e.id, e.vel.y, e.value("gravity")))
             .collect::<Vec<_>>();
         g.step(&InputFrame::default());
@@ -2543,9 +2481,7 @@ mod tests {
     #[test]
     fn actual_step_ghost_disappears_after_full_fourteen_frame_animation() {
         let mut g = actual_room();
-        for x in 0..30 {
-            g.world.set_tile(x, 9, "oBlock");
-        }
+        g.world.tile_row(0..30, 9, "oBlock");
         g.player.pos = Vec2::new(104.0, 136.0);
         let id = g.world.spawn("oGhost", Vec2::new(96.0, 120.0));
         g.step(&InputFrame::default());
@@ -2568,11 +2504,8 @@ mod tests {
     fn damsel_exit_query_room(rules: RulesPreset, door_xs: &[f64]) -> (Game, u64) {
         let mut game = Game::shell(123, rules);
         game.world = World::new(30, 20, Area::Mines, 1);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
-        game.player.pos = Vec2::new(32.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.player.place_at(Vec2::new(32.0, 152.0));
         for &x in door_xs {
             game.spawn("oExit", Vec2::new(x, 144.0));
         }
@@ -2581,7 +2514,7 @@ mod tests {
         // Native sDamselLeft: origin(8,8), rectangle mask[2,0..13,15].
         // Movement bounds[-4,-4..4,8] do not reach the earlier door at112.
         assert_eq!(damsel.sprite_bounds(), Rect::new(126.0, 144.0, 12.0, 16.0));
-        for door in game.world.entities.iter().filter(|e| e.object == "oExit") {
+        for door in game.world.stored_named("oExit") {
             assert_eq!(
                 door.sprite_bounds(),
                 Rect::new(door.pos.x, 144.0, 16.0, 16.0)
@@ -2686,7 +2619,7 @@ mod tests {
         assert_eq!(damsel.value("swimming"), 1.0);
         assert_eq!(damsel.value("gravity"), 0.2);
         assert_eq!(damsel.value("invincible"), 1.0);
-        assert!(g.world.entities.iter().any(|e| e.object == "oSplash"));
+        assert!(g.world.stored_named("oSplash").next().is_some());
         assert_eq!(g.player.state, player_state);
         assert_eq!(g.player.health, player_health);
     }
@@ -2729,7 +2662,7 @@ mod tests {
             assert!((e.vel.y - vy).abs() < 1e-9, "{liquid} vy={}", e.vel.y);
             if liquid == "oWaterSwim" {
                 assert_eq!(e.value("gravity"), 0.2);
-                assert!(g.world.entities.iter().any(|e| e.object == "oSplash"));
+                assert!(g.world.stored_named("oSplash").next().is_some());
                 g.step(&InputFrame::default());
                 assert!((g.world.entity(id).unwrap().vel.y - 0.8).abs() < 1e-9);
             }
@@ -2759,10 +2692,7 @@ mod tests {
             assert_eq!(damsel.value("swimming"), 1.0);
             assert_eq!(damsel.value("gravity"), 0.2);
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .any(|entity| entity.object == "oSplash"),
+                game.world.stored_named("oSplash").next().is_some(),
                 true,
                 "Damsel's bbox query includes active transparent WaterSwim pixels"
             );
@@ -2780,16 +2710,9 @@ mod tests {
         e.animation = 6.5;
         g.step(&InputFrame::default());
         assert_eq!(g.world.entity(id).unwrap().animation, 7.0);
-        assert!(!g.world.entities.iter().any(|e| e.object == "oHeart"));
+        assert!(!g.world.stored_named("oHeart").next().is_some());
         g.step(&InputFrame::default());
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oHeart")
-                .count(),
-            1
-        );
+        assert_eq!(g.world.stored_named("oHeart").count(), 1);
         for _ in 0..6 {
             g.step(&InputFrame::default());
         }
@@ -2812,21 +2735,11 @@ mod tests {
         let mut g = Game::shell(1, RulesPreset::Classic);
         g.world.set_tile(5, 4, "oBlock");
         let id = g.world.spawn("oBarrierEmitter", Vec2::new(80.0, 80.0));
-        assert!(
-            g.world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oBarrier")
-        );
+        assert!(g.world.live_named("oBarrier").next().is_some());
         g.world.spawn("oBullet", Vec2::new(88.0, 88.0));
         g.step(&InputFrame::default());
         assert!(g.world.entity(id).is_none());
-        assert!(
-            !g.world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oBarrier")
-        );
+        assert!(!g.world.live_named("oBarrier").next().is_some());
     }
     #[test]
     fn actual_step_destroying_active_emitter_leaves_its_inactive_barrier_alive() {
@@ -2836,13 +2749,7 @@ mod tests {
         g.camera = Vec2::new(0.0, 15.0);
         g.player.pos = Vec2::new(40.0, 80.0);
         let emitter = g.spawn("oBarrierEmitter", Vec2::new(160.0, 336.0));
-        let barrier = g
-            .world
-            .entities
-            .iter()
-            .find(|entity| entity.object == "oBarrier")
-            .unwrap()
-            .id;
+        let barrier = g.world.stored_named("oBarrier").next().unwrap().id;
         g.spawn("oBullet", Vec2::new(160.0, 336.0));
 
         let regions = crate::activation::Regions::for_game(&g);
@@ -2858,9 +2765,7 @@ mod tests {
     #[test]
     fn actual_step_new_murderer_keeper_attacks_without_invented_patrol_wait() {
         let mut g = actual_room();
-        for x in 0..30 {
-            g.world.set_tile(x, 9, "oBlock");
-        }
+        g.world.tile_row(0..30, 9, "oBlock");
         g.player.pos = Vec2::new(184.0, 136.0);
         g.flags.insert("murderer".into());
         let id = g.world.spawn("oShopkeeper", Vec2::new(128.0, 128.0));
@@ -2889,9 +2794,7 @@ mod tests {
     fn actual_step_shopkeeper2_dead_timer_continues_outside_parent_viewport() {
         let mut g = actual_room();
         g.player.pos = Vec2::new(40.0, 136.0);
-        for x in 4..=15 {
-            g.world.set_tile(x, 9, "oBlock");
-        }
+        g.world.tile_row(4..=15, 9, "oBlock");
         let id = g.spawn("oShopkeeper2", Vec2::new(128.0, 128.0));
         let keeper = g.world.entity_mut(id).unwrap();
         keeper.health = 0;
@@ -2919,21 +2822,12 @@ mod tests {
         assert_eq!(g.data["shopkeepers"], 1.0);
         assert_eq!(g.data["kills"], 1.0);
         assert_eq!(g.lifetime_stats.enemy_kills[19], 1);
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && entity.object == "oBlood")
-                .count(),
-            3
-        );
+        assert_eq!(g.world.live_named("oBlood").count(), 3);
     }
     #[test]
     fn actual_step_damsel_yell_uses_ten_frames_and_frame_four_help() {
         let mut g = actual_room();
-        for x in 0..30 {
-            g.world.set_tile(x, 9, "oBlock");
-        }
+        g.world.tile_row(0..30, 9, "oBlock");
         let id = g.world.spawn("oDamsel", Vec2::new(120.0, 136.0));
         for _ in 0..201 {
             g.step(&InputFrame::default());
@@ -2942,7 +2836,7 @@ mod tests {
         for frame_tick in 1..=19 {
             g.step(&InputFrame::default());
             if frame_tick == 8 {
-                assert!(g.world.entities.iter().any(|e| e.object == "oYellHelp"));
+                assert!(g.world.stored_named("oYellHelp").next().is_some());
             }
             assert_eq!(
                 g.world.entity(id).unwrap().state,
@@ -2954,9 +2848,7 @@ mod tests {
     #[test]
     fn actual_step_keeper_throw_ends_after_seven_source_frames() {
         let mut g = actual_room();
-        for x in 0..30 {
-            g.world.set_tile(x, 9, "oBlock");
-        }
+        g.world.tile_row(0..30, 9, "oBlock");
         g.player.pos = Vec2::new(136.0, 136.0);
         let id = g.world.spawn("oShopkeeper2", Vec2::new(128.0, 128.0));
         g.step(&InputFrame::default());
@@ -2995,21 +2887,14 @@ mod tests {
         let mut g = actual_room();
         g.player.pos = Vec2::new(40.0, 128.0);
         let id = g.world.spawn("oBarrierEmitter", Vec2::new(352.0, 80.0));
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBarrier")
-                .count(),
-            1
-        );
+        assert_eq!(g.world.stored_named("oBarrier").count(), 1);
         g.step(&InputFrame::default());
         assert!(g.world.entity(id).is_some()); // narrow Step support check skipped
         let bullet = g.world.spawn("oBullet", Vec2::new(356.0, 84.0));
         g.world.entity_mut(bullet).unwrap().vel = Vec2::default();
         g.step(&InputFrame::default());
         assert!(g.world.entity(id).is_none());
-        assert!(!g.world.entities.iter().any(|e| e.object == "oBarrier"));
+        assert!(!g.world.stored_named("oBarrier").next().is_some());
     }
     #[test]
     fn actual_step_emitter_destruction_callbacks_run_once_when_causes_overlap() {
@@ -3024,14 +2909,7 @@ mod tests {
             }
             g.step(&InputFrame::default());
             assert!(g.world.entity(emitter).is_none());
-            assert_eq!(
-                g.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oFlareSpark")
-                    .count(),
-                6
-            );
+            assert_eq!(g.world.stored_named("oFlareSpark").count(), 6);
             assert_eq!(g.data["shake"], 10.0);
             assert_eq!(
                 g.events
@@ -3053,15 +2931,8 @@ mod tests {
         g.world.spawn("oExplosion", Vec2::new(160.0, 80.0));
         g.step(&InputFrame::default());
         assert!(g.world.entity(emitter).is_none());
-        assert!(!g.world.entities.iter().any(|e| e.object == "oBarrier"));
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oFlareSpark")
-                .count(),
-            6
-        );
+        assert!(!g.world.stored_named("oBarrier").next().is_some());
+        assert_eq!(g.world.stored_named("oFlareSpark").count(), 6);
         assert_eq!(g.data["shake"], 10.0);
         g.step(&InputFrame::default());
         assert!(!g.events.iter().any(|event| matches!(event,
@@ -3094,22 +2965,12 @@ mod tests {
                 "collected={collected}, dead={dead}"
             );
             assert_eq!(
-                g.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oFlareSpark")
-                    .count(),
+                g.world.stored_named("oFlareSpark").count(),
                 expected_sparks,
                 "collected={collected}, dead={dead}"
             );
             if collected {
-                let sparks: Vec<_> = g
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oFlareSpark")
-                    .map(|e| e.pos)
-                    .collect();
+                let sparks: Vec<_> = g.world.stored_named("oFlareSpark").map(|e| e.pos).collect();
                 let scarab = pos;
                 assert_eq!(sparks.len(), 3);
                 assert!(
@@ -3145,14 +3006,7 @@ mod tests {
         assert_eq!(g.player.money, 0);
         assert_eq!(g.data["collect"], 12000.0);
         assert_eq!(g.data["scarabs"], 1.0);
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oFlareSpark")
-                .count(),
-            3
-        );
+        assert_eq!(g.world.stored_named("oFlareSpark").count(), 3);
         g.step(&InputFrame::default());
         assert_eq!(g.player.money, 0);
         assert_eq!(g.data["collect"], 12000.0);
@@ -3170,9 +3024,7 @@ mod tests {
         ] {
             let mut g = actual_room();
             g.world.area = area;
-            for x in 0..30 {
-                g.world.set_tile(x, 9, "oBlock");
-            }
+            g.world.tile_row(0..30, 9, "oBlock");
             g.player.pos = Vec2::new(104.0, 128.0);
             g.player.money = 500;
             g.data.insert("xmoney".into(), 25.0);
@@ -3207,9 +3059,7 @@ mod tests {
     fn actual_step_ice_scarab_keeps_unassigned_source_value_at_zero() {
         let mut game = actual_room();
         game.world.area = Area::Ice;
-        for x in 0..30 {
-            game.world.set_tile(x, 9, "oBlock");
-        }
+        game.world.tile_row(0..30, 9, "oBlock");
         game.player.pos = Vec2::new(104.0, 128.0);
         let id = game.spawn("oScarab", Vec2::new(96.0, 120.0));
         assert_eq!(game.world.entity(id).unwrap().value("value"), 0.0);
@@ -3242,9 +3092,7 @@ mod tests {
     fn actual_step_attacking_unarmed_keeper_consumes_shotgun_and_clears_holder() {
         for held in [false, true] {
             let mut g = actual_room();
-            for x in 0..30 {
-                g.world.set_tile(x, 6, "oBlock");
-            }
+            g.world.tile_row(0..30, 6, "oBlock");
             g.player.pos = if held {
                 Vec2::new(84.0, 88.0)
             } else {
@@ -3292,14 +3140,7 @@ mod tests {
         tick(&mut game, &mut e);
         shopkeeper2_child_step(&mut game, &mut e);
         assert!(!e.alive);
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBlood")
-                .count(),
-            3
-        );
+        assert_eq!(game.world.stored_named("oBlood").count(), 3);
     }
 }
 
@@ -3320,9 +3161,7 @@ mod keeper_own_crush_tail_tests {
                 }
             }
         } else {
-            for x in 0..30 {
-                game.world.set_tile(x, 6, "oBlock");
-            }
+            game.world.tile_row(0..30, 6, "oBlock");
         }
         game
     }
@@ -3552,8 +3391,7 @@ mod deadfish_isolated_membership_tests {
                 Game::legacy_shell(42, rules)
             };
             game.world = World::new(30, 20, Area::Jungle, 5);
-            game.player.pos = Vec2::new(240.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(240.0, 152.0));
             let water = game.spawn("oWaterSwim", Vec2::new(96.0, 96.0));
             let point = Vec2::new(100.0, 100.0);
             assert!(dead_fish_water(&game, point));
@@ -3603,10 +3441,7 @@ mod deadfish_isolated_membership_tests {
 
             assert_eq!(fish.alive, active, "active={active}");
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .any(|entity| entity.object == "oFishBone"),
+                game.world.stored_named("oFishBone").next().is_some(),
                 !active,
                 "active={active}"
             );

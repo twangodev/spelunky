@@ -81,12 +81,7 @@ fn wanted_exit_keepers_exist_before_first_custom_room_draw_and_do_not_duplicate(
     for wanted in ["murderer", "thief"] {
         for linked in [false, true] {
             let mut game = custom_room_with_wanted_exit(wanted, linked);
-            let mut guards: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && entity.object == "oShopkeeper")
-                .collect();
+            let mut guards: Vec<_> = game.world.live_named("oShopkeeper").collect();
             guards.sort_by_key(|entity| entity.creation_serial);
             assert_eq!(
                 guards.iter().map(|entity| entity.pos).collect::<Vec<_>>(),
@@ -101,11 +96,7 @@ fn wanted_exit_keepers_exist_before_first_custom_room_draw_and_do_not_duplicate(
 
             game.step(&InputFrame::default());
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|entity| entity.alive && entity.object == "oShopkeeper")
-                    .count(),
+                game.world.live_named("oShopkeeper").count(),
                 2,
                 "first dispatcher tick must not repeat room Create"
             );
@@ -143,12 +134,7 @@ fn wanted_campaign_exit_keepers_exist_after_next_level_before_first_step() {
         exit_positions.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
         assert!(!exit_positions.is_empty(), "generated room has an exit");
 
-        let mut guards: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && entity.object == "oShopkeeper")
-            .collect();
+        let mut guards: Vec<_> = game.world.live_named("oShopkeeper").collect();
         guards.sort_by(|a, b| {
             a.pos
                 .x
@@ -168,11 +154,7 @@ fn wanted_campaign_exit_keepers_exist_after_next_level_before_first_step() {
 
         game.step(&InputFrame::default());
         assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && entity.object == "oShopkeeper")
-                .count(),
+            game.world.live_named("oShopkeeper").count(),
             exit_positions.len(),
             "first dispatcher tick must not repeat room Create"
         );

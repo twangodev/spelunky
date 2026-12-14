@@ -7,11 +7,8 @@ fn room(rules: RulesPreset, low_graphics: bool, population: usize) -> (Game, u64
     let mut game = Game::shell(7, rules);
     game.world = World::new(24, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..24 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(40.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.tile_row(0..24, 10, "oHardBlock");
+    game.player.place_at(Vec2::new(40.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     if low_graphics {
@@ -100,21 +97,8 @@ fn configured_lava_bomb_direct_flame_creates_ignore_graphics_and_script_cap() {
                 expected_smoke.sort_by_key(|(id, _)| *id);
                 assert_eq!(actual_smoke, expected_smoke);
                 assert_eq!(game.world.next_id, first_birth + 7);
-                assert!(
-                    !game
-                        .world
-                        .entities
-                        .iter()
-                        .any(|entity| entity.object == "oFlame")
-                );
-                assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|entity| entity.object == "oDetritus")
-                        .count(),
-                    population
-                );
+                assert!(!game.world.stored_named("oFlame").next().is_some());
+                assert_eq!(game.world.stored_named("oDetritus").count(), population);
                 assert_eq!(game.rng.next_u64(), expected_rng.next_u64());
                 let sound_positions: Vec<_> = game
                     .events
@@ -138,11 +122,8 @@ fn configured_lava_contact_rope_burn_keeps_the_source_sprite_and_animation() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = Game::shell(7, rules);
         game.world = World::new(24, 20, Area::Mines, 1);
-        game.player.pos = Vec2::new(40.0, 152.0);
-        game.player.previous_pos = game.player.pos;
-        for x in 0..24 {
-            game.world.set_tile(x, 10, "oHardBlock");
-        }
+        game.player.place_at(Vec2::new(40.0, 152.0));
+        game.world.tile_row(0..24, 10, "oHardBlock");
         // Initial climbable geometry, no authored Flame or burn timer. The
         // actual Rope Step creates RopeBurn at (88,96), then its own Step rises.
         game.spawn("oRope", Vec2::new(80.0, 96.0));
@@ -206,7 +187,7 @@ fn configured_lava_blast_deletes_two_upper_and_one_lower_graphical_crops_before_
                 let remote = graphical_crop(&mut game, Vec2::new(160.0, 80.0), 3.0);
                 game.step(&InputFrame::default());
                 assert!(game.world.entity(bomb).is_none());
-                assert!(game.world.entities.iter().any(|e| e.object == "oExplosion"));
+                assert!(game.world.stored_named("oExplosion").next().is_some());
                 if let Some(solid) = solid {
                     assert_eq!(game.world.entity(solid).is_some(), protected);
                 } else {

@@ -846,8 +846,7 @@ mod tests {
                 },
             );
         }
-        game.player.pos = Vec2::new(208., 152.);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(208., 152.));
         game.player.grounded = true;
         let keeper = game.spawn("oShopkeeper", Vec2::new(keeper_x, 144.));
         game.world
@@ -923,12 +922,7 @@ mod tests {
                 assert_eq!(game.data.get("skulls").copied().unwrap_or(0.), 0.);
                 assert_eq!(game.lifetime_stats.idols_converted, 0);
                 assert_eq!(game.data.get("idolsConverted").copied().unwrap_or(0.), 0.);
-                assert!(
-                    game.world
-                        .entities
-                        .iter()
-                        .any(|entity| entity.object == "oBigCollect")
-                );
+                assert!(game.world.stored_named("oBigCollect").next().is_some());
                 assert_eq!(
                     messages
                         .iter()
@@ -986,13 +980,7 @@ mod tests {
                 }
                 crate::dispatcher::register_instances(&mut game);
                 if dynamic {
-                    let brick = game
-                        .world
-                        .entities
-                        .iter()
-                        .find(|entity| entity.object == "oBrickSmooth")
-                        .unwrap()
-                        .id;
+                    let brick = game.world.stored_named("oBrickSmooth").next().unwrap().id;
                     game.world.entity_mut(brick).unwrap().engine_active = active;
                 }
 
@@ -1013,9 +1001,7 @@ mod tests {
             let (mut game, keeper, idol) = idol_shop(preset, "oGoldIdol", true, 96.);
             // The upward throw travels left. Author smooth floor across its
             // entire return route so missing support cannot explain rejection.
-            for x in 0..=10 {
-                game.world.set_tile(x, 10, "oBrickSmooth");
-            }
+            game.world.tile_row(0..=10, 10, "oBrickSmooth");
             for x in [136., 140.] {
                 let stock = game.spawn("oBombBag", Vec2::new(x, 156.));
                 let stock = game.world.entity_mut(stock).unwrap();
@@ -1133,12 +1119,7 @@ mod tests {
                     assert_eq!(game.data["collectCounter"], 100.);
                     assert_eq!(game.data["idols"], 1.);
                     assert_eq!(game.rng.next_u64(), expected_rng.next_u64());
-                    let effect = game
-                        .world
-                        .entities
-                        .iter()
-                        .find(|entity| entity.object == "oBigCollect")
-                        .unwrap();
+                    let effect = game.world.stored_named("oBigCollect").next().unwrap();
                     assert_eq!(effect.pos.x, 140.);
                     assert_eq!(effect.alarms[0], 30);
                 }
@@ -1234,15 +1215,12 @@ mod tests {
     fn natural_live_damsel_carry_throw_sacrifice_creates_ordered_reward_poofs() {
         for preset in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = Game::shell(17, preset);
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 10, "oBlock");
-            }
+            game.world.tile_row(0..game.world.width, 10, "oBlock");
             game.world.set_tile(11, 10, "oSacAltarLeft");
             game.world.set_tile(12, 10, "oSacAltarRight");
             game.world.set_tile(11, 11, "oBlock");
             game.world.set_tile(12, 11, "oBlock");
-            game.player.pos = Vec2::new(96., 152.);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(96., 152.));
             let donor = game.spawn("oDamsel", game.player.pos);
             let action = crate::InputFrame {
                 down: true,
@@ -1313,25 +1291,10 @@ mod tests {
                     GameEvent::Dialogue(message) if message.first == "KALI ACCEPTS YOUR SACRIFICE!"
                         && message.second == "SHE BESTOWS A GIFT UPON YOU!" && message.ticks == 200
                 )));
-                let flame = game
-                    .world
-                    .entities
-                    .iter()
-                    .find(|e| e.object == "oFlame")
-                    .unwrap();
-                let blood: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oBlood")
-                    .collect();
+                let flame = game.world.stored_named("oFlame").next().unwrap();
+                let blood: Vec<_> = game.world.stored_named("oBlood").collect();
                 assert_eq!(blood.len(), 3);
-                let poofs: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oPoof")
-                    .collect();
+                let poofs: Vec<_> = game.world.stored_named("oPoof").collect();
                 assert_eq!(poofs.len(), 2);
                 let gift = game
                     .world
@@ -1382,9 +1345,7 @@ mod tests {
     fn natural_live_damsel_missing_right_favor16_aborts_sacrifice_after_prior_effects() {
         for preset in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = Game::shell(17, preset);
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 10, "oBlock");
-            }
+            game.world.tile_row(0..game.world.width, 10, "oBlock");
             // Authored partial altar: both supported surfaces are left halves;
             // no right receiver exists for the unguarded favor16 x expression.
             for x in [11, 12] {
@@ -1392,8 +1353,7 @@ mod tests {
                 game.world.set_tile(x, 11, "oBlock");
             }
             game.data.insert("favor".into(), 8.);
-            game.player.pos = Vec2::new(96., 152.);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(96., 152.));
             let donor = game.spawn("oDamsel", game.player.pos);
             let action = crate::InputFrame {
                 down: true,
@@ -1460,22 +1420,8 @@ mod tests {
                 assert_eq!(game.data["kali_gift"], 2.);
                 assert_eq!(game.data.get("message_timer").copied().unwrap_or(0.), 0.);
                 assert_eq!(game.data.get("shake").copied().unwrap_or(0.), 0.);
-                assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|e| e.object == "oBlood")
-                        .count(),
-                    3
-                );
-                assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|e| e.object == "oFlame")
-                        .count(),
-                    1
-                );
+                assert_eq!(game.world.stored_named("oBlood").count(), 3);
+                assert_eq!(game.world.stored_named("oFlame").count(), 1);
                 assert!(
                     !game
                         .world
@@ -1598,12 +1544,7 @@ mod tests {
                 let object = source_favor8_unowned_gift(expected_rng.range(8));
                 reward(&mut game, Vec2::new(64., 64.), 56.);
                 let x = if tile_active { 80. } else { 224. };
-                let poofs: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oPoof")
-                    .collect();
+                let poofs: Vec<_> = game.world.stored_named("oPoof").collect();
                 assert_eq!(poofs.len(), 2);
                 assert_eq!(poofs[0].pos, Vec2::new(x, 48.));
                 assert_eq!(poofs[1].pos, Vec2::new(x, 48.));
@@ -1647,22 +1588,8 @@ mod tests {
                 offering_entity(&mut game, &mut donor);
                 assert!(!donor.alive);
                 assert_eq!(game.data["favor"], 8.);
-                assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|e| e.alive && e.object == "oBlood")
-                        .count(),
-                    admitted_blood
-                );
-                assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|e| e.alive && e.object == "oPoof")
-                        .count(),
-                    2
-                );
+                assert_eq!(game.world.live_named("oBlood").count(), admitted_blood);
+                assert_eq!(game.world.live_named("oPoof").count(), 2);
                 assert!(
                     game.world
                         .entities
@@ -1708,14 +1635,7 @@ mod tests {
                             .iter()
                             .any(|e| e.object == expected && e.value("cost") == 0.)
                     );
-                    assert_eq!(
-                        game.world
-                            .entities
-                            .iter()
-                            .filter(|e| e.object == "oPoof")
-                            .count(),
-                        2
-                    );
+                    assert_eq!(game.world.stored_named("oPoof").count(), 2);
                     assert_eq!(game.rng.clone().next_u64(), expected_rng.next_u64());
                 }
             }
@@ -1757,9 +1677,9 @@ mod tests {
                     bombs
                 }
             );
-            assert!(!game.world.entities.iter().any(|e| e.object == "oPoof"));
+            assert!(!game.world.stored_named("oPoof").next().is_some());
             assert_eq!(
-                game.world.entities.iter().any(|e| e.object == "oKapala"),
+                game.world.stored_named("oKapala").next().is_some(),
                 favor == 16. && gift == 0.
             );
             assert_eq!(game.rng.clone().next_u64(), expected_rng.next_u64());
@@ -1798,13 +1718,7 @@ mod tests {
 
         assert!(game.world.entity(left).is_none());
         assert!(game.world.entity(right).is_none());
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|entity| entity.object == "oGhost")
-        );
+        assert!(!game.world.stored_named("oGhost").next().is_some());
         assert_eq!(game.world.entity(head).unwrap().alarms[0], 1);
         assert_eq!(game.data["kali_punish"], 3.0);
     }
@@ -2001,9 +1915,7 @@ mod tests {
             game.world.set_tile(6, 4, "oSacAltarLeft");
             let head = game.spawn("oKaliHead", Vec2::new(96., 32.));
             if supported {
-                for x in 4..=6 {
-                    game.world.set_tile(x, 5, "oBlock");
-                }
+                game.world.tile_row(4..=6, 5, "oBlock");
             }
             game.step(&crate::InputFrame::default());
             if supported {
@@ -2028,17 +1940,10 @@ mod tests {
                 12,
                 "origin emits outer and finite defile=false inner bodies; two siblings emit one each"
             );
-            assert!(!game.world.entities.iter().any(|e| e.object == "oSpider"));
+            assert!(!game.world.stored_named("oSpider").next().is_some());
             game.step(&crate::InputFrame::default());
             assert_eq!(game.world.entity(head).unwrap().alarms[0], 0);
-            assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oSpider")
-                    .count(),
-                6
-            );
+            assert_eq!(game.world.stored_named("oSpider").count(), 6);
             assert_eq!(game.data["favor"], -16.);
             assert_eq!(game.data["kali_punish"], 1.);
         }

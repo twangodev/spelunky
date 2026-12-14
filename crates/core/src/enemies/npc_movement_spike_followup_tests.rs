@@ -4,11 +4,8 @@ fn room(rules: RulesPreset) -> Game {
     let mut g = Game::shell(71, rules);
     g.world = World::new(40, 20, Area::Mines, 1);
     g.world.name = "rLevel".into();
-    for x in 0..40 {
-        g.world.set_tile(x, 10, "oHardBlock");
-    }
-    g.player.pos = Vec2::new(80.0, 152.0);
-    g.player.previous_pos = g.player.pos;
+    g.world.tile_row(0..40, 10, "oHardBlock");
+    g.player.place_at(Vec2::new(80.0, 152.0));
     g.world.entrance = g.player.pos;
     g
 }
@@ -76,20 +73,14 @@ fn ordinary_priced_pistol_pickup_then_jump_stops_following_keeper() {
             g.world.set_tile(x, 10, "");
             g.world.set_tile(x, 12, "oHardBlock");
         }
-        g.player.pos = Vec2::new(80.0, 184.0);
-        g.player.previous_pos = g.player.pos;
+        g.player.place_at(Vec2::new(80.0, 184.0));
         g.world.entrance = g.player.pos;
         let keeper = g.spawn("oShopkeeper", Vec2::new(128.0, 176.0));
         let pistol = g.spawn("oPistol", Vec2::new(80.0, 188.0));
         for _ in 0..4 {
             g.step(&InputFrame::default());
         }
-        g.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down, attack, attack_pressed));
         assert_eq!(g.player.held, Some(pistol), "ordinary grounded pickup");
         g.step(&InputFrame::default());
         assert_eq!(
@@ -97,17 +88,10 @@ fn ordinary_priced_pistol_pickup_then_jump_stops_following_keeper() {
             5,
             "positive-priced held stock engages FOLLOW"
         );
-        g.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(jump, jump_pressed));
         let mut stopped = false;
         for _ in 0..10 {
-            g.step(&InputFrame {
-                jump: true,
-                ..Default::default()
-            });
+            g.step(&frame!(jump));
             let k = g.world.entity(keeper).unwrap();
             if g.player.pos.y < k.pos.y {
                 assert_eq!(k.state, 5);
@@ -127,8 +111,7 @@ fn ordinary_priced_pistol_pickup_then_jump_stops_following_keeper() {
 fn ordinary_damsel_fall_stains_tile_spikes_without_run_kill_credit() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut g = room(rules);
-        g.player.pos = Vec2::new(240.0, 128.0);
-        g.player.previous_pos = g.player.pos;
+        g.player.place_at(Vec2::new(240.0, 128.0));
         g.world.set_tile(6, 8, "oSpikes");
         let serial = g.world.tile(6, 8).unwrap().creation_serial;
         let damsel = g.spawn("oDamsel", Vec2::new(104.0, 80.0));

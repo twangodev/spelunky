@@ -376,69 +376,26 @@ mod tests {
             g.step(&crate::InputFrame::default());
             assert_eq!(g.data.get("kali_punish").copied(), Some(f64::from(offense)));
         }
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oBall")
-                .count(),
-            1
-        );
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oChain")
-                .count(),
-            4
-        );
+        assert_eq!(g.world.live_named("oBall").count(), 1);
+        assert_eq!(g.world.live_named("oChain").count(), 4);
         g.next_level();
         assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oBall")
-                .count(),
+            g.world.live_named("oBall").count(),
             1,
             "oLevel Create restores the punishment before the first draw"
         );
         assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oChain")
-                .count(),
+            g.world.live_named("oChain").count(),
             4,
             "all four authored chain links exist before the first draw"
         );
         g.step(&crate::InputFrame::default());
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oBall")
-                .count(),
-            1
-        );
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oChain")
-                .count(),
-            4
-        );
+        assert_eq!(g.world.live_named("oBall").count(), 1);
+        assert_eq!(g.world.live_named("oChain").count(), 4);
         for _ in 0..3 {
             g.step(&crate::InputFrame::default());
         }
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oBall")
-                .count(),
-            1
-        );
+        assert_eq!(g.world.live_named("oBall").count(), 1);
     }
 
     #[test]
@@ -530,20 +487,14 @@ mod tests {
         game.load_hub(crate::hub::HubKind::Title);
         game.data.insert("kali_punish".into(), 2.0);
         game.step(&crate::InputFrame::default());
-        assert!(!game.world.entities.iter().any(|e| e.object == "oBall"));
+        assert!(!game.world.stored_named("oBall").next().is_some());
     }
     #[test]
     fn links_interpolate_all_four_quarters_and_vanish_with_ball() {
         let mut g = room();
         spawn_chain(&mut g, Vec2::new(40.0, 80.0), false);
         chains(&mut g);
-        let links: Vec<_> = g
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oChain")
-            .map(|e| e.pos.x)
-            .collect();
+        let links: Vec<_> = g.world.stored_named("oChain").map(|e| e.pos.x).collect();
         assert_eq!(links, vec![60.0, 80.0, 100.0, 120.0]);
         g.world
             .entities
@@ -552,13 +503,7 @@ mod tests {
             .unwrap()
             .alive = false;
         chains(&mut g);
-        assert!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oChain")
-                .all(|e| !e.alive)
-        );
+        assert!(g.world.stored_named("oChain").all(|e| !e.alive));
     }
     #[test]
     fn ball_uses_bounds_gap_and_follows_player_velocity() {
@@ -593,8 +538,7 @@ mod tests {
     #[test]
     fn ball_own_step_follows_player_after_inherited_lava_destroy_without_reviving_receiver() {
         let mut game = Game::shell(42, crate::RulesPreset::Classic);
-        game.player.pos = Vec2::new(240.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(240.0, 152.0));
         let ball = game.world.spawn("oBall", Vec2::new(80.0, 104.0));
         game.world.spawn("oLava", Vec2::new(80.0, 96.0));
 
@@ -663,13 +607,7 @@ mod tests {
         let dummy = g.world.spawn("oPDummy", Vec2::new(300.0, 184.0));
         tick(&mut g);
         assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .find(|e| e.object == "oBall2")
-                .unwrap()
-                .pos
-                .x,
+            g.world.stored_named("oBall2").next().unwrap().pos.x,
             g.world.entity(dummy).unwrap().pos.x - 24.0
         );
         assert_eq!(
@@ -688,14 +626,7 @@ mod tests {
         g.data.insert("kali_punish".into(), 2.0);
         g.level_tick = 1;
         tick(&mut g);
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBall")
-                .count(),
-            1
-        );
+        assert_eq!(g.world.stored_named("oBall").count(), 1);
         g.level_tick = 2;
         g.world
             .entities
@@ -704,14 +635,7 @@ mod tests {
             .unwrap()
             .alive = false;
         tick(&mut g);
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBall")
-                .count(),
-            1
-        );
+        assert_eq!(g.world.stored_named("oBall").count(), 1);
     }
 }
 
@@ -752,8 +676,7 @@ mod ball2_membership_order_tests {
 
     fn fixture(rules: RulesPreset, x_velocity: f64) -> (Game, u64) {
         let mut game = Game::shell(42, rules);
-        game.player.pos = Vec2::new(240.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(240.0, 152.0));
         let ball = game.spawn("oBall2", Vec2::new(80.0, 104.0));
         game.world.entity_mut(ball).unwrap().vel.x = x_velocity;
         (game, ball)
@@ -828,9 +751,7 @@ mod ball2_membership_order_tests {
             );
             assert_eq!(
                 game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oPDummy")
+                    .stored_named("oPDummy")
                     .map(|e| e.id)
                     .collect::<Vec<_>>(),
                 vec![c, b, a]
@@ -848,9 +769,7 @@ mod ball2_membership_order_tests {
             game.world.entities.reverse();
             assert_eq!(
                 game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oPDummy")
+                    .stored_named("oPDummy")
                     .map(|e| e.id)
                     .collect::<Vec<_>>(),
                 vec![b, a]

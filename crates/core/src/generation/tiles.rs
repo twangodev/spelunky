@@ -1986,12 +1986,7 @@ mod tests {
                 game.world.level = 3;
                 let mut rng = Rng::new(seed);
                 shop_item(&mut game.world, &mut rng, Vec2::new(16.0, 46.0), "Weapon");
-                let shotgun = game
-                    .world
-                    .entities
-                    .iter()
-                    .find(|entity| entity.object == "oShotgun")?
-                    .id;
+                let shotgun = game.world.stored_named("oShotgun").next()?.id;
                 Some((game, shotgun))
             })
             .expect("bounded Weapon shop seeds must generate a shotgun");
@@ -1999,9 +1994,7 @@ mod tests {
         let mut room_path = [[0; 4]; 5];
         room_path[0][0] = 4;
         game.world.source_room_path = Some(room_path);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 4, "oTemple");
-        }
+        game.world.tile_row(0..game.world.width, 4, "oTemple");
         game.player.pos = game.world.entity(shotgun).unwrap().pos;
         game.player.previous_pos = game.player.pos;
         game.player.grounded = true;
@@ -2019,12 +2012,7 @@ mod tests {
             Some("A SHOTGUN FOR $16500.")
         );
         game.step(&InputFrame::default());
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.held, Some(shotgun));
         assert_eq!(
             game.events.iter().rev().find_map(|event| match event {

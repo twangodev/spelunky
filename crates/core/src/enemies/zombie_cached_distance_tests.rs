@@ -8,9 +8,7 @@ fn fixture(rules: RulesPreset, legacy: bool, gap: f64, timer: u32) -> (Game, Ent
         Game::shell(123, rules)
     };
     g.world = World::new(40, 20, Area::Mines, 1);
-    for x in 0..40 {
-        g.world.set_tile(x, 5, "oHardBlock");
-    }
+    g.world.tile_row(0..40, 5, "oHardBlock");
     // Zombie own moveTo refreshes x64->65 before dist. Aggregate x[0,15]
     // caches[65,80]; current frame3 ends at79. Mirrored Stand caches[P-7,P+6]
     // while the old smooth adapter begins atP-5, so its measured gap is gap+3.

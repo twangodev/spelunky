@@ -31,11 +31,8 @@ fn game_step_mines_idol_pickup_runs_full_100_frame_tiki_alarm() {
     let mut game = Game::shell(37, RulesPreset::Classic);
     game.world = World::new(20, 20, Area::Mines, 1);
     game.world.name = "Mines".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(80.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.tile_row(0..game.world.width, 10, "oHardBlock");
+    game.player.place_at(Vec2::new(80.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = 1;
@@ -50,47 +47,25 @@ fn game_step_mines_idol_pickup_runs_full_100_frame_tiki_alarm() {
     assert_eq!(game.player.held, None);
     assert_eq!(game.world.entity(head).unwrap().alarms[0], -1);
 
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(game.player.held, Some(idol));
     assert_eq!(game.data.get("idols_grabbed").copied(), Some(1.0));
     assert_eq!(game.world.entity(head).unwrap().alarms[0], 100);
     assert_eq!(game.world.entity(head).unwrap().sprite, "sGiantTikiHead");
-    assert!(
-        !game
-            .world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oBoulder")
-    );
+    assert!(!game.world.live_named("oBoulder").next().is_some());
 
     for _ in 0..99 {
         game.step(&InputFrame::default());
     }
     assert_eq!(game.world.entity(head).unwrap().alarms[0], 1);
     assert_eq!(game.world.entity(head).unwrap().sprite, "sGiantTikiHead");
-    assert!(
-        !game
-            .world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oBoulder")
-    );
+    assert!(!game.world.live_named("oBoulder").next().is_some());
 
     game.step(&InputFrame::default());
 
     assert_eq!(game.world.entity(head).unwrap().alarms[0], 0);
     assert_eq!(game.world.entity(head).unwrap().sprite, "sGTHHole");
-    let boulders: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.object == "oBoulder")
-        .collect();
+    let boulders: Vec<_> = game.world.live_named("oBoulder").collect();
     assert_eq!(boulders.len(), 1);
     assert!(boulders[0].value("invincible") != 0.0);
     assert_eq!(

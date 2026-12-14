@@ -6,11 +6,8 @@ fn scene(rules: RulesPreset) -> Game {
     let mut game = Game::shell(42, rules);
     game.world = World::new(40, 24, Area::Mines, 1);
     game.world.name = "configured".into();
-    for x in 0..40 {
-        game.world.set_tile(x, 13, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(24.0, 200.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.tile_row(0..40, 13, "oHardBlock");
+    game.player.place_at(Vec2::new(24.0, 200.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;
@@ -65,12 +62,7 @@ fn configured_retired_dice_finishes_hit_blood_before_rolling_rng() {
                 game.world.entity(snake).unwrap().health,
                 if hit { 0 } else { 1 }
             );
-            let blood: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBlood")
-                .collect();
+            let blood: Vec<_> = game.world.stored_named("oBlood").collect();
             assert_eq!(blood.len(), usize::from(hit));
             if hit {
                 assert_eq!(blood[0].pos, Vec2::new(162.0, 104.0));
@@ -196,12 +188,7 @@ fn configured_dice_enemy_switch_uses_direct_creates_and_literal_default_branches
                 assert_eq!(target.value("origX"), position.x);
                 assert_eq!(target.value("origY"), position.y);
             }
-            let blood: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBlood")
-                .collect();
+            let blood: Vec<_> = game.world.stored_named("oBlood").collect();
             assert_eq!(
                 blood.len(),
                 1,
@@ -212,7 +199,7 @@ fn configured_dice_enemy_switch_uses_direct_creates_and_literal_default_branches
                 Vec2::new(position.x + offset.x, position.y + offset.y)
             );
             assert_eq!(sound_count(&game, "sndHit"), 1);
-            assert!(!game.world.entities.iter().any(|e| e.object == "oExplosion"));
+            assert!(!game.world.stored_named("oExplosion").next().is_some());
             let mut expected = before;
             for _ in 0..4 {
                 expected.unit();
@@ -229,12 +216,7 @@ fn configured_dice_enemy_switch_uses_direct_creates_and_literal_default_branches
             game.world.entity_mut(dice).unwrap().vel.x = 4.0;
             crate::enemies::item_step_impacts(&mut game, dice);
             assert_eq!(raw(&game, target).health, 0);
-            let blood: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBlood")
-                .collect();
+            let blood: Vec<_> = game.world.stored_named("oBlood").collect();
             assert_eq!(blood.len(), 1);
             assert_eq!(
                 blood[0].alive,
@@ -320,19 +302,9 @@ fn configured_rope_parent_damage_precedes_deployment_and_survives_lava_retiremen
                 usize::from(hit),
                 "not a second generic query"
             );
-            let blood: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oBlood")
-                .collect();
+            let blood: Vec<_> = game.world.live_named("oBlood").collect();
             assert_eq!(blood.len(), usize::from(hit));
-            let tops: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oRopeTop")
-                .collect();
+            let tops: Vec<_> = game.world.live_named("oRopeTop").collect();
             assert_eq!(tops.len(), usize::from(armed));
             if armed {
                 assert_eq!(raw(&game, rope).vel, Vec2::default());
@@ -389,16 +361,11 @@ fn configured_dice_own_switch_keeps_guarded_recoil_leaf_and_explicit_type() {
             raw(&game, trap).timer,
             raw(&game, trap).value("stun_time") as u32
         );
-        let leaves: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oLeaf")
-            .collect();
+        let leaves: Vec<_> = game.world.stored_named("oLeaf").collect();
         assert_eq!(leaves.len(), 1);
         assert!((154.0..=170.0).contains(&leaves[0].pos.x));
         assert!((88.0..=104.0).contains(&leaves[0].pos.y));
-        assert!(!game.world.entities.iter().any(|e| e.object == "oBlood"));
+        assert!(!game.world.stored_named("oBlood").next().is_some());
         assert_eq!(sound_count(&game, "sndHit"), 1);
         let mut game = scene(rules);
         let caveman = game.spawn("oCaveman", Vec2::new(154.0, 96.0));
@@ -427,8 +394,7 @@ fn configured_dice_own_switch_keeps_guarded_recoil_leaf_and_explicit_type() {
 fn configured_rope_hand_clear_keeps_entered_held_branch_but_runs_own_deployment() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = scene(rules);
-        game.player.pos = Vec2::new(24.0, 80.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(24.0, 80.0));
         game.spawn("oLava", Vec2::new(16.0, 64.0));
         let rope = game.spawn("oRopeThrow", Vec2::new(80.0, 100.0));
         let receiver = game.world.entity_mut(rope).unwrap();
@@ -451,12 +417,7 @@ fn configured_rope_hand_clear_keeps_entered_held_branch_but_runs_own_deployment(
         assert_eq!(receiver.value("armed"), 0.0);
         assert_eq!(receiver.value("falling"), 1.0);
         assert_eq!(receiver.value("fall_count"), 1.0);
-        let tops: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oRopeTop")
-            .collect();
+        let tops: Vec<_> = game.world.live_named("oRopeTop").collect();
         assert_eq!(tops.len(), 1);
         assert_eq!(tops[0].pos, Vec2::new(24.0, 82.0));
     }
@@ -522,12 +483,7 @@ fn configured_dice_damsel_nearest_sentinel_aborts_same_action_without_registerin
             assert_eq!(raw(&game, dice).vel, Vec2::new(4.0, 0.6));
             assert_eq!(raw(&game, target).health, hp - i32::from(hit));
             assert_eq!(error_count(&game), f64::from(failed));
-            let blood: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBlood")
-                .collect();
+            let blood: Vec<_> = game.world.stored_named("oBlood").collect();
             assert_eq!(blood.len(), usize::from(hit));
             assert_eq!(sound_count(&game, "sndHit"), usize::from(hit));
             if failed {
@@ -602,11 +558,7 @@ fn configured_dice_missing_enemy_stops_damsel_and_roll_but_keeps_prior_enemy_eff
             );
             assert_eq!(raw(&game, damsel).health, damsel_hp);
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oBlood")
-                    .count(),
+                game.world.stored_named("oBlood").count(),
                 usize::from(!enemy_failure)
             );
             assert_eq!(sound_count(&game, "sndHit"), usize::from(!enemy_failure));
@@ -639,7 +591,7 @@ fn configured_parent_nearest_error_still_allows_separate_bow_and_rope_actions() 
             step_instance(&mut game, item);
             assert_eq!(error_count(&game), 1.0);
             assert_eq!(game.rng.state_bits(), before);
-            assert!(!game.world.entities.iter().any(|e| e.object == "oBlood"));
+            assert!(!game.world.stored_named("oBlood").next().is_some());
             assert!(raw(&game, item).alive);
             if object == "oBow" {
                 assert_eq!(
@@ -650,12 +602,7 @@ fn configured_parent_nearest_error_still_allows_separate_bow_and_rope_actions() 
             } else {
                 assert_eq!(raw(&game, item).value("armed"), 0.0);
                 assert_eq!(raw(&game, item).value("falling"), 1.0);
-                assert!(
-                    game.world
-                        .entities
-                        .iter()
-                        .any(|e| e.alive && e.object == "oRopeTop")
-                );
+                assert!(game.world.live_named("oRopeTop").next().is_some());
             }
         }
     }

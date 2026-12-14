@@ -32,13 +32,7 @@ fn fixture(rules: RulesPreset, legacy: bool, player_x: f64) -> (Game, u64) {
     (g, damsel)
 }
 fn pay(g: &mut Game) {
-    player_pay_step(
-        g,
-        &InputFrame {
-            pay_pressed: true,
-            ..Default::default()
-        },
-    );
+    player_pay_step(g, &frame!(pay_pressed));
 }
 #[test]
 fn source_kiss_range_uses_literal_cached_envelopes_and_strict_sixteen_threshold() {

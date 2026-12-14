@@ -20,11 +20,8 @@ fn level_scaled_shop_prices_keep_classic_integer_costs() {
 fn actual_step_charges_the_full_source_price_for_level_fifteen_stock() {
     let mut game = Game::shell(23, RulesPreset::Classic);
     game.world.level = 15;
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 4, "oTemple");
-    }
-    game.player.pos = Vec2::new(88.0, 56.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.tile_row(0..game.world.width, 4, "oTemple");
+    game.player.place_at(Vec2::new(88.0, 56.0));
     game.player.grounded = true;
     game.player.money = 10_000;
     let level = game.world.level;
@@ -44,10 +41,7 @@ fn actual_step_charges_the_full_source_price_for_level_fifteen_stock() {
     stock.held = true;
     game.player.held = Some(item);
 
-    game.step(&InputFrame {
-        pay_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(pay_pressed));
 
     assert_eq!(game.player.money, 3_100);
     assert!(game.player.equipment.contains("Compass"));

@@ -446,25 +446,12 @@ fn live_terrain_create_own_ruby_label_coexists_and_clean_support_removal_keeps_c
         );
         game.world.set_tile(6, 6, "");
         assert_eq!(game.rng.clone().next_u64(), before);
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oSapphireBig")
-                .count(),
-            1
-        );
+        assert_eq!(game.world.live_named("oSapphireBig").count(), 1);
         let survivor = game.world.entity(child.id).unwrap();
         assert_eq!(survivor.alarms, child.alarms);
         assert_eq!(survivor.state, child.state);
         assert_eq!(survivor.creation_serial, child.creation_serial);
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oRubyBig")
-        );
+        assert!(!game.world.live_named("oRubyBig").next().is_some());
     }
 }
 
@@ -490,8 +477,7 @@ fn live_terrain_create_ordinary_game_step_support_explosion_does_not_clone_or_re
         let mut game = Game::shell(0, RulesPreset::Classic);
         game.world = world;
         game.rng = rng;
-        game.player.pos = Vec2::new(40.0, 200.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(40.0, 200.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game.spawn("oExplosion", Vec2::new(104.0, 104.0));
@@ -509,21 +495,8 @@ fn live_terrain_create_ordinary_game_step_support_explosion_does_not_clone_or_re
             survivor.alarms[0], 19,
             "Create alarm advances; removal cannot restart it"
         );
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oSapphireBig")
-                .count(),
-            1
-        );
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oRubyBig")
-        );
+        assert_eq!(game.world.live_named("oSapphireBig").count(), 1);
+        assert!(!game.world.live_named("oRubyBig").next().is_some());
     }
 }
 
@@ -695,35 +668,17 @@ fn live_terrain_create_template_normal_destroy_adds_own_ruby_without_recreating_
     assert!(crate::items::explosives::destroy_terrain_self(
         &mut game, 6, 6
     ));
-    assert_eq!(
-        game.world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oSapphireBig")
-            .count(),
-        1
-    );
+    assert_eq!(game.world.live_named("oSapphireBig").count(), 1);
     assert!(game.world.entity(child.id).is_some());
     assert_eq!(
-        game.world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oRubyBig")
-            .count(),
+        game.world.live_named("oRubyBig").count(),
         1,
         "OWN Destroy label is independent additional loot"
     );
     assert!(!crate::items::explosives::destroy_terrain_self(
         &mut game, 6, 6
     ));
-    assert_eq!(
-        game.world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oRubyBig")
-            .count(),
-        1
-    );
+    assert_eq!(game.world.live_named("oRubyBig").count(), 1);
 }
 
 #[test]
@@ -749,21 +704,12 @@ fn custom_live_terrain_create_child_survives_destroy_without_duplication() {
     let mut game = Game::shell(0, RulesPreset::Classic);
     game.world = world;
     game.rng = rng;
-    let allocation_count = game
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.object == "oSapphireBig")
-        .count();
+    let allocation_count = game.world.stored_named("oSapphireBig").count();
     assert!(crate::items::explosives::destroy_terrain_self(
         &mut game, 6, 6
     ));
     assert_eq!(
-        game.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oSapphireBig")
-            .count(),
+        game.world.stored_named("oSapphireBig").count(),
         allocation_count
     );
     assert!(game.world.entity(child_id).is_some());
@@ -771,11 +717,7 @@ fn custom_live_terrain_create_child_survives_destroy_without_duplication() {
         &mut game, 6, 6
     ));
     assert_eq!(
-        game.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oSapphireBig")
-            .count(),
+        game.world.stored_named("oSapphireBig").count(),
         allocation_count
     );
 }

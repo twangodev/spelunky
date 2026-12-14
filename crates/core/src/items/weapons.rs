@@ -1872,30 +1872,12 @@ mod tests {
     #[test]
     fn shotgun_emits_six_and_applies_recoil_once() {
         let (mut game, id) = armed("oShotgun");
-        let input = InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        };
+        let input = frame!(attack, attack_pressed);
         assert!(use_weapon(&mut game, id, &input));
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBullet")
-                .count(),
-            6
-        );
+        assert_eq!(game.world.stored_named("oBullet").count(), 6);
         assert_eq!(game.player.vel, Vec2::new(-3.0, -1.0));
         use_weapon(&mut game, id, &input);
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBullet")
-                .count(),
-            6
-        );
+        assert_eq!(game.world.stored_named("oBullet").count(), 6);
     }
 
     #[test]
@@ -1957,22 +1939,10 @@ mod tests {
         for _ in 0..60 {
             tick(&mut game);
         }
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oArrow")
-                .count(),
-            0
-        );
+        assert_eq!(game.world.stored_named("oArrow").count(), 0);
         game.player.data.insert("attack_held".into(), 0.0);
         tick(&mut game);
-        let arrow = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oArrow")
-            .unwrap();
+        let arrow = game.world.stored_named("oArrow").next().unwrap();
         assert!((arrow.vel.x - 13.0).abs() < 1e-10);
         assert_eq!(game.data["arrows"], 5.0);
         tick(&mut game);
@@ -2024,19 +1994,9 @@ mod tests {
             }
         }
         let crate_id = game.spawn("oFlareCrate", game.player.pos);
-        game.step(&InputFrame {
-            up: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up, attack, attack_pressed));
         assert!(game.world.entity(crate_id).is_none());
-        let flares: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oFlare")
-            .collect();
+        let flares: Vec<_> = game.world.stored_named("oFlare").collect();
         assert_eq!(
             flares.len(),
             3,
@@ -2133,12 +2093,7 @@ mod tests {
             for _ in 0..20 {
                 game.step(&InputFrame::default());
             }
-            game.step(&InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down, attack, attack_pressed));
             let id = game
                 .player
                 .held
@@ -2148,10 +2103,7 @@ mod tests {
             assert!(flare.held);
             let mut extinguished = false;
             for _ in 0..60 {
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
                 if game.world.entity(id).is_none() {
                     assert_eq!(
                         game.player.held, None,
@@ -2201,11 +2153,7 @@ mod tests {
             .text
             .insert("terrain_sprite".into(), "sIceBlock".into());
 
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         for _ in 0..9 {
             game.step(&InputFrame::default());
         }
@@ -2236,11 +2184,7 @@ mod tests {
                     .insert("invincible".into(), 1.0);
             }
 
-            game.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack, attack_pressed));
             for _ in 0..10 {
                 game.step(&InputFrame::default());
             }
@@ -2332,18 +2276,11 @@ mod tests {
     fn machete_has_windup_before_forward_slash() {
         let (mut game, id) = armed("oMachete");
         use_weapon(&mut game, id, &InputFrame::default());
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oMachetePre")
-                .count(),
-            0
-        );
+        assert_eq!(game.world.stored_named("oMachetePre").count(), 0);
         for _ in 0..5 {
             tick(&mut game);
         }
-        assert!(!game.world.entities.iter().any(|e| e.object == "oSlash"));
+        assert!(!game.world.stored_named("oSlash").next().is_some());
         tick(&mut game);
         assert!(
             game.world
@@ -2368,13 +2305,7 @@ mod tests {
         for _ in 0..3 {
             tick(&mut game);
         }
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.object == "oMattockHit")
-        );
+        assert!(!game.world.stored_named("oMattockHit").next().is_some());
         tick(&mut game);
         assert!(
             game.world
@@ -2399,12 +2330,7 @@ mod tests {
                 game.step(&InputFrame::default());
             }
             assert_eq!(game.world.entity(held).unwrap().value("cost"), 0.0);
-            game.step(&InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down, attack, attack_pressed));
             assert_eq!(game.player.held, Some(held));
             game.step(&InputFrame::default());
             assert!(game.player.grounded);
@@ -2412,11 +2338,7 @@ mod tests {
             assert_eq!(game.player.health, 4.0);
 
             let mut grounded = game.clone();
-            grounded.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            grounded.step(&frame!(attack, attack_pressed));
             assert!(grounded.player.grounded);
             assert_eq!(grounded.player.attack_timer, 12);
             assert_eq!(grounded.player.data["cantJump"], 20.0);
@@ -2426,17 +2348,9 @@ mod tests {
                 // Locate the ordinary walk-off without altering player state,
                 // position, support, health or motion in the live fixture.
                 let mut probe = game.clone();
-                probe.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                probe.step(&frame!(right));
                 if !probe.player.grounded && crate::player::source_grounded(&probe.player) {
-                    game.step(&InputFrame {
-                        right: true,
-                        attack: true,
-                        attack_pressed: true,
-                        ..Default::default()
-                    });
+                    game.step(&frame!(right, attack, attack_pressed));
                     assert!(!game.player.grounded);
                     assert!(crate::player::source_grounded(&game.player));
                     assert_eq!(game.player.attack_timer, 12);
@@ -2498,12 +2412,7 @@ mod tests {
             alarm(&mut game, ball, 1);
         }
         assert_eq!(game.world.entity(ball).unwrap().alarms[1], 4);
-        let trails: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|entity| entity.object == "oYellowTrail")
-            .collect();
+        let trails: Vec<_> = game.world.stored_named("oYellowTrail").collect();
         assert_eq!(trails.len(), 12);
         assert!(
             trails
@@ -2512,24 +2421,10 @@ mod tests {
         );
         let retired = trails[0].id;
         alarm(&mut game, ball, 1);
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|entity| entity.object == "oYellowTrail")
-                .count(),
-            12
-        );
+        assert_eq!(game.world.stored_named("oYellowTrail").count(), 12);
         game.world.entity_mut(retired).unwrap().alive = false;
         alarm(&mut game, ball, 1);
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && entity.object == "oYellowTrail")
-                .count(),
-            12
-        );
+        assert_eq!(game.world.live_named("oYellowTrail").count(), 12);
     }
     #[test]
     fn bomb_arrow_requires_but_does_not_consume_bomb_and_preserves_cooked_fuse() {
@@ -2557,12 +2452,7 @@ mod tests {
         game.player.data.insert("attack_held".into(), 0.0);
         pre_tick(&mut game);
         tick(&mut game);
-        let arrow = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oArrow")
-            .unwrap();
+        let arrow = game.world.stored_named("oArrow").next().unwrap();
         assert_eq!(arrow.sprite, "sBombArrowRight");
         assert_eq!(arrow.value("bomb_arrow"), 1.0);
         assert_eq!(arrow.alarms[1], 69);
@@ -2581,14 +2471,7 @@ mod tests {
         assert!(game.world.entity(id).is_some());
         tick(&mut game);
         assert!(game.world.entity(id).is_none());
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oExplosion")
-                .count(),
-            1
-        );
+        assert_eq!(game.world.stored_named("oExplosion").count(), 1);
     }
     #[test]
     fn cooking_bomb_arrow_too_long_explodes_in_hand() {
@@ -2610,7 +2493,7 @@ mod tests {
             pre_tick(&mut game);
             tick(&mut game);
         }
-        assert!(!game.world.entities.iter().any(|e| e.object == "oExplosion"));
+        assert!(!game.world.stored_named("oExplosion").next().is_some());
         pre_tick(&mut game);
         tick(&mut game);
         assert!(
@@ -2626,28 +2509,17 @@ mod tests {
     fn game_step_bomb_arrow_arming_preserves_initial_counter_and_blink_phase() {
         let (mut game, _) = flat_room("oBow");
         game.data.insert("arrows".into(), 6.0);
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         // Charge via ordinary full dispatcher frames before Bomb, keeping
         // the later <12 charge gate from replacing its arrow type this Step.
         for _ in 0..64 {
             if game.player.data["bow_strength"] >= 12.0 {
                 break;
             }
-            game.step(&InputFrame {
-                attack: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack));
         }
         assert!(game.player.data["bow_strength"] >= 12.0);
-        game.step(&InputFrame {
-            attack: true,
-            bomb_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, bomb_pressed));
         assert_eq!(game.player.bombs, 4.0);
         assert_eq!(game.player.data["bow_bomb_fuse"], 80.0);
         assert_eq!(
@@ -2658,19 +2530,11 @@ mod tests {
                 .unwrap_or(0.0),
             0.0
         );
-        game.step(&InputFrame {
-            attack: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack));
         assert_eq!(game.player.data["bow_bomb_fuse"], 79.0);
         assert_eq!(game.player.data["bow_arrow_toggle"], 1.0);
         game.step(&InputFrame::default());
-        let arrow = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oArrow")
-            .unwrap();
+        let arrow = game.world.stored_named("oArrow").next().unwrap();
         assert_eq!(arrow.alarms[1], 78);
         assert_eq!(game.player.data["bow_arrow_toggle"], 0.0);
         assert_eq!(game.player.bombs, 4.0);
@@ -2684,20 +2548,13 @@ mod tests {
         game.player.data.insert("bow_strength".into(), 4.0);
         game.player.data.insert("hold_arrow".into(), 1.0);
 
-        game.step(&InputFrame {
-            bomb_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(bomb_pressed));
         assert_eq!(game.player.data["bow_bomb_fuse"], 80.0);
         assert_eq!(game.player.data["hold_arrow"], 2.0);
 
         // The source decrements the bomb counter at the start of Player Step,
         // then the held attack assigns a normal arrow and pauses that counter.
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         assert_eq!(game.player.data["bow_bomb_fuse"], 79.0);
         assert_eq!(game.player.data["bow_bomb_armed"], 0.0);
         assert_eq!(game.player.data["hold_arrow"], 1.0);
@@ -2706,25 +2563,15 @@ mod tests {
             if game.player.data["bow_strength"] >= 12.0 {
                 break;
             }
-            game.step(&InputFrame {
-                attack: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack));
         }
         assert!(game.player.data["bow_strength"] >= 12.0);
         assert_eq!(game.player.data["bow_bomb_fuse"], 79.0);
 
-        game.step(&InputFrame {
-            attack: true,
-            bomb_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, bomb_pressed));
         assert_eq!(game.player.data["bow_bomb_fuse"], 79.0);
         assert_eq!(game.player.data["hold_arrow"], 2.0);
-        game.step(&InputFrame {
-            attack: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack));
         assert_eq!(game.player.data["bow_bomb_fuse"], 78.0);
     }
 
@@ -2745,31 +2592,16 @@ mod tests {
     fn mattock_hit_digs_once_on_its_source_animation_end() {
         let (mut game, _) = flat_room("oMattock");
         game.world.set_tile(6, 9, "oBlock");
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         for _ in 0..9 {
             game.step(&InputFrame::default());
         }
         assert_eq!(game.world.tile(6, 9).unwrap().object, "oBlock");
-        let hit = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oMattockHit")
-            .unwrap();
+        let hit = game.world.stored_named("oMattockHit").next().unwrap();
         assert_eq!(hit.animation, 2.5);
         game.step(&InputFrame::default());
         assert_eq!(game.world.tile(6, 9).unwrap().object, "");
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oMattockHit")
-        );
+        assert!(!game.world.live_named("oMattockHit").next().is_some());
         game.world.set_tile(6, 9, "oBlock");
         for _ in 0..4 {
             game.step(&InputFrame::default());
@@ -2822,9 +2654,7 @@ mod tests {
     fn flat_room(object: &str) -> (Game, u64) {
         let (mut game, _) = armed(object);
         game.world = World::new(20, 20, Area::Mines, 1);
-        for x in 0..20 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..20, 10, "oBlock");
         game.player.pos = Vec2::new(80.0, 152.0);
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
@@ -2900,69 +2730,41 @@ mod tests {
     #[test]
     fn game_step_mattock_inhibits_twenty_jumps_but_machete_allows_jump() {
         let (mut game, _) = flat_room("oMattock");
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         let grounded_y = game.player.pos.y;
         for _ in 0..20 {
-            game.step(&InputFrame {
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(jump, jump_pressed));
             assert_eq!(game.player.pos.y, grounded_y);
         }
         assert_eq!(game.player.data["cantJump"], 0.0);
-        game.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(jump, jump_pressed));
         assert!(game.player.vel.y < 0.0);
         let (mut machete, _) = flat_room("oMachete");
-        machete.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
-        machete.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        machete.step(&frame!(attack, attack_pressed));
+        machete.step(&frame!(jump, jump_pressed));
         assert!(machete.player.vel.y < 0.0);
     }
     #[test]
     fn game_step_stun_cancels_pending_forward_slash() {
         let (mut game, _) = flat_room("oMachete");
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         game.player.stun = 10;
         for _ in 0..6 {
             game.step(&InputFrame::default());
         }
         assert!(!game.player.data.contains_key("weapon_melee_age"));
-        assert!(!game.world.entities.iter().any(|e| e.object == "oSlash"));
+        assert!(!game.world.stored_named("oSlash").next().is_some());
     }
     #[test]
     fn game_step_stun_releases_drawn_bow_as_arrow() {
         let (mut game, _) = flat_room("oBow");
         game.data.insert("arrows".into(), 6.0);
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         game.player.stun = 10;
         game.step(&InputFrame::default());
         assert!(game.player.held.is_none());
         assert_eq!(game.data["arrows"], 5.0);
-        assert!(game.world.entities.iter().any(|e| e.object == "oArrow"));
+        assert!(game.world.stored_named("oArrow").next().is_some());
     }
     #[test]
     fn source_weapon_motion_bounds_are_independent_of_sprite_masks() {
@@ -3016,22 +2818,8 @@ mod tests {
         for _ in 0..3 {
             tick(&mut game);
         }
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oMattockPre")
-                .count(),
-            3
-        );
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oMattockPre")
-                .count(),
-            3
-        );
+        assert_eq!(game.world.live_named("oMattockPre").count(), 3);
+        assert_eq!(game.world.stored_named("oMattockPre").count(), 3);
     }
 
     #[test]
@@ -3143,12 +2931,7 @@ mod tests {
         ball.animation = 4.0;
         ball.data.insert("life".into(), 50.0);
         game.step(&InputFrame::default());
-        let web = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oWeb")
-            .unwrap();
+        let web = game.world.stored_named("oWeb").next().unwrap();
         assert_eq!(web.pos, Vec2::new(192.0, 92.0));
     }
 
@@ -3159,12 +2942,7 @@ mod tests {
             game.player.pos.y = 100.0;
             game.player.grounded = false;
             game.player.state = PlayerState::Falling;
-            game.step(&InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down, attack, attack_pressed));
             if name == "oMachete" {
                 game.step(&InputFrame::default());
             }
@@ -3452,7 +3230,7 @@ mod tests {
         game.player.data.insert("bow_bomb_armed".into(), 1.0);
         game.player.data.insert("bow_bomb_fuse".into(), 0.0);
         game.step(&InputFrame::default());
-        assert!(game.world.entities.iter().any(|e| e.object == "oExplosion"));
+        assert!(game.world.stored_named("oExplosion").next().is_some());
         assert_eq!(game.player.data["dist_to_nearest_light_source"], 0.0);
         assert_eq!(game.data["darkness"], 0.0);
         assert_eq!(game.player.data["bow_bomb_armed"], 0.0);
@@ -3467,17 +3245,8 @@ mod tests {
         expected.range(2); // WebBall Create sign
         let life = 20 + expected.range(81);
         let speed = f64::from(6 + expected.range(3)); // scrUseItem override
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
-        let web = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oWebBall")
-            .unwrap();
+        game.step(&frame!(attack, attack_pressed));
+        let web = game.world.stored_named("oWebBall").next().unwrap();
         assert_eq!(web.vel.x, speed);
         assert_eq!(web.vel.y, 0.2);
         assert_eq!(web.value("life"), f64::from(life - 1));
@@ -3511,28 +3280,14 @@ mod tests {
         // Rubble and MattockHead Create callbacks consume no random draws.
         game.rng = Rng::new(9);
         game.world.set_tile(6, 9, "oBlock");
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         for _ in 0..20 {
-            if game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.object == "oMattockHead")
-            {
+            if game.world.stored_named("oMattockHead").next().is_some() {
                 break;
             }
             game.step(&InputFrame::default());
         }
-        let head = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oMattockHead")
-            .unwrap();
+        let head = game.world.stored_named("oMattockHead").next().unwrap();
         let (head_id, y) = (head.id, head.pos.y);
         assert_eq!(
             head.value("canPickUp"),
@@ -3565,17 +3320,8 @@ mod tests {
                     )
                 })
                 .collect();
-            game.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
-            let particles: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oPsychicCreateP")
-                .collect();
+            game.step(&frame!(attack, attack_pressed));
+            let particles: Vec<_> = game.world.stored_named("oPsychicCreateP").collect();
             assert_eq!(particles.len(), 3);
             for (particle, velocity) in particles.iter().zip(velocities) {
                 assert_eq!(
@@ -3587,12 +3333,7 @@ mod tests {
                 assert_eq!(particle.text.get("type").map(String::as_str), Some(""));
                 assert_eq!(particle.value("blinkToggle"), 0.0);
             }
-            let wave = game
-                .world
-                .entities
-                .iter()
-                .find(|e| e.object == "oPsychicWaveP")
-                .unwrap();
+            let wave = game.world.stored_named("oPsychicWaveP").next().unwrap();
             assert!(particles.iter().all(|particle| particle.id < wave.id));
             assert_eq!(game.rng.next_u64(), expected.next_u64());
         }
@@ -3609,10 +3350,7 @@ mod tests {
                 let (mut game, _) = flat_room("oMachete");
                 crate::characters::apply(&mut game, character);
                 game.world.spawn("oExit", Vec2::new(72.0, 144.0));
-                game.step(&InputFrame {
-                    up: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(up));
                 assert!(
                     game.player.is_exiting(),
                     "fixture must enter a real exit: {character:?}"
@@ -3683,17 +3421,10 @@ mod tests {
         // Its inherited source Step clears the default price before pickup.
         game.step(&InputFrame::default());
         assert_eq!(game.world.entity(mitt).unwrap().value("cost"), 0.0);
-        game.step(&InputFrame {
-            down: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack_pressed));
         assert!(game.player.has("Mitt"));
         game.world.spawn("oExit", Vec2::new(72.0, 144.0));
-        game.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up));
         assert!(game.player.is_exiting());
         let rock = game.world.spawn(
             "oRock",
@@ -3712,18 +3443,8 @@ mod tests {
         for y in 5..10 {
             game.world.set_tile(8, y, "oBlock");
         }
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
-        let id = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oWebBall")
-            .unwrap()
-            .id;
+        game.step(&frame!(attack, attack_pressed));
+        let id = game.world.stored_named("oWebBall").next().unwrap().id;
         for _ in 0..20 {
             if game.world.entity(id).unwrap().sprite == "sWebCreate" {
                 break;
@@ -3749,16 +3470,11 @@ mod tests {
                 .expect("all five source expansion frames are visible");
             assert_eq!(ball.sprite, "sWebCreate");
             assert_eq!(ball.animation, f64::from(frame));
-            assert!(!game.world.entities.iter().any(|e| e.object == "oWeb"));
+            assert!(!game.world.stored_named("oWeb").next().is_some());
         }
         game.step(&InputFrame::default());
         assert!(game.world.entity(id).is_none());
-        let web = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oWeb")
-            .unwrap();
+        let web = game.world.stored_named("oWeb").next().unwrap();
         assert_eq!(web.pos, corner);
         assert_eq!(web.value("dying"), 1.0);
     }
@@ -3871,12 +3587,7 @@ mod tests {
         game.world.entity_mut(id).unwrap().vel.x = 24.0;
         game.step(&InputFrame::default());
         assert!(game.world.entity(id).is_none());
-        let smoke = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oSmokePuff")
-            .unwrap();
+        let smoke = game.world.stored_named("oSmokePuff").next().unwrap();
         assert_eq!(
             smoke.pos.x, 94.0,
             "source Bullet Step adds velocity before Collision; no sweep or duplicate built-in motion"
@@ -4086,15 +3797,7 @@ mod admitted_attack_release_tests {
         game.player.held = Some(id);
         game.world.entity_mut(id).unwrap().held = true;
         game.player.data.insert("attack_held".into(), 1.);
-        assert!(use_weapon(
-            &mut game,
-            id,
-            &InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            }
-        ));
+        assert!(use_weapon(&mut game, id, &frame!(attack, attack_pressed)));
         player_step_with_release(&mut game, false);
         assert_eq!(game.player.data["bow_armed"], 1.);
         assert_eq!(game.data["arrows"], 3.);
@@ -4113,18 +3816,11 @@ mod admitted_attack_release_tests {
             assert_eq!(game.data["arrows"], 3.);
             assert_eq!(game.player.data["bow_armed"], 1.);
             assert_eq!(game.player.data["bow_strength"], before);
-            assert!(!game.world.entities.iter().any(|e| e.object == "oArrow"));
+            assert!(!game.world.stored_named("oArrow").next().is_some());
             player_step_with_release(&mut game, true);
             assert_eq!(game.data["arrows"], 2.);
             assert_eq!(game.player.data["bow_armed"], 0.);
-            assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oArrow")
-                    .count(),
-                1
-            );
+            assert_eq!(game.world.stored_named("oArrow").count(), 1);
         }
     }
     #[test]
@@ -4157,36 +3853,15 @@ mod isolated_items_action_compatibility {
             game.player.held = Some(bow);
             game.world.entity_mut(bow).unwrap().held = true;
             game.player.data.insert("attack_held".into(), 1.);
-            assert!(use_weapon(
-                &mut game,
-                bow,
-                &InputFrame {
-                    attack: true,
-                    attack_pressed: true,
-                    ..Default::default()
-                }
-            ));
+            assert!(use_weapon(&mut game, bow, &frame!(attack, attack_pressed)));
             assert_eq!(game.player.data["bow_armed"], 1.);
-            crate::items::tick(
-                &mut game,
-                &InputFrame {
-                    attack: true,
-                    ..Default::default()
-                },
-            );
+            crate::items::tick(&mut game, &frame!(attack));
             assert_eq!(game.data["arrows"], 3.);
             // No explicit edge: this isolated public driver keeps its legacy API.
             crate::items::tick(&mut game, &InputFrame::default());
             assert_eq!(game.data["arrows"], 2.);
             assert_eq!(game.player.data["bow_armed"], 0.);
-            assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oArrow")
-                    .count(),
-                1
-            );
+            assert_eq!(game.world.stored_named("oArrow").count(), 1);
         }
     }
 }
@@ -4238,7 +3913,7 @@ mod source_bow_charge_gate_tests {
                         assert_eq!(game.player.data["bow_bomb_armed"], f64::from(!gate));
                         assert_eq!(game.player.data["bow_bomb_fuse"], 37.);
                         assert_eq!(game.data["arrows"], 3.);
-                        assert!(!game.world.entities.iter().any(|e| e.object == "oArrow"));
+                        assert!(!game.world.stored_named("oArrow").next().is_some());
                         assert_eq!(
                             game.events
                                 .iter()
@@ -4273,12 +3948,7 @@ mod source_bow_charge_gate_tests {
                 }
                 player_step_with_release(&mut game, true);
                 assert_eq!(game.data["arrows"], if fires { 2. } else { 3. });
-                let arrows: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oArrow")
-                    .collect();
+                let arrows: Vec<_> = game.world.stored_named("oArrow").collect();
                 assert_eq!(arrows.len(), usize::from(fires));
                 if fires {
                     assert_eq!(arrows[0].vel.x, 1. + 4. + 0.2);

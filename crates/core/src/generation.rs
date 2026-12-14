@@ -2452,9 +2452,8 @@ mod tests {
             );
             let chest = generated
                 .world
-                .entities
-                .iter()
-                .find(|entity| entity.alive && entity.object == "oChest")
+                .live_named("oChest")
+                .next()
                 .expect("seed-zero Mines level has a generated chest");
             assert_eq!(chest.data.get("depth"), Some(&expected_depth));
         }
@@ -2541,17 +2540,11 @@ mod tests {
         game.next_level();
 
         assert_eq!(game.world.level, 9);
-        assert!(
-            game.world
-                .entities
-                .iter()
-                .any(|entity| entity.object == "oMoai")
-        );
+        assert!(game.world.stored_named("oMoai").next().is_some());
         let inside = game
             .world
-            .entities
-            .iter()
-            .find(|entity| entity.object == "oMoaiInside")
+            .stored_named("oMoaiInside")
+            .next()
             .expect("natural level-nine Moai room");
         let decorations: Vec<_> = game
             .world
@@ -2594,9 +2587,8 @@ mod tests {
             .expect("Moai room's authored exit");
         let crown = game
             .world
-            .entities
-            .iter()
-            .find(|entity| entity.object == "oCrown")
+            .stored_named("oCrown")
+            .next()
             .expect("Moai room crown");
         assert!(inside.creation_serial < decorations[0].creation_serial);
         assert!(decorations[0].creation_serial < decorations[1].creation_serial);

@@ -9,8 +9,7 @@ fn fixture(preset: RulesPreset) -> Game {
     game.world = World::new(40, 30, Area::Mines, 1);
     game.world.name = "fixture".into();
     game.world.set_tile(12, 10, "oBrick");
-    game.player.pos = Vec2::new(200.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(200.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game
@@ -95,9 +94,7 @@ fn game_step_embedded_gold_idol_retains_support_for_its_child_trigger() {
     // mixing in the separately audited shop-redemption/Destroy continuation.
     for preset in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = fixture(preset);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBrickSmooth");
-        }
+        game.world.tile_row(0..game.world.width, 10, "oBrickSmooth");
         let idol = game.spawn("oGoldIdol", Vec2::new(140.0, 160.0));
         assert_eq!(game.world.entity(idol).unwrap().value("trigger"), 1.0);
         assert_eq!(game.world.entity(idol).unwrap().value("colBot"), 0.0);

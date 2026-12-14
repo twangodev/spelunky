@@ -979,26 +979,14 @@ mod tests {
         let mut g = room();
         g.world.spawn("oArrowTrapLeft", Vec2::new(80.0, 32.0));
         tick(&mut g);
-        assert!(!g.world.entities.iter().any(|e| e.object == "oArrow"));
+        assert!(!g.world.stored_named("oArrow").next().is_some());
         g.player.vel.x = 1.0;
         tick(&mut g);
-        let arrows: Vec<_> = g
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oArrow")
-            .collect();
+        let arrows: Vec<_> = g.world.stored_named("oArrow").collect();
         assert_eq!(arrows.len(), 1);
         assert_eq!(arrows[0].vel.x, -8.0);
         tick(&mut g);
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oArrow")
-                .count(),
-            1
-        );
+        assert_eq!(g.world.stored_named("oArrow").count(), 1);
     }
     #[test]
     fn wall_blocks_arrow_motion_detector() {
@@ -1007,7 +995,7 @@ mod tests {
         g.world.spawn("oArrowTrapLeft", Vec2::new(80.0, 32.0));
         g.player.vel.x = 1.0;
         tick(&mut g);
-        assert!(!g.world.entities.iter().any(|e| e.object == "oArrow"));
+        assert!(!g.world.stored_named("oArrow").next().is_some());
     }
     #[test]
     fn scaled_arrow_detector_uses_source_opaque_rows_and_actor_pixels() {
@@ -1044,11 +1032,8 @@ mod tests {
             {
                 let mut game = room();
                 game.world = crate::World::new(20, 15, crate::Area::Mines, 1);
-                game.player.pos = Vec2::new(24.0, 184.0);
-                game.player.previous_pos = game.player.pos;
-                for x in 0..20 {
-                    game.world.set_tile(x, 12, "oBlock");
-                }
+                game.player.place_at(Vec2::new(24.0, 184.0));
+                game.world.tile_row(0..20, 12, "oBlock");
                 game.spawn(trap, Vec2::new(80.0, 80.0));
                 let rock = game.spawn("oRock", Vec2::new(rock_x, rock_y));
                 game.world.entity_mut(rock).unwrap().vel.x = 1.0;
@@ -1058,7 +1043,7 @@ mod tests {
                 let rock = game.world.entity(rock).unwrap();
                 assert_eq!(rock.pos, Vec2::new(rock_x + 1.0, rock_y));
                 assert_eq!(
-                    game.world.entities.iter().any(|e| e.object == "oArrow"),
+                    game.world.stored_named("oArrow").next().is_some(),
                     should_fire,
                     "{trap}, rock at y={rock_y}",
                 );
@@ -1078,13 +1063,10 @@ mod tests {
         ] {
             let mut game = room();
             game.world = crate::World::new(20, 15, crate::Area::Mines, 1);
-            game.player.pos = Vec2::new(40.0, 184.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(40.0, 184.0));
             game.player.state = PlayerState::Standing;
             game.player.grounded = true;
-            for x in 0..20 {
-                game.world.set_tile(x, 12, "oBlock");
-            }
+            game.world.tile_row(0..20, 12, "oBlock");
             game.spawn("oArrowTrapLeft", Vec2::new(80.0, 80.0));
             let moving = game.spawn(object, Vec2::new(50.0, 82.0));
             game.world.entity_mut(moving).unwrap().vel.x = 1.0;
@@ -1098,7 +1080,7 @@ mod tests {
                 "{object} must actually move"
             );
             assert_eq!(
-                game.world.entities.iter().any(|e| e.object == "oArrow"),
+                game.world.stored_named("oArrow").next().is_some(),
                 should_fire,
                 "source collision family: {object}",
             );
@@ -1305,9 +1287,7 @@ mod tests {
 
     fn spear_room(right: bool, player_x: f64) -> (Game, u64) {
         let mut game = room();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oHardBlock");
-        }
+        game.world.tile_row(0..game.world.width, 10, "oHardBlock");
         let trap_x = if right { 64.0 } else { 96.0 };
         let trap = game.spawn("oSpearTrapTop", Vec2::new(trap_x, 144.0));
         game.data
@@ -1521,9 +1501,7 @@ mod tests {
     #[test]
     fn spear_detector_uses_enemy_origin_and_excludes_treasure() {
         let mut game = room();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 6, "oHardBlock");
-        }
+        game.world.tile_row(0..game.world.width, 6, "oHardBlock");
         game.spawn("oSpearTrapTop", Vec2::new(80.0, 80.0));
         game.spawn("oCaveman", Vec2::new(110.0, 80.0));
         game.step(&crate::InputFrame::default());
@@ -1535,19 +1513,11 @@ mod tests {
         );
 
         let mut game = room();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 6, "oHardBlock");
-        }
+        game.world.tile_row(0..game.world.width, 6, "oHardBlock");
         game.spawn("oSpearTrapTop", Vec2::new(80.0, 80.0));
         game.spawn("oGoldNugget", Vec2::new(110.0, 88.0));
         game.step(&crate::InputFrame::default());
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.object == "oSpearsLeft")
-        );
+        assert!(!game.world.stored_named("oSpearsLeft").next().is_some());
     }
 }
 

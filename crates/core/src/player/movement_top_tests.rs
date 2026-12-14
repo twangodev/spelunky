@@ -265,11 +265,7 @@ fn natural_rising_head_collision_keeps_full_top_and_open_control_rises() {
         settle(&mut open);
         assert!(!edge(&ceiling.world, &ceiling.player, Side::Top, 1.0));
         assert!(!edge(&open.world, &open.player, Side::Top, 1.0));
-        let jump = InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        };
+        let jump = frame!(jump, jump_pressed);
         ceiling.step(&jump);
         open.step(&jump);
         live(&ceiling);
@@ -283,14 +279,8 @@ fn natural_rising_head_collision_keeps_full_top_and_open_control_rises() {
         assert!(!edge(&ceiling.world, &ceiling.player, Side::Top, 1.0));
         // Next Step enters truly airborne with negative yVel; clipping rather
         // than a cached initial head contact supplies the physical oracle.
-        ceiling.step(&InputFrame {
-            jump: true,
-            ..Default::default()
-        });
-        open.step(&InputFrame {
-            jump: true,
-            ..Default::default()
-        });
+        ceiling.step(&frame!(jump));
+        open.step(&frame!(jump));
         live(&ceiling);
         live(&open);
         assert_eq!(ceiling.player.state, PlayerState::Jumping);
@@ -328,10 +318,7 @@ fn natural_climb_grab_hanging_control_keeps_its_supported_position() {
         live(&game);
         assert!(game.player.grounded);
         assert_eq!(game.player.pos, Vec2::new(104.0, 152.0));
-        let up = InputFrame {
-            up: true,
-            ..Default::default()
-        };
+        let up = frame!(up);
         let mut climbed = false;
         for _ in 0..180 {
             live(&game);

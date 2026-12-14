@@ -9,8 +9,7 @@ use std::{cell::Cell, rc::Rc};
 fn scene(rules: RulesPreset, algorithm: RngAlgorithm) -> Game {
     let mut g = Game::shell_with_algorithm(42, rules, algorithm).unwrap();
     g.world = World::new(40, 24, Area::Mines, 1);
-    g.player.pos = Vec2::new(24.0, 200.0);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(24.0, 200.0));
     g
 }
 fn shot(g: &mut Game) -> u64 {
@@ -33,12 +32,7 @@ fn consume_blood(rng: &mut Rng) -> (Vec2, f64) {
     (velocity, gravity)
 }
 fn births(g: &Game) -> Vec<&Entity> {
-    let mut blood: Vec<_> = g
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.object == "oBlood")
-        .collect();
+    let mut blood: Vec<_> = g.world.live_named("oBlood").collect();
     blood.sort_by_key(|e| e.creation_serial);
     blood
 }
@@ -246,12 +240,7 @@ fn item_damsel_query_observes_enemy_nested_create_birth_and_per_birth_blood_cap(
                 crate::enemies::inherited_item_step_impacts(&mut g, item);
                 assert_eq!(g.world.entity(trap).unwrap().health, hp - 1);
                 assert_eq!(g.world.entity(trap).unwrap().state, 98);
-                let leaf: Vec<_> = g
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.alive && e.object == "oLeaf")
-                    .collect();
+                let leaf: Vec<_> = g.world.live_named("oLeaf").collect();
                 assert_eq!(leaf.len(), 1);
                 assert_eq!(leaf[0].pos, leaf_pos);
                 let blood = births(&g);

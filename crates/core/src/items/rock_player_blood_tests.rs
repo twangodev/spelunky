@@ -65,12 +65,7 @@ fn rock_literal_script_cap_bloodless_and_four_create_draws_per_birth() {
             })
             .collect();
         rock_player_contact(&mut game);
-        let blood: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oBlood")
-            .collect();
+        let blood: Vec<_> = game.world.stored_named("oBlood").collect();
         assert_eq!(blood.len(), expected_count);
         for (entity, (velocity, gravity)) in blood.iter().zip(expected) {
             assert_eq!(entity.pos, origin);
@@ -107,14 +102,7 @@ fn rock_zero_hp_without_prior_dead_still_creates_blood_but_does_not_subtract_aga
     rock_player_contact(&mut game);
     assert_eq!(game.player.health, 0.0);
     assert_eq!(game.player.stun, 20);
-    assert_eq!(
-        game.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oBlood")
-            .count(),
-        3
-    );
+    assert_eq!(game.world.stored_named("oBlood").count(), 3);
     assert!(game.world.entity(rock).is_some());
     assert!(
         !game

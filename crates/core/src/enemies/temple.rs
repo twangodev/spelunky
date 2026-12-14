@@ -1313,7 +1313,7 @@ mod tests {
             // oTombLord Create sets bloodless=true. The bullet's inherited
             // enemy collision still deals damage, but scrCreateBlood returns
             // before creating a drop or consuming its four random draws.
-            assert!(!game.world.entities.iter().any(|e| e.object == "oBlood"));
+            assert!(!game.world.stored_named("oBlood").next().is_some());
             assert_eq!(target.value("bloodless"), 1.0);
             assert_eq!(target.value("blood_left"), 4.0);
             assert_eq!(target.vel, Vec2::new(0.0, -2.0));
@@ -1324,9 +1324,7 @@ mod tests {
     #[test]
     fn actual_step_tomb_lord_bullet_knockback_survives_ceiling_contact() {
         let mut game = room();
-        for x in 4..=8 {
-            game.world.set_tile(x, 6, "oTemple");
-        }
+        game.world.tile_row(4..=8, 6, "oTemple");
         let lord = game.spawn("oTombLord", Vec2::new(80.0, 112.0));
         let bullet = game.spawn("oBullet", Vec2::new(100.0, 128.0));
 
@@ -1367,20 +1365,11 @@ mod tests {
         game.step(&crate::InputFrame::default());
 
         assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBone")
-                .count(),
+            game.world.stored_named("oBone").count(),
             1,
             "the live player-enemy collision should trigger Tomb Lord's stomp branch"
         );
-        let bone = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oBone")
-            .unwrap();
+        let bone = game.world.stored_named("oBone").next().unwrap();
         assert_eq!(bone.value("world_effect_initialized"), 1.0);
         assert_eq!(bone.value("life"), 60.0);
         assert_eq!(bone.value("gravity"), gravity);
@@ -1461,9 +1450,7 @@ mod tests {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.world = World::new(40, 30, Area::Mines, 1);
         game.player.pos = Vec2::new(48.0, 152.0);
-        for x in 0..40 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..40, 10, "oBlock");
         let origin = Vec2::new(160.0, 96.0);
         let boss = game.spawn("oOlmec", origin);
         let e = game.world.entity_mut(boss).unwrap();
@@ -1489,12 +1476,7 @@ mod tests {
             })
             .collect();
         game.step(&crate::InputFrame::default());
-        let debris: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oOlmecDebris")
-            .collect();
+        let debris: Vec<_> = game.world.stored_named("oOlmecDebris").collect();
         assert_eq!(debris.len(), 6);
         for (debris, (pos, sprite, velocity)) in debris.into_iter().zip(expected) {
             assert_eq!(debris.previous_pos, pos);
@@ -1590,11 +1572,7 @@ mod tests {
             let hawk = game.world.entity(id).unwrap();
             assert_eq!(hawk.vel, Vec2::default(), "held bodies receive no gravity");
             assert!(
-                !game
-                    .world
-                    .entities
-                    .iter()
-                    .any(|e| e.object == "oEnemySight"),
+                !game.world.stored_named("oEnemySight").next().is_some(),
                 "STUNNED recovery cannot also execute IDLE in the same source Step"
             );
             if health == 0 {
@@ -1649,7 +1627,7 @@ mod tests {
                 game.lifetime_stats.enemy_kills[EnemyKill::TombLord as usize],
                 u64::from(counts && !custom)
             );
-            assert!(game.world.entities.iter().any(|e| e.object == "oSceptre"));
+            assert!(game.world.stored_named("oSceptre").next().is_some());
         }
         let mut game = room();
         game.flags.insert("custom_level".into());
@@ -1691,13 +1669,7 @@ mod tests {
         while game.world.level < 16 {
             game.next_level();
         }
-        let boss_id = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oOlmec")
-            .unwrap()
-            .id;
+        let boss_id = game.world.stored_named("oOlmec").next().unwrap().id;
         let start = game.player.pos;
         let inventory = (game.player.bombs, game.player.ropes);
         assert_eq!(start, Vec2::new(24.0, 552.0));
@@ -1730,31 +1702,15 @@ mod tests {
                 }
                 189 => {
                     assert_eq!(boss.sprite, "sOlmecStart2");
-                    assert!(
-                        !game
-                            .world
-                            .entities
-                            .iter()
-                            .any(|e| e.alive && e.object == "oHawkmanWorship")
-                    );
-                    let cavemen: Vec<_> = game
-                        .world
-                        .entities
-                        .iter()
-                        .filter(|e| e.alive && e.object == "oCavemanWorship")
-                        .collect();
+                    assert!(!game.world.live_named("oHawkmanWorship").next().is_some());
+                    let cavemen: Vec<_> = game.world.live_named("oCavemanWorship").collect();
                     assert_eq!(cavemen.len(), 3);
                     assert!(
                         cavemen
                             .iter()
                             .all(|e| e.animation == 0.0 && e.value("animation_speed") == 0.0)
                     );
-                    let hawkmen: Vec<_> = game
-                        .world
-                        .entities
-                        .iter()
-                        .filter(|e| e.alive && e.object == "oHawkman")
-                        .collect();
+                    let hawkmen: Vec<_> = game.world.live_named("oHawkman").collect();
                     assert!(!hawkmen.is_empty(), "Olmec Alarm 1 hatches worshippers");
                     assert!(hawkmen.iter().all(|e| {
                         e.text.get("type").map(String::as_str) == Some("Yeti")
@@ -1795,31 +1751,12 @@ mod tests {
                 scheduled_at = Some(tick);
             }
             if tick == 355 {
-                assert!(
-                    !game
-                        .world
-                        .entities
-                        .iter()
-                        .any(|e| e.alive && e.object == "oCavemanWorship")
-                );
-                assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|e| e.alive && e.object == "oCaveman")
-                        .count(),
-                    3
-                );
-                assert!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|e| e.alive && e.object == "oCaveman")
-                        .all(|e| {
-                            e.text.get("type").map(String::as_str) == Some("Caveman")
-                                && e.value("blinkToggle") == 0.0
-                        })
-                );
+                assert!(!game.world.live_named("oCavemanWorship").next().is_some());
+                assert_eq!(game.world.live_named("oCaveman").count(), 3);
+                assert!(game.world.live_named("oCaveman").all(|e| {
+                    e.text.get("type").map(String::as_str) == Some("Caveman")
+                        && e.value("blinkToggle") == 0.0
+                }));
             }
             if game.player.data.get("active") == Some(&1.0) {
                 released_at = Some(tick);
@@ -1881,7 +1818,7 @@ mod tests {
         assert_eq!(game.player.data.get("active"), Some(&0.0));
         game.load_hub(crate::hub::HubKind::Title);
         assert_ne!(game.player.data.get("active"), Some(&0.0));
-        assert!(!game.world.entities.iter().any(|e| e.object == "oOlmec"));
+        assert!(!game.world.stored_named("oOlmec").next().is_some());
         let before = game.player.pos;
         for _ in 0..20 {
             game.step(&crate::InputFrame {
@@ -1910,11 +1847,7 @@ mod tests {
             }
             let mut ordinary = game.clone();
             for _ in 0..30 {
-                game.step(&InputFrame {
-                    right: true,
-                    up: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right, up));
                 if game.player.is_exiting() {
                     break;
                 }
@@ -2128,9 +2061,7 @@ mod tests {
         game.world = World::new(40, 30, Area::Mines, 1);
         game.flags.insert("custom".into());
         game.player.pos = Vec2::new(32.0, 152.0);
-        for x in 0..40 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..40, 10, "oBlock");
         for y in 0..10 {
             game.world.set_tile(4, y, "oBlock");
             game.world.set_tile(16, y, "oBlock");
@@ -2238,9 +2169,7 @@ mod tests {
         game.world = World::new(40, 30, Area::Mines, 1);
         game.flags.insert("custom".into());
         game.player.pos = Vec2::new(48.0, 152.0);
-        for x in 0..40 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..40, 10, "oBlock");
         let origin = Vec2::new(160.0, 96.0);
         let target = Vec2::new(origin.x + 32.0, origin.y + 16.0);
         let boss_id = game.spawn("oOlmec", origin);
@@ -2267,18 +2196,8 @@ mod tests {
             })
             .collect();
         game.step(&crate::InputFrame::default());
-        let effects: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oPsychicCreate2")
-            .collect();
-        let balls: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oYellowBall")
-            .collect();
+        let effects: Vec<_> = game.world.stored_named("oPsychicCreate2").collect();
+        let balls: Vec<_> = game.world.stored_named("oYellowBall").collect();
         assert_eq!(effects.len(), 6);
         assert_eq!(balls.len(), 3);
         for (effect, pos) in effects.iter().zip(positions) {
@@ -2351,12 +2270,7 @@ mod tests {
         let mut previous_stage = 0.0;
         for _ in 0..260 {
             game.step(&crate::InputFrame::default());
-            let boss = game
-                .world
-                .entities
-                .iter()
-                .find(|e| e.object == "oOlmec")
-                .unwrap();
+            let boss = game.world.stored_named("oOlmec").next().unwrap();
             let stage = boss.value("intro_stage");
             if stage > previous_stage && stage <= 2.0 {
                 let fragments: Vec<_> = game
@@ -2414,12 +2328,7 @@ mod tests {
         game.world.entity_mut(id).unwrap().vel = Vec2::default();
         game.step(&crate::InputFrame::default());
         assert!(game.world.entity(id).is_none());
-        let smoke = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oSmokePuff")
-            .unwrap();
+        let smoke = game.world.stored_named("oSmokePuff").next().unwrap();
         assert_eq!(smoke.text.get("type").map(String::as_str), Some(""));
         assert_eq!(smoke.value("blinkToggle"), 0.0);
     }
@@ -2429,9 +2338,7 @@ mod tests {
             let mut game = Game::shell(if above { 42 } else { 2 }, RulesPreset::Classic);
             game.world = World::new(40, 30, Area::Mines, 1);
             game.flags.insert("custom".into());
-            for x in 0..40 {
-                game.world.set_tile(x, 10, "oBlock");
-            }
+            game.world.tile_row(0..40, 10, "oBlock");
             game.player.pos = if above {
                 Vec2::new(136.0, 152.0)
             } else {
@@ -2482,9 +2389,7 @@ mod tests {
     fn room() -> Game {
         let mut g = Game::shell(9, RulesPreset::Classic);
         g.world = World::new(24, 20, Area::Temple, 13);
-        for x in 0..24 {
-            g.world.set_tile(x, 10, "oTemple");
-        }
+        g.world.tile_row(0..24, 10, "oTemple");
         g.player.pos = Vec2::new(230.0, 120.0);
         g
     }
@@ -2546,9 +2451,7 @@ mod tests {
         g.world = World::new(40, 30, Area::Mines, 1);
         g.flags.insert("custom".into());
         g.player.pos = Vec2::new(136.0, 136.0);
-        for x in 0..40 {
-            g.world.set_tile(x, 10, "oBlock");
-        }
+        g.world.tile_row(0..40, 10, "oBlock");
         for y in 0..10 {
             g.world.set_tile(4, y, "oBlock");
             g.world.set_tile(16, y, "oBlock");
@@ -2588,9 +2491,8 @@ mod tests {
 
         let trail = game
             .world
-            .entities
-            .iter()
-            .find(|entity| entity.alive && entity.object == "oYellowTrail")
+            .live_named("oYellowTrail")
+            .next()
             .expect("YellowBall Alarm 1 creates a trail");
         assert_eq!(trail.text.get("type").map(String::as_str), Some(""));
         assert_eq!(trail.value("blinkToggle"), 0.0);
@@ -2709,11 +2611,7 @@ mod tests {
             }
             let mut exiting = ordinary.clone();
             for _ in 0..30 {
-                exiting.step(&InputFrame {
-                    right: true,
-                    up: true,
-                    ..Default::default()
-                });
+                exiting.step(&frame!(right, up));
                 if exiting.player.is_exiting() {
                     break;
                 }
@@ -2763,11 +2661,7 @@ mod tests {
                 "exit collision must not hurt the character or consume the fly: {character:?}"
             );
             assert!(
-                !exiting
-                    .world
-                    .entities
-                    .iter()
-                    .any(|entity| entity.object == "oBlood"),
+                !exiting.world.stored_named("oBlood").next().is_some(),
                 "exit collision must not spawn blood: {character:?}"
             );
         }
@@ -2782,12 +2676,7 @@ mod tests {
         e.data.insert("started".into(), 1.0);
         assert!(collision(&mut g, &mut e, Instance::Entity(water)));
         assert!(!e.alive);
-        let smoke = g
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oSmokePuff")
-            .unwrap();
+        let smoke = g.world.stored_named("oSmokePuff").next().unwrap();
         assert_eq!(smoke.text.get("type").map(String::as_str), Some(""));
         assert_eq!(smoke.value("blinkToggle"), 0.0);
     }
@@ -2841,12 +2730,7 @@ mod tests {
         for _ in 0..7 {
             tick(&mut g, &mut e);
         }
-        let rays: Vec<_> = g
-            .world
-            .entities
-            .iter()
-            .filter(|o| o.object == "oEnemySight")
-            .collect();
+        let rays: Vec<_> = g.world.stored_named("oEnemySight").collect();
         assert_eq!(rays.len(), 2);
         assert_eq!(rays[0].value("hspeed"), 10.0);
         assert_eq!(rays[0].value("vspeed"), 0.0);
@@ -2857,16 +2741,13 @@ mod tests {
     // manually spawned sight. EnemySight has no source expiry timer.
     fn natural_sight_room(rules: RulesPreset, seed: u32, wall: bool) -> Game {
         let mut game = Game::shell(seed, rules);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 10, "oBlock");
         if wall {
             for y in 0..10 {
                 game.world.set_tile(8, y, "oBlock");
             }
         }
-        game.player.pos = Vec2::new(160.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(160.0, 152.0));
         game
     }
 
@@ -2961,9 +2842,7 @@ mod tests {
                 let before = game.world.entity(actor).unwrap().clone();
                 let old_rays: Vec<_> = game
                     .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oEnemySight")
+                    .stored_named("oEnemySight")
                     .map(|e| e.id)
                     .collect();
                 game.step(&crate::InputFrame::default());
@@ -3165,12 +3044,7 @@ mod tests {
         g.world.set_tile(6, 9, "oTemple");
         tick(&mut g, &mut tomb);
         assert!(!tomb.alive);
-        let sceptre = g
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oSceptre")
-            .unwrap();
+        let sceptre = g.world.stored_named("oSceptre").next().unwrap();
         assert_eq!(sceptre.pos, Vec2::new(96.0, 144.0));
     }
     #[test]
@@ -3189,12 +3063,7 @@ mod tests {
         e.state = 3;
         e.animation = 7.0;
         tick(&mut g, &mut e);
-        let f = g
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oFly")
-            .unwrap();
+        let f = g.world.stored_named("oFly").next().unwrap();
         assert!((3.0..=5.0).contains(&f.vel.x));
         assert!((-2.5..=0.5).contains(&f.vel.y));
     }
@@ -3265,8 +3134,7 @@ mod tests {
         let mut game = Game::shell(42, crate::RulesPreset::Classic);
         game.world = World::new(40, 24, crate::Area::Boss, 16);
         game.world.name = "rLevel".into();
-        game.player.pos = Vec2::new(500.0, 216.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(500.0, 216.0));
         let id = game.spawn("oOlmec", Vec2::new(80.0, 96.0));
         let index = game.world.entities.iter().position(|e| e.id == id).unwrap();
         let mut boss = game.world.entities.remove(index);
@@ -3317,8 +3185,7 @@ mod tests {
     // without intervening writes, using the same configured source clock.
     fn configured_olmec_toggle_recovery(x_vel: f64, toggle: bool) -> (Game, Entity) {
         let (mut game, mut boss) = configured_first_olmec_callback();
-        game.player.pos = Vec2::new(112.0, 40.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(112.0, 40.0));
         game.player.data.insert("active".into(), 1.0);
         boss.state = 2;
         boss.timer = 0;
@@ -3423,19 +3290,12 @@ mod tests {
     fn configured_olmec_gravity_precedes_ceiling_rebound_and_spawn_nudge() {
         for incoming in [-1.0, -0.25] {
             let (mut game, mut boss) = configured_first_olmec_callback();
-            for x in 5..9 {
-                game.world.set_tile(x, 5, "oBlock");
-            }
+            game.world.tile_row(5..9, 5, "oBlock");
             boss.vel.y = incoming;
             olmec::step(&mut game, &mut boss);
             assert!((boss.vel.y - (incoming + 0.2) * -0.8).abs() < 1e-12);
             assert_eq!(boss.pos, Vec2::new(80.0, 97.0));
-            let slam = game
-                .world
-                .entities
-                .iter()
-                .find(|e| e.object == "oOlmecSlam")
-                .unwrap();
+            let slam = game.world.stored_named("oOlmecSlam").next().unwrap();
             assert_eq!(slam.pos, Vec2::new(80.0, 80.0));
         }
     }
@@ -3453,11 +3313,8 @@ mod tests {
     #[test]
     fn configured_olmec_carry_cache_uses_position_after_ceiling_correction() {
         let (mut game, mut boss) = configured_first_olmec_callback();
-        for x in 5..9 {
-            game.world.set_tile(x, 5, "oBlock");
-        }
-        game.player.pos = Vec2::new(88.0, 169.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(5..9, 5, "oBlock");
+        game.player.place_at(Vec2::new(88.0, 169.0));
         boss.vel.y = -1.0;
         let player_before = game.player.pos;
         olmec::step(&mut game, &mut boss);
@@ -3476,8 +3333,7 @@ mod tests {
     #[test]
     fn configured_olmec_stores_inclusive_cached_sprite_distance_plus_thirty_two() {
         let (mut game, mut boss) = configured_first_olmec_callback();
-        game.player.pos = Vec2::new(200.0, 180.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(200.0, 180.0));
         game.player.data.insert("image_xscale".into(), 1.0);
         assert!(game.player.engine_active);
         olmec::step(&mut game, &mut boss);
@@ -3530,9 +3386,7 @@ mod tests {
         for lava_at_feet in [false, true] {
             let mut g = Game::legacy_shell(9, RulesPreset::Classic);
             g.world = World::new(24, 20, Area::Temple, 13);
-            for x in 0..24 {
-                g.world.set_tile(x, 10, "oTemple");
-            }
+            g.world.tile_row(0..24, 10, "oTemple");
             g.player.pos = Vec2::new(230.0, 120.0);
             if lava_at_feet {
                 g.world.set_tile(5, 9, "oLava");

@@ -1174,13 +1174,7 @@ mod tests {
         assert_eq!(game.world.entity(id).unwrap().state, 98);
         assert_eq!(game.data.get("kills").copied().unwrap_or(0.0), 0.0);
         assert_eq!(game.lifetime_stats.enemy_kills[7], 0);
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.object == "oCapePickup")
-        );
+        assert!(!game.world.stored_named("oCapePickup").next().is_some());
 
         game.world.entity_mut(id).unwrap().state = 99;
         game.step(&crate::InputFrame::default());
@@ -1189,12 +1183,7 @@ mod tests {
         assert_eq!(game.data["kills"], 1.0);
         assert_eq!(game.data["vampires"], 1.0);
         assert_eq!(game.lifetime_stats.enemy_kills[7], 1);
-        let capes: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oCapePickup")
-            .collect();
+        let capes: Vec<_> = game.world.stored_named("oCapePickup").collect();
         assert_eq!(capes.len(), 1);
         assert_eq!(capes[0].value("cost"), 0.0);
         assert_eq!(capes[0].value("forSale"), 0.0);
@@ -1212,13 +1201,7 @@ mod tests {
         assert!(game.world.entity(id).is_none());
         assert_eq!(game.data.get("kills").copied().unwrap_or(0.0), 0.0);
         assert_eq!(game.lifetime_stats.enemy_kills[7], 0);
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.object == "oCapePickup")
-        );
+        assert!(!game.world.stored_named("oCapePickup").next().is_some());
     }
     #[test]
     fn zombie_does_not_chase_swimming_player() {
@@ -1254,22 +1237,8 @@ mod tests {
         e.health = 0;
         tick(&mut game, &mut e);
         assert!(!e.alive);
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBone")
-                .count(),
-            3
-        );
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oSkull")
-                .count(),
-            1
-        );
+        assert_eq!(game.world.stored_named("oBone").count(), 3);
+        assert_eq!(game.world.stored_named("oSkull").count(), 1);
     }
     #[test]
     fn death_bone_creates_precede_skull_launch_draws_in_actual_steps() {
@@ -1309,12 +1278,7 @@ mod tests {
             // Skull (663), then Vampire (915). Skeleton's newborn debris
             // receives Step this frame; Vampire's waits one frame.
             let newborn_step_ran = object == "oSkeleton";
-            let bones: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oBone")
-                .collect();
+            let bones: Vec<_> = game.world.live_named("oBone").collect();
             assert_eq!(bones.len(), 3, "{object}");
             for (bone, (velocity, gravity)) in bones.iter().zip(&bone_launches) {
                 assert_eq!(bone.value("world_effect_initialized"), 1.0);
@@ -1331,12 +1295,7 @@ mod tests {
                     )
                 );
             }
-            let skull = game
-                .world
-                .entities
-                .iter()
-                .find(|e| e.alive && e.object == "oSkull")
-                .unwrap();
+            let skull = game.world.live_named("oSkull").next().unwrap();
             assert_eq!(
                 skull.vel,
                 Vec2::new(
@@ -1360,20 +1319,10 @@ mod tests {
             // Already initialized bones only run Step on the next frame;
             // neither their Create RNG nor the death producer runs again.
             assert_eq!(game.rng.clone().next_u64(), source_rng.next_u64());
-            assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oBone")
-                    .count(),
-                3,
-                "{object}"
-            );
+            assert_eq!(game.world.stored_named("oBone").count(), 3, "{object}");
             assert!(
                 game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oBone")
+                    .stored_named("oBone")
                     .all(|e| e.value("life") == if newborn_step_ran { 58.0 } else { 59.0 })
             );
         }
@@ -1411,9 +1360,7 @@ mod tests {
     fn integrated_dead_vampire_bounces_before_disintegrating() {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.player.pos = Vec2::new(200.0, 200.0);
-        for x in 0..12 {
-            game.world.set_tile(x, 4, "oBlock");
-        }
+        game.world.tile_row(0..12, 4, "oBlock");
         let id = game.world.spawn("oVampire", Vec2::new(40.0, 48.0));
         let e = game.world.entity_mut(id).unwrap();
         e.health = 0;
@@ -1426,13 +1373,7 @@ mod tests {
         assert!((e.vel.y + 4.3).abs() < 1e-9);
         assert!((e.vel.x - 0.5).abs() < 1e-9);
         assert_eq!(e.value("collision_top"), 6.0);
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.object == "oCapePickup")
-        );
+        assert!(!game.world.stored_named("oCapePickup").next().is_some());
         for time in 1..150 {
             game.tick = time;
             game.level_tick = time;
@@ -1442,30 +1383,9 @@ mod tests {
             }
         }
         assert!(game.world.entity(id).is_none());
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oCapePickup")
-                .count(),
-            1
-        );
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBone")
-                .count(),
-            3
-        );
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oSkull")
-                .count(),
-            1
-        );
+        assert_eq!(game.world.stored_named("oCapePickup").count(), 1);
+        assert_eq!(game.world.stored_named("oBone").count(), 3);
+        assert_eq!(game.world.stored_named("oSkull").count(), 1);
     }
     #[test]
     fn integrated_zombie_jumps_from_dynamic_solid_and_recovers() {
@@ -1499,9 +1419,7 @@ mod tests {
     fn integrated_skeleton_reverses_at_dynamic_wall() {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.player.pos = Vec2::new(200.0, 200.0);
-        for x in 0..12 {
-            game.world.set_tile(x, 4, "oBlock");
-        }
+        game.world.tile_row(0..12, 4, "oBlock");
         game.world.spawn("oPushBlock", Vec2::new(64.0, 48.0));
         let id = game.world.spawn("oSkeleton", Vec2::new(50.0, 48.0));
         let e = game.world.entity_mut(id).unwrap();
@@ -1640,12 +1558,9 @@ mod vampire_own_destroy_tail_tests {
         for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = mode.game(42, rules);
             game.world = World::new(30, 20, crate::Area::Mines, 1);
-            game.player.pos = Vec2::new(240.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(240.0, 152.0));
             game.world.set_tile(3, 3, "oBlock");
-            for x in 0..30 {
-                game.world.set_tile(x, 4, "oBlock");
-            }
+            game.world.tile_row(0..30, 4, "oBlock");
             let mut actor = Entity::new(99, "oVampire", Vec2::new(34.0, 48.0));
             crate::enemies::init_entity(&mut actor);
             // Initial event-scoped DEAD/held contact intentionally exposes the
@@ -1679,12 +1594,7 @@ mod vampire_own_destroy_tail_tests {
             );
             assert_eq!(actor.vel, Vec2::default(), "POST_DEAD_FRICTION");
             assert_eq!(actor.sprite, "sVampireDHeldL", "POST_DEAD_HELD_ART");
-            let bones: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBone")
-                .collect();
+            let bones: Vec<_> = game.world.stored_named("oBone").collect();
             assert_eq!(bones.len(), 3);
             assert!(
                 bones.iter().all(|e| e.pos == Vec2::new(42.0, 56.0)),
@@ -1732,12 +1642,7 @@ mod vampire_own_destroy_tail_tests {
                 assert_eq!(actor.value("burning"), 1.0, "OWN_BURNING_AFTER_CRUSH");
                 assert_eq!(actor.timer, 59, "STUNNED_BODY_AFTER_CRUSH");
                 assert_eq!(actor.value("bounced"), 1.0);
-                let burns: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oBurn")
-                    .collect();
+                let burns: Vec<_> = game.world.stored_named("oBurn").collect();
                 assert_eq!(burns.len(), usize::from(burn));
                 if let Some(position) = position {
                     assert_eq!(burns[0].pos, position);
@@ -1747,13 +1652,7 @@ mod vampire_own_destroy_tail_tests {
                     expected.next_u64(),
                     "OWN_BURN_SOURCE_DRAW_ORDER"
                 );
-                assert!(
-                    !game
-                        .world
-                        .entities
-                        .iter()
-                        .any(|e| e.object == "oCapePickup")
-                );
+                assert!(!game.world.stored_named("oCapePickup").next().is_some());
                 saw_burn |= burn;
                 saw_skip |= !burn;
             }
@@ -1801,9 +1700,7 @@ mod undead_own_destroy_tail_tests {
                 Game::legacy_shell(42, rules)
             };
             game.world = World::new(30, 20, Area::Mines, 1);
-            for x in 0..30 {
-                game.world.set_tile(x, 10, "oBlock");
-            }
+            game.world.tile_row(0..30, 10, "oBlock");
             game.player.pos = Vec2::new(240.0, 152.0);
             let id = game.spawn("oSkeleton", Vec2::new(96.0, 144.0));
             let mut actor = game.world.entity(id).unwrap().clone();
@@ -1841,23 +1738,9 @@ mod undead_own_destroy_tail_tests {
                 actor.sprite, "sSkeletonWalkLeft",
                 "POST_DESTROY_SPRITE_EPILOGUE"
             );
-            assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.alive && e.object == "oBone")
-                    .count(),
-                3
-            );
-            assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.alive && e.object == "oSkull")
-                    .count(),
-                1
-            );
-            assert!(!game.world.entities.iter().any(|e| e.object == "oBlood"));
+            assert_eq!(game.world.live_named("oBone").count(), 3);
+            assert_eq!(game.world.live_named("oSkull").count(), 1);
+            assert!(!game.world.stored_named("oBlood").next().is_some());
             assert_eq!(game.data.get("skeletons"), Some(&1.0));
             assert_eq!(game.data.get("kills"), Some(&1.0));
         }

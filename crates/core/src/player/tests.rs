@@ -41,21 +41,14 @@ fn source_climb_down_input_drops_when_ladder_below_is_deactivated() {
         game.world = World::new(8, 8, Area::Mines, 1);
         game.world.set_tile(1, 3, "oLadderOrange");
         game.world.tiles[3 * game.world.width + 1].engine_active = active;
-        game.player.pos = Vec2::new(24.0, 40.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(24.0, 40.0));
         game.player.state = PlayerState::Climbing;
         game.player.vel = Vec2::default();
 
         // Exercise the production controller directly so a surrounding
         // oLevel activation event cannot reactivate the deliberately
         // deactivated ladder before characterStepEvent runs.
-        tick(
-            &mut game,
-            &InputFrame {
-                down: true,
-                ..Default::default()
-            },
-        );
+        tick(&mut game, &frame!(down));
 
         assert_eq!(
             game.player.state, expected_state,
@@ -78,19 +71,12 @@ fn source_controller_side_probe_ignores_inactive_solid_tiles_and_entities() {
         }
         // The right-edge collision_line is x=32, inside the inactive
         // block's mask. The controller must ignore it and keep momentum.
-        game.player.pos = Vec2::new(27.0, 40.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(27.0, 40.0));
         game.player.state = PlayerState::Falling;
         game.player.vel = Vec2::new(3.0, 0.0);
         game.player.facing = 1;
 
-        tick(
-            &mut game,
-            &InputFrame {
-                right: true,
-                ..Default::default()
-            },
-        );
+        tick(&mut game, &frame!(right));
 
         assert_eq!(
             game.player.pos.x, 29.0,
@@ -111,8 +97,7 @@ fn source_long_fall_rectangle_ignores_inactive_spring_traps() {
             let id = game.world.spawn("oSpringTrap", Vec2::new(32.0, 32.0));
             game.world.entity_mut(id).unwrap().engine_active = false;
         }
-        game.player.pos = Vec2::new(40.0, 40.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(40.0, 40.0));
         game.player.state = PlayerState::Standing;
         game.player.data.insert("fall_timer".into(), 20.0);
 
@@ -143,10 +128,7 @@ fn game_step_sinking_block_still_accepts_player_ledge_grab() {
     assert!((game.world.entity(id).unwrap().pos.y - 83.2).abs() < 1e-10);
     // At the real controller's next ledge probe, (x+9,y-5)=(20,83)
     // lies in the canonical integer bbox but above the float sprite bbox.
-    game.step(&InputFrame {
-        right: true,
-        ..Default::default()
-    });
+    game.step(&frame!(right));
     assert_eq!(game.player.state, PlayerState::Hanging);
     assert_eq!(game.player.pos, Vec2::new(11.0, 88.0));
     assert_eq!(game.player.previous_pos, game.player.pos);
@@ -213,9 +195,7 @@ fn game_step_lava_sinking_block_uses_integer_point_bbox_and_smooth_position() {
 #[test]
 fn natural_yeti_throw_keeps_source_standing_trait_for_long_fall_injury() {
     let mut game = Game::shell(7, RulesPreset::Classic);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 31, "oBlock");
-    }
+    game.world.tile_row(0..game.world.width, 31, "oBlock");
     let pos = game.player.pos;
     game.spawn("oYeti", Vec2::new(pos.x - 8.0, pos.y - 8.0));
     game.step(&InputFrame::default());
@@ -374,9 +354,7 @@ fn natural_long_fall_creates_source_blood_then_poofs_with_immediate_rng() {
 #[test]
 fn natural_landing_in_new_water_runs_fall_injury_before_bubble_create() {
     let mut game = Game::shell(7, RulesPreset::Classic);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 31, "oBlock");
-    }
+    game.world.tile_row(0..game.world.width, 31, "oBlock");
     for _ in 0..120 {
         if grounded_state(game.player.state)
             && game.player.vel.y == 0.0
@@ -431,12 +409,7 @@ fn natural_landing_in_new_water_runs_fall_injury_before_bubble_create() {
         game.step(&InputFrame::default());
     }
     assert_eq!(value(&game.player, "bubble_timer", -1.0), 20.0);
-    let bubble = game
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oBubble")
-        .unwrap();
+    let bubble = game.world.stored_named("oBubble").next().unwrap();
     assert_eq!(bubble.vel.y, bubble_velocity);
     assert_eq!(game.rng.clone().next_u64(), expected_rng.next_u64());
 }
@@ -446,9 +419,7 @@ fn natural_long_fall_and_pit_deaths_record_the_source_counter_once() {
     for pit in [false, true] {
         let mut game = Game::shell(7, RulesPreset::Classic);
         if !pit {
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 31, "oBlock");
-            }
+            game.world.tile_row(0..game.world.width, 31, "oBlock");
         }
         for _ in 0..160 {
             game.step(&InputFrame::default());
@@ -508,10 +479,7 @@ fn real_running_look_and_crawl_inputs_preserve_source_animation_phase() {
                 game.step(&InputFrame::default());
             }
             for _ in 0..8 {
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
             }
             assert_eq!(game.player.sprite, running);
             let before = game.player.animation;
@@ -519,11 +487,7 @@ fn real_running_look_and_crawl_inputs_preserve_source_animation_phase() {
                 before.floor() >= 1.0,
                 "fixture must reach a visible later pose"
             );
-            game.step(&InputFrame {
-                right: true,
-                up: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right, up));
             assert_eq!(game.player.sprite, looking);
             let count = crate::catalog::sprite_frame_count(looking) as f64;
             let mut expected = before + 0.4;
@@ -541,11 +505,7 @@ fn real_running_look_and_crawl_inputs_preserve_source_animation_phase() {
             assert!(game.player.grounded);
             assert!((2.0..=3.0).contains(&game.player.vel.x));
             let before = game.player.animation;
-            game.step(&InputFrame {
-                right: true,
-                down: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right, down));
             assert_eq!(game.player.sprite, crawling);
             assert_eq!(game.player.state, PlayerState::Ducking);
             assert!(game.player.vel.x > 0.0 && game.player.vel.x < 3.0);
@@ -589,19 +549,10 @@ fn real_ankh_pickup_then_exit_lava_revives_without_interrupting_exit_animation()
             let item = game.world.entity_mut(ankh).unwrap();
             item.data.insert("cost".into(), 0.);
             item.data.insert("forSale".into(), 0.);
-            game.step(&InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down, attack, attack_pressed));
             assert!(game.player.has("Ankh"));
             for _ in 0..30 {
-                game.step(&InputFrame {
-                    right: true,
-                    up: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right, up));
                 if game.player.is_exiting() {
                     break;
                 }
@@ -625,12 +576,7 @@ fn real_ankh_pickup_then_exit_lava_revives_without_interrupting_exit_animation()
             assert_eq!(game.player.animation, animation + 0.5);
             assert_eq!(game.state, RunState::Ending);
             let age = game.world.entity(lava).unwrap().age;
-            game.step(&InputFrame {
-                right: true,
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right, jump, jump_pressed));
             assert_eq!(game.player.pos, entrance);
             assert_eq!(game.player.vel, Vec2::default());
             assert_eq!(game.player.state, PlayerState::Standing);
@@ -669,55 +615,26 @@ fn natural_cape_open_then_jetpack_pickup_stops_cape_drag_on_following_tick() {
         // Player Step1219 gives an airborne empty-hand attack priority over
         // Down+Attack pickup; the following attack reaches its pickup
         // else-if because the first whip is still in progress.
-        g.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(attack, attack_pressed));
         assert!(g.player.attack_timer > 0);
         // Release before the next ordinary press; keep the whip in progress.
-        g.step(&InputFrame {
-            attack_released: true,
-            ..Default::default()
-        });
+        g.step(&frame!(attack_released));
         assert!(g.player.attack_timer > 0);
         assert_eq!(g.world.entity(cape).unwrap().value("cost"), 0.0);
         assert_eq!(g.world.entity(jetpack).unwrap().value("cost"), 0.0);
-        g.step(&InputFrame {
-            down: true,
-            attack_pressed: true,
-            jump: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down, attack_pressed, jump));
         assert!(g.player.has("Cape"));
         assert!(
-            !g.world
-                .entities
-                .iter()
-                .any(|entity| entity.alive && entity.object == "oCape"),
+            !g.world.live_named("oCape").next().is_some(),
             "pickup occurs after Player Step, so source creates Cape next tick"
         );
-        g.step(&InputFrame {
-            jump_released: true,
-            ..Default::default()
-        });
-        let capes: Vec<_> = g
-            .world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && entity.object == "oCape")
-            .collect();
+        g.step(&frame!(jump_released));
+        let capes: Vec<_> = g.world.live_named("oCape").collect();
         assert_eq!(capes.len(), 1, "next Player Step creates one Cape actor");
         assert_eq!(capes[0].image_speed(), 1.0);
         let falling_before_open = g.player.vel.y;
         assert!(falling_before_open > 0.0);
-        g.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            down: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(jump, jump_pressed, down, attack_pressed));
         assert!(g.player.has("Jetpack"));
         assert!(!g.player.has("Cape"));
         // The controller ran before item pickup: the source Cape was
@@ -737,19 +654,15 @@ fn natural_cape_open_then_jetpack_pickup_stops_cape_drag_on_following_tick() {
 fn source_cape_uses_its_own_step_pose_and_animation_clock() {
     let mut g = room(RulesPreset::Classic);
     g.player.equipment.insert("Cape".into());
-    let right = InputFrame {
-        right: true,
-        ..Default::default()
-    };
+    let right = frame!(right);
     for _ in 0..3 {
         g.step(&right);
     }
 
     let cape = g
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oCape")
+        .live_named("oCape")
+        .next()
         .expect("Player Step creates the independent Cape actor");
     assert_eq!(cape.sprite, "sCapeRight");
     assert_eq!(
@@ -775,17 +688,9 @@ fn source_cape_uses_its_own_step_pose_and_animation_clock() {
     assert_eq!(draw_cape.animation, 0.0);
     assert_ne!(cape.animation, g.player.animation);
 
-    let left = InputFrame {
-        left: true,
-        ..Default::default()
-    };
+    let left = frame!(left);
     g.step(&left);
-    let cape = g
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oCape")
-        .unwrap();
+    let cape = g.world.live_named("oCape").next().unwrap();
     assert_eq!(cape.sprite, "sCapeLeft");
     assert_eq!(
         cape.pos,
@@ -846,12 +751,7 @@ fn kapala_healing_a_real_corpse_preserves_latched_death_and_suppresses_movement(
         assert_eq!(g.state, RunState::Dead);
         let mut neutral = g.clone();
         for _ in 0..5 {
-            g.step(&InputFrame {
-                right: true,
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            });
+            g.step(&frame!(right, jump, jump_pressed));
             neutral.step(&InputFrame::default());
             assert_eq!(
                 g.player.pos, neutral.player.pos,
@@ -876,30 +776,11 @@ fn actual_water_entry_splashes_once_and_bubbles_on_source_twenty_one_tick_cycle(
     fill_bath(&mut g, 0);
     g.step(&InputFrame::default());
     assert_eq!(value(&g.player, "swimming", 0.0), 1.0);
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oSplash")
-            .count(),
-        1
-    );
-    let splash = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oSplash")
-        .unwrap();
+    assert_eq!(g.world.stored_named("oSplash").count(), 1);
+    let splash = g.world.stored_named("oSplash").next().unwrap();
     assert_eq!(splash.text.get("type").map(String::as_str), Some(""));
     assert_eq!(splash.value("blinkToggle"), 0.0);
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oBubble")
-            .count(),
-        1
-    );
+    assert_eq!(g.world.stored_named("oBubble").count(), 1);
     assert_eq!(value(&g.player, "bubble_timer", -1.0), 20.0);
     assert!(
         g.events
@@ -915,23 +796,9 @@ fn actual_water_entry_splashes_once_and_bubbles_on_source_twenty_one_tick_cycle(
         );
     }
     assert_eq!(value(&g.player, "bubble_timer", -1.0), 0.0);
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oBubble")
-            .count(),
-        1
-    );
+    assert_eq!(g.world.stored_named("oBubble").count(), 1);
     g.step(&InputFrame::default());
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oBubble")
-            .count(),
-        2
-    );
+    assert_eq!(g.world.stored_named("oBubble").count(), 2);
     assert_eq!(value(&g.player, "fall_timer", -1.0), 0.0);
 }
 #[test]
@@ -950,14 +817,7 @@ fn actual_projectile_knockback_into_water_runs_effects_before_stunned_return() {
     g.step(&InputFrame::default());
     assert!(g.player.is_stunned());
     assert_eq!(value(&g.player, "swimming", 0.0), 1.0);
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oSplash")
-            .count(),
-        1
-    );
+    assert_eq!(g.world.stored_named("oSplash").count(), 1);
     assert!(
         g.events
             .iter()
@@ -984,18 +844,18 @@ fn lava_death_burns_after_leaving_lava_and_counter_eventually_expires() {
     let mut produced = false;
     for n in 1..=100 {
         g.step(&InputFrame::default());
-        produced |= g.world.entities.iter().any(|e| e.object == "oBurn");
+        produced |= g.world.stored_named("oBurn").next().is_some();
         assert_eq!(value(&g.player, "burning", -1.0), f64::from(100 - n));
     }
     assert!(produced);
-    for burn in g.world.entities.iter().filter(|e| e.object == "oBurn") {
+    for burn in g.world.stored_named("oBurn") {
         assert_eq!(burn.text.get("type").map(String::as_str), Some(""));
         assert_eq!(burn.value("blinkToggle"), 0.0);
     }
     for _ in 0..30 {
         g.step(&InputFrame::default());
     }
-    assert!(!g.world.entities.iter().any(|e| e.object == "oBurn"));
+    assert!(!g.world.stored_named("oBurn").next().is_some());
 }
 #[test]
 fn real_contact_blink_alternates_every_authoritative_tick_and_stops_at_expiry() {
@@ -1054,11 +914,7 @@ fn repeated_actual_web_jumps_consume_source_twelve_life_until_eleven_jumps() {
             g.world.entity(web).is_some(),
             "web vanished before jump {n}"
         );
-        g.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(jump, jump_pressed));
         if n == 11 {
             assert!(g.world.entity(web).is_none());
         } else {
@@ -1067,10 +923,7 @@ fn repeated_actual_web_jumps_consume_source_twelve_life_until_eleven_jumps() {
                 f64::from(12 - n)
             );
             for _ in 0..60 {
-                g.step(&InputFrame {
-                    jump_released: true,
-                    ..Default::default()
-                });
+                g.step(&frame!(jump_released));
                 if g.player.grounded && grounded_state(g.player.state) && g.player.vel.y == 0.0 {
                     break;
                 }
@@ -1092,11 +945,7 @@ fn web_jump_uses_instance_mask_at_far_corner_instead_of_origin_radius() {
             .contains(g.player.pos)
     );
     assert!(g.world.entity(web).unwrap().pos.distance(g.player.pos) > 12.0);
-    g.step(&InputFrame {
-        jump: true,
-        jump_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(jump, jump_pressed));
     assert_eq!(g.world.entity(web).unwrap().value("life"), 11.0);
     assert!(g.player.vel.y < 0.0);
 }
@@ -1113,10 +962,7 @@ fn sustained_wall_push_uses_selected_pose_and_clears_on_release_or_jump() {
         g.world.set_tile(6, 9, "oBlock");
         g.player.pos.x = 91.0;
         for _ in 0..25 {
-            g.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            g.step(&frame!(right));
         }
         assert_eq!(g.player.sprite, sprite);
         assert!(value(&g.player, "push_timer", 0.0) > 20.0);
@@ -1124,23 +970,13 @@ fn sustained_wall_push_uses_selected_pose_and_clears_on_release_or_jump() {
         assert_eq!(value(&g.player, "push_timer", -1.0), 0.0);
         assert_ne!(g.player.sprite, sprite);
         for _ in 0..130 {
-            g.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            g.step(&frame!(right));
         }
         assert_eq!(value(&g.player, "push_timer", -1.0), 100.0);
-        g.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(jump, jump_pressed));
         assert_eq!(value(&g.player, "push_timer", -1.0), 0.0);
         assert!(g.player.vel.y < 0.0);
-        g.step(&InputFrame {
-            jump: true,
-            ..Default::default()
-        });
+        g.step(&frame!(jump));
         assert_ne!(g.player.sprite, sprite);
     }
 }
@@ -1213,11 +1049,7 @@ fn projectile_stun_eventually_recovers_on_authored_support_without_new_hits() {
                     RunState::Playing,
                     "died: {character:?}/{support}/{environment}"
                 );
-                g.step(&InputFrame {
-                    jump: true,
-                    jump_pressed: true,
-                    ..Default::default()
-                });
+                g.step(&frame!(jump, jump_pressed));
                 assert!(
                     g.player.vel.y < 0.0,
                     "cannot jump after recovery: {character:?}/{support}/{environment} state={:?}",
@@ -1242,12 +1074,7 @@ fn stationary_stun_expiry_accepts_jump_and_item_cycle_on_recovery_tick() {
     assert!(g.player.is_stunned());
     assert_eq!(g.player.stun, 1);
 
-    g.step(&InputFrame {
-        jump: true,
-        jump_pressed: true,
-        cycle_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(jump, jump_pressed, cycle_pressed));
 
     assert_eq!(g.player.stun, 0, "the stationary timer expires now");
     assert!(
@@ -1263,9 +1090,7 @@ fn stationary_stun_expiry_accepts_jump_and_item_cycle_on_recovery_tick() {
 fn yeti_throw_expires_wall_injury_during_long_fall() {
     let mut g = Game::shell(1, RulesPreset::Classic);
     g.world = World::new(128, 100, Area::Ice, 9);
-    for x in 0..128 {
-        g.world.set_tile(x, 80, "oIce");
-    }
+    g.world.tile_row(0..128, 80, "oIce");
     g.world.set_tile(8, 9, "oIce");
     g.player.pos = Vec2::new(136.0, 136.0);
     g.player.state = PlayerState::Standing;
@@ -1308,13 +1133,7 @@ fn zero_timer_throws_remain_stunned_in_flight_then_recover_for_all_characters() 
             assert!(g.player.is_stunned(), "real throw {character:?}/{actor}");
             // Isolate recovery from subsequent attacks by the same enemy.
             g.world.entity_mut(id).unwrap().alive = false;
-            g.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            });
+            g.step(&frame!(attack, attack_pressed, jump, jump_pressed));
             assert!(
                 g.player.is_stunned(),
                 "must still tumble {character:?}/{actor}"
@@ -1346,11 +1165,7 @@ fn zero_timer_throws_remain_stunned_in_flight_then_recover_for_all_characters() 
                 g.player.grounded,
                 "land after recovery {character:?}/{actor}"
             );
-            g.step(&InputFrame {
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            });
+            g.step(&frame!(jump, jump_pressed));
             assert!(
                 g.player.vel.y < 0.0,
                 "jump after throw {character:?}/{actor} state={:?} vel={:?} stun={}",
@@ -1374,17 +1189,10 @@ fn projectile_stun_interrupts_attack_and_held_bow_then_restores_controls() {
                 g.player.held = Some(id);
                 g.world.entity_mut(id).unwrap().held = true;
             }
-            g.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            g.step(&frame!(attack, attack_pressed));
             let bullet = g.world.spawn("oBullet", Vec2::new(80.0, 152.0));
             g.world.entity_mut(bullet).unwrap().vel.x = 8.0;
-            g.step(&InputFrame {
-                attack: true,
-                ..Default::default()
-            });
+            g.step(&frame!(attack));
             assert_eq!(g.player.stun, 20);
             let pre_ids: Vec<_> = g
                 .world
@@ -1430,11 +1238,7 @@ fn projectile_stun_interrupts_attack_and_held_bow_then_restores_controls() {
             }
             assert_eq!(g.player.stun, 0);
             assert_eq!(value(&g.player, "bounced", -1.0), 0.0);
-            g.step(&InputFrame {
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            });
+            g.step(&frame!(jump, jump_pressed));
             assert!(g.player.vel.y < 0.0, "{character:?}/bow={bow}");
         }
     }
@@ -1493,11 +1297,7 @@ fn natural_ledge_grab_projectile_hit_recovers_on_both_sides_for_each_character()
                 g.step(&InputFrame::default());
             }
             assert!(!g.player.is_stunned(), "recovery {character:?}/{facing}");
-            g.step(&InputFrame {
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            });
+            g.step(&frame!(jump, jump_pressed));
             assert!(g.player.vel.y < 0.0, "jump {character:?}/{facing}");
         }
     }
@@ -1512,17 +1312,11 @@ fn actual_ladder_climb_projectile_stun_releases_climb_and_recovers() {
         for y in 5..10 {
             g.world.set_tile(5, y, "oLadderOrange");
         }
-        g.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        g.step(&frame!(up));
         assert_eq!(g.player.state, PlayerState::Climbing);
         let bullet = g.world.spawn("oBullet", Vec2::new(80.0, 152.0));
         g.world.entity_mut(bullet).unwrap().vel.x = 8.0;
-        g.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        g.step(&frame!(up));
         assert_eq!(g.player.stun, 20);
         for _ in 0..120 {
             if !g.player.is_stunned() {
@@ -1538,11 +1332,7 @@ fn actual_ladder_climb_projectile_stun_releases_climb_and_recovers() {
             }
             g.step(&InputFrame::default());
         }
-        g.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(jump, jump_pressed));
         assert!(
             g.player.vel.y < 0.0,
             "{character:?} pos={:?} state={:?} data={:?}",
@@ -1555,11 +1345,8 @@ fn actual_ladder_climb_projectile_stun_releases_climb_and_recovers() {
 fn room(rules: RulesPreset) -> Game {
     let mut g = Game::shell(1, rules);
     g.world = World::new(20, 20, Area::Mines, 1);
-    for x in 0..20 {
-        g.world.set_tile(x, 10, "oBlock");
-    }
-    g.player.pos = Vec2::new(88.0, 152.0);
-    g.player.previous_pos = g.player.pos;
+    g.world.tile_row(0..20, 10, "oBlock");
+    g.player.place_at(Vec2::new(88.0, 152.0));
     g.player.state = PlayerState::Standing;
     g.player.grounded = true;
     g
@@ -1588,10 +1375,7 @@ fn classic_fraction_schedule_is_not_an_accumulator() {
 #[test]
 fn classic_waits_two_ticks_before_running_acceleration() {
     let mut g = room(RulesPreset::Classic);
-    let i = InputFrame {
-        right: true,
-        ..Default::default()
-    };
+    let i = frame!(right);
     step(&mut g, i);
     step(&mut g, i);
     assert_eq!(g.player.vel.x, 0.0);
@@ -1605,44 +1389,19 @@ fn classic_waits_two_ticks_before_running_acceleration() {
 #[test]
 fn direction_release_uses_original_half_pixel_acceleration() {
     let mut g = room(RulesPreset::Classic);
-    step(
-        &mut g,
-        InputFrame {
-            right: true,
-            ..Default::default()
-        },
-    );
+    step(&mut g, frame!(right));
     step(&mut g, InputFrame::default());
     assert!((g.player.vel.x - 0.3).abs() < 1e-12);
 }
 #[test]
 fn jump_is_minus_four_then_held_gravity_increases_in_tenths() {
     let mut g = room(RulesPreset::Classic);
-    step(
-        &mut g,
-        InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        },
-    );
+    step(&mut g, frame!(jump, jump_pressed));
     assert_eq!(g.player.vel.y, -4.0);
     assert_eq!(g.player.pos.y, 148.0);
-    step(
-        &mut g,
-        InputFrame {
-            jump: true,
-            ..Default::default()
-        },
-    );
+    step(&mut g, frame!(jump));
     assert!((g.player.vel.y + 3.9).abs() < 1e-12);
-    step(
-        &mut g,
-        InputFrame {
-            jump_released: true,
-            ..Default::default()
-        },
-    );
+    step(&mut g, frame!(jump_released));
     let before = g.player.vel.y;
     step(&mut g, InputFrame::default());
     assert!((g.player.vel.y - before - 1.0).abs() < 1e-12);
@@ -1671,14 +1430,7 @@ fn new_room_airborne_spawn_keeps_full_gravity_until_first_jump() {
 fn sprint_reaches_original_six_pixel_limit() {
     let mut g = room(RulesPreset::Classic);
     for _ in 0..10 {
-        step(
-            &mut g,
-            InputFrame {
-                right: true,
-                run: true,
-                ..Default::default()
-            },
-        );
+        step(&mut g, frame!(right, run));
     }
     assert_eq!(g.player.vel.x, 6.0);
 }
@@ -1690,14 +1442,7 @@ fn assisted_coyote_is_opt_in_and_expires() {
         for x in 0..20 {
             g.world.set_tile(x, 10, "");
         }
-        step(
-            &mut g,
-            InputFrame {
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            },
-        );
+        step(&mut g, frame!(jump, jump_pressed));
         assert_eq!(g.player.vel.y < 0.0, rules == RulesPreset::Assisted);
     }
     let mut g = room(RulesPreset::Assisted);
@@ -1708,14 +1453,7 @@ fn assisted_coyote_is_opt_in_and_expires() {
     for _ in 0..3 {
         step(&mut g, InputFrame::default());
     }
-    step(
-        &mut g,
-        InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        },
-    );
+    step(&mut g, frame!(jump, jump_pressed));
     assert!(g.player.vel.y > 0.0);
 }
 #[test]
@@ -1725,21 +1463,8 @@ fn assisted_buffers_before_landing_but_classic_does_not() {
         g.player.pos.y = 151.0;
         g.player.vel.y = 1.0;
         g.player.state = PlayerState::Falling;
-        step(
-            &mut g,
-            InputFrame {
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            },
-        );
-        step(
-            &mut g,
-            InputFrame {
-                jump: true,
-                ..Default::default()
-            },
-        );
+        step(&mut g, frame!(jump, jump_pressed));
+        step(&mut g, frame!(jump));
         assert_eq!(g.player.vel.y < 0.0, rules == RulesPreset::Assisted);
     }
 }
@@ -1758,14 +1483,7 @@ fn collision_never_tunnels_through_one_tile_wall() {
 fn spring_shoes_multiply_jump_acceleration() {
     let mut g = room(RulesPreset::Classic);
     g.player.equipment.insert("Spring Shoes".into());
-    step(
-        &mut g,
-        InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        },
-    );
+    step(&mut g, frame!(jump, jump_pressed));
     assert_eq!(g.player.vel.y, -6.0);
 }
 #[test]
@@ -1775,22 +1493,10 @@ fn ladder_grab_snaps_and_climb_uses_point_six_acceleration() {
     g.world.set_tile(5, 8, "oLadderOrange");
     g.player.pos.x = 89.0;
     crate::dispatcher::register_instances(&mut g);
-    step(
-        &mut g,
-        InputFrame {
-            up: true,
-            ..Default::default()
-        },
-    );
+    step(&mut g, frame!(up));
     assert_eq!(g.player.state, PlayerState::Climbing);
     assert_eq!(g.player.pos.x, 88.0);
-    step(
-        &mut g,
-        InputFrame {
-            up: true,
-            ..Default::default()
-        },
-    );
+    step(&mut g, frame!(up));
     assert!((g.player.vel.y + 0.36).abs() < 1e-12);
 }
 #[test]
@@ -1833,25 +1539,11 @@ fn mattock_prevents_jump_for_twenty_active_ticks_in_both_presets() {
         let mut g = room(rules);
         set(&mut g.player, "cantJump", 20.0);
         for _ in 0..20 {
-            step(
-                &mut g,
-                InputFrame {
-                    jump: true,
-                    jump_pressed: true,
-                    ..Default::default()
-                },
-            );
+            step(&mut g, frame!(jump, jump_pressed));
             assert_eq!(g.player.pos.y, 152.0);
             assert_eq!(g.player.vel.y, 0.0);
         }
-        step(
-            &mut g,
-            InputFrame {
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            },
-        );
+        step(&mut g, frame!(jump, jump_pressed));
         assert_eq!(g.player.vel.y, -4.0);
     }
 }
@@ -1966,15 +1658,8 @@ fn selected_characters_use_original_jump_and_stun_art() {
     ] {
         let mut g = room(RulesPreset::Classic);
         g.flags.insert(flag.into());
-        g.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
-        g.step(&InputFrame {
-            jump: true,
-            ..Default::default()
-        });
+        g.step(&frame!(jump, jump_pressed));
+        g.step(&frame!(jump));
         assert_eq!(g.player.sprite, jump_sprite);
         assert!(crate::catalog::sprite_def(&g.player.sprite).is_some());
         g.player.stun = 10;
@@ -1989,27 +1674,13 @@ fn empty_handed_tunnel_attack_blocks_jump_until_attack_sprite_ends() {
     g.flags.insert("character_tunnelman".into());
     g.player.sprite = "sTunnelAttackL".into();
     g.player.attack_timer = 3;
-    step(
-        &mut g,
-        InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        },
-    );
+    step(&mut g, frame!(jump, jump_pressed));
     assert_eq!(g.player.vel.y, 0.0);
     assert_eq!(g.player.buffered_jump_ticks, 0);
     assert_eq!(value(&g.player, "cantJump", 0.0), -1.0);
     g.player.sprite = "sTunnelLeft".into();
     g.player.attack_timer = 0;
-    step(
-        &mut g,
-        InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        },
-    );
+    step(&mut g, frame!(jump, jump_pressed));
     assert_eq!(g.player.vel.y, -4.0);
 }
 #[test]
@@ -2134,16 +1805,9 @@ fn landing_clears_jetpack_release_latch_before_a_fresh_jump() {
     g.player.equipment.insert("Jetpack".into());
     set(&mut g.player, "jumped", 1.0);
     set(&mut g.player, "jetpack_fuel", 10.0);
-    g.step(&InputFrame {
-        jump: true,
-        jump_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(jump, jump_pressed));
     assert_eq!(value(&g.player, "jumped", -1.0), 0.0);
-    g.step(&InputFrame {
-        jump: true,
-        ..Default::default()
-    });
+    g.step(&frame!(jump));
     assert_eq!(value(&g.player, "jetpack_fuel", -1.0), 10.0);
     assert!((g.player.vel.y + 3.9).abs() < 1e-12);
 }
@@ -2178,10 +1842,7 @@ fn grabbing_and_jumping_away_uses_three_tick_lockout_not_down_jump_lockout() {
         g.player.pos = Vec2::new(91.0, 101.0);
         g.player.state = PlayerState::Falling;
         g.player.vel.y = 1.0;
-        g.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        g.step(&frame!(right));
         assert_eq!(g.player.state, PlayerState::Hanging);
         g.step(&InputFrame {
             left: !down,
@@ -2203,10 +1864,7 @@ fn moveable_block_accelerates_immediately_at_push_rate_and_stops_at_wall() {
     g.player.pos.x = 91.0;
     let block = g.world.spawn("oPushBlock", Vec2::new(96.0, 144.0));
     g.world.set_tile(8, 9, "oBlock");
-    let input = InputFrame {
-        right: true,
-        ..Default::default()
-    };
+    let input = frame!(right);
     g.step(&input);
     assert!((g.player.vel.x - 0.6).abs() < 1e-12);
     assert_eq!(g.world.entity(block).unwrap().pos.x, 97.0);
@@ -2250,11 +1908,7 @@ fn player_can_push_an_ice_block_while_airborne_and_facing_away() {
     g.player.pos = Vec2::new(91.0, 104.0);
     g.player.state = PlayerState::Jumping;
     g.player.vel = Vec2::new(6.0, -1.0);
-    g.step(&InputFrame {
-        left: true,
-        jump: true,
-        ..Default::default()
-    });
+    g.step(&frame!(left, jump));
     assert_eq!(g.player.facing, -1);
     assert!(g.world.entity(block).unwrap().pos.x > 96.0);
 }
@@ -2266,11 +1920,7 @@ fn underwater_jump_uses_current_head_edge_mask_instead_of_fixed_center_point() {
     g.player.state = PlayerState::Falling;
     g.player.vel.y = 1.0;
     set(&mut g.player, "collision_top", -6.0);
-    g.step(&InputFrame {
-        jump: true,
-        jump_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(jump, jump_pressed));
     assert!(g.player.vel.y < 0.0);
     assert!(g.player.pos.y < 88.0);
 }
@@ -2374,11 +2024,8 @@ fn actual_step_successful_push_pixels_gate_sound_at_block_origin_both_directions
     for direction in [-1.0, 1.0] {
         let mut g = Game::legacy_shell(1, RulesPreset::Classic);
         g.world = World::new(20, 20, Area::Mines, 1);
-        for x in 0..20 {
-            g.world.set_tile(x, 10, "oBlock");
-        }
-        g.player.pos = Vec2::new(88.0, 152.0);
-        g.player.previous_pos = g.player.pos;
+        g.world.tile_row(0..20, 10, "oBlock");
+        g.player.place_at(Vec2::new(88.0, 152.0));
         g.player.state = PlayerState::Standing;
         g.player.grounded = true;
         g.player.pos.x = if direction > 0.0 { 91.0 } else { 117.0 };

@@ -6,11 +6,8 @@ fn actual_default_ufo_laser_creates_player_blood_before_impact_then_hurt_sound()
         let mut g = Game::shell(7, rules);
         g.world = World::new(30, 20, Area::Ice, 9);
         g.world.name = "rLevel".into();
-        for x in 0..30 {
-            g.world.set_tile(x, 10, "oHardBlock");
-        }
-        g.player.pos = Vec2::new(88.0, 152.0);
-        g.player.previous_pos = g.player.pos;
+        g.world.tile_row(0..30, 10, "oHardBlock");
+        g.player.place_at(Vec2::new(88.0, 152.0));
         g.player.grounded = true;
         g.spawn("oUFO", Vec2::new(80.0, 96.0));
         let mut reached = false;

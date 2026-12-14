@@ -1810,12 +1810,9 @@ mod tests {
         let mut game = Game::shell(42, rules);
         game.world = World::new(20, 16, Area::Ice, 9);
         game.world.name = "rLevel".into();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 10, "oBlock");
         // Authored starting conditions precede every actor's synchronous Create.
-        game.player.pos = Vec2::new(176.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(176.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         let mut bosses = vec![game.spawn("oAlienBoss", Vec2::new(96.0, 128.0))];
@@ -1872,12 +1869,7 @@ mod tests {
         game.step(&crate::InputFrame::default());
 
         let target = Vec2::new(112.0, 144.0);
-        let mut effects: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && entity.object == "oPsychicCreate")
-            .collect();
+        let mut effects: Vec<_> = game.world.live_named("oPsychicCreate").collect();
         effects.sort_by_key(|entity| entity.creation_serial);
         assert_eq!(effects.len(), bosses.len() * 6);
         for (effect, origin) in effects.iter().zip(expected_origins) {
@@ -1889,14 +1881,7 @@ mod tests {
             assert!((effect.pos.x - origin.x - effect.vel.x).abs() < 1e-12);
             assert!((effect.pos.y - origin.y - effect.vel.y).abs() < 1e-12);
         }
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && entity.object == "oPsychicWave")
-                .count(),
-            bosses.len()
-        );
+        assert_eq!(game.world.live_named("oPsychicWave").count(), bosses.len());
         for id in bosses {
             assert_eq!(
                 game.world.entity(*id).unwrap().value("psychic_recover"),
@@ -2010,14 +1995,11 @@ mod tests {
         let mut game = Game::shell(seed, RulesPreset::Classic);
         game.world = World::new(60, 30, Area::Ice, 9);
         game.world.name = "Yeti King source yell fixture".into();
-        game.player.pos = Vec2::new(40.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(40.0, 152.0));
         game.player.grounded = true;
         game.player.state = PlayerState::Standing;
         game.camera = Vec2::default();
-        for x in 0..60 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..60, 10, "oBlock");
         let id = game.spawn("oYetiKing", position);
         let king = game.world.entity_mut(id).unwrap();
         king.state = 3;
@@ -2119,9 +2101,7 @@ mod tests {
             assert_eq!(actual_blocks, blocks, "seed {seed}");
             let actual_drips: Vec<_> = game
                 .world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && entity.object == "oDrip")
+                .live_named("oDrip")
                 .map(|entity| entity.pos)
                 .collect();
             assert_eq!(actual_drips, drips, "seed {seed}");
@@ -2194,9 +2174,7 @@ mod tests {
             game.step(&crate::InputFrame::default());
             let actual: Vec<_> = game
                 .world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && entity.object == "oIceBlock")
+                .live_named("oIceBlock")
                 .map(|entity| entity.pos)
                 .collect();
             assert_eq!(actual, blocks, "seed {seed}");
@@ -2307,14 +2285,7 @@ mod tests {
         for _ in 0..40 {
             source_frame(&mut g, &mut e);
         }
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oLaser")
-                .count(),
-            1
-        );
+        assert_eq!(g.world.stored_named("oLaser").count(), 1);
         assert_eq!(e.state, 1);
     }
     #[test]
@@ -2328,14 +2299,7 @@ mod tests {
         tick(&mut g, &mut e);
         assert!(g.world.entities.is_empty());
         tick(&mut g, &mut e);
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oPsychicWave")
-                .count(),
-            1
-        );
+        assert_eq!(g.world.stored_named("oPsychicWave").count(), 1);
     }
     #[test]
     fn dead_king_drops_four_items() {
@@ -2399,12 +2363,7 @@ mod tests {
             g.world.entity(gold_id).is_some_and(|gold| gold.alive),
             "collision_point(..., oGold, 0, 0) ignores a deactivated instance"
         );
-        assert!(
-            !g.world
-                .entities
-                .iter()
-                .any(|entity| entity.object == "oGoldChunk")
-        );
+        assert!(!g.world.stored_named("oGoldChunk").next().is_some());
 
         g.world.entity_mut(gold_id).unwrap().engine_active = true;
         remove_embedded_gold(&mut g, &source);
@@ -2416,11 +2375,7 @@ mod tests {
                 .is_some_and(|gold| !gold.alive)
         );
         assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|entity| entity.object == "oGoldChunk")
-                .count(),
+            g.world.stored_named("oGoldChunk").count(),
             3,
             "an active Gold at the queried point is destroyed"
         );
@@ -2465,11 +2420,7 @@ mod tests {
     }
 
     fn live_boss_blood(g: &Game) -> Vec<&Entity> {
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oBlood")
-            .collect()
+        g.world.live_named("oBlood").collect()
     }
 
     #[test]
@@ -2677,9 +2628,7 @@ mod tests {
         g.player.pos = Vec2::new(40.0, 152.0);
         g.player.state = PlayerState::Standing;
         g.player.grounded = true;
-        for x in 0..60 {
-            g.world.set_tile(x, 10, "oBlock");
-        }
+        g.world.tile_row(0..60, 10, "oBlock");
         g
     }
 
@@ -2992,11 +2941,7 @@ mod tests {
             }
             let ordinary = game.clone();
             for _ in 0..30 {
-                game.step(&InputFrame {
-                    right: true,
-                    up: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right, up));
                 if game.player.is_exiting() {
                     break;
                 }
@@ -3389,23 +3334,14 @@ mod tests {
         yeti.vel = Vec2::default();
         g.step(&crate::InputFrame::default());
         assert_ne!(g.world.entity(id).unwrap().state, 2);
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oEnemySight")
-                .count(),
-            1
-        );
+        assert_eq!(g.world.live_named("oEnemySight").count(), 1);
     }
 
     #[test]
     fn integrated_yeti_corpse_bounces_and_loses_horizontal_speed() {
         let mut g = game();
         g.player.pos = Vec2::new(200.0, 200.0);
-        for x in 0..20 {
-            g.world.set_tile(x, 5, "oBlock");
-        }
+        g.world.tile_row(0..20, 5, "oBlock");
         let id = g.world.spawn("oYeti", Vec2::new(64.0, 64.0));
         let yeti = g.world.entity_mut(id).unwrap();
         yeti.health = 0;
@@ -3427,9 +3363,7 @@ mod tests {
     fn integrated_yeti_corpse_initial_idle_zeroes_supported_speed_before_hp_transition() {
         let mut g = game();
         g.player.pos = Vec2::new(200.0, 200.0);
-        for x in 0..20 {
-            g.world.set_tile(x, 5, "oBlock");
-        }
+        g.world.tile_row(0..20, 5, "oBlock");
         let id = g.world.spawn("oYeti", Vec2::new(64.0, 64.0));
         let yeti = g.world.entity_mut(id).unwrap();
         assert_eq!(yeti.state, 0, "source Create starts IDLE");
@@ -3473,12 +3407,7 @@ mod tests {
         g.world.spawn("oWeb", Vec2::new(96.0, 96.0));
         g.step(&crate::InputFrame::default());
         assert!(g.world.entity(id).is_none());
-        let alien = g
-            .world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oAlien")
-            .unwrap();
+        let alien = g.world.live_named("oAlien").next().unwrap();
         assert_eq!(alien.pos, Vec2::new(92.0, 88.0));
         assert_eq!(g.data.get("kills"), None);
     }
@@ -3516,9 +3445,7 @@ mod tests {
         let mut g = game();
         g.world.name = "rLevel".into();
         g.player.pos = Vec2::new(250.0, 100.0);
-        for x in 0..g.world.width {
-            g.world.set_tile(x, 10, "oBlock");
-        }
+        g.world.tile_row(0..g.world.width, 10, "oBlock");
         let alien_id = g.spawn("oAlien", Vec2::new(80.0, 144.0));
         {
             let alien = g.world.entity_mut(alien_id).unwrap();
@@ -3585,11 +3512,8 @@ mod tests {
     fn actual_step_king_natural_attack_gates_every_yell_window_step() {
         let mut g = Game::legacy_shell(42, RulesPreset::Classic);
         g.world = World::new(20, 20, Area::Ice, 9);
-        for x in 0..20 {
-            g.world.set_tile(x, 10, "oBlock");
-        }
-        g.player.pos = Vec2::new(200.0, 152.0);
-        g.player.previous_pos = g.player.pos;
+        g.world.tile_row(0..20, 10, "oBlock");
+        g.player.place_at(Vec2::new(200.0, 152.0));
         let id = g.spawn("oYetiKing", Vec2::new(96.0, 128.0));
         let mut eligible_steps = 0;
         let mut eligible_frames = Vec::new();
@@ -3676,8 +3600,7 @@ mod tests {
         game.world.level = 2;
         game.camera = Vec2::new(160.0, 160.0);
         game.previous_camera = game.camera;
-        game.player.pos = Vec2::new(288.0, 280.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(288.0, 280.0));
         game.world.set_tile(4, 4, "oHardBlock");
 
         let laser = game.spawn("oLaser", Vec2::new(64.0, 64.0));
@@ -3731,8 +3654,7 @@ mod tests {
                 .is_some_and(|entity| entity.alive && !entity.engine_active)
         );
 
-        game.player.pos = Vec2::new(160.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(160.0, 152.0));
         game.camera = Vec2::new(32.0, 32.0);
         game.previous_camera = game.camera;
         game.step(&crate::InputFrame::default());

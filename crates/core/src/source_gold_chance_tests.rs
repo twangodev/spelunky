@@ -8,12 +8,7 @@ fn temple_fourteen_persists_source_gold_chance_after_failed_candidates() {
     game.start_from_hub(false, 14);
 
     assert_eq!(game.world.area, crate::Area::Temple);
-    assert!(
-        game.world
-            .entities
-            .iter()
-            .any(|entity| entity.alive && entity.object == "oGoldDoor")
-    );
+    assert!(game.world.live_named("oGoldDoor").next().is_some());
     assert_eq!(game.data.get("goldChance"), Some(&133.0));
 
     // The global survives the next room transition just as it does in the

@@ -10,8 +10,7 @@ fn variants(mut check: impl FnMut(Game)) {
             let mut game = Game::shell_with_algorithm(7, rules, algorithm).unwrap();
             game.world = World::new(30, 20, Area::Ice, 9);
             game.world.name = "rLevel".into();
-            game.player.pos = Vec2::new(40.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(40.0, 152.0));
             check(game);
         }
     }
@@ -175,11 +174,8 @@ fn default_yeti_grab_then_controlled_laser_or_wave_hit_retains_throw_friction() 
     variants(|game| {
         for object in ["oLaser", "oPsychicWave"] {
             let mut game = game.clone();
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 10, "oBlock");
-            }
-            game.player.pos = Vec2::new(136.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.world.tile_row(0..game.world.width, 10, "oBlock");
+            game.player.place_at(Vec2::new(136.0, 152.0));
             game.player.state = PlayerState::Standing;
             game.player.grounded = true;
             let id = game.spawn("oYeti", Vec2::new(128.0, 144.0));

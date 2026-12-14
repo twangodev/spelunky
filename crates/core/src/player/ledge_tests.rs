@@ -23,8 +23,7 @@ fn quiet(game: &Game) {
 fn game_step_parachute_probe_matches_literal_active_solid_family_query() {
     for (object, held, deploys) in [("oGoldNugget", false, true), ("oBlock", true, false)] {
         let mut game = Game::shell(42, RulesPreset::Classic);
-        game.player.pos = Vec2::new(80.0, 80.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(80.0, 80.0));
         game.player.state = PlayerState::Falling;
         game.player.grounded = false;
         game.player.vel.y = 1.0;
@@ -55,10 +54,7 @@ fn game_step_parachute_probe_matches_literal_active_solid_family_query() {
         game.step(&InputFrame::default());
 
         assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .any(|entity| entity.alive && entity.object == "oParachute"),
+            game.world.live_named("oParachute").next().is_some(),
             deploys,
             "target={object}, held={held}"
         );
@@ -104,18 +100,13 @@ fn generated_campaign_side_boundary_blocks_full_game_steps() {
         game.world.set_tile(x, 12, "");
         game.world.set_tile(x, 13, "oBrick");
     }
-    game.player.pos = Vec2::new(600.0, 200.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(600.0, 200.0));
     game.player.vel = Vec2::new(6.0, 0.0);
     game.player.state = PlayerState::Falling;
     game.player.grounded = false;
 
     for _ in 0..12 {
-        game.step(&InputFrame {
-            right: true,
-            run: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right, run));
         assert!(
             game.player.pos.x <= 651.0,
             "player crossed boundary at x={}",
@@ -130,16 +121,9 @@ fn generated_campaign_side_boundary_blocks_full_game_steps() {
     game.player.vel = Vec2::new(0.0, 1.0);
     game.player.state = PlayerState::Falling;
     game.player.grounded = false;
-    game.step(&InputFrame {
-        right: true,
-        ..Default::default()
-    });
+    game.step(&frame!(right));
     assert_eq!(game.player.state, PlayerState::Hanging);
-    game.step(&InputFrame {
-        jump: true,
-        jump_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(jump, jump_pressed));
     // The source side-support check can overwrite the animation state for this
     // one Step even while its jump impulse has already sent y velocity upward.
     assert_eq!(game.player.state, PlayerState::Falling);
@@ -151,10 +135,7 @@ fn generated_campaign_side_boundary_blocks_full_game_steps() {
     // or leave the player permanently pinned against the edge.
     let mut cleared_wall = false;
     for _ in 0..64 {
-        game.step(&InputFrame {
-            left: true,
-            ..Default::default()
-        });
+        game.step(&frame!(left));
         assert!(
             (0.0..=651.0).contains(&game.player.pos.x),
             "ledge jump escaped the map at x={}",
@@ -183,15 +164,11 @@ fn gloved_boundary_hang_jump_after_release_stays_inside_top_and_side_walls() {
     }
 
     let mut bare = game.clone();
-    bare.player.pos = Vec2::new(651.0, 30.0);
-    bare.player.previous_pos = bare.player.pos;
+    bare.player.place_at(Vec2::new(651.0, 30.0));
     bare.player.vel = Vec2::new(0.0, 1.0);
     bare.player.state = PlayerState::Falling;
     bare.player.grounded = false;
-    bare.step(&InputFrame {
-        right: true,
-        ..Default::default()
-    });
+    bare.step(&frame!(right));
     assert_eq!(
         bare.player.state,
         PlayerState::Falling,
@@ -199,8 +176,7 @@ fn gloved_boundary_hang_jump_after_release_stays_inside_top_and_side_walls() {
     );
 
     game.player.equipment.insert("Climbing Gloves".into());
-    game.player.pos = Vec2::new(651.0, 30.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(651.0, 30.0));
     game.player.vel = Vec2::new(0.0, 1.0);
     game.player.state = PlayerState::Falling;
     game.player.grounded = false;
@@ -208,11 +184,7 @@ fn gloved_boundary_hang_jump_after_release_stays_inside_top_and_side_walls() {
     // Hold Jump while arriving, release on the wall, then send a fresh press.
     // The source wall-grab requires gloves; the ordinary ledge branch rejects
     // this full-height boundary because its y-9 query is still solid.
-    game.step(&InputFrame {
-        right: true,
-        jump: true,
-        ..Default::default()
-    });
+    game.step(&frame!(right, jump));
     assert_eq!(
         game.player.state,
         PlayerState::Hanging,
@@ -222,18 +194,9 @@ fn gloved_boundary_hang_jump_after_release_stays_inside_top_and_side_walls() {
         game.player.health,
         game.events
     );
-    game.step(&InputFrame {
-        right: true,
-        jump_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(right, jump_released));
     assert_eq!(game.player.state, PlayerState::Hanging);
-    game.step(&InputFrame {
-        right: true,
-        jump: true,
-        jump_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(right, jump, jump_pressed));
     assert!(
         game.player.vel.y < 0.0,
         "fresh press must jump from the hang"
@@ -297,10 +260,7 @@ fn natural_walk_fall_both_keys_tries_valid_left_after_invalid_right() {
         }
         assert!(both.player.grounded);
         assert_eq!(both.player.pos, Vec2::new(72.0, 88.0));
-        let toward = InputFrame {
-            right: true,
-            ..Default::default()
-        };
+        let toward = frame!(right);
         let mut qualified = false;
         let mut saw_fall = false;
         for _ in 0..80 {
@@ -383,10 +343,7 @@ fn natural_ground_to_ladder_to_dynamic_solid_grab_can_jump_and_land_above() {
         }
         assert_eq!(grab.player.pos, Vec2::new(104.0, 152.0));
         assert!(grab.player.grounded);
-        let up = InputFrame {
-            up: true,
-            ..Default::default()
-        };
+        let up = frame!(up);
         let mut saw_climbing = false;
         let mut qualified = false;
         for _ in 0..180 {
@@ -420,12 +377,7 @@ fn natural_ground_to_ladder_to_dynamic_solid_grab_can_jump_and_land_above() {
         assert_eq!(grab.player.pos.y, 104.0);
         assert_eq!(grab.player.previous_pos, grab.player.pos);
         assert_eq!(climb.player.state, PlayerState::Climbing);
-        grab.step(&InputFrame {
-            right: true,
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        grab.step(&frame!(right, jump, jump_pressed));
         assert_eq!(
             grab.player.vel.y, -5.0,
             "detach includes the source side-support impulse"
@@ -433,11 +385,7 @@ fn natural_ground_to_ladder_to_dynamic_solid_grab_can_jump_and_land_above() {
         let mut landed = false;
         for _ in 0..30 {
             quiet(&grab);
-            grab.step(&InputFrame {
-                right: true,
-                jump: true,
-                ..Default::default()
-            });
+            grab.step(&frame!(right, jump));
             if grab.player.grounded && grab.player.pos.y == 88.0 {
                 landed = true;
                 break;
@@ -529,12 +477,7 @@ fn actual_step_arrow_exact_points_and_nearest_all_reject_tolerance_false_grabs()
             assert!(!below(&game.world, &game.player));
             assert!(!edge(&game.world, &game.player, Side::Top, 1.0));
             assert!(edge(&game.world, &game.player, Side::Right, 2.0));
-            let arrows: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oArrow")
-                .collect();
+            let arrows: Vec<_> = game.world.stored_named("oArrow").collect();
             let point = |y| {
                 arrows
                     .iter()
@@ -650,8 +593,7 @@ fn game_step_hangs_player_from_rotated_arrow_when_source_gates_pass() {
     // This adjacent block supplies the controller's post-grab Right edge
     // support and retains the embedded Arrow without overlapping the player.
     game.world.set_tile(2, 6, "oBlock"); // x=32..47, y=96..111.
-    game.player.pos = Vec2::new(26.0, 102.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(26.0, 102.0));
     game.player.state = PlayerState::Falling;
     game.player.grounded = false;
 
@@ -738,12 +680,7 @@ fn natural_bow_pickup_charge_embedding_and_walk_fall_arrow_grab_has_no_snap() {
             held.step(&InputFrame::default());
         }
         assert!(fired.player.grounded);
-        let pickup = InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        };
+        let pickup = frame!(down, attack, attack_pressed);
         fired.step(&pickup);
         held.step(&pickup);
         assert!(
@@ -756,18 +693,11 @@ fn natural_bow_pickup_charge_embedding_and_walk_fall_arrow_grab_has_no_snap() {
         assert_eq!(fired.data.get("arrows"), Some(&6.0));
         fired.step(&InputFrame::default());
         held.step(&InputFrame::default());
-        let charge = InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        };
+        let charge = frame!(attack, attack_pressed);
         fired.step(&charge);
         held.step(&charge);
         for _ in 0..60 {
-            let charge = InputFrame {
-                attack: true,
-                ..Default::default()
-            };
+            let charge = frame!(attack);
             fired.step(&charge);
             held.step(&charge);
         }
@@ -782,19 +712,12 @@ fn natural_bow_pickup_charge_embedding_and_walk_fall_arrow_grab_has_no_snap() {
             fired.player.data.get("bow_strength"),
             Some(&source_strength)
         );
-        fired.step(&InputFrame {
-            attack_released: true,
-            ..Default::default()
-        });
-        held.step(&InputFrame {
-            attack: true,
-            ..Default::default()
-        });
+        fired.step(&frame!(attack_released));
+        held.step(&frame!(attack));
         let arrow = fired
             .world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oArrow")
+            .live_named("oArrow")
+            .next()
             .expect("Bow must naturally emit a real Arrow")
             .id;
         let mut embedded = false;
@@ -805,22 +728,13 @@ fn natural_bow_pickup_charge_embedding_and_walk_fall_arrow_grab_has_no_snap() {
                 break;
             }
             fired.step(&InputFrame::default());
-            held.step(&InputFrame {
-                attack: true,
-                ..Default::default()
-            });
+            held.step(&frame!(attack));
         }
         assert!(
             embedded,
             "fully charged Arrow never naturally embedded in the wall"
         );
-        assert!(
-            !held
-                .world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oArrow")
-        );
+        assert!(!held.world.live_named("oArrow").next().is_some());
         assert_eq!(fired.data.get("arrows"), Some(&5.0));
         let mut saw_fall = false;
         let mut grabbed = false;
@@ -828,15 +742,8 @@ fn natural_bow_pickup_charge_embedding_and_walk_fall_arrow_grab_has_no_snap() {
             quiet(&fired);
             quiet(&held);
             saw_fall |= fired.player.state == PlayerState::Falling && !fired.player.grounded;
-            fired.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
-            held.step(&InputFrame {
-                right: true,
-                attack: true,
-                ..Default::default()
-            });
+            fired.step(&frame!(right));
+            held.step(&frame!(right, attack));
             if fired.player.state == PlayerState::Hanging {
                 grabbed = true;
                 break;

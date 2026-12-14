@@ -1752,21 +1752,13 @@ mod tests {
             event,
             GameEvent::Sound { name, .. } if name == "sndCrunch"
         )));
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && entity.object == "oRubbleDark")
-                .count(),
-            3
-        );
+        assert_eq!(game.world.live_named("oRubbleDark").count(), 3);
     }
 
     #[test]
     fn game_step_boulder_source_point_query_includes_fractionally_rounded_caller() {
         let mut game = authored_standing_game();
-        game.player.pos = Vec2::new(320.0, 80.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(320.0, 80.0));
         // This hard block overlaps only the boulder's left correction strip.
         // Its right/bottom edges stay outside the source point at (x, y+16).
         game.world.set_tile(4, 5, "oHardBlock");
@@ -1820,8 +1812,7 @@ mod tests {
             let mut game = Game::shell(7, RulesPreset::Classic);
             game.world = crate::World::new(80, 40, crate::Area::Mines, 1);
             game.world.name = "platform-order-fixture".into();
-            game.player.pos = Vec2::new(96.0, 72.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(96.0, 72.0));
             game.player.state = PlayerState::Standing;
             game.player.grounded = true;
             game.player.health = 99.0;
@@ -1833,8 +1824,7 @@ mod tests {
             crate::dispatcher::activate_object(&mut game, "oPoof");
             // Controlled pose/velocity reset isolates shared platform ownership
             // after reactivation; this is not a claimed natural campaign route.
-            game.player.pos = Vec2::new(96.0, 72.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(96.0, 72.0));
             game.player.vel = Vec2::default();
             game.player.health = 99.0;
             game.player.stun = 0;
@@ -2027,12 +2017,7 @@ mod tests {
         let id = game.world.spawn("oDarkFall", Vec2::new(80.0, 88.0));
         game.step(&crate::InputFrame::default());
         assert!(game.world.entity(id).is_none());
-        let smoke = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oSmokePuff")
-            .unwrap();
+        let smoke = game.world.stored_named("oSmokePuff").next().unwrap();
         assert_eq!(smoke.text.get("type").map(String::as_str), Some(""));
         assert_eq!(smoke.value("blinkToggle"), 0.0);
     }
@@ -2240,9 +2225,7 @@ mod tests {
     #[test]
     fn boulder_first_landing_rolls_toward_player() {
         let mut game = Game::shell(1, RulesPreset::Classic);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 8, "oHardBlock");
-        }
+        game.world.tile_row(0..game.world.width, 8, "oHardBlock");
         let id = game.world.spawn("oBoulder", Vec2::new(160.0, 112.0));
         game.player.pos = Vec2::new(40.0, 112.0);
         tick(&mut game);
@@ -2303,11 +2286,7 @@ mod tests {
                 }
                 let mut ordinary = game.clone();
                 for _ in 0..30 {
-                    game.step(&InputFrame {
-                        right: true,
-                        up: true,
-                        ..Default::default()
-                    });
+                    game.step(&frame!(right, up));
                     if game.player.is_exiting() {
                         break;
                     }
@@ -2415,20 +2394,8 @@ mod tests {
         level.set_tile(10, 4, '@').unwrap();
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.load_custom(&level, "spring-smash-support", "");
-        let spring = game
-            .world
-            .entities
-            .iter()
-            .find(|entity| entity.object == "oSpringTrap")
-            .unwrap()
-            .id;
-        let smash = game
-            .world
-            .entities
-            .iter()
-            .find(|entity| entity.object == "oSmashTrap")
-            .unwrap()
-            .id;
+        let spring = game.world.stored_named("oSpringTrap").next().unwrap().id;
+        let smash = game.world.stored_named("oSmashTrap").next().unwrap().id;
         let spring_entity = game.world.entity(spring).unwrap();
         let support = Vec2::new(spring_entity.pos.x, spring_entity.pos.y + 16.0);
         let view = game.simulation_view_rect();
@@ -2471,13 +2438,7 @@ mod tests {
         game.player.pos = Vec2::new(88.0, 72.0);
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
-        let id = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oDarkFall")
-            .unwrap()
-            .id;
+        let id = game.world.stored_named("oDarkFall").next().unwrap().id;
         for _ in 0..19 {
             game.step(&crate::InputFrame::default());
         }
@@ -2495,7 +2456,7 @@ mod tests {
             }
         }
         assert!(game.world.entity(id).is_none());
-        assert!(game.world.entities.iter().any(|e| e.object == "oSmokePuff"));
+        assert!(game.world.stored_named("oSmokePuff").next().is_some());
     }
     #[test]
     fn rising_source_thwomp_carries_before_jump_input() {

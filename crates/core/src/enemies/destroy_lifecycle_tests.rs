@@ -130,27 +130,13 @@ fn scarab_destroy_override_does_not_run_inherited_enemy_held_cleanup() {
         "Scarab's own Destroy has no action_inherited"
     );
     assert_eq!(scarab.value("enemy_destroyed"), 0.0);
-    assert_eq!(
-        game.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oFlareSpark")
-            .count(),
-        3
-    );
+    assert_eq!(game.world.stored_named("oFlareSpark").count(), 3);
     let mut expected = game.rng.clone();
     destroyed(&mut game, &mut scarab);
     game.world.entities.push(scarab);
     finish_destroy_events(&mut game);
     assert_eq!(game.player.held, Some(id));
-    assert_eq!(
-        game.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oFlareSpark")
-            .count(),
-        3
-    );
+    assert_eq!(game.world.stored_named("oFlareSpark").count(), 3);
     assert_eq!(game.rng.clone().next_u64(), expected.next_u64());
 }
 
@@ -187,11 +173,7 @@ fn inherited_sacrifice_finishes_destroy_before_parent_returns_with_countdown_con
                 "source Destroy unlinks the Bomb at the sacrifice statement, before returning"
             );
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oBlood")
-                    .count(),
+                game.world.stored_named("oBlood").count(),
                 if count == 0.0 { 3 } else { 0 }
             );
             if count == 0.0 {

@@ -445,10 +445,7 @@ mod tests {
         game.previous_camera = game.camera;
         let mut expected = game.rng.clone();
         let name = NAMES[expected.range(32) as usize];
-        game.step(&InputFrame {
-            left: true,
-            ..Default::default()
-        });
+        game.step(&frame!(left));
         assert_eq!(last(&game).first, format!("WELCOME TO {name}'S BOMB SHOP!"));
         // NormalStep assigns200; only a bright room consumes at LevelDraw.
         assert_eq!(
@@ -461,10 +458,7 @@ mod tests {
         );
         assert_eq!(game.rng.next_u64(), expected.next_u64());
         for _ in 0..20 {
-            game.step(&InputFrame {
-                left: true,
-                ..Default::default()
-            });
+            game.step(&frame!(left));
             assert!(!game.events.iter().any(|event|matches!(event,GameEvent::Dialogue(message) if message.first.starts_with("WELCOME"))));
         }
         assert!(game.player.pos.x < entry.x);
@@ -474,11 +468,8 @@ mod tests {
     #[test]
     fn actual_step_first_welcome_can_enter_follow_during_same_source_frame() {
         let mut game = Game::shell(1337, RulesPreset::Classic);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 4, "oTemple");
-        }
-        game.player.pos = Vec2::new(24.0, 56.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..game.world.width, 4, "oTemple");
+        game.player.place_at(Vec2::new(24.0, 56.0));
         game.player.grounded = true;
         let keeper = game.world.spawn("oShopkeeper", Vec2::new(160.0, 48.0));
         game.world

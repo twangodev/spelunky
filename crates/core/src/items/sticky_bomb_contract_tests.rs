@@ -6,11 +6,8 @@ fn room(rules: RulesPreset, paste: bool) -> Game {
     let mut g = Game::shell(42, rules);
     g.world = World::new(30, 20, Area::Mines, 1);
     g.world.name = "rLevel".into();
-    for x in 0..30 {
-        g.world.set_tile(x, 7, "oHardBlock");
-    }
-    g.player.pos = Vec2::new(80.0, 104.0);
-    g.player.previous_pos = g.player.pos;
+    g.world.tile_row(0..30, 7, "oHardBlock");
+    g.player.place_at(Vec2::new(80.0, 104.0));
     g.player.grounded = true;
     // Source-obtainable initial equipment; no attachment/velocity/timer is set.
     if paste {
@@ -21,10 +18,7 @@ fn room(rules: RulesPreset, paste: bool) -> Game {
 
 fn throw_bomb(g: &mut Game) -> u64 {
     let old = g.world.next_id;
-    g.step(&InputFrame {
-        bomb_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(bomb_pressed));
     g.world
         .entities
         .iter()
@@ -165,10 +159,7 @@ fn actual_two_bomb_inputs_keep_both_attached_and_older_alarm_clears_latest_backl
             if g.world.entity(first).is_none() {
                 break;
             }
-            g.step(&InputFrame {
-                left: true,
-                ..Default::default()
-            });
+            g.step(&frame!(left));
         }
         assert!(
             g.world.entity(first).is_none(),
@@ -200,12 +191,7 @@ fn actual_pistol_pickup_and_attack_destroys_attached_receiver_and_releases_bombs
         let receiver = g.spawn("oBat", Vec2::new(85.0, 94.0));
         let pistol = g.spawn("oPistol", Vec2::new(80.0, 108.0));
         g.step(&InputFrame::default());
-        g.step(&InputFrame {
-            down: true,
-            attack_pressed: true,
-            attack: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down, attack_pressed, attack));
         assert_eq!(
             g.player.held,
             Some(pistol),
@@ -226,11 +212,7 @@ fn actual_pistol_pickup_and_attack_destroys_attached_receiver_and_releases_bombs
             g.world.entity(second).unwrap().value("attached_id"),
             receiver as f64
         );
-        g.step(&InputFrame {
-            attack_pressed: true,
-            attack: true,
-            ..Default::default()
-        });
+        g.step(&frame!(attack_pressed, attack));
         for _ in 0..4 {
             if g.world.entity(receiver).is_none() {
                 break;
@@ -292,12 +274,7 @@ fn actual_teleporter_pickup_and_activation_destroy_sticky_receiver() {
         let receiver = g.spawn("oBat", Vec2::new(85.0, 94.0));
         let teleporter = g.spawn("oTeleporter", Vec2::new(80.0, 108.0));
         g.step(&InputFrame::default());
-        g.step(&InputFrame {
-            down: true,
-            attack_pressed: true,
-            attack: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down, attack_pressed, attack));
         assert_eq!(g.player.held, Some(teleporter));
         g.step(&InputFrame::default());
         let bomb = throw_bomb(&mut g);
@@ -315,10 +292,7 @@ fn actual_teleporter_pickup_and_activation_destroy_sticky_receiver() {
             if g.player.pos.x <= 24.0 {
                 break;
             }
-            g.step(&InputFrame {
-                left: true,
-                ..Default::default()
-            });
+            g.step(&frame!(left));
         }
         assert!(g.player.pos.x <= 24.0);
         assert_eq!(g.player.health, 4.0);
@@ -332,12 +306,7 @@ fn actual_teleporter_pickup_and_activation_destroy_sticky_receiver() {
             0,
             "source first teleport is64px"
         );
-        let activate = InputFrame {
-            right: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        };
+        let activate = frame!(right, attack, attack_pressed);
         // A supplementary callback-context witness stops before Bomb Step and
         // End Step. Setup above used only real Game.step inputs. End Step alone
         // clears stale IDs, so final-frame assertions cannot prove this timing.

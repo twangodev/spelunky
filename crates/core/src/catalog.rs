@@ -2238,11 +2238,8 @@ mod tests {
     fn falling_leftward_arrow_does_not_web_a_ball_on_an_x87_boundary_pixel() {
         let mut game = Game::shell(5, RulesPreset::Classic);
         game.world = World::new(20, 15, Area::Mines, 1);
-        game.player.pos = Vec2::new(24.0, 184.0);
-        game.player.previous_pos = game.player.pos;
-        for x in 0..20 {
-            game.world.set_tile(x, 12, "oBlock");
-        }
+        game.player.place_at(Vec2::new(24.0, 184.0));
+        game.world.tile_row(0..20, 12, "oBlock");
 
         let arrow = game.world.spawn("oArrow", Vec2::new(100.0, 100.0));
         game.world.entity_mut(arrow).unwrap().vel = Vec2::new(-4.0, 2.8);

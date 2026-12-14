@@ -6,8 +6,7 @@ use crate::characters::{self, Character};
 fn pending(rules: RulesPreset, character: Character, facing: i8) -> Game {
     let mut game = Game::shell(42, rules);
     characters::apply(&mut game, character);
-    game.player.pos = Vec2::new(239.0, 312.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(239.0, 312.0));
     game.player.facing = facing;
     game.player.state = PlayerState::Ducking;
     game.player.data.insert("duck_to_hang".into(), 1.0);
@@ -83,9 +82,7 @@ fn configured_terminal_yeti_throw_keeps_zero_timer_stun_after_platform_state_cha
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         for character in [Character::Explorer, Character::Damsel, Character::TunnelMan] {
             let mut game = pending(rules, character, 1);
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 22, "oBlock");
-            }
+            game.world.tile_row(0..game.world.width, 22, "oBlock");
             let yeti = game.spawn("oYeti", Vec2::new(231.0, 304.0));
             let frames = crate::catalog::sprite_frame_count(&game.player.sprite);
             assert_eq!(

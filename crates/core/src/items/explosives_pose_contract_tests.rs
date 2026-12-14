@@ -6,11 +6,8 @@ fn room(rules: RulesPreset) -> Game {
     let mut game = Game::shell(42, rules);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..30 {
-        game.world.set_tile(x, 7, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(80.0, 104.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.tile_row(0..30, 7, "oHardBlock");
+    game.player.place_at(Vec2::new(80.0, 104.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game
@@ -22,18 +19,12 @@ fn ordinary_reserved_bomb_carry_uses_duck_and_standing_light_item_offsets() {
         for facing in [-1, 1] {
             let mut game = room(rules);
             game.player.facing = facing;
-            game.step(&InputFrame {
-                cycle_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(cycle_pressed));
             let id = game.player.held.expect("ordinary Cycle reserves Bomb");
             assert_eq!(game.world.entity(id).unwrap().object, "oBomb");
             assert_eq!(game.player.bombs, 3.0);
             assert_eq!(game.world.entity(id).unwrap().value("armed"), 0.0);
-            game.step(&InputFrame {
-                down: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down));
             assert_eq!(game.player.state, PlayerState::Ducking);
             assert_eq!(game.player.vel.x, 0.0);
             let bomb = game.world.entity(id).unwrap();
@@ -136,14 +127,7 @@ fn configured_down_bomb_action_reads_source_state_instead_of_geometric_support()
             game.player.grounded = support;
             game.player.data.insert("duck_to_hang".into(), hanging);
             let id = game.world.next_id;
-            use_bomb(
-                &mut game,
-                &InputFrame {
-                    down: true,
-                    bomb_pressed: true,
-                    ..Default::default()
-                },
-            );
+            use_bomb(&mut game, &frame!(down, bomb_pressed));
             let bomb = game.world.entity(id).unwrap();
             assert_eq!(bomb.object, "oBomb");
             assert_eq!(bomb.vel, Vec2::new(vx, 3.0));

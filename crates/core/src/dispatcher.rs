@@ -227,9 +227,7 @@ mod presentation_storage_tests {
         game.player.pos = Vec2::new(40.0, 152.0);
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
-        for x in 0..80 {
-            game.world.set_tile(x, 10, "oBrick");
-        }
+        game.world.tile_row(0..80, 10, "oBrick");
         let id = game.world.spawn("oBomb", Vec2::new(600.0, 152.0));
         let bomb = game.world.entity_mut(id).unwrap();
         bomb.data.insert("armed".into(), 1.0);
@@ -1089,11 +1087,8 @@ mod source_action_abort_dispatch_tests {
         let mut game = Game::shell(41, RulesPreset::Classic);
         game.world = World::new(42, 34, Area::Temple, 1);
         game.world.name = "rLevel".into();
-        for x in 0..10 {
-            game.world.set_tile(x, 5, "oBlock");
-        }
-        game.player.pos = Vec2::new(80.0, 72.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..10, 5, "oBlock");
+        game.player.place_at(Vec2::new(80.0, 72.0));
         game.player.state = PlayerState::Ducking;
         game.player.set_sprite("sDuckLeft");
         game.player.grounded = true;
@@ -1108,13 +1103,7 @@ mod source_action_abort_dispatch_tests {
         let idol = game.spawn("oGoldIdol", game.player.pos);
         let nugget = game.spawn("oGoldNugget", game.player.pos);
 
-        let input = game.normalize_input_edges(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            pay_pressed: true,
-            ..Default::default()
-        });
+        let input = game.normalize_input_edges(&frame!(down, attack, attack_pressed, pay_pressed));
         player_step(&mut game, &input);
 
         assert_eq!(game.player.held, Some(idol));
@@ -1146,11 +1135,8 @@ mod source_price_marker_draw_tests {
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.world = World::new(40, 20, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBrick");
-        }
-        game.player.pos = Vec2::new(32.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..game.world.width, 10, "oBrick");
+        game.player.place_at(Vec2::new(32.0, 152.0));
         game.spawn("oShopkeeper", Vec2::new(280.0, 144.0));
         let id = game.spawn("oBombBag", Vec2::new(120.0, 144.0));
         game.world

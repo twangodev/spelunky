@@ -73,9 +73,7 @@ fn vampire_idle_hang_and_fly_strict_gates_query_cache_after_own_movement() {
                         0.0
                     };
                     if status == 0 {
-                        for x in 0..40 {
-                            g.world.set_tile(x, 5, "oHardBlock");
-                        }
+                        g.world.tile_row(0..40, 5, "oHardBlock");
                     } else {
                         // Preserve HANG's support gate and make FLY's far
                         // branch enter HANG, instead of the unrelated up-flight.
@@ -153,9 +151,7 @@ fn vampire_idle_hang_and_fly_strict_gates_query_cache_after_own_movement() {
 fn game_step_vampire_stun_gravity_resets_after_recovery_parent_step() {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(40, 20, Area::Mines, 1);
-    for x in 0..40 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
+    game.world.tile_row(0..40, 10, "oBlock");
     // Use the same ordinary downward Player contact that enters STUNNED in
     // the neighboring source-contract test, then move the Player out of range.
     game.player.data.insert("active".into(), 0.0);
@@ -174,8 +170,7 @@ fn game_step_vampire_stun_gravity_resets_after_recovery_parent_step() {
     );
     // Keep the Vampire inside the normal viewport while staying outside its
     // 96-pixel chase radius.
-    game.player.pos = Vec2::new(220.0, 40.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(220.0, 40.0));
     game.player.vel = Vec2::default();
     {
         let vampire = game.world.entity_mut(id).unwrap();

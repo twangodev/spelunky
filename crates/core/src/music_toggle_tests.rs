@@ -3,18 +3,12 @@ use crate::*;
 fn room() -> Game {
     let mut g = Game::legacy_shell(7, RulesPreset::Classic);
     g.world = World::new(20, 12, Area::Mines, 2);
-    for x in 0..20 {
-        g.world.set_tile(x, 9, "oBlock");
-    }
-    g.player.pos = Vec2::new(56.0, 136.0);
-    g.player.previous_pos = g.player.pos;
+    g.world.tile_row(0..20, 9, "oBlock");
+    g.player.place_at(Vec2::new(56.0, 136.0));
     g
 }
 fn m() -> InputFrame {
-    InputFrame {
-        music_pressed: true,
-        ..Default::default()
-    }
+    frame!(music_pressed)
 }
 fn play(name: &str, looping: bool, if_idle: bool) -> SourceMusicCommand {
     SourceMusicCommand::Play {
@@ -353,10 +347,7 @@ fn natural_exit_stops_music_before_the_exit_animation() {
         g.step(&InputFrame::default());
     }
     g.source_music.take_commands();
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
     assert!(g.player.is_exiting());
     assert_eq!(
         g.source_music.take_commands(),
@@ -420,10 +411,7 @@ fn natural_change_portal_stops_but_change_two_keeps_music() {
         g.player.previous_pos = g.player.pos;
         g.player.grounded = true;
         g.source_music.take_commands();
-        g.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        g.step(&frame!(up));
         assert!(g.player.is_exiting());
         let expected = if stop {
             vec![SourceMusicCommand::StopAll]

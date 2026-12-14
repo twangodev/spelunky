@@ -4,8 +4,7 @@ use super::*;
 fn callback_room() -> Game {
     let mut game = Game::shell(57, RulesPreset::Classic);
     game.world = World::new(24, 18, Area::Temple, 13);
-    game.player.pos = Vec2::new(40.0, 200.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(40.0, 200.0));
     game
 }
 
@@ -87,9 +86,7 @@ fn natural_bomb_input_destroys_authored_door_with_two_small_tan_pieces() {
     level.set_tile(6, 5, '@').unwrap();
     game.load_custom(&level, "door-bomb-contract.lvl", "");
     // Initial source HardBlocks isolate the Door callback from floor rubble.
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 7, "oHardBlock");
-    }
+    game.world.tile_row(0..game.world.width, 7, "oHardBlock");
     let door = game.spawn("oDoor", Vec2::new(136.0, 80.0));
     for _ in 0..8 {
         game.step(&InputFrame::default());
@@ -98,11 +95,7 @@ fn natural_bomb_input_destroys_authored_door_with_two_small_tan_pieces() {
     assert_eq!(game.player.pos, Vec2::new(120.0, 104.0));
     assert!(game.world.entity(door).is_some());
     let original_health = game.player.health;
-    game.step(&InputFrame {
-        down: true,
-        bomb_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, bomb_pressed));
     assert_eq!(game.player.bombs, 3.0);
     assert!(
         game.world

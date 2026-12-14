@@ -389,12 +389,7 @@ fn real_frozen_child_inherits_drawn_create_and_releases_once_on_support_loss() {
         game.world.set_tile(6, 6, "");
         game.step(&InputFrame::default());
         assert!(game.world.entity(frozen).is_none());
-        let cavemen: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oCaveman")
-            .collect();
+        let cavemen: Vec<_> = game.world.live_named("oCaveman").collect();
         assert_eq!(cavemen.len(), if clean { 0 } else { 1 });
         if !clean {
             assert_eq!(cavemen[0].state, 98);
@@ -403,11 +398,7 @@ fn real_frozen_child_inherits_drawn_create_and_releases_once_on_support_loss() {
         }
         game.step(&InputFrame::default());
         assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oCaveman")
-                .count(),
+            game.world.live_named("oCaveman").count(),
             if clean { 0 } else { 1 }
         );
     }

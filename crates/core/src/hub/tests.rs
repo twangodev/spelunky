@@ -12,12 +12,7 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 fn source_hub_poofs_run_the_drawn_sprite_create_before_velocity_overrides() {
     let mut game = Game::shell(7, RulesPreset::Classic);
     spawn_horizontal_poofs(&mut game, Vec2::new(160.0, 40.0));
-    let poofs: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|entity| entity.alive && entity.object == "oPoof")
-        .collect();
+    let poofs: Vec<_> = game.world.live_named("oPoof").collect();
     assert_eq!(poofs.len(), 2);
     assert_eq!(poofs[0].text.get("type").map(String::as_str), Some(""));
     assert_eq!(poofs[0].value("blinkToggle"), 0.0);
@@ -27,12 +22,7 @@ fn source_hub_poofs_run_the_drawn_sprite_create_before_velocity_overrides() {
 
     let mut historical = Game::legacy_shell(7, RulesPreset::Classic);
     spawn_horizontal_poofs(&mut historical, Vec2::new(160.0, 40.0));
-    let legacy_poof = historical
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.object == "oPoof")
-        .unwrap();
+    let legacy_poof = historical.world.stored_named("oPoof").next().unwrap();
     assert!(!legacy_poof.text.contains_key("type"));
     assert!(!legacy_poof.data.contains_key("blinkToggle"));
 }
@@ -318,16 +308,12 @@ fn source_sun_room_runs_authored_create_rng_before_the_first_step() {
 
     let directions: Vec<_> = actual
         .world
-        .entities
-        .iter()
-        .filter(|entity| entity.alive && entity.object == "oSmashTrap")
+        .live_named("oSmashTrap")
         .map(|entity| (entity.id, entity.value("direction")))
         .collect();
     let lava_times: Vec<_> = actual
         .world
-        .entities
-        .iter()
-        .filter(|entity| entity.alive && entity.object == "oLava")
+        .live_named("oLava")
         .map(|entity| (entity.id, entity.value("spurt_time")))
         .collect();
     actual.step(&InputFrame::default());
@@ -372,12 +358,7 @@ fn source_title_controller_bricks_run_before_setup_walls() {
                 .push_back(entity.id);
         }
         let mut metadata_by_origin: HashMap<(u64, u64), VecDeque<u64>> = HashMap::new();
-        for entity in expected
-            .world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && entity.object == "oTerrainMetadata")
-        {
+        for entity in expected.world.live_named("oTerrainMetadata") {
             metadata_by_origin
                 .entry((
                     (entity.pos.x - 8.0).to_bits(),
@@ -544,9 +525,7 @@ fn portal_grounding_fixture(floor_end: usize) -> Game {
     g.world = World::new(40, 20, Area::Mines, 1);
     g.flags.insert("hub".into());
     g.flags.insert("hub_title".into());
-    for x in 0..floor_end {
-        g.world.set_tile(x, 12, "oTemple");
-    }
+    g.world.tile_row(0..floor_end, 12, "oTemple");
     g.world.spawn("oXStart", Vec2::new(384., 176.));
     g
 }
@@ -607,29 +586,14 @@ fn authored_scores_block_inputs_clear_only_after_nineteen_contact_ticks() {
     g.load_hub(HubKind::Scores);
     g.data.insert("best_money".into(), 200000.);
     g.data.insert("best_mini2".into(), 42.);
-    let block = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oPushBlock")
-        .unwrap()
-        .id;
-    let button = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oButtonHighscore")
-        .unwrap()
-        .id;
+    let block = g.world.stored_named("oPushBlock").next().unwrap().id;
+    let button = g.world.stored_named("oButtonHighscore").next().unwrap().id;
     let mut contacts = 0;
     let mut clicks = 0;
     let mut thumps = 0;
     let mut warning_position_seen = false;
     for _ in 0..500 {
-        g.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        g.step(&frame!(right));
         clicks += g
             .events
             .iter()
@@ -688,12 +652,7 @@ fn authored_scores_block_inputs_clear_only_after_nineteen_contact_ticks() {
     assert!(g.flags.contains("character_damsel"));
     assert!(g.flags.contains("first_time"));
     assert!(g.flags.contains("new_money"));
-    assert!(
-        g.world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oNew")
-    );
+    assert!(g.world.live_named("oNew").next().is_some());
     assert!(!g.flags.contains("shortcut_5"));
     g.step(&InputFrame::default());
     assert_eq!(g.data["shake"], 59.);
@@ -745,13 +704,7 @@ fn scores_new_markers_match_source_flags_and_title_clears_them() {
         g.flags.insert(flag.into());
     }
     g.load_hub(HubKind::Scores);
-    let positions: Vec<_> = g
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.object == "oNew")
-        .map(|e| e.pos)
-        .collect();
+    let positions: Vec<_> = g.world.stored_named("oNew").map(|e| e.pos).collect();
     assert_eq!(
         positions,
         vec![
@@ -763,15 +716,13 @@ fn scores_new_markers_match_source_flags_and_title_clears_them() {
     );
     assert!(
         g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oNew")
+            .stored_named("oNew")
             .all(|e| e.value("visible") == 1.)
     );
     g.load_hub(HubKind::Title);
     assert!(!g.flags.iter().any(|f| f.starts_with("new_")));
     g.load_hub(HubKind::Scores);
-    assert!(!g.world.entities.iter().any(|e| e.object == "oNew"));
+    assert!(!g.world.stored_named("oNew").next().is_some());
 }
 
 #[test]
@@ -781,20 +732,14 @@ fn campaign_door_is_reachable_from_source_title_spawn() {
         if (384.0..400.0).contains(&g.player.pos.x) {
             break;
         }
-        g.step(&InputFrame {
-            left: true,
-            ..InputFrame::default()
-        });
+        g.step(&frame!(left));
     }
     assert!(
         (384.0..400.0).contains(&g.player.pos.x),
         "title movement stopped at {:?}",
         g.player.pos
     );
-    g.step(&InputFrame {
-        up: true,
-        ..InputFrame::default()
-    });
+    g.step(&frame!(up));
     assert!(g.player.is_exiting());
     assert!(!g.flags.contains("hub_destination:campaign"));
     finish_portal(&mut g);
@@ -820,41 +765,22 @@ fn natural_title_doors_keep_live_world_and_defer_destination_for_every_character
                 if g.player.pos.x <= target {
                     break;
                 }
-                g.step(&InputFrame {
-                    left: true,
-                    ..Default::default()
-                });
+                g.step(&frame!(left));
             }
             assert!(
                 (g.player.pos.x - target).abs() <= 3.,
                 "natural route {character:?} {:?}",
                 g.player.pos
             );
-            g.step(&InputFrame {
-                up: true,
-                ..Default::default()
-            });
+            g.step(&frame!(up));
             assert!(g.player.is_exiting());
             assert_eq!(g.state, RunState::Ending);
             assert!(!g.flags.iter().any(|f| f.starts_with("hub_destination:")));
             let exit_x = g.player.pos.x;
             let entered = g.level_tick;
-            let flare = g
-                .world
-                .entities
-                .iter()
-                .find(|e| e.object == "oFlare")
-                .unwrap()
-                .id;
+            let flare = g.world.stored_named("oFlare").next().unwrap().id;
             let age = g.world.entity(flare).unwrap().age;
-            g.step(&InputFrame {
-                right: true,
-                jump: true,
-                jump_pressed: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            g.step(&frame!(right, jump, jump_pressed, attack, attack_pressed));
             assert!(g.player.is_exiting());
             assert_eq!(g.player.pos.x, exit_x);
             assert_eq!(g.player.attack_timer, 0);
@@ -876,24 +802,18 @@ fn game_step_resolves_portal_receiver_in_active_family_order() {
     g.world = World::new(40, 20, Area::Mines, 1);
     g.flags.insert("hub".into());
     g.flags.insert("hub_title".into());
-    for x in 0..g.world.width {
-        g.world.set_tile(x, 12, "oTemple");
-    }
+    g.world.tile_row(0..g.world.width, 12, "oTemple");
 
     // The origin point is inside only the generic door at x=384, while
     // the Player's full mask also overlaps Scores at x=396. Create Scores
     // first so source family order chooses it for instance_place.
     g.world.spawn("oXScores", Vec2::new(396.0, 176.0));
     g.world.spawn("oXStart", Vec2::new(384.0, 176.0));
-    g.player.pos = Vec2::new(392.0, 184.0);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(392.0, 184.0));
     g.player.grounded = true;
     g.player.state = PlayerState::Standing;
 
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
 
     assert!(g.player.is_exiting());
     assert_eq!(
@@ -909,17 +829,14 @@ fn game_step_opens_chest_at_pre_snap_position_before_title_portal_transition() {
     g.world = World::new(40, 20, Area::Mines, 1);
     g.flags.insert("hub".into());
     g.flags.insert("hub_title".into());
-    for x in 0..g.world.width {
-        g.world.set_tile(x, 12, "oTemple");
-    }
+    g.world.tile_row(0..g.world.width, 12, "oTemple");
 
     // Player Step opens chests before it starts an oXStart exit. This chest
     // contains the player's origin before the source door snap, but not
     // after the snap from x=389 to x=392.
     let chest = g.world.spawn("oChest", Vec2::new(384.0, 177.0));
     g.world.spawn("oXStart", Vec2::new(384.0, 176.0));
-    g.player.pos = Vec2::new(389.0, 184.0);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(389.0, 184.0));
     g.player.grounded = true;
     g.player.state = PlayerState::Standing;
     assert!(
@@ -929,11 +846,7 @@ fn game_step_opens_chest_at_pre_snap_position_before_title_portal_transition() {
             .mask_contains(g.player.pos, crate::CollisionPrecision::BoundingBox)
     );
 
-    g.step(&InputFrame {
-        up: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up, attack_pressed));
 
     assert!(g.player.is_exiting());
     assert_eq!(g.player.pos.x, 392.0);
@@ -946,24 +859,16 @@ fn game_step_opens_chest_at_pre_snap_position_before_title_portal_transition() {
 #[test]
 fn game_step_title_portal_accepts_classic_ground_state_after_walkoff() {
     let mut g = portal_grounding_fixture(24);
-    g.player.pos = Vec2::new(372., 184.);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(372., 184.));
     g.player.state = PlayerState::Standing;
     g.player.grounded = true;
 
     let mut entered_at_walkoff = false;
     for _ in 0..40 {
         let mut probe = g.clone();
-        probe.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        probe.step(&frame!(right));
         if !probe.player.grounded && crate::player::source_platform_grounded(&probe) {
-            g.step(&InputFrame {
-                right: true,
-                up: true,
-                ..Default::default()
-            });
+            g.step(&frame!(right, up));
             assert!(!g.player.grounded);
             assert!(crate::player::source_platform_grounded(&g));
             assert!((384. ..400.).contains(&g.player.pos.x));
@@ -983,15 +888,11 @@ fn game_step_title_portal_accepts_classic_ground_state_after_walkoff() {
 #[test]
 fn game_step_title_portal_waits_for_classic_landing_state() {
     let mut g = portal_grounding_fixture(40);
-    g.player.pos = Vec2::new(392., 183.);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(392., 183.));
     g.player.vel = Vec2::new(0., 1.);
     g.player.state = PlayerState::Falling;
 
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
 
     assert!(
         g.player.grounded,
@@ -1009,19 +910,13 @@ fn game_step_routes_xend_portal_into_campaign_ending_room() {
     g.world = World::new(40, 20, Area::Mines, 1);
     g.flags.insert("hub".into());
     g.flags.insert("hub_title".into());
-    for x in 0..g.world.width {
-        g.world.set_tile(x, 12, "oTemple");
-    }
+    g.world.tile_row(0..g.world.width, 12, "oTemple");
     g.world.spawn("oXEnd", Vec2::new(384.0, 176.0));
-    g.player.pos = Vec2::new(392.0, 184.0);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(392.0, 184.0));
     g.player.grounded = true;
     g.player.state = PlayerState::Standing;
 
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
 
     assert!(g.player.is_exiting());
     assert_eq!(
@@ -1050,25 +945,13 @@ fn inactive_authored_title_portal_does_not_activate_on_game_step() {
         if g.player.pos.x <= 440.0 {
             break;
         }
-        g.step(&InputFrame {
-            left: true,
-            ..Default::default()
-        });
+        g.step(&frame!(left));
     }
     assert!((g.player.pos.x - 440.0).abs() <= 3.0);
 
-    let scores = g
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.object == "oXScores")
-        .unwrap()
-        .id;
+    let scores = g.world.stored_named("oXScores").next().unwrap().id;
     g.world.entity_mut(scores).unwrap().engine_active = false;
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
 
     assert_eq!(g.state, RunState::Playing);
     assert!(!g.player.is_exiting());
@@ -1080,13 +963,9 @@ fn unlocked_title_ladder_can_be_climbed_in_integrated_steps() {
     let mut g = Game::shell(7, RulesPreset::Classic);
     g.flags.insert("shortcut_5".into());
     g.load_hub(HubKind::Title);
-    g.player.pos = Vec2::new(360.0, 184.0);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(360.0, 184.0));
     for _ in 0..100 {
-        g.step(&InputFrame {
-            up: true,
-            ..InputFrame::default()
-        });
+        g.step(&frame!(up));
     }
     assert_eq!(g.state, RunState::Playing);
     assert_eq!(g.player.state, PlayerState::Climbing);
@@ -1107,12 +986,7 @@ fn hub_brick_creation_preserves_covered_gold_and_seeded_replay() {
             .iter()
             .any(|e| e.object == "oTerrainMetadata" && e.value("gold_chunks") == 3.0)
     );
-    for e in a
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.object == "oTerrainMetadata")
-    {
+    for e in a.world.stored_named("oTerrainMetadata") {
         if e.text
             .get("terrain_sprite")
             .is_some_and(|s| matches!(s.as_str(), "sCaveUp" | "sCaveUp2" | "sBrickDown"))
@@ -1133,12 +1007,7 @@ fn integrated_hub_inventory_controls_are_disabled_but_campaign_bombs_work() {
     ] {
         let mut g = loaded(kind);
         let inventory = (g.player.bombs, g.player.ropes);
-        g.step(&InputFrame {
-            cycle_pressed: true,
-            bomb_pressed: true,
-            rope_pressed: true,
-            ..InputFrame::default()
-        });
+        g.step(&frame!(cycle_pressed, bomb_pressed, rope_pressed));
         assert_eq!((g.player.bombs, g.player.ropes), inventory, "{kind:?}");
         assert!(g.player.held.is_none(), "{kind:?}: inventory cycle");
         assert!(
@@ -1150,13 +1019,8 @@ fn integrated_hub_inventory_controls_are_disabled_but_campaign_bombs_work() {
         );
     }
     let mut g = Game::shell(7, RulesPreset::Classic);
-    for x in 0..g.world.width {
-        g.world.set_tile(x, 3, "oBlock");
-    }
-    g.step(&InputFrame {
-        bomb_pressed: true,
-        ..InputFrame::default()
-    });
+    g.world.tile_row(0..g.world.width, 3, "oBlock");
+    g.step(&frame!(bomb_pressed));
     assert_eq!(g.player.bombs, 3.0);
     assert!(
         g.world
@@ -1234,10 +1098,7 @@ fn changing_doors_restore_source_standing_state_and_drop_held_items() {
         let id = g.world.spawn("oRock", g.player.pos);
         g.world.entity_mut(id).unwrap().held = true;
         g.player.held = Some(id);
-        g.step(&InputFrame {
-            up: true,
-            ..InputFrame::default()
-        });
+        g.step(&frame!(up));
         assert!(g.player.is_exiting());
         assert!(!g.flags.contains("character_damsel") && !g.flags.contains("character_tunnelman"));
         finish_portal(&mut g);
@@ -1258,24 +1119,18 @@ fn game_step_sun_portal_keeps_clean_solids_for_brick_destruction() {
     g.load_hub(HubKind::Scores);
     let portal = g
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oXSun")
+        .live_named("oXSun")
+        .next()
         .expect("unlocked Sun portal")
         .pos;
     // Give the actual Game::step portal check authored-style support under
     // the controlled player position, then activate the real portal.
-    for x in 1..=3 {
-        g.world.set_tile(x, 4, "oBlock");
-    }
+    g.world.tile_row(1..=3, 4, "oBlock");
     g.player.pos = Vec2::new(portal.x + 8.0, portal.y + 8.0);
     g.player.previous_pos = g.player.pos;
     g.player.state = PlayerState::Standing;
     g.player.grounded = true;
-    g.step(&InputFrame {
-        up: true,
-        ..InputFrame::default()
-    });
+    g.step(&frame!(up));
     assert!(g.player.is_exiting(), "Game::step starts the portal exit");
     assert_eq!(g.ending.as_ref().unwrap().portal, Some(HubPortal::Sun));
     finish_portal(&mut g);
@@ -1291,9 +1146,7 @@ fn game_step_sun_portal_keeps_clean_solids_for_brick_destruction() {
 
     // Match the established source mattock Animation End fixture while
     // keeping the portal-created Sun room and its clean global active.
-    for x in 4..=7 {
-        g.world.set_tile(x, 10, "oBlock");
-    }
+    g.world.tile_row(4..=7, 10, "oBlock");
     g.world.set_tile(6, 9, "oBrick");
     let rubble_before = g
         .world
@@ -1301,8 +1154,7 @@ fn game_step_sun_portal_keeps_clean_solids_for_brick_destruction() {
         .iter()
         .filter(|entity| entity.alive && entity.object.starts_with("oRubble"))
         .count();
-    g.player.pos = Vec2::new(80.0, 152.0);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(80.0, 152.0));
     g.player.state = PlayerState::Standing;
     g.player.grounded = true;
     g.player.facing = 1;
@@ -1357,13 +1209,7 @@ fn moon_contact_damage_does_not_invent_a_stun() {
         g.step(&InputFrame::default());
     }
     assert_eq!(g.player.health, 8.0);
-    let target = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.alive && e.object == "oBatTarget")
-        .unwrap()
-        .id;
+    let target = g.world.live_named("oBatTarget").next().unwrap().id;
     for e in &mut g.world.entities {
         if e.object == "oBatTarget" && e.id != target {
             e.alive = false;
@@ -1372,8 +1218,7 @@ fn moon_contact_damage_does_not_invent_a_stun() {
     let e = g.world.entity_mut(target).unwrap();
     e.pos = Vec2::new(176.0, 116.0);
     e.previous_pos = e.pos;
-    g.player.pos = Vec2::new(184.0, 128.0);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(184.0, 128.0));
     g.player.vel = Vec2::default();
     g.player.invincible = 0;
     g.step(&InputFrame::default());
@@ -1389,13 +1234,7 @@ fn moon_arrow_collision_refreshes_targets_before_later_arrow_in_real_step() {
     for _ in 0..70 {
         g.step(&InputFrame::default());
     }
-    let id = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oBatTarget")
-        .unwrap()
-        .id;
+    let id = g.world.stored_named("oBatTarget").next().unwrap().id;
     let e = g.world.entity_mut(id).unwrap();
     e.pos = Vec2::new(160.0, 100.0);
     e.previous_pos = e.pos;
@@ -1417,14 +1256,7 @@ fn moon_arrow_collision_refreshes_targets_before_later_arrow_in_real_step() {
             .iter()
             .any(|e| e.object == "oBatTarget" && e.pos == Vec2::new(160.0, -64.0))
     );
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oBlood")
-            .count(),
-        6
-    );
+    assert_eq!(g.world.stored_named("oBlood").count(), 6);
 }
 #[test]
 fn moon_death_stops_timer_without_timeout_door_replacement() {
@@ -1438,16 +1270,9 @@ fn moon_death_stops_timer_without_timeout_door_replacement() {
     assert_eq!(g.state, RunState::Dead);
     assert_eq!(g.data["mini2"], 23.0);
     assert_eq!(g.data["timer"], -1.0);
-    assert!(g.world.entities.iter().any(|e| e.object == "oEntrance"));
-    assert!(!g.world.entities.iter().any(|e| e.object == "oXScores"));
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oBatTarget")
-            .count(),
-        3
-    );
+    assert!(g.world.stored_named("oEntrance").next().is_some());
+    assert!(!g.world.stored_named("oXScores").next().is_some());
+    assert_eq!(g.world.stored_named("oBatTarget").count(), 3);
 }
 #[test]
 fn integrated_sun_protection_and_stars_kill_recording_match_source() {
@@ -1471,13 +1296,7 @@ fn integrated_sun_protection_and_stars_kill_recording_match_source() {
     for _ in 0..100 {
         stars.step(&InputFrame::default());
     }
-    let shop = stars
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oShopkeeper2")
-        .unwrap()
-        .id;
+    let shop = stars.world.stored_named("oShopkeeper2").next().unwrap().id;
     assert_eq!(stars.world.entity(shop).unwrap().health, 20);
     stars.world.entity_mut(shop).unwrap().health = 0;
     stars.step(&InputFrame::default());
@@ -1492,13 +1311,7 @@ fn stars_death_score_is_snapshotted_before_later_keeper_step() {
     for _ in 0..100 {
         stars.step(&InputFrame::default());
     }
-    let shop = stars
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oShopkeeper2")
-        .unwrap()
-        .id;
+    let shop = stars.world.live_named("oShopkeeper2").next().unwrap().id;
 
     // Player's resource (319) runs before Shopkeeper2 (702). Classic
     // snapshots the Stars score in Player Step, then the keeper's Step
@@ -1523,10 +1336,7 @@ fn moon_timeout_return_restores_source_scores_door_position() {
     g.step(&InputFrame::default());
     assert_eq!(g.data["mini2"], 42.0);
     assert_eq!(g.state, RunState::Playing);
-    g.step(&InputFrame {
-        up: true,
-        ..InputFrame::default()
-    });
+    g.step(&frame!(up));
     finish_portal(&mut g);
     assert!(g.flags.contains("hub_destination:scores"));
     assert!(g.flags.contains("scores_start:2"));
@@ -1610,10 +1420,7 @@ fn later_shortcut_portals_require_their_completed_stage() {
             if unlocked {
                 g.flags.insert(flag.into());
             }
-            g.step(&InputFrame {
-                up: true,
-                ..InputFrame::default()
-            });
+            g.step(&frame!(up));
             finish_portal(&mut g);
             assert_eq!(
                 g.flags.contains(&format!("hub_destination:{destination}")),
@@ -1630,19 +1437,15 @@ fn authored_level_five_shortcut_works_without_a_tunnel_unlock() {
     // callbacks so this portal regression exercises that exact draw.
     let mut g = challenge_with_seed(HubKind::Title, 0);
     assert!(!ShortcutUnlocks::from_flags(&g.flags).ladder);
-    assert!(g.world.entities.iter().any(|e| e.object == "oXShortcut5"));
+    assert!(g.world.stored_named("oXShortcut5").next().is_some());
 
     // The source room's fixed level-five door is at (80,128), above the
     // authored floor. Exercise the same hub input controller used by the
     // Game::step dispatcher without bypassing portal eligibility.
-    g.player.pos = Vec2::new(88.0, 136.0);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(88.0, 136.0));
     g.player.grounded = true;
     g.player.state = PlayerState::Standing;
-    g.step(&InputFrame {
-        up: true,
-        ..InputFrame::default()
-    });
+    g.step(&frame!(up));
     assert!(g.player.is_exiting());
     finish_portal(&mut g);
     assert!(g.flags.contains("hub_destination:shortcut5"));
@@ -1681,20 +1484,11 @@ fn record_thresholds_and_valid_win_time() {
 #[test]
 fn source_portal_requests_destination_without_advancing_campaign() {
     let mut g = challenge(HubKind::Title);
-    let door = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oXStart")
-        .unwrap()
-        .bounds();
+    let door = g.world.stored_named("oXStart").next().unwrap().bounds();
     g.player.pos = Vec2::new(door.x + door.w / 2.0, door.y + door.h / 2.0);
     g.player.grounded = true;
     g.player.state = PlayerState::Standing;
-    g.step(&InputFrame {
-        up: true,
-        ..InputFrame::default()
-    });
+    g.step(&frame!(up));
     finish_portal(&mut g);
     assert!(g.flags.contains("hub_destination:campaign"));
     assert_eq!(g.world.level, 0);
@@ -1843,12 +1637,7 @@ fn sun_setup_walls_spur_lava_emits_particles_through_game_steps() {
     let mut game = Game::shell(7, RulesPreset::Classic);
     game.load_hub(HubKind::Sun);
 
-    let lava = game
-        .world
-        .entities
-        .iter()
-        .filter(|entity| entity.alive && entity.object == "oLava")
-        .collect::<Vec<_>>();
+    let lava = game.world.live_named("oLava").collect::<Vec<_>>();
     let top_lava = lava
         .iter()
         .filter(|entity| entity.sprite == "sLavaTop")
@@ -1938,26 +1727,14 @@ fn moon_targets_and_timeout_follow_source_alarms() {
         g.level_tick = t;
         tick_hub(&mut g);
     }
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oBatTarget")
-            .count(),
-        3
-    );
+    assert_eq!(g.world.live_named("oBatTarget").count(), 3);
     g.data.insert("hub_alarm11".into(), 1.0);
     g.data.insert("timer".into(), 1.0);
     g.data.insert("baskets".into(), 105.0);
     g.step(&InputFrame::default());
     assert_eq!(g.data["mini2"], 99.0);
     assert_eq!(g.data["timer"], -1.0);
-    assert!(
-        g.world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oXScores")
-    );
+    assert!(g.world.live_named("oXScores").next().is_some());
 }
 
 #[test]
@@ -2053,10 +1830,7 @@ fn actual_tutorial_return_door_preserves_unlocks_and_clears_run() {
     }
     assert!(g.player.grounded);
     assert_eq!(g.player.pos, Vec2::new(24., 72.));
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
     finish_portal(&mut g);
     assert!(g.flags.contains("hub_destination:title"));
     assert!(g.flags.contains("title_start:3"));
@@ -2084,12 +1858,7 @@ fn actual_tutorial_return_door_preserves_unlocks_and_clears_run() {
     assert_eq!(g.data["kali_punish"], 0.);
     assert_eq!(g.data["kali_gift"], 0.);
     g.step(&InputFrame::default());
-    assert!(
-        !g.world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oBall")
-    );
+    assert!(!g.world.live_named("oBall").next().is_some());
 }
 
 #[test]
@@ -2149,13 +1918,7 @@ fn healed_dead_corpse_cannot_use_portals_and_hub_return_resets_inventory() {
 #[test]
 fn held_up_binding_activates_title_portal_after_landing() {
     let mut g = loaded(HubKind::Title);
-    let door = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oXStart")
-        .unwrap()
-        .pos;
+    let door = g.world.stored_named("oXStart").next().unwrap().pos;
     let start = Vec2::new(door.x, door.y - 32.0);
     g.player.pos = start;
     g.player.previous_pos = start;
@@ -2165,20 +1928,13 @@ fn held_up_binding_activates_title_portal_after_landing() {
 
     // Up is bound to the source door action. Its press edge occurs while
     // airborne, then the held level must remain effective on landing.
-    g.step(&InputFrame {
-        up: true,
-        up_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up, up_pressed));
     assert_eq!(g.state, RunState::Playing);
     assert!(!crate::player::source_platform_grounded(&g));
 
     let mut landed = false;
     for _ in 0..30 {
-        g.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        g.step(&frame!(up));
         landed |= crate::player::source_platform_grounded(&g);
         if g.state == RunState::Ending {
             break;
@@ -2224,15 +1980,9 @@ fn acknowledged_level_death_clears_source_run_globals_before_scores_room() {
 
     g.step(&InputFrame::default());
     assert_eq!(g.state, RunState::Dead);
-    g.step(&InputFrame {
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(attack_pressed));
     assert_eq!(g.state, RunState::Dead, "first edge skips the reveal");
-    g.step(&InputFrame {
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(attack_pressed));
     assert_eq!(g.state, RunState::Transition);
     assert_eq!(g.lifetime_stats.level_deaths[0], 1);
 
@@ -2271,12 +2021,7 @@ fn fresh_title_has_source_hint_and_barriers_then_walks_to_first_start_tutorial()
     );
     g.flags.insert("first_time".into());
     g.load_hub(HubKind::Title);
-    let hands: Vec<_> = g
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.object == "oHintHand")
-        .collect();
+    let hands: Vec<_> = g.world.stored_named("oHintHand").collect();
     assert_eq!(hands.len(), 1);
     assert_eq!(hands[0].pos, Vec2::new(384., 144.));
     for (x, y) in [(20, 10), (21, 10), (21, 11)] {
@@ -2288,19 +2033,13 @@ fn fresh_title_has_source_hint_and_barriers_then_walks_to_first_start_tutorial()
         if g.player.pos.x <= 394. {
             break;
         }
-        g.step(&InputFrame {
-            left: true,
-            ..Default::default()
-        });
+        g.step(&frame!(left));
     }
     assert!(
         (384. ..400.).contains(&g.player.pos.x),
         "player must reach start door"
     );
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
     finish_portal(&mut g);
     assert!(g.flags.contains("hub_destination:tutorial"));
     assert!(g.flags.contains("onboarding_consumed"));
@@ -2310,7 +2049,7 @@ fn fresh_title_has_source_hint_and_barriers_then_walks_to_first_start_tutorial()
         (0, 0.0, 2.0)
     );
     g.load_hub(HubKind::Title);
-    assert!(!g.world.entities.iter().any(|e| e.object == "oHintHand"));
+    assert!(!g.world.stored_named("oHintHand").next().is_some());
     assert_eq!(g.world.tile(21, 11).unwrap().object, "");
 }
 
@@ -2319,13 +2058,7 @@ fn manual_authored_tutorial_does_not_consume_first_time() {
     let mut g = Game::shell(4, RulesPreset::Classic);
     g.flags.insert("first_time".into());
     g.load_hub(HubKind::Title);
-    let portal = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oXTutorial")
-        .unwrap()
-        .pos;
+    let portal = g.world.stored_named("oXTutorial").next().unwrap().pos;
     // The fresh-profile barrier covers this door in the authored title.
     // Isolate the portal policy without weakening the geometry assertion
     // in the natural first-start test above.
@@ -2335,10 +2068,7 @@ fn manual_authored_tutorial_does_not_consume_first_time() {
     g.player.vel = Vec2::default();
     g.player.grounded = true;
     g.player.state = PlayerState::Standing;
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
     finish_portal(&mut g);
     assert!(g.flags.contains("hub_destination:tutorial"));
     assert!(g.flags.contains("first_time"));

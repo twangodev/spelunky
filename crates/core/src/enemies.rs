@@ -1703,11 +1703,8 @@ mod tests {
         let mut game = Game::shell(42, rules);
         game.world = World::new(20, 16, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        for x in 0..20 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
-        game.player.pos = Vec2::new(40.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..20, 10, "oBlock");
+        game.player.place_at(Vec2::new(40.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         let spring = game.spawn("oSpringTrap", Vec2::new(96.0, 144.0));
@@ -1830,9 +1827,7 @@ mod tests {
         let mut game = Game::shell(42, rules);
         game.world = World::new(20, 16, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        for x in 0..20 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..20, 10, "oBlock");
         let large = matches!(object, "oGiantSpider" | "oTombLord");
         let upper_ledge = object == "oTombLord" && !rear;
         if upper_ledge {
@@ -1889,12 +1884,7 @@ mod tests {
 
     fn custom_melee_blood_pick_up_machete(game: &mut Game) {
         let id = game.spawn("oMachete", game.player.pos);
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.held, Some(id));
         assert!(game.world.entity(id).unwrap().held);
         game.step(&InputFrame::default());
@@ -2187,11 +2177,8 @@ mod tests {
                 let mut game = Game::shell(42, rules);
                 game.world = World::new(20, 16, Area::Mines, 1);
                 game.world.name = "rLevel".into();
-                for x in 0..20 {
-                    game.world.set_tile(x, 10, "oBlock");
-                }
-                game.player.pos = Vec2::new(80.0, 152.0);
-                game.player.previous_pos = game.player.pos;
+                game.world.tile_row(0..20, 10, "oBlock");
+                game.player.place_at(Vec2::new(80.0, 152.0));
                 game.player.state = PlayerState::Standing;
                 game.player.grounded = true;
                 game.player.facing = 1;
@@ -2232,10 +2219,7 @@ mod tests {
                         "inherited rear has no front cooldown"
                     );
                     assert!(
-                        game.world
-                            .entities
-                            .iter()
-                            .any(|e| e.alive && e.object == "oWhipPre"),
+                        game.world.live_named("oWhipPre").next().is_some(),
                         "real input must create rear whip"
                     );
                     assert_eq!(
@@ -2276,11 +2260,8 @@ mod tests {
         for seed in 0..64 {
             let mut game = Game::shell(seed, RulesPreset::Classic);
             game.world = World::new(30, 20, Area::Ice, 9);
-            game.player.pos = Vec2::new(240., 184.);
-            game.player.previous_pos = game.player.pos;
-            for x in 0..30 {
-                game.world.set_tile(x, 12, "oBrick");
-            }
+            game.player.place_at(Vec2::new(240., 184.));
+            game.world.tile_row(0..30, 12, "oBrick");
             let ufo = game.spawn("oUFO", Vec2::new(80., 80.));
             let arrow = game.spawn("oArrow", Vec2::new(83., 88.));
             let item = game.world.entity_mut(arrow).unwrap();
@@ -2304,20 +2285,10 @@ mod tests {
             game.step(&InputFrame::default());
 
             assert!(game.world.entity(ufo).is_none());
-            let explosion = game
-                .world
-                .entities
-                .iter()
-                .find(|e| e.object == "oExplosion")
-                .unwrap();
+            let explosion = game.world.stored_named("oExplosion").next().unwrap();
             assert_eq!(explosion.value("announced"), 1.);
             assert_eq!(explosion.age, 0, "earlier resource has no newborn Step");
-            let eject = game
-                .world
-                .entities
-                .iter()
-                .find(|e| e.object == "oAlienEject")
-                .unwrap();
+            let eject = game.world.stored_named("oAlienEject").next().unwrap();
             assert_eq!(eject.value("ice_context_created"), 1.);
             assert_eq!(eject.facing, expected_facing);
             assert_eq!(
@@ -2325,12 +2296,7 @@ mod tests {
                 Vec2::new(88., 82.),
                 "later resource runs its newborn Step"
             );
-            let burns: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBurn")
-                .collect();
+            let burns: Vec<_> = game.world.stored_named("oBurn").collect();
             assert_eq!(burns.len(), usize::from(expected_burn.is_some()));
             if let Some(pos) = expected_burn {
                 assert_eq!(burns[0].pos, pos);
@@ -2393,8 +2359,7 @@ mod tests {
     fn actual_step_later_collision_uses_dead_latch_instead_of_current_hp() {
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.world = World::new(20, 16, Area::Mines, 1);
-        game.player.pos = Vec2::new(136., 144.);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(136., 144.));
         game.player.state = PlayerState::Falling;
         game.player.health = 1.0;
         game.spawn("oCaveman", Vec2::new(128., 136.));
@@ -2421,8 +2386,7 @@ mod tests {
     fn actual_step_inherited_ufo_whip_waits_for_own_next_step_death() {
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.world = World::new(20, 16, Area::Ice, 9);
-        game.player.pos = Vec2::new(66., 81.);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(66., 81.));
         game.player.facing = 1;
         game.player.attack_timer = 10;
         game.player.data.insert("whip_elapsed".into(), 0.);
@@ -2445,7 +2409,7 @@ mod tests {
         assert_eq!(game.data.get("kills"), None);
         game.step(&InputFrame::default());
         assert!(game.world.entity(ufo).is_none());
-        assert!(game.world.entities.iter().any(|e| e.object == "oUFOCrash"));
+        assert!(game.world.stored_named("oUFOCrash").next().is_some());
         assert_eq!(
             game.lifetime_stats.enemy_kills[crate::statistics::EnemyKill::Ufo as usize],
             1
@@ -2457,8 +2421,7 @@ mod tests {
         for (object, restores) in [("oFrog", true), ("oYeti", false)] {
             let mut game = Game::shell(1, RulesPreset::Classic);
             game.world = World::new(20, 16, Area::Jungle, 5);
-            game.player.pos = Vec2::new(66., 81.);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(66., 81.));
             game.player.facing = 1;
             game.player.attack_timer = 10;
             game.player.data.insert("whip_elapsed".into(), 0.);
@@ -2486,8 +2449,7 @@ mod tests {
     fn actual_step_magma_man_whip_uses_own_sound_alarm_without_damage() {
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.world = World::new(20, 16, Area::Temple, 13);
-        game.player.pos = Vec2::new(66., 81.);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(66., 81.));
         game.player.facing = 1;
         game.player.attack_timer = 10;
         game.player.data.insert("whip_elapsed".into(), 0.);
@@ -2565,11 +2527,8 @@ mod tests {
         let mut game = Game::shell(42, rules);
         game.world = World::new(20, 16, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        for x in 0..20 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
-        game.player.pos = Vec2::new(136.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..20, 10, "oBlock");
+        game.player.place_at(Vec2::new(136.0, 152.0));
         game.player.grounded = true;
         if object == "oPiranha" {
             // Preserve the real fish Step instead of its dry-land FishBone exit.
@@ -2589,11 +2548,7 @@ mod tests {
     }
 
     fn source_contact_live_blood(game: &Game) -> Vec<&Entity> {
-        game.world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oBlood")
-            .collect()
+        game.world.live_named("oBlood").collect()
     }
 
     fn assert_source_contact_blood_create(blood: &Entity) {
@@ -2669,9 +2624,7 @@ mod tests {
         let mut game = Game::shell(42, rules);
         game.world = World::new(20, 16, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 10, "oBlock");
         // Authored starting conditions, before any actor is created or stepped.
         game.player.pos = Vec2::new(player_x, 152.0);
         game.player.previous_pos = game.player.pos;
@@ -2771,9 +2724,7 @@ mod tests {
     fn actual_step_fresh_piranha_typed_contact_keeps_blood_create_rng() {
         for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = fresh_type_contact_room(rules, 104.0, 4.0);
-            for x in 5..=8 {
-                game.world.set_tile(x, 9, "oWaterSwim");
-            }
+            game.world.tile_row(5..=8, 9, "oWaterSwim");
             let id = game.spawn("oPiranha", Vec2::new(96.0, 144.0));
             let mut expected_rng = game.rng.clone();
             // Fresh submerged Player and fish each create a Bubble. Fish Step
@@ -2867,8 +2818,7 @@ mod tests {
             if custom {
                 game.flags.insert("custom_level".into());
             }
-            game.player.pos = Vec2::new(136., 152.);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(136., 152.));
             game.player.health = 1.0;
             game.spawn("oSnake", Vec2::new(128., 144.));
             game.step(&InputFrame::default());
@@ -3053,17 +3003,14 @@ mod tests {
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.world = World::new(40, 30, Area::Ice, 9);
         game.player.pos = Vec2::new(40.0, 152.0);
-        for x in 0..40 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..40, 10, "oBlock");
         game
     }
 
     #[test]
     fn actual_step_shotgun_kill_populates_transition_family_tally_once() {
         let mut game = psychic_room();
-        game.player.pos = Vec2::new(80.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(80.0, 152.0));
         game.player.facing = 1;
         let snake = game.world.spawn("oSnake", Vec2::new(128.0, 144.0));
         let shotgun = game.world.spawn("oShotgun", game.player.pos);
@@ -3123,12 +3070,7 @@ mod tests {
         game.player.facing = 1;
         let sceptre = game.world.spawn("oSceptre", Vec2::new(102.0, 152.0));
         let yeti = game.world.spawn("oYeti", Vec2::new(144.0, 144.0));
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.held, Some(sceptre));
         game.step(&InputFrame::default());
         let mut hit = false;
@@ -3144,12 +3086,7 @@ mod tests {
                 assert_eq!(target.state, 1);
                 assert_eq!(target.timer, 0);
                 assert_eq!(target.vel, Vec2::new(-1.0, -6.0));
-                assert!(
-                    game.world
-                        .entities
-                        .iter()
-                        .any(|e| e.object == "oPsychicWaveP")
-                );
+                assert!(game.world.stored_named("oPsychicWaveP").next().is_some());
                 hit = true;
                 break;
             }
@@ -3303,11 +3240,8 @@ mod tests {
         for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = Game::shell(7, rules);
             game.world = World::new(20, 20, Area::Jungle, 5);
-            for x in 0..20 {
-                game.world.set_tile(x, 10, "oBlock");
-            }
-            game.player.pos = Vec2::new(40.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.world.tile_row(0..20, 10, "oBlock");
+            game.player.place_at(Vec2::new(40.0, 152.0));
             let id = game.spawn("oFrog", Vec2::new(160.0, 64.0));
             let frog = game.world.entity(id).unwrap();
             assert_eq!((frog.state, frog.timer, frog.vel), (0, 0, Vec2::default()));
@@ -3336,9 +3270,7 @@ mod source_motion_regressions {
         let mut game = Game::shell(seed, rules);
         game.world = World::new(20, 16, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        for x in 0..20 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..20, 10, "oBlock");
         game.player.pos = Vec2::new(player_x, 152.0);
         game.player.previous_pos = game.player.pos;
         game.player.state = PlayerState::Standing;
@@ -3602,8 +3534,7 @@ mod source_motion_regressions {
         for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = room(42, rules, 64.0);
             water(&mut game, 4);
-            game.player.pos = Vec2::new(64.0, 120.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(64.0, 120.0));
             let fish = game.spawn("oPiranha", Vec2::new(96.0, 96.0));
             let mut saw_attack = false;
             for _ in 0..4 {

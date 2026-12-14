@@ -5,11 +5,8 @@ fn room() -> Game {
     let mut game = Game::shell(17, RulesPreset::Classic);
     game.world = World::new(40, 30, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 14, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(220.0, 208.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.tile_row(0..game.world.width, 14, "oHardBlock");
+    game.player.place_at(Vec2::new(220.0, 208.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game

@@ -1031,11 +1031,7 @@ mod tests {
             blood(&mut game, &actor, Vec2::new(72.0, 72.0), 3);
 
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|entity| entity.alive && entity.object == "oBlood")
-                    .count(),
+                game.world.live_named("oBlood").count(),
                 if bloodless == 0.0 { 3 } else { 0 },
                 "source `if (bloodless)` for {bloodless}"
             );
@@ -1053,11 +1049,8 @@ mod tests {
             let mut game = Game::shell(42, rules);
             game.world = World::new(20, 16, crate::Area::Mines, 1);
             game.world.name = "rLevel".into();
-            for x in 0..20 {
-                game.world.set_tile(x, 10, "oBlock");
-            }
-            game.player.pos = Vec2::new(80.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.world.tile_row(0..20, 10, "oBlock");
+            game.player.place_at(Vec2::new(80.0, 152.0));
             game.player.facing = 1;
             let animal = game.spawn(object, Vec2::new(104.0, 144.0));
             game.step(&crate::InputFrame {
@@ -1076,13 +1069,7 @@ mod tests {
                         let actor = game.world.entity(animal).unwrap();
                         snake_tail = Some((actor.state, actor.timer));
                     }
-                    previous_blood = game
-                        .world
-                        .entities
-                        .iter()
-                        .filter(|e| e.alive && e.object == "oBlood")
-                        .map(|e| e.id)
-                        .collect();
+                    previous_blood = game.world.live_named("oBlood").map(|e| e.id).collect();
                 }
                 if game.world.entity(animal).is_none() {
                     break;
@@ -1146,11 +1133,8 @@ mod tests {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.world = World::new(20, 16, crate::Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.player.pos = Vec2::new(250.0, 100.0);
-        game.player.previous_pos = game.player.pos;
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.player.place_at(Vec2::new(250.0, 100.0));
+        game.world.tile_row(0..game.world.width, 10, "oBlock");
         let snake_id = game.spawn("oSnake", Vec2::new(80.0, 144.0));
         {
             let snake = game.world.entity_mut(snake_id).unwrap();
@@ -1194,11 +1178,8 @@ mod tests {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.world = World::new(20, 16, crate::Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.player.pos = Vec2::new(250.0, 100.0);
-        game.player.previous_pos = game.player.pos;
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.player.place_at(Vec2::new(250.0, 100.0));
+        game.world.tile_row(0..game.world.width, 10, "oBlock");
 
         let snake_id = game.spawn("oSnake", Vec2::new(80.0, 144.0));
         {
@@ -1329,16 +1310,13 @@ mod tests {
         for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
             for wall in [false, true] {
                 let mut game = Game::shell(16, rules);
-                for x in 0..game.world.width {
-                    game.world.set_tile(x, 10, "oBlock");
-                }
+                game.world.tile_row(0..game.world.width, 10, "oBlock");
                 if wall {
                     for y in 0..10 {
                         game.world.set_tile(8, y, "oBlock");
                     }
                 }
-                game.player.pos = Vec2::new(160.0, 152.0);
-                game.player.previous_pos = game.player.pos;
+                game.player.place_at(Vec2::new(160.0, 152.0));
                 let caveman = game.spawn("oCaveman", Vec2::new(96.0, 144.0));
                 // The source idle branch casts its own moving sight; there is
                 // no manually spawned projectile or actor-state injection.
@@ -1383,9 +1361,7 @@ mod tests {
     fn caveman_sight_counter_spawns_every_six_ticks() {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.player.pos = Vec2::new(250.0, 160.0);
-        for x in 0..20 {
-            game.world.set_tile(x, 5, "oBlock");
-        }
+        game.world.tile_row(0..20, 5, "oBlock");
         let id = game.world.spawn("oCaveman", Vec2::new(64.0, 64.0));
         let enemy = game.world.entity_mut(id).unwrap();
         enemy.timer = 100;
@@ -1394,12 +1370,7 @@ mod tests {
             game.tick = tick;
             super::super::tick(&mut game);
         }
-        let rays: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oEnemySight")
-            .collect();
+        let rays: Vec<_> = game.world.stored_named("oEnemySight").collect();
         assert_eq!(rays.len(), 3);
         assert!(rays.iter().all(|e| e.value("hspeed") == 10.0));
     }
@@ -1417,9 +1388,7 @@ mod tests {
     fn caveman_patrol_uses_source_post_friction_fractional_speed() {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.player.pos = Vec2::new(250.0, 200.0);
-        for x in 0..20 {
-            game.world.set_tile(x, 5, "oBlock");
-        }
+        game.world.tile_row(0..20, 5, "oBlock");
         let id = game.world.spawn("oCaveman", Vec2::new(64.0, 64.0));
         let enemy = game.world.entity_mut(id).unwrap();
         enemy.state = 1;
@@ -1446,12 +1415,7 @@ mod tests {
         enemy.animation = 5.0;
         enemy.data.insert("squirt_timer".into(), 0.0);
         tick(&mut game, &mut enemy);
-        let web = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oWebBall")
-            .unwrap();
+        let web = game.world.stored_named("oWebBall").next().unwrap();
         assert_eq!(web.pos, Vec2::new(80.0, 80.0));
         assert!((1.0..=3.0).contains(&web.vel.x.abs()));
         assert!((-4.0..=-1.0).contains(&web.vel.y));
@@ -1480,12 +1444,7 @@ mod tests {
 
         game.step(&crate::InputFrame::default());
 
-        let web = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oWebBall")
-            .unwrap();
+        let web = game.world.stored_named("oWebBall").next().unwrap();
         // WebBall's later resource Step runs in the same frame as Create.
         assert_eq!(web.vel, Vec2::new(vx, vy + 0.2));
         assert_eq!(web.value("life"), life - 1.0);
@@ -1498,9 +1457,8 @@ mod tests {
         assert_eq!(game.rng.clone().unit(), expected.unit());
         assert_eq!(
             game.world
-                .entities
-                .iter()
-                .find(|e| e.object == "oWebBall")
+                .stored_named("oWebBall")
+                .next()
                 .unwrap()
                 .value("life"),
             life - 2.0
@@ -1520,12 +1478,7 @@ mod tests {
         game.player.pos = Vec2::new(72.0, 100.0);
         tick(&mut game, &mut enemy);
         assert!(!enemy.alive);
-        let replacement = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oSpider")
-            .unwrap();
+        let replacement = game.world.stored_named("oSpider").next().unwrap();
         assert_ne!(replacement.id, 100);
         assert_eq!(replacement.pos, Vec2::new(64.0, 64.0));
         assert_eq!(replacement.previous_pos, replacement.pos);
@@ -1553,14 +1506,7 @@ mod tests {
         let mut enemy = game.world.entity(id).unwrap().clone();
         assert_eq!(enemy.health, 10);
         assert_eq!(enemy.object, "oGiantSpiderHang");
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oWeb")
-                .count(),
-            2
-        );
+        assert_eq!(game.world.stored_named("oWeb").count(), 2);
         tick(&mut game, &mut enemy);
         assert_eq!(game.world.entities.len(), 3);
         on_spawn(&mut game.world, id);
@@ -1569,12 +1515,7 @@ mod tests {
         enemy.data.insert("webbed".into(), 30.0);
         tick(&mut game, &mut enemy);
         assert!(!enemy.alive);
-        let replacement = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oGiantSpider")
-            .unwrap();
+        let replacement = game.world.stored_named("oGiantSpider").next().unwrap();
         assert_eq!(replacement.health, 9);
         assert_eq!(replacement.value("webbed"), 0.0);
         assert_eq!(replacement.bounds(), Rect::new(66.0, 80.0, 28.0, 16.0));
@@ -1625,9 +1566,7 @@ mod tests {
     fn spider_recovery_alarm_jumps_before_step_movement() {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.player.pos = Vec2::new(88.0, 72.0);
-        for x in 0..20 {
-            game.world.set_tile(x, 5, "oBlock");
-        }
+        game.world.tile_row(0..20, 5, "oBlock");
         let id = game.world.spawn("oSpider", Vec2::new(64.0, 64.0));
         let enemy = game.world.entity_mut(id).unwrap();
         enemy.state = 2;
@@ -1643,9 +1582,7 @@ mod tests {
     fn spider_recovery_alarm_uses_raw_x_for_jump_direction() {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.player.pos = Vec2::new(68.0, 72.0);
-        for x in 0..20 {
-            game.world.set_tile(x, 5, "oBlock");
-        }
+        game.world.tile_row(0..20, 5, "oBlock");
         let id = game.world.spawn("oSpider", Vec2::new(64.0, 64.0));
         let enemy = game.world.entity_mut(id).unwrap();
         enemy.state = 2;
@@ -1662,21 +1599,14 @@ mod tests {
         let id = game.world.spawn("oSpiderHang", Vec2::new(64.0, 64.0));
         super::super::tick(&mut game);
         assert!(game.world.entity(id).is_none());
-        assert!(
-            game.world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oSpider")
-        );
+        assert!(game.world.live_named("oSpider").next().is_some());
     }
 
     #[test]
     fn drowning_spider_has_thirty_ticks_after_water_entry() {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.player.pos = Vec2::new(200.0, 120.0);
-        for x in 0..20 {
-            game.world.set_tile(x, 8, "oBlock");
-        }
+        game.world.tile_row(0..20, 8, "oBlock");
         game.world.spawn("oWaterSwim", Vec2::new(64.0, 64.0));
         let id = game.world.spawn("oSpider", Vec2::new(64.0, 64.0));
         // No pending recovery alarm; the independent drowning alarm has 30 ticks.
@@ -1686,9 +1616,8 @@ mod tests {
         assert_eq!(game.world.entity(id).unwrap().alarms[1], 30);
         let splash = game
             .world
-            .entities
-            .iter()
-            .find(|entity| entity.alive && entity.object == "oSplash")
+            .live_named("oSplash")
+            .next()
             .expect("drowning Spider creates its source Splash child");
         assert_eq!(splash.text.get("type").map(String::as_str), Some(""));
         assert_eq!(splash.value("blinkToggle"), 0.0);
@@ -1764,11 +1693,8 @@ mod tests {
         let mut game = Game::shell(123, RulesPreset::Classic);
         game.world = World::new(40, 30, crate::Area::Mines, 1);
         game.world.name = "rLevel".into();
-        for x in 0..40 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
-        game.player.pos = Vec2::new(80.0, 120.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..40, 10, "oBlock");
+        game.player.place_at(Vec2::new(80.0, 120.0));
         game.player.facing = 1;
         let enemy = game.world.spawn("oCaveman", Vec2::new(104.0, 112.0));
         let shotgun = game.world.spawn("oShotgun", game.player.pos);

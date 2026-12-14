@@ -53,9 +53,7 @@ fn jungle_followup_walk_reverses_when_last_move_pixel_reaches_wall() {
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.world = World::new(24, 20, Area::Jungle, 5);
         game.player.pos = Vec2::new(200.0, 152.0);
-        for x in 0..24 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..24, 10, "oBlock");
         game.world.set_tile(8, 9, "oBlock");
         // Explicit WALK entry and incoming speed isolate source postmove probes.
         // Both consume all requested pixels without attempting a blocked pixel.

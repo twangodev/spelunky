@@ -12,12 +12,7 @@ fn selectors_public_actual_yeti_lair_never_authors_a_second_live_king() {
     assert_eq!(game.world.level, 9);
     assert_eq!(game.world.area, Area::Ice);
     assert!(game.flags.contains("made_moai"));
-    assert!(
-        game.world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oMoai")
-    );
+    assert!(game.world.live_named("oMoai").next().is_some());
 
     game.next_level();
 

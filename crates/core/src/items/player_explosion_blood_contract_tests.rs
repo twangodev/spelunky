@@ -6,11 +6,8 @@ fn actual_fire_frog_bomb_alarm_creates_player_blood_after_velocity_rng() {
         let mut g = Game::shell(7, rules);
         g.world = World::new(30, 20, Area::Mines, 1);
         g.world.name = "rLevel".into();
-        for x in 0..30 {
-            g.world.set_tile(x, 7, "oHardBlock");
-        }
-        g.player.pos = Vec2::new(80.0, 104.0);
-        g.player.previous_pos = g.player.pos;
+        g.world.tile_row(0..30, 7, "oHardBlock");
+        g.player.place_at(Vec2::new(80.0, 104.0));
         g.player.grounded = true;
         let bomb = g.spawn("oFireFrogBomb", Vec2::new(88.0, 104.0));
         let mut reached = false;
@@ -93,11 +90,8 @@ fn naturally_explosion_killed_player_still_receives_source_explosion_callback() 
         let mut g = Game::shell(7, rules);
         g.world = World::new(30, 20, Area::Mines, 1);
         g.world.name = "rLevel".into();
-        for x in 0..30 {
-            g.world.set_tile(x, 7, "oHardBlock");
-        }
-        g.player.pos = Vec2::new(80.0, 104.0);
-        g.player.previous_pos = g.player.pos;
+        g.world.tile_row(0..30, 7, "oHardBlock");
+        g.player.place_at(Vec2::new(80.0, 104.0));
         g.player.grounded = true;
         g.spawn("oFireFrogBomb", Vec2::new(88.0, 104.0));
         let mut reached = false;

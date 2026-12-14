@@ -665,11 +665,8 @@ mod tests {
         for preset in [RulesPreset::Classic, RulesPreset::Assisted] {
             for die_count in [1, 2] {
                 let mut game = Game::shell(123, preset);
-                for x in 0..game.world.width {
-                    game.world.set_tile(x, 10, "oBlock");
-                }
-                game.player.pos = Vec2::new(40., 152.);
-                game.player.previous_pos = game.player.pos;
+                game.world.tile_row(0..game.world.width, 10, "oBlock");
+                game.player.place_at(Vec2::new(40., 152.));
                 let keeper = game.spawn("oShopkeeper", Vec2::new(96., 144.));
                 for index in 0..die_count {
                     game.spawn("oDice", Vec2::new(200. + 24. * f64::from(index), 152.));
@@ -736,30 +733,20 @@ mod tests {
     fn original_keeper_spacing_makes_seed123_shot_nonlethal_source_control() {
         for preset in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = Game::shell(123, preset);
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 6, "oBlock");
-            }
+            game.world.tile_row(0..game.world.width, 6, "oBlock");
             // A separate raised shop keeps the second keeper active and out
             // of the shotgun trajectory and player attack range throughout.
-            for x in 24..=26 {
-                game.world.set_tile(x, 2, "oBlock");
-            }
+            game.world.tile_row(24..=26, 2, "oBlock");
             for y in 0..2 {
                 game.world.set_tile(24, y, "oBlock");
                 game.world.set_tile(26, y, "oBlock");
             }
-            game.player.pos = Vec2::new(64., 88.);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(64., 88.));
             let gun = game.spawn("oShotgun", game.player.pos);
             let corpse = game.spawn("oShopkeeper", Vec2::new(80., 80.));
             let farther = game.spawn("oShopkeeper", Vec2::new(400., 16.));
             let die = game.spawn("oDice", Vec2::new(164., 88.));
-            let action = InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            };
+            let action = frame!(down, attack, attack_pressed);
             game.step(&action);
             assert_eq!(game.player.held, Some(gun), "natural shotgun pickup");
             game.step(&InputFrame::default());
@@ -781,11 +768,7 @@ mod tests {
             for _ in 0..16 {
                 raw = raw.wrapping_mul(0x08088405).wrapping_add(1);
             }
-            game.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack, attack_pressed));
             let wounded = game.world.entity(corpse).unwrap();
             assert_eq!(
                 (wounded.pos, wounded.health, wounded.state),
@@ -827,40 +810,26 @@ mod tests {
     fn actual_step_natural_keeper_corpse_blocks_farther_keeper_anger_selection() {
         for preset in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = Game::shell(123, preset);
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 6, "oBlock");
-            }
+            game.world.tile_row(0..game.world.width, 6, "oBlock");
             // A separate raised shop keeps the second keeper active and out
             // of the shotgun trajectory and player attack range throughout.
-            for x in 24..=26 {
-                game.world.set_tile(x, 2, "oBlock");
-            }
+            game.world.tile_row(24..=26, 2, "oBlock");
             for y in 0..2 {
                 game.world.set_tile(24, y, "oBlock");
                 game.world.set_tile(26, y, "oBlock");
             }
-            game.player.pos = Vec2::new(64., 88.);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(64., 88.));
             let gun = game.spawn("oShotgun", game.player.pos);
             // Initial two-pixel spacing makes the source Left-mask edge x80,
             // so the same seed123 speed7 pellet contacts it; no runtime mutation.
             let corpse = game.spawn("oShopkeeper", Vec2::new(78., 80.));
             let farther = game.spawn("oShopkeeper", Vec2::new(400., 16.));
             let die = game.spawn("oDice", Vec2::new(164., 88.));
-            let action = InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            };
+            let action = frame!(down, attack, attack_pressed);
             game.step(&action);
             assert_eq!(game.player.held, Some(gun), "natural shotgun pickup");
             game.step(&InputFrame::default());
-            game.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack, attack_pressed));
             for _ in 0..200 {
                 if game
                     .world
@@ -894,10 +863,7 @@ mod tests {
                 if game.player.pos.x >= 160. {
                     break;
                 }
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
             }
             for _ in 0..12 {
                 game.step(&InputFrame::default());
@@ -918,10 +884,7 @@ mod tests {
                     assert!(nearest.pos.distance(caller) < other.pos.distance(caller));
                     witnessed_outside_call = true;
                 }
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
                 assert_eq!(game.data.get("thiefLevel").copied().unwrap_or(0.), 0.);
                 assert_eq!(game.world.entity(farther).unwrap().value("angered"), 0.);
                 if witnessed_outside_call {
@@ -951,13 +914,7 @@ mod tests {
     fn purchase_consumes_exact_cost_and_grants_supply() {
         let (mut game, id) = shop();
         game.player.money = 3000;
-        tick(
-            &mut game,
-            &InputFrame {
-                pay_pressed: true,
-                ..Default::default()
-            },
-        );
+        tick(&mut game, &frame!(pay_pressed));
         assert_eq!(game.player.money, 500);
         assert_eq!(game.player.bombs, 7.0);
         assert!(game.world.entity(id).is_none());
@@ -970,13 +927,7 @@ mod tests {
         game.player.money = 5000;
 
         for money in [2500, 0] {
-            tick(
-                &mut game,
-                &InputFrame {
-                    pay_pressed: true,
-                    ..Default::default()
-                },
-            );
+            tick(&mut game, &frame!(pay_pressed));
             assert_eq!(game.player.money, money);
             let item = game
                 .world
@@ -1003,13 +954,7 @@ mod tests {
     fn insufficient_funds_drop_without_buying() {
         let (mut game, id) = shop();
         game.player.money = 2499;
-        tick(
-            &mut game,
-            &InputFrame {
-                pay_pressed: true,
-                ..Default::default()
-            },
-        );
+        tick(&mut game, &frame!(pay_pressed));
         assert_eq!(game.player.money, 2499);
         assert_eq!(game.player.bombs, 4.0);
         assert_eq!(game.player.held, None);
@@ -1070,13 +1015,7 @@ mod tests {
             .unwrap()
             .text
             .insert("style".into(), "Craps".into());
-        tick(
-            &mut g,
-            &InputFrame {
-                pay_pressed: true,
-                ..Default::default()
-            },
-        );
+        tick(&mut g, &frame!(pay_pressed));
         assert_eq!(g.player.money, 3500);
         assert_eq!(g.player.data["bet"], 1500.);
         for value in [4., 6.] {
@@ -1096,17 +1035,14 @@ mod tests {
 
     fn craps_with_inactive_extra_die() -> (Game, u64, [u64; 2], u64) {
         let mut game = Game::shell(9, RulesPreset::Classic);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 10, "oBlock");
         let mut shop_path = [[0; 4]; 5];
         shop_path[1][0] = 4;
         shop_path[1][3] = 4;
         game.world.source_room_path = Some(shop_path);
         // Keep the keeper inside its source Step camera gate while a custom
         // room's extra die lies outside Level's 96-pixel activation margin.
-        game.player.pos = Vec2::new(40.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(40.0, 152.0));
         let keeper = game.spawn("oShopkeeper", Vec2::new(96.0, 144.0));
         game.world
             .entity_mut(keeper)
@@ -1125,14 +1061,7 @@ mod tests {
         assert!(game.world.entity(visible).unwrap().engine_active);
         assert!(game.world.entity(second_visible).unwrap().engine_active);
         assert!(!game.world.entity(deactivated).unwrap().engine_active);
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oDice")
-                .count(),
-            3
-        );
+        assert_eq!(game.world.live_named("oDice").count(), 3);
 
         for (id, value) in [(visible, 4.0), (second_visible, 5.0), (deactivated, 6.0)] {
             let die = game.world.entity_mut(id).unwrap();
@@ -1147,14 +1076,7 @@ mod tests {
     #[test]
     fn keeper_callback_counts_only_active_dice_in_full_world_storage() {
         let (mut game, keeper_id, _, deactivated) = craps_with_inactive_extra_die();
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oDice")
-                .count(),
-            3
-        );
+        assert_eq!(game.world.live_named("oDice").count(), 3);
         assert!(game.world.entity(deactivated).unwrap().alive);
         assert!(!game.world.entity(deactivated).unwrap().engine_active);
 
@@ -1287,24 +1209,14 @@ mod tests {
     #[test]
     fn actual_step_theft_uses_original_shop_room_when_keeper_follows_outside() {
         let (mut g, id) = shop();
-        for x in 0..g.world.width {
-            g.world.set_tile(x, 4, "oTemple");
-        }
-        g.player.pos = Vec2::new(140., 56.);
-        g.player.previous_pos = g.player.pos;
+        g.world.tile_row(0..g.world.width, 4, "oTemple");
+        g.player.place_at(Vec2::new(140., 56.));
         g.player.invincible = 999;
-        let keeper = g
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oShopkeeper")
-            .unwrap()
-            .id;
+        let keeper = g.world.stored_named("oShopkeeper").next().unwrap().id;
         g.world.entity_mut(keeper).unwrap().pos = Vec2::new(128., 48.);
         g.step(&InputFrame::default());
         assert!(!g.flags.contains("wanted"));
-        g.player.pos = Vec2::new(185., 56.);
-        g.player.previous_pos = g.player.pos;
+        g.player.place_at(Vec2::new(185., 56.));
         g.world.entity_mut(keeper).unwrap().pos = Vec2::new(188., 48.);
         g.step(&InputFrame::default());
         assert!(g.flags.contains("wanted"));
@@ -1327,10 +1239,7 @@ mod tests {
 
         // scrUseItem's generic fallback throws first; Player Step's later
         // free-supply collision then collects the bag at its carried position.
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_pressed));
 
         assert_eq!(game.player.bombs, 7.0);
         assert_eq!(game.player.held, None);
@@ -1360,11 +1269,8 @@ mod tests {
     }
     fn stepping_shop(object: &str, style: &str) -> (Game, u64) {
         let mut g = Game::shell(19, RulesPreset::Classic);
-        for x in 0..g.world.width {
-            g.world.set_tile(x, 4, "oTemple");
-        }
-        g.player.pos = Vec2::new(88., 56.);
-        g.player.previous_pos = g.player.pos;
+        g.world.tile_row(0..g.world.width, 4, "oTemple");
+        g.player.place_at(Vec2::new(88., 56.));
         g.player.grounded = true;
         g.player.money = 100000;
         let keeper = g.world.spawn("oShopkeeper", Vec2::new(128., 48.));
@@ -1385,10 +1291,7 @@ mod tests {
     #[test]
     fn actual_step_damsel_purchase_keeps_her_in_hand_and_records_purchase() {
         let (mut g, id) = stepping_shop("oDamsel", "Kissing");
-        g.step(&InputFrame {
-            pay_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(pay_pressed));
         assert_eq!(g.player.money, 85000);
         assert_eq!(g.player.held, Some(id));
         assert_eq!(g.data["damselsBought"], 1.);
@@ -1407,10 +1310,7 @@ mod tests {
             g.player.held = None;
             g.world.entity_mut(id).unwrap().held = false;
             g.world.entity_mut(id).unwrap().state = 5;
-            g.step(&InputFrame {
-                pay_pressed: true,
-                ..Default::default()
-            });
+            g.step(&frame!(pay_pressed));
             assert_eq!(g.player.health, expected_health, "shop style {style}");
             if style == "Kissing" {
                 assert_eq!(g.lifetime_stats.kisses_bought, 1);
@@ -1441,10 +1341,7 @@ mod tests {
         craps_keeper.state = 98;
         assert!(!craps.flags.contains("murderer"));
         craps.player.money = 5_000;
-        craps.step(&InputFrame {
-            pay_pressed: true,
-            ..Default::default()
-        });
+        craps.step(&frame!(pay_pressed));
         assert_eq!(craps.player.money, 3_500);
         assert_eq!(craps.player.data.get("bet"), Some(&1_500.0));
 
@@ -1461,10 +1358,7 @@ mod tests {
         kissing_keeper.health = 0;
         kissing_keeper.state = 98;
         assert!(!kissing.flags.contains("murderer"));
-        kissing.step(&InputFrame {
-            pay_pressed: true,
-            ..Default::default()
-        });
+        kissing.step(&frame!(pay_pressed));
         assert_eq!(kissing.player.health, 5.0);
         assert_eq!(kissing.lifetime_stats.kisses_bought, 1);
         assert_eq!(kissing.world.entity(damsel).unwrap().state, 6);
@@ -1478,8 +1372,7 @@ mod tests {
         path[2][2] = 5;
         game.world.source_room_path = Some(path);
         game.world.name = "Black Market".into();
-        game.player.pos = Vec2::new(376., 304.);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(376., 304.));
         game.player.grounded = true;
         game.player.money = 5000;
         let keeper = game.world.spawn("oShopkeeper", Vec2::new(216., 304.));
@@ -1492,10 +1385,7 @@ mod tests {
         game.step(&InputFrame::default());
         assert!(game.world.entity(keeper).unwrap().engine_active);
         assert_eq!(shop_room(game.player.pos), (2, 2));
-        game.step(&InputFrame {
-            pay_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(pay_pressed));
 
         assert_eq!(game.player.money, 3500);
         assert_eq!(game.player.data.get("bet"), Some(&1500.0));
@@ -1505,10 +1395,7 @@ mod tests {
     fn actual_step_custom_purchase_does_not_change_campaign_item_statistics() {
         let (mut g, _) = stepping_shop("oBombBag", "Bomb");
         g.flags.insert("custom_level".into());
-        g.step(&InputFrame {
-            pay_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(pay_pressed));
         assert_eq!(g.player.bombs, 7.0);
         assert!(!g.data.contains_key("itemsBought"));
         assert_eq!(g.lifetime_stats.items_bought, 0);
@@ -1568,13 +1455,7 @@ mod tests {
         g.player.stun = 0;
         g.player.state = crate::model::PlayerState::Stunned;
         g.player.sprite = "sDieLBounce".into();
-        tick(
-            &mut g,
-            &InputFrame {
-                pay_pressed: true,
-                ..Default::default()
-            },
-        );
+        tick(&mut g, &frame!(pay_pressed));
         assert_eq!(g.player.money, 100000);
         assert_eq!(g.player.bombs, 4.0);
         assert_eq!(g.world.entity(id).unwrap().value("forSale"), 1.);
@@ -1585,13 +1466,7 @@ mod tests {
         g.player.health = 1.0;
         g.player.state = crate::model::PlayerState::Dead;
         g.state = RunState::Dead;
-        tick(
-            &mut g,
-            &InputFrame {
-                pay_pressed: true,
-                ..Default::default()
-            },
-        );
+        tick(&mut g, &frame!(pay_pressed));
         assert_eq!(g.player.money, 100000);
         assert_eq!(g.world.entity(id).unwrap().value("forSale"), 1.);
     }

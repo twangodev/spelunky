@@ -41,12 +41,7 @@ fn script_blood16_uses_active_family_before_each_birth_and_preserves_rng() {
                 })
                 .collect();
             crate::enemies::create_blood(&mut game, &receiver, Vec2::new(88.0, 88.0), 3);
-            let actual: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBlood")
-                .collect();
+            let actual: Vec<_> = game.world.stored_named("oBlood").collect();
             assert_eq!(
                 actual.len(),
                 expected.len(),

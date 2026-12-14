@@ -10,13 +10,10 @@ fn actual_scroll_reactivation_orders_alien_boss_emitter_destroy_callbacks() {
         let mut game = Game::shell(17, rules);
         game.world = World::new(50, 20, Area::Ice, 9);
         game.world.name = "rLevel".into();
-        for x in 0..50 {
-            game.world.set_tile(x, 10, "oHardBlock");
-        }
+        game.world.tile_row(0..50, 10, "oHardBlock");
         game.world.set_tile(26, 7, "oHardBlock");
         game.world.set_tile(12, 7, "oHardBlock");
-        game.player.pos = Vec2::new(160.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(160.0, 152.0));
         game.player.grounded = true;
         game.player.state = PlayerState::Standing;
         game.world.entrance = game.player.pos;
@@ -28,10 +25,7 @@ fn actual_scroll_reactivation_orders_alien_boss_emitter_destroy_callbacks() {
         game.step(&InputFrame::default());
         assert!(!game.world.entity(far).unwrap().engine_active);
         for _ in 0..24 {
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
             if game.world.entity(far).unwrap().engine_active {
                 break;
             }
@@ -46,9 +40,7 @@ fn actual_scroll_reactivation_orders_alien_boss_emitter_destroy_callbacks() {
         );
         assert_eq!(
             game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBarrierEmitter")
+                .stored_named("oBarrierEmitter")
                 .map(|e| e.id)
                 .collect::<Vec<_>>(),
             vec![far, near]

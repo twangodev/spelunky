@@ -5,11 +5,8 @@ fn scene(rules: RulesPreset) -> Game {
     let mut game = Game::shell(42, rules);
     game.world = World::new(40, 24, Area::Mines, 1);
     game.world.name = "configured".into();
-    for x in 0..40 {
-        game.world.set_tile(x, 13, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(24.0, 200.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.tile_row(0..40, 13, "oHardBlock");
+    game.player.place_at(Vec2::new(24.0, 200.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;
@@ -165,12 +162,7 @@ fn configured_default_idol_lava_retirement_keeps_unsupported_trigger_credit() {
             }
             assert!(item_body_active(&game, game.world.entity(idol).unwrap()));
             if lava {
-                let lava = game
-                    .world
-                    .entities
-                    .iter()
-                    .find(|e| e.alive && e.object == "oLava")
-                    .unwrap();
+                let lava = game.world.live_named("oLava").next().unwrap();
                 assert!(
                     lava.mask_contains(Vec2::new(160.0, 95.0), CollisionPrecision::BoundingBox)
                 );

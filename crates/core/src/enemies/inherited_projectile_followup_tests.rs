@@ -57,8 +57,7 @@ fn fixture(legacy: bool, rules: RulesPreset, object: &str) -> (Game, Entity, u64
         Game::shell(71, rules)
     };
     game.world = World::new(40, 20, Area::Mines, 1);
-    game.player.pos = Vec2::new(320.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(320.0, 152.0));
     let id = game.spawn(object, Vec2::new(88.0, 144.0));
     let mut donor = Entity::new(90000, "oCaveman", Vec2::new(80.0, 144.0));
     donor.state = 98;
@@ -128,12 +127,7 @@ fn moving_body_emits_literal_target_blood_before_damage_with_source_caps() {
                         tape.state,
                         "{object} cap{cap} bloodless{bloodless}"
                     );
-                    let drops: Vec<_> = g
-                        .world
-                        .entities
-                        .iter()
-                        .filter(|e| e.alive && e.object == "oBlood")
-                        .collect();
+                    let drops: Vec<_> = g.world.live_named("oBlood").collect();
                     assert_eq!(drops.len(), usize::from(expected.is_some()), "{object}");
                     if let Some((velocity, gravity)) = expected {
                         assert_eq!(drops[0].pos, Vec2::new(88.0 + offset.0, 144.0 + offset.1));
@@ -159,19 +153,14 @@ fn moving_body_mantrap_leaf_has_only_two_coordinate_draws_and_no_blood() {
                 136.0 + f64::from(tape.range(17)),
             );
             body_projectile(&mut g, &donor);
-            let leaf = g
-                .world
-                .entities
-                .iter()
-                .find(|e| e.alive && e.object == "oLeaf")
-                .unwrap();
+            let leaf = g.world.live_named("oLeaf").next().unwrap();
             assert_eq!(leaf.pos, pos);
             assert_eq!(leaf.vel, Vec2::new(0.0, 0.4));
             assert_eq!(leaf.value("gravity"), 0.01);
             assert_eq!(g.world.entity(id).unwrap().health, hp - 1);
             assert_eq!(g.world.entity(id).unwrap().state, 98);
             assert_eq!(g.rng.state_bits(), tape.state);
-            assert!(!g.world.entities.iter().any(|e| e.object == "oBlood"));
+            assert!(!g.world.stored_named("oBlood").next().is_some());
         }
     }
 }
@@ -268,7 +257,7 @@ fn source_newborn_giant_spider_is_protected_from_moving_body() {
             assert_eq!(g.world.entity(id).unwrap().value("hit_cooldown"), 10.0);
             assert_eq!(g.rng.state_bits(), rng);
             assert!(g.events.is_empty());
-            assert!(!g.world.entities.iter().any(|e| e.object == "oBlood"));
+            assert!(!g.world.stored_named("oBlood").next().is_some());
         }
     }
 }
