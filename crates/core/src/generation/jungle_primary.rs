@@ -42,10 +42,6 @@ fn allows_market_entrance(support: &SolidReceiver, cover: &crate::Entity) -> boo
         && solid_kind(&support.source) != "Altar"
         && cover.value("invincible") == 0.0
 }
-fn in_shop(path: &[[u8; 4]; 5], position: Vec2) -> bool {
-    let (x, y) = source_room(position);
-    matches!(path[y as usize][x as usize], 4 | 5)
-}
 fn retire(world: &mut World, rng: &mut Rng, receiver: &mut SolidReceiver, spectacles: bool) {
     set_receiver_data(world, receiver.instance, "cleanDeath", 1.0);
     // Source Destroy executes synchronously while its receiver is still live.
@@ -60,24 +56,6 @@ fn retire(world: &mut World, rng: &mut Rng, receiver: &mut SolidReceiver, specta
 fn spawn(world: &mut World, rng: &mut Rng, object: &str, position: Vec2, spectacles: bool) -> u64 {
     crate::creation::spawn_generated_jungle_child(world, rng, object, position, spectacles)
 }
-fn background(world: &mut World, position: Vec2) {
-    let id = world.spawn(
-        "oGenerationDecoration",
-        Vec2::new(position.x, position.y - 32.0),
-    );
-    let tile = world.entity_mut(id).unwrap();
-    tile.sprite = "bgTrees".into();
-    for (key, value) in [
-        ("decoration", 1.0),
-        ("source_x", 0.0),
-        ("source_y", 0.0),
-        ("source_w", 16.0),
-        ("source_h", 48.0),
-        ("depth", 9005.0),
-    ] {
-        tile.data.insert(key.into(), value);
-    }
-}
 
 pub(super) fn populate(
     world: &mut World,
@@ -90,10 +68,9 @@ pub(super) fn populate(
     spectacles: bool,
 ) {
     let entrance = family_origins(world, "oEntrance")
-        .into_iter()
         .next()
         .expect("source-authored Jungle room has an Entrance instance");
-    let start = source_room(Vec2::new(world.entrance.x - 8.0, world.entrance.y - 8.0));
+    let start = entrance_room(world);
     let dark = world.dark;
     let cemetery = treasure_state.cemetery;
     let black_market = world.name == "Black Market";
@@ -112,9 +89,9 @@ pub(super) fn populate(
         let before_bg = MARKET_TRACE.with(|trace| trace.borrow().as_ref().map(|_| rng.clone()));
         let bg_roll = rng.range(100) == 0;
         if bg_roll && !point(world, above, "oSolid") {
-            background(world, origin);
+            background_column(world, origin, "bgTrees");
         }
-        if in_shop(room_path, origin) {
+        if shop_on_path(room_path, origin) {
             continue;
         }
         if origin.y > 32.0
@@ -175,17 +152,9 @@ pub(super) fn populate(
                 "oSolid",
                 Some(instance),
             )
-            && !source_rectangle_family_except(
-                world,
-                Rect::new(origin.x, origin.y - 16.0, 16.0, 16.0),
-                "oEnemy",
-                None,
-            )
-            && (!point(world, Vec2::new(origin.x - 16.0, origin.y), "oSolid")
-                || !point(world, Vec2::new(origin.x + 16.0, origin.y), "oSolid"))
-            && point(world, Vec2::new(origin.x, origin.y + 16.0), "oSolid")
+            && !source_rectangle_family(world, Rect::new(origin.x, above.y, 16.0, 16.0), "oEnemy")
+            && exposed_ledge(world, origin)
             && !point(world, origin, "oXMarket")
-            && !in_shop(room_path, origin)
             && origin.distance(entrance) > 64.0
         {
             let torch_roll = rng.range(20) == 0;
@@ -193,7 +162,7 @@ pub(super) fn populate(
                 spawn(world, rng, "oTikiTorch", high, spectacles);
             } else {
                 let spear_roll = rng.range(12) == 0;
-                if spear_roll && ![160.0, 176.0, 320.0, 336.0, 480.0, 496.0].contains(&origin.x) {
+                if spear_roll && !ROOM_SEAM_COLUMNS.contains(&origin.x) {
                     if point(world, above, "oSolid") {
                         let nearest = live_solids(world).min_by(|a, b| {
                             a.origin
@@ -207,17 +176,7 @@ pub(super) fn populate(
                         }
                     }
                     spawn(world, rng, "oSpearTrapBottom", origin, spectacles);
-                    spawn(
-                        world,
-                        rng,
-                        if dark {
-                            "oSpearTrapLit"
-                        } else {
-                            "oSpearTrapTop"
-                        },
-                        above,
-                        spectacles,
-                    );
+                    spawn(world, rng, spear_top(dark), above, spectacles);
                     retire(world, rng, &mut receiver, spectacles);
                 }
             }
@@ -225,8 +184,7 @@ pub(super) fn populate(
         // Deliberately use the captured frame after self Destroy. New Spears
         // and callback side effects already participate in these live queries.
         receiver.place_treasure(world, rng, water, treasure_state);
-        let destination = source_room(above);
-        if destination.0 != start.0 || destination.1 != start.1 {
+        if source_room(above) != start {
             #[cfg(test)]
             trace_population_phase(
                 world,
@@ -234,29 +192,13 @@ pub(super) fn populate(
                 (origin.y / 16.0) as i32,
                 PopulationPhase::Enemies,
             );
-            if origin.y < world.height as f64 * 16.0 - 64.0
-                && !point(world, Vec2::new(origin.x, origin.y + 16.0), "oSolid")
-                && !point(world, Vec2::new(origin.x, origin.y + 32.0), "oSolid")
-                && !point(world, Vec2::new(origin.x, origin.y + 16.0), "oWater")
-                && !point(world, Vec2::new(origin.x, origin.y + 32.0), "oWater")
-            {
-                let scarab_roll = rng.range(40) == 0;
+            if source_ceiling_gap(world, origin) {
+                let below = Vec2::new(origin.x, origin.y + 16.0);
+                let scarab_roll = rng.chance(1, 40);
                 if dark && scarab_roll {
-                    spawn(
-                        world,
-                        rng,
-                        "oScarab",
-                        Vec2::new(origin.x, origin.y + 16.0),
-                        spectacles,
-                    );
-                } else if rng.range(if cemetery { 60 } else { 80 }) == 0 {
-                    spawn(
-                        world,
-                        rng,
-                        "oBat",
-                        Vec2::new(origin.x, origin.y + 16.0),
-                        spectacles,
-                    );
+                    spawn(world, rng, "oScarab", below, spectacles);
+                } else if rng.chance(1, if cemetery { 60 } else { 80 }) {
+                    spawn(world, rng, "oBat", below, spectacles);
                 }
             }
             if origin.y > 16.0
@@ -264,31 +206,19 @@ pub(super) fn populate(
                 && !point(world, origin, "oEnemy")
                 && !point(world, origin, "oSpikes")
             {
-                if cemetery {
-                    if rng.range(25) == 0 {
-                        spawn(world, rng, "oZombie", above, spectacles);
-                    } else if rng.range(160) == 0 {
-                        spawn(world, rng, "oVampire", above, spectacles);
-                    }
-                } else if !point(world, above, "oWater") {
-                    let n = if black_market && origin.y % 128.0 == 0.0 {
-                        0
-                    } else {
-                        1
-                    };
-                    if 1 + rng.range(60) == n {
-                        spawn(world, rng, "oManTrap", above, spectacles);
-                    } else if rng.range(60) == 0 {
-                        spawn(world, rng, "oCaveman", above, spectacles);
-                    } else if rng.range(120) == 0 {
-                        spawn(world, rng, "oFireFrog", above, spectacles);
-                    } else if rng.range(30) == 0 {
-                        spawn(world, rng, "oFrog", above, spectacles);
-                    }
-                } else if rng.range(120) == 0 {
-                    spawn(world, rng, "oFireFrog", above, spectacles);
-                } else if rng.range(30) == 0 {
-                    spawn(world, rng, "oFrog", above, spectacles);
+                let floor = if cemetery {
+                    JungleFloor::Cemetery
+                } else if point(world, above, "oWater") {
+                    JungleFloor::Water
+                } else if black_market && origin.y % 128.0 == 0.0 {
+                    // The source still rolls for a ManTrap against an impossible target.
+                    rng.range(60);
+                    JungleFloor::MarketRow
+                } else {
+                    JungleFloor::Dry
+                };
+                if let Some(enemy) = floor.roll_enemy(rng) {
+                    spawn(world, rng, enemy, above, spectacles);
                 }
             }
         }

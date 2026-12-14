@@ -1,7 +1,7 @@
 //! Water's scrSetupWalls pass and scrInitLevel's horizontal surface propagation.
 //! Custom `scrLoadLevel` creates `oGame`, whose Create event runs this setup too.
 use super::receivers::{self, Activity, Instance, Receiver, Selection};
-use crate::{Rect, Rng, Vec2, World, catalog};
+use crate::{GenerationRevision, Rect, Rng, Vec2, World, catalog};
 
 fn water_receivers(world: &World, active_only: bool) -> Vec<Receiver> {
     let water = Selection::Family("oWater");
@@ -66,8 +66,8 @@ fn set_sprite(world: &mut World, cell: Receiver, sprite: &str) {
     }
 }
 
-fn point(world: &World, pos: Vec2, family: &str, revision: crate::GenerationRevision) -> bool {
-    if revision == crate::GenerationRevision::SourceClassicV2 {
+fn point(world: &World, pos: Vec2, family: &str, revision: GenerationRevision) -> bool {
+    if revision == GenerationRevision::SourceClassicV2 {
         world.point_family_active(pos, family)
     } else {
         world.tiles_point(pos, family)
@@ -104,18 +104,12 @@ fn place(
 /// scrSetupWalls.gml:360–398. Invoke before the separate lava setup loop.
 #[cfg(test)]
 pub(super) fn setup(world: &mut World, rng: &mut Rng) {
-    setup_with_revision(world, rng, crate::GenerationRevision::HistoricalV1);
+    setup_with_revision(world, rng, GenerationRevision::HistoricalV1);
 }
 
-pub(super) fn setup_with_revision(
-    world: &mut World,
-    rng: &mut Rng,
-    revision: crate::GenerationRevision,
-) {
-    let cells = water_receivers(
-        world,
-        revision == crate::GenerationRevision::SourceClassicV2,
-    );
+pub(super) fn setup_with_revision(world: &mut World, rng: &mut Rng, revision: GenerationRevision) {
+    let source_classic = revision == GenerationRevision::SourceClassicV2;
+    let cells = water_receivers(world, source_classic);
     for &cell in &cells {
         if lava(world, cell) {
             continue;
@@ -132,19 +126,14 @@ pub(super) fn setup_with_revision(
         if !up && !up_water {
             set_sprite(world, cell, "sWaterTop");
         }
-        let tall = if revision == crate::GenerationRevision::SourceClassicV2 {
-            // Original AND evaluates each operand expression before its
-            // operator truth checks, even when upWater/down is false.
-            // Preserve query then rand order; the else-if roll is separate.
-            let two_above = point(world, Vec2::new(p.x, p.y - 32.0), "oWater", revision);
+        let deep_water = || point(world, Vec2::new(p.x, p.y - 32.0), "oWater", revision);
+        let tall = if source_classic {
+            // Classic evaluates every operand, even when up_water or down is false.
+            let two_above = deep_water();
             let tall_roll = rng.chance(1, 4);
             up_water && two_above && down && tall_roll
         } else {
-            // Explicit historical generation retains its earlier RNG tape.
-            up_water
-                && point(world, Vec2::new(p.x, p.y - 32.0), "oWater", revision)
-                && down
-                && rng.chance(1, 4)
+            up_water && deep_water() && down && rng.chance(1, 4)
         };
         if tall {
             set_sprite(world, cell, "sWaterBottomTall2");
@@ -170,18 +159,16 @@ pub(super) fn setup_with_revision(
 /// recursive visitation and the source's current-mask instance_place queries.
 pub(super) fn propagate_surface(world: &mut World, active_only: bool) {
     let cells = water_receivers(world, active_only);
+    let sides = |cell| [(cell, 16.0), (cell, -16.0)];
+    let mut stack = Vec::new();
     for &seed in &cells {
         if !matches!(sprite(world, seed), "sWaterTop" | "sLavaTop") {
             continue;
         }
-        let mut stack = vec![(seed, 0)];
-        while let Some((cell, side)) = stack.pop() {
-            if side > 1 {
-                continue;
-            }
-            stack.push((cell, side + 1));
+        stack.extend(sides(seed));
+        while let Some((cell, dx)) = stack.pop() {
             let p = receiver_origin(world, cell);
-            let destination = Vec2::new(p.x + if side == 0 { -16.0 } else { 16.0 }, p.y);
+            let destination = Vec2::new(p.x + dx, p.y);
             let Some(next) = place(world, &cells, cell, destination) else {
                 continue;
             };
@@ -194,7 +181,7 @@ pub(super) fn propagate_surface(world: &mut World, active_only: bool) {
                 "sWaterTop"
             };
             set_sprite(world, next, top);
-            stack.push((next, 0));
+            stack.extend(sides(next));
         }
     }
 }

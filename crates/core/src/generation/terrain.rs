@@ -5,8 +5,9 @@
 //! generated legacy descriptors retain deferred adapters where the source does.
 use super::receivers::{self, Activity, Instance, Selection};
 use super::source_point_family;
+use crate::GenerationRevision;
 use crate::model::{Entity, Rng, Vec2, World};
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 // scrGenerateItem(x, y, 2) selects these items in source switch order.
 const UNDERGROUND: [(&str, f64, f64); 19] = [
@@ -59,6 +60,35 @@ impl BuriedTreasure {
             return Some(Self::Underground(rng.range(UNDERGROUND.len() as u32) as u8));
         }
         None
+    }
+
+    fn spawn(
+        self,
+        world: &mut World,
+        rng: &mut Rng,
+        origin: Vec2,
+        has_spectacles: bool,
+        parent_serial: Option<u64>,
+    ) {
+        let (object, dx, dy) = self.spawn_spec();
+        let position = Vec2::new(origin.x + 8.0 + dx, origin.y + 8.0 + dy);
+        let id = crate::creation::spawn_generated_terrain_child(
+            world,
+            rng,
+            object,
+            position,
+            has_spectacles,
+        );
+        if let Some(serial) = parent_serial {
+            // The custom loader collected its birth list before nested Creates ran.
+            insert_birth_after(world, id, serial);
+        }
+        if matches!(self, Self::Underground(_)) {
+            // scrGenerateItem(...,2) applies these producer overrides after Create.
+            let child = world.entity_mut(id).unwrap();
+            child.data.insert("cost".into(), 0.0);
+            child.data.insert("forSale".into(), 0.0);
+        }
     }
 
     pub(crate) fn spawn_spec(self) -> (&'static str, f64, f64) {
@@ -129,6 +159,12 @@ impl GroundSurface {
     }
 }
 
+const WALL_FAMILIES: [&str; 5] = ["oBrick", "oLush", "oDark", "oIce", "oTemple"];
+
+fn wall_family(object: &str) -> Option<&'static str> {
+    WALL_FAMILIES.into_iter().find(|&family| family == object)
+}
+
 fn initialize_solid(entity: &mut Entity) {
     for name in ["blinkToggle", "invincible", "shopWall", "cleanDeath"] {
         entity.data.insert(name.into(), 0.);
@@ -167,24 +203,17 @@ pub(super) fn create_authored_boss_temple(
     entity.data.insert("n".into(), f64::from(create.roll));
     GroundSurface::from_roll(u32::from(create.roll), false, city_of_gold).apply(entity, "oTemple");
 
-    let Some(treasure) = create.treasure else {
-        return;
-    };
-    let center = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
-    let (object, dx, dy) = treasure.spawn_spec();
-    let child = crate::creation::spawn_generated_terrain_child(
-        world,
-        rng,
-        object,
-        Vec2::new(center.x + dx, center.y + dy),
-        has_spectacles,
-    );
-    if matches!(treasure, BuriedTreasure::Underground(_)) {
-        let child = world.entity_mut(child).unwrap();
-        // scrGenerateItem(...,2) applies these producer overrides after Create.
-        child.data.insert("cost".into(), 0.0);
-        child.data.insert("forSale".into(), 0.0);
+    if let Some(treasure) = create.treasure {
+        let origin = Vec2::new(x as f64 * 16.0, y as f64 * 16.0);
+        treasure.spawn(world, rng, origin, has_spectacles, None);
     }
+}
+
+fn inside_room_boundary(world: &World, origin: Vec2) -> bool {
+    origin.x > 1.0
+        && origin.x < (world.width - 1) as f64 * 16.0
+        && origin.y > 1.0
+        && origin.y < (world.height - 1) as f64 * 16.0
 }
 
 /// Complete the closed scrInitLevel boundary constructor at its actual birth.
@@ -232,18 +261,10 @@ fn create_source_boundary_with_storage(
     // The source condition is strict and uses room dimensions, not storage
     // existence. Every boundary and y=640 floor origin fails it. Refuse to
     // use this closed constructor for an interior parent that can birth loot.
-    assert!(
-        !(origin.x > 1.0
-            && origin.x < (world.width - 1) as f64 * 16.0
-            && origin.y > 1.0
-            && origin.y < (world.height - 1) as f64 * 16.0)
-    );
-    let in_bounds = x < world.width && y < world.height;
-    if in_bounds && !force_instance {
-        assert!(world.tile(x as i32, y as i32).unwrap().object.is_empty());
-    }
-    let stored = in_bounds && !force_instance;
+    assert!(!inside_room_boundary(world, origin));
+    let stored = !force_instance && x < world.width && y < world.height;
     let id = if stored {
+        assert!(world.tile(x as i32, y as i32).unwrap().object.is_empty());
         world.set_tile(x, y, object);
         metadata(world, x, y)
     } else {
@@ -347,10 +368,7 @@ pub(super) fn create_source_room_terrain_for_object(
     object: &str,
     context: super::GenerationContext,
 ) {
-    assert!(matches!(
-        object,
-        "oBrick" | "oLush" | "oDark" | "oTemple" | "oIce" | "oBlock"
-    ));
+    assert!(object == "oBlock" || wall_family(object).is_some());
     // A stale metadata proxy must not carry initialization into this birth.
     for old in &mut world.entities {
         if old.is_live_terrain_metadata_in_cell(x, y) {
@@ -409,26 +427,13 @@ pub(super) fn create_source_room_terrain_for_object(
     } else {
         surface.apply(parent, object);
     }
+    let origin = Vec2::new(x as f64 * 16.0, y as f64 * 16.0);
     if let Some(treasure) = selected {
-        let (object, dx, dy) = treasure.spawn_spec();
-        spawn_live_terrain_child(
-            world,
-            rng,
-            object,
-            Vec2::new(x as f64 * 16. + 8. + dx, y as f64 * 16. + 8. + dy),
-            context.has_spectacles,
-            None,
-        );
+        treasure.spawn(world, rng, origin, context.has_spectacles, None);
     }
     if frozen {
-        // This is the source's real independent child. Do not record the old
-        // virtual frozen_caveman/embedded_treasure debt on parent metadata.
-        crate::creation::spawn_generated_entity(
-            world,
-            rng,
-            "oFrozenCaveman",
-            Vec2::new(x as f64 * 16., y as f64 * 16.),
-        );
+        // Source Ice creates a live child without also storing a deferred caveman.
+        crate::creation::spawn_generated_entity(world, rng, "oFrozenCaveman", origin);
     }
     #[cfg(test)]
     create_contents_tests::observe_after(world, rng, contents_trace);
@@ -436,59 +441,21 @@ pub(super) fn create_source_room_terrain_for_object(
     synchronous_room_terrain_tests::observe_after(world, rng, trace);
 }
 
-fn neighbors(world: &World, x: usize, y: usize, object: &str) -> (bool, bool, bool, bool) {
-    let connected = |dx: i32, dy: i32| {
-        let point = Vec2::new(
-            (x as f64 + f64::from(dx)) * 16.0,
-            (y as f64 + f64::from(dy)) * 16.0,
-        );
-        world.tile(x as i32 + dx, y as i32 + dy).is_some_and(|t| {
-            t.object == object
-                || (object == "oBrick" && t.object == "oHardBlock")
-                || (object == "oTemple" && t.object == "oTempleFake")
-        }) || (object == "oTemple"
-            && world.entities.iter().any(|entity| {
-                entity.alive
-                    && entity.object == "oTempleFake"
-                    && entity.sprite_bounds().contains(point)
-            }))
-    };
-    let boundary = object != "oIce";
-    let bottom = if world.area == crate::model::Area::Boss {
-        864
-    } else if world.name == "Lake" {
-        656
-    } else {
-        528
-    };
-    let mut up = (boundary && y == 0) || connected(0, -1);
-    if object == "oTemple" {
-        // The original oTemple up check deliberately queries Fake *below*.
-        up = (boundary && y == 0)
-            || world
-                .tile(x as i32, y as i32 - 1)
-                .is_some_and(|t| t.object == "oTemple")
-            || world
-                .tile(x as i32, y as i32 + 1)
-                .is_some_and(|t| t.object == "oTempleFake")
-            || world.entities.iter().any(|entity| {
-                entity.alive
-                    && entity.object == "oTempleFake"
-                    && entity
-                        .sprite_bounds()
-                        .contains(Vec2::new(x as f64 * 16.0, (y + 1) as f64 * 16.0))
-            });
-    }
-    (
-        up,
-        (boundary && y * 16 >= bottom) || connected(0, 1),
-        connected(-1, 0),
-        connected(1, 0),
-    )
+#[derive(Clone, Copy)]
+struct WallSides {
+    up: bool,
+    down: bool,
+    left: bool,
+    right: bool,
 }
 
-fn edge_sprite(object: &str, city: bool, n: (bool, bool, bool, bool)) -> Option<String> {
-    let (up, down, left, right) = n;
+fn edge_sprite(object: &str, city: bool, sides: WallSides) -> Option<String> {
+    let WallSides {
+        up,
+        down,
+        left,
+        right,
+    } = sides;
     let name = match object {
         "oBrick" => match (up, down) {
             (false, false) => "sCaveUp2",
@@ -577,27 +544,22 @@ pub(super) fn initialize_custom_with_context(
         .tiles
         .iter()
         .enumerate()
-        .filter(|(_, tile)| {
-            matches!(
-                tile.object.as_str(),
-                "oBrick" | "oLush" | "oDark" | "oTemple" | "oIce" | "oLava"
-            )
-        })
-        .map(|(index, tile)| (tile.creation_serial, CustomCreateBirth::Tile(index)))
+        .filter(|(_, tile)| tile.object == "oLava" || wall_family(&tile.object).is_some())
+        .map(|(index, tile)| (tile.creation_serial, Instance::Tile(index)))
         .chain(
             world
                 .entities
                 .iter()
                 .filter(|entity| entity.alive)
-                .map(|entity| (entity.creation_serial, CustomCreateBirth::Entity(entity.id))),
+                .map(|entity| (entity.creation_serial, Instance::Entity(entity.id))),
         )
         .collect();
     births.sort_by_key(|(serial, _)| *serial);
     let city = world.name == "City of Gold";
     for (_, birth) in births {
         let creation_serial = match birth {
-            CustomCreateBirth::Tile(index) => world.tiles[index].creation_serial,
-            CustomCreateBirth::Entity(id) => {
+            Instance::Tile(index) => world.tiles[index].creation_serial,
+            Instance::Entity(id) => {
                 world
                     .entity(id)
                     .expect("custom Create birth remains live")
@@ -605,7 +567,7 @@ pub(super) fn initialize_custom_with_context(
             }
         };
         with_custom_create_prefix(world, creation_serial, |world| match birth {
-            CustomCreateBirth::Tile(index) => {
+            Instance::Tile(index) => {
                 let x = index % world.width;
                 let y = index / world.width;
                 let object = world.tiles[index].object.as_str();
@@ -616,27 +578,23 @@ pub(super) fn initialize_custom_with_context(
                     create_terrain_tile(world, rng, x, y, context, city, Some(creation_serial));
                 }
             }
-            CustomCreateBirth::Entity(id) => {
-                let Some(object) = world.entity(id).map(|entity| entity.object.clone()) else {
+            Instance::Entity(id) => {
+                let Some(entity) = world.entity_mut(id) else {
                     return;
                 };
-                if object == "oLava" {
-                    if let Some(entity) = world.entity_mut(id) {
-                        create_lava(entity, rng);
-                    }
-                } else if matches!(
-                    object.as_str(),
-                    "oBrick" | "oLush" | "oDark" | "oTemple" | "oIce"
-                ) {
-                    initialize_custom_instance(world, rng, id, context);
+                if entity.object == "oLava" {
+                    create_lava(entity, rng);
+                } else if let Some(family) = wall_family(&entity.object) {
+                    initialize_custom_instance(world, rng, id, family, context);
                 } else {
+                    let is_item = crate::catalog::is_a(&entity.object, "oItem");
                     crate::creation::initialize_entity_local(world, rng, id);
                     if world.source_create_projection
                         && let Some(entity) = world.entity_mut(id)
                     {
                         crate::world_events::initialize_source_generated_create(entity);
                     }
-                    if crate::catalog::is_a(&object, "oItem") {
+                    if is_item {
                         crate::items::initialize_inherited_depth(
                             world.entity_mut(id).unwrap(),
                             context.has_spectacles,
@@ -651,17 +609,17 @@ pub(super) fn initialize_custom_with_context(
 /// Classic creates room instances one at a time. Hide prebuilt later births
 /// while a custom-room Create callback probes the active world, then restore
 /// their normal activity before the next birth is processed.
-fn with_custom_create_prefix<T>(
+fn with_custom_create_prefix(
     world: &mut World,
     creation_serial: u64,
-    create: impl FnOnce(&mut World) -> T,
-) -> T {
+    create: impl FnOnce(&mut World),
+) {
     struct FutureEntityActivity {
         restore_active: bool,
         suspended: bool,
     }
 
-    let mut future_entities = HashMap::new();
+    let mut future_entities = FxHashMap::default();
     for entity in &world.entities {
         if entity.creation_serial > creation_serial {
             // The last future slot for an ID determines its restored value.
@@ -674,14 +632,6 @@ fn with_custom_create_prefix<T>(
             );
         }
     }
-    let future_tiles: Vec<_> = world
-        .tiles
-        .iter()
-        .enumerate()
-        .filter(|(_, tile)| tile.creation_serial > creation_serial)
-        .map(|(index, tile)| (index, tile.engine_active))
-        .collect();
-
     // Both passes select the first stored slot for each ID, including dead
     // slots and slots before the cutoff. Create can change the storage order.
     if !future_entities.is_empty() {
@@ -694,11 +644,15 @@ fn with_custom_create_prefix<T>(
             }
         }
     }
-    for (index, _) in &future_tiles {
-        world.tiles[*index].engine_active = false;
-    }
+    let future_tiles: Vec<_> = world
+        .tiles
+        .iter_mut()
+        .enumerate()
+        .filter(|(_, tile)| tile.creation_serial > creation_serial)
+        .map(|(index, tile)| (index, std::mem::take(&mut tile.engine_active)))
+        .collect();
 
-    let result = create(world);
+    create(world);
 
     if !future_entities.is_empty() {
         for entity in &mut world.entities {
@@ -710,13 +664,6 @@ fn with_custom_create_prefix<T>(
     for (index, active) in future_tiles {
         world.tiles[index].engine_active = active;
     }
-    result
-}
-
-#[derive(Clone, Copy)]
-enum CustomCreateBirth {
-    Tile(usize),
-    Entity(u64),
 }
 
 #[cfg(test)]
@@ -745,17 +692,21 @@ pub(super) fn create_generated_with_context(
     }
     // oLava Create selects its spurt timer when the instance is created, before
     // population. Surface selection and its extra random roll belong later.
-    for y in 0..world.height {
-        for x in 0..world.width {
-            if world.tile(x as i32, y as i32).unwrap().object == "oLava" {
-                let id = metadata(world, x, y);
-                create_lava(world.entity_mut(id).unwrap(), rng);
-            }
+    visit_lava_in_storage_order(world, |world, instance| {
+        let id = setup_state_id(world, instance);
+        create_lava(world.entity_mut(id).unwrap(), rng);
+    });
+}
+
+fn visit_lava_in_storage_order(world: &mut World, mut visit: impl FnMut(&mut World, Instance)) {
+    for index in 0..world.width * world.height {
+        if world.tiles[index].object == "oLava" {
+            visit(world, Instance::Tile(index));
         }
     }
     let lava = world.snapshot_entity_ids(|entity| entity.alive && entity.object == "oLava");
     for id in lava {
-        create_lava(world.entity_mut(id).unwrap(), rng);
+        visit(world, Instance::Entity(id));
     }
 }
 
@@ -768,25 +719,20 @@ fn create_terrain_tile(
     city: bool,
     custom_creation_serial: Option<u64>,
 ) {
-    let object = world.tiles[y * world.width + x].object.as_str();
-    if !matches!(object, "oBrick" | "oLush" | "oDark" | "oTemple" | "oIce") {
+    let Some(object) = wall_family(&world.tiles[y * world.width + x].object) else {
         return;
-    }
-    let object = object.to_owned();
+    };
     let custom = custom_creation_serial.is_some();
     let id = metadata(world, x, y);
-    if world.entity(id).unwrap().value("terrain_initialized") != 0.0 {
+    let parent = world.entity(id).unwrap();
+    if parent.value("terrain_initialized") != 0.0 {
         return;
     }
     #[cfg(test)]
     let create_trace = create_contents_tests::observe_before(world, rng, x, y, id, custom);
-    let mut explicit_sprite = world
-        .entity(id)
-        .unwrap()
-        .text
-        .get("terrain_sprite")
-        .cloned();
-    let source_boundary = world.entity(id).unwrap().value("source_boundary") != 0.0;
+    let origin = world.tile_origin(y * world.width + x);
+    let mut explicit_sprite = parent.text.get("terrain_sprite").cloned();
+    let source_boundary = parent.value("source_boundary") != 0.0;
     let mut surface = GroundSurface::Plain;
     let mut treasure = None;
     let mut frozen = false;
@@ -802,21 +748,15 @@ fn create_terrain_tile(
         if rng.chance(1, 80) {
             // FrozenCaveman Destroy releases this live caveman.
             if let Some(parent_serial) = custom_creation_serial {
-                release_custom_frozen(
-                    world,
-                    rng,
-                    Vec2::new(x as f64 * 16.0, y as f64 * 16.0),
-                    parent_serial,
-                );
+                release_custom_frozen(world, rng, origin, parent_serial);
             } else {
-                treasure = Some(("oCaveman", -8.0, -8.0));
                 frozen = true;
             }
         }
     } else {
-        (_, surface) = GroundSurface::roll(rng, &object, city);
+        (_, surface) = GroundSurface::roll(rng, object, city);
         if !surface.has_gold() && x > 0 && y > 0 && x + 1 < world.width && y + 1 < world.height {
-            treasure = BuriedTreasure::roll(rng, &object).map(BuriedTreasure::spawn_spec);
+            treasure = BuriedTreasure::roll(rng, object);
         }
     }
     if explicit_sprite.is_some() && surface != GroundSurface::City {
@@ -826,50 +766,28 @@ fn create_terrain_tile(
         surface = GroundSurface::Plain;
         explicit_sprite = None;
     }
-    let has_existing_destroy_treasure = world.entity(id).unwrap().text.contains_key("treasure");
-    {
-        let e = world.entity_mut(id).unwrap();
-        e.sprite.clear();
-        e.data.insert("terrain_initialized".into(), 1.0);
-        e.text.insert(
-            "terrain_sprite".into(),
-            explicit_sprite.unwrap_or_else(|| surface.sprite(&object)),
-        );
-        surface.record_gold(e);
-        if frozen {
-            e.data.insert("frozen_caveman".into(), 1.0);
-        }
-    }
-    if let Some((name, dx, dy)) = treasure {
-        let live_child = matches!(object.as_str(), "oLush" | "oTemple")
-            || (custom && matches!(object.as_str(), "oBrick" | "oDark"));
-        if live_child {
-            // Classic instance_create runs the child's Create immediately.
-            // Insert custom children after their parent because the loader's
-            // initial birth list was collected before nested Creates ran.
-            let pos = Vec2::new(x as f64 * 16.0 + 8.0 + dx, y as f64 * 16.0 + 8.0 + dy);
-            spawn_live_terrain_child(
+    let parent = world.entity_mut(id).unwrap();
+    parent.sprite.clear();
+    parent.data.insert("terrain_initialized".into(), 1.0);
+    parent.text.insert(
+        "terrain_sprite".into(),
+        explicit_sprite.unwrap_or_else(|| surface.sprite(object)),
+    );
+    surface.record_gold(parent);
+    if frozen {
+        parent.data.insert("frozen_caveman".into(), 1.0);
+        embed_treasure(parent, ("oCaveman", -8.0, -8.0), context.has_spectacles);
+    } else if let Some(treasure) = treasure {
+        if custom || matches!(object, "oLush" | "oTemple") {
+            treasure.spawn(
                 world,
                 rng,
-                name,
-                pos,
+                origin,
                 context.has_spectacles,
                 custom_creation_serial,
             );
-        } else if !has_existing_destroy_treasure {
-            // Legacy terrain metadata remains the adapter for generated
-            // families whose source birth ordering is still being modeled.
-            let e = world.entity_mut(id).unwrap();
-            e.data.insert("embedded_treasure".into(), 1.0);
-            e.data.insert("treasure_dx".into(), dx);
-            e.data.insert("treasure_dy".into(), dy);
-            if crate::catalog::is_a(name, "oItem") {
-                e.data.insert(
-                    "create_has_spectacles".into(),
-                    f64::from(context.has_spectacles),
-                );
-            }
-            e.text.insert("treasure".into(), name.into());
+        } else {
+            embed_treasure(parent, treasure.spawn_spec(), context.has_spectacles);
         }
     }
     #[cfg(test)]
@@ -897,104 +815,149 @@ pub(super) fn setup_state_id(world: &mut World, instance: Instance) -> u64 {
     }
 }
 
-fn setup_source_sides(
-    world: &World,
-    origin: Vec2,
-    family: &str,
-    bottom: f64,
-) -> (bool, bool, bool, bool) {
-    let adjoining_family = match family {
-        "oBrick" => Some("oHardBlock"),
-        "oTemple" => Some("oTempleFake"),
-        _ => None,
-    };
-    let neighbor = |dx, dy, adjoining_dy| {
-        source_point_family(world, Vec2::new(origin.x + dx, origin.y + dy), family)
-            || adjoining_family.is_some_and(|adjoining| {
-                source_point_family(
-                    world,
-                    Vec2::new(origin.x + dx, origin.y + adjoining_dy),
-                    adjoining,
-                )
-            })
-    };
-    let has_vertical_boundaries = family != "oIce";
-    // Temple checks Fake below when deciding whether the upper edge joins.
-    let adjoining_above = if family == "oTemple" { 16.0 } else { -16.0 };
-    (
-        (has_vertical_boundaries && origin.y == 0.0) || neighbor(0.0, -16.0, adjoining_above),
-        (has_vertical_boundaries && origin.y >= bottom) || neighbor(0.0, 16.0, 16.0),
-        neighbor(-16.0, 0.0, 0.0),
-        neighbor(16.0, 0.0, 0.0),
-    )
-}
-
-fn setup_source_parents(
-    world: &mut World,
-    rng: &mut Rng,
+struct WallSetup {
+    revision: GenerationRevision,
     city: bool,
     graphics_high: bool,
     bottom: f64,
-) {
-    // Each family has no descendants, and its setup spawns only other families.
-    for family in ["oBrick", "oLush", "oDark", "oIce", "oTemple"] {
-        let selection = Selection::Exact(family);
-        for receiver in receivers::collect(world, selection, Activity::Active) {
-            let Some(origin) = receiver.live_origin(world, selection, Activity::Active) else {
-                continue;
-            };
-            let id = setup_state_id(world, receiver.instance);
-            if world.entity(id).unwrap().value("terrain_setup_initialized") != 0. {
-                continue;
-            }
-            let sides = setup_source_sides(world, origin, family, bottom);
-            let edge = edge_sprite(family, city, sides);
-            let entity = world.entity_mut(id).unwrap();
-            for (name, value) in ["up", "down", "left", "right"]
-                .into_iter()
-                .zip([sides.0, sides.1, sides.2, sides.3])
-            {
-                entity.data.insert(name.into(), f64::from(value));
-            }
-            if let Some(edge) = edge {
-                match receiver.instance {
-                    Instance::Tile(_) => {
-                        entity.text.insert("terrain_sprite".into(), edge);
-                    }
-                    // Updating the real sprite also updates the live bbox;
-                    // no proxy metadata or replacement parent is created.
-                    Instance::Entity(_) => {
-                        entity.sprite = edge;
-                    }
-                }
-                if !(family == "oTemple" && city) {
-                    entity.data.remove("gold_chunks");
-                    entity.data.remove("gold_nuggets");
+}
+
+impl WallSetup {
+    fn run(&self, world: &mut World, rng: &mut Rng, cemetery: bool) {
+        if self.revision == GenerationRevision::HistoricalV1 {
+            for index in 0..world.width * world.height {
+                if let Some(family) = wall_family(&world.tiles[index].object) {
+                    let origin = world.tile_origin(index);
+                    self.setup_parent(world, rng, family, Instance::Tile(index), origin);
                 }
             }
-            entity.data.insert("terrain_setup_initialized".into(), 1.);
-            if graphics_high {
-                setup_fringe(
-                    world,
-                    rng,
-                    family,
-                    origin,
-                    sides,
-                    crate::GenerationRevision::SourceClassicV2,
-                );
-            }
-            if family == "oIce" && !sides.1 && rng.chance(1, 20) {
-                let below = Vec2::new(origin.x, origin.y + 16.);
-                if !source_point_family(world, below, "oSolid") {
-                    let child = world.spawn("oIceBottom", below);
-                    let entity = world.entity_mut(child).unwrap();
-                    crate::world_events::initialize_source_drawn_sprite_create(entity);
-                    entity
-                        .data
-                        .insert("drip_alarm".into(), f64::from(20 + rng.range(381)));
+        } else {
+            // Each family has no descendants, and its setup spawns only other families.
+            for family in WALL_FAMILIES {
+                let selection = Selection::Exact(family);
+                for receiver in receivers::collect(world, selection, Activity::Active) {
+                    if let Some(origin) = receiver.live_origin(world, selection, Activity::Active) {
+                        self.setup_parent(world, rng, family, receiver.instance, origin);
+                    }
                 }
             }
         }
+        setup_fake_temple(world, rng, self.city, self.graphics_high, self.revision);
+        super::water::setup_with_revision(world, rng, self.revision);
+        setup_lava_surfaces(world, rng, self.revision);
+
+        // Historical layouts skip both canopy phases, even with imported canonical RNG state.
+        let source = self.revision == GenerationRevision::SourceClassicV2;
+        if source {
+            super::canopy::vines(world);
+        }
+        super::blocks::setup(world, rng, self.revision);
+        if source {
+            super::canopy::trees_and_branches(world, rng, cemetery);
+        }
+    }
+
+    fn sides(&self, world: &World, family: &str, instance: Instance, origin: Vec2) -> WallSides {
+        let touches = |object: &str, dx: i32, dy: i32| {
+            let point = Vec2::new(
+                origin.x + f64::from(dx) * 16.0,
+                origin.y + f64::from(dy) * 16.0,
+            );
+            if let (GenerationRevision::HistoricalV1, Instance::Tile(index)) =
+                (self.revision, instance)
+            {
+                let x = (index % world.width) as i32 + dx;
+                let y = (index / world.width) as i32 + dy;
+                world.tile(x, y).is_some_and(|tile| tile.object == object)
+                    || (object == "oTempleFake"
+                        && world
+                            .live_named(object)
+                            .any(|entity| entity.sprite_bounds().contains(point)))
+            } else {
+                source_point_family(world, point, object)
+            }
+        };
+        let connected = |dx, dy| {
+            touches(family, dx, dy)
+                || match family {
+                    "oBrick" => touches("oHardBlock", dx, dy),
+                    // Temple checks Fake below when deciding whether the upper edge joins.
+                    "oTemple" => touches("oTempleFake", dx, dy.abs()),
+                    _ => false,
+                }
+        };
+        let boundary = family != "oIce";
+        WallSides {
+            up: (boundary && origin.y == 0.0) || connected(0, -1),
+            down: (boundary && origin.y >= self.bottom) || connected(0, 1),
+            left: connected(-1, 0),
+            right: connected(1, 0),
+        }
+    }
+
+    fn setup_parent(
+        &self,
+        world: &mut World,
+        rng: &mut Rng,
+        family: &str,
+        instance: Instance,
+        origin: Vec2,
+    ) {
+        let id = setup_state_id(world, instance);
+        if world.entity(id).unwrap().value("terrain_setup_initialized") != 0.0 {
+            return;
+        }
+        let source = self.revision == GenerationRevision::SourceClassicV2;
+        let sides = self.sides(world, family, instance, origin);
+        let entity = world.entity_mut(id).unwrap();
+        if source {
+            for (name, value) in [
+                ("up", sides.up),
+                ("down", sides.down),
+                ("left", sides.left),
+                ("right", sides.right),
+            ] {
+                entity.data.insert(name.into(), f64::from(value));
+            }
+        }
+        if let Some(edge) = edge_sprite(family, self.city, sides) {
+            match instance {
+                Instance::Tile(_) => {
+                    entity.text.insert("terrain_sprite".into(), edge);
+                }
+                // Updating the real sprite also updates the live bbox.
+                Instance::Entity(_) => entity.sprite = edge,
+            }
+            // Destroy reads the current sprite. Exposed edges replace Create's gold.
+            if !(family == "oTemple" && self.city) {
+                entity.data.remove("gold_chunks");
+                entity.data.remove("gold_nuggets");
+            }
+        }
+        entity.data.insert("terrain_setup_initialized".into(), 1.0);
+        if self.graphics_high {
+            setup_fringe(world, rng, family, origin, sides, self.revision);
+        }
+        if family == "oIce" && !sides.down && rng.chance(1, 20) {
+            let below = Vec2::new(origin.x, origin.y + 16.0);
+            if !wall_solid_point(world, below, self.revision) {
+                let child = world.spawn("oIceBottom", below);
+                let icicle = world.entity_mut(child).unwrap();
+                if source {
+                    crate::world_events::initialize_source_drawn_sprite_create(icicle);
+                }
+                icicle
+                    .data
+                    .insert("drip_alarm".into(), f64::from(20 + rng.range(381)));
+            }
+        }
+    }
+}
+
+fn wall_solid_point(world: &World, point: Vec2, revision: GenerationRevision) -> bool {
+    match revision {
+        GenerationRevision::SourceClassicV2 => source_point_family(world, point, "oSolid"),
+        GenerationRevision::HistoricalV1 => world.solid_point_except(point, 0),
     }
 }
 
@@ -1002,7 +965,7 @@ pub(super) fn setup_generated_with_revision(
     world: &mut World,
     rng: &mut Rng,
     graphics_high: bool,
-    revision: crate::GenerationRevision,
+    revision: GenerationRevision,
     cemetery: bool,
 ) {
     let city = world.name == "City of Gold";
@@ -1013,60 +976,13 @@ pub(super) fn setup_generated_with_revision(
     } else {
         528.
     };
-    if revision == crate::GenerationRevision::SourceClassicV2 {
-        setup_source_parents(world, rng, city, graphics_high, bottom);
-    } else {
-        for y in 0..world.height {
-            for x in 0..world.width {
-                let object = world.tiles[y * world.width + x].object.clone();
-                if !matches!(
-                    object.as_str(),
-                    "oBrick" | "oLush" | "oDark" | "oTemple" | "oIce"
-                ) {
-                    continue;
-                }
-                let id = metadata(world, x, y);
-                if world.entity(id).unwrap().value("terrain_setup_initialized") != 0.0 {
-                    continue;
-                }
-                let sides = neighbors(world, x, y, &object);
-                let edge = edge_sprite(&object, city, sides);
-                let entity = world.entity_mut(id).unwrap();
-                if let Some(edge) = edge {
-                    entity.text.insert("terrain_sprite".into(), edge);
-                    // Gold is determined by the current sprite at destruction.
-                    // SetupWalls replaces Create's gold sprite on exposed edges.
-                    if !(object == "oTemple" && city) {
-                        entity.data.remove("gold_chunks");
-                        entity.data.remove("gold_nuggets");
-                    }
-                }
-                entity.data.insert("terrain_setup_initialized".into(), 1.0);
-                if graphics_high {
-                    setup_fringe(
-                        world,
-                        rng,
-                        &object,
-                        Vec2::new(x as f64 * 16.0, y as f64 * 16.0),
-                        sides,
-                        revision,
-                    );
-                }
-                if object == "oIce" && !sides.1 && rng.chance(1, 20) {
-                    let below = Vec2::new(x as f64 * 16.0, (y + 1) as f64 * 16.0);
-                    if !world.solid_point_except(below, 0) {
-                        let id = world.spawn("oIceBottom", below);
-                        world
-                            .entity_mut(id)
-                            .unwrap()
-                            .data
-                            .insert("drip_alarm".into(), f64::from(20 + rng.range(381)));
-                    }
-                }
-            }
-        }
+    WallSetup {
+        revision,
+        city,
+        graphics_high,
+        bottom,
     }
-    setup_wall_remainder(world, rng, graphics_high, revision, city, cemetery);
+    .run(world, rng, cemetery);
 }
 
 pub(super) enum LoadedSourceRoom {
@@ -1092,28 +1008,17 @@ pub(super) fn setup_loaded_source_walls(
             rng,
         );
     }
-    setup_source_parents(world, rng, city, graphics_high, bottom);
-    setup_wall_remainder(
-        world,
-        rng,
-        graphics_high,
-        crate::GenerationRevision::SourceClassicV2,
+    WallSetup {
+        revision: GenerationRevision::SourceClassicV2,
         city,
-        cemetery,
-    );
+        graphics_high,
+        bottom,
+    }
+    .run(world, rng, cemetery);
 }
 
-fn setup_wall_remainder(
-    world: &mut World,
-    rng: &mut Rng,
-    graphics_high: bool,
-    revision: crate::GenerationRevision,
-    city: bool,
-    cemetery: bool,
-) {
-    setup_fake_temple(world, rng, city, graphics_high, revision);
-    super::water::setup_with_revision(world, rng, revision);
-    if revision == crate::GenerationRevision::SourceClassicV2 {
+fn setup_lava_surfaces(world: &mut World, rng: &mut Rng, revision: GenerationRevision) {
+    if revision == GenerationRevision::SourceClassicV2 {
         let lava = receivers::collect(world, Selection::Family("oLava"), Activity::Active);
         for receiver in lava {
             let id = setup_state_id(world, receiver.instance);
@@ -1125,43 +1030,22 @@ fn setup_wall_remainder(
             setup_lava(world.entity_mut(id).unwrap(), rng, exposed, is_metadata);
         }
     } else {
-        for y in 0..world.height {
-            for x in 0..world.width {
-                if world.tile(x as i32, y as i32).unwrap().object != "oLava" {
-                    continue;
-                }
-                let origin = Vec2::new(x as f64 * 16.0, y as f64 * 16.0);
-                let exposed = lava_exposed(world, origin, revision);
-                let id = metadata(world, x, y);
-                setup_lava(world.entity_mut(id).unwrap(), rng, exposed, true);
-            }
-        }
-        let lava = world.snapshot_entity_ids(|entity| entity.alive && entity.object == "oLava");
-        for id in lava {
-            let origin = world.entity(id).unwrap().pos;
+        visit_lava_in_storage_order(world, |world, instance| {
+            let (origin, is_metadata) = match instance {
+                Instance::Tile(index) => (world.tile_origin(index), true),
+                Instance::Entity(id) => (world.entity(id).unwrap().pos, false),
+            };
             let exposed = lava_exposed(world, origin, revision);
-            setup_lava(world.entity_mut(id).unwrap(), rng, exposed, false);
-        }
-    }
-    // Preserve the historical layout/masks and RNG continuation, including
-    // imported canonical RNG state whose generation revision is HistoricalV1.
-    let source_canopy = revision == crate::GenerationRevision::SourceClassicV2;
-    if source_canopy {
-        super::canopy::vines(world);
-    }
-    super::blocks::setup(world, rng, revision);
-    if source_canopy {
-        super::canopy::trees_and_branches(world, rng, cemetery);
+            let id = setup_state_id(world, instance);
+            setup_lava(world.entity_mut(id).unwrap(), rng, exposed, is_metadata);
+        });
     }
 }
 
 /// scrInitLevel propagates surface sprites after background details and
 /// post-generation cleanup, rather than as part of scrSetupWalls itself.
-pub(super) fn finalize_generated(world: &mut World, revision: crate::GenerationRevision) {
-    super::water::propagate_surface(
-        world,
-        revision == crate::GenerationRevision::SourceClassicV2,
-    );
+pub(super) fn finalize_generated(world: &mut World, revision: GenerationRevision) {
+    super::water::propagate_surface(world, revision == GenerationRevision::SourceClassicV2);
 }
 
 /// Source tile_add decorations use background pixel rectangles, not sprites.
@@ -1193,68 +1077,40 @@ fn setup_fringe(
     rng: &mut Rng,
     object: &str,
     origin: Vec2,
-    sides: (bool, bool, bool, bool),
-    revision: crate::GenerationRevision,
+    sides: WallSides,
+    revision: GenerationRevision,
 ) {
-    let (up, down, _, _) = sides;
-    if !up {
-        let choice = match object {
-            "oBrick" => Some(("bgCaveTop", if rng.range(3) < 2 { 0.0 } else { 16.0 })),
-            "oLush" => Some((
-                "bgCaveTop2",
-                if rng.chance(1, 8) {
-                    32.0
-                } else if rng.range(3) < 2 {
-                    0.0
-                } else {
-                    16.0
-                },
-            )),
-            "oDark" => Some(("bgCaveTop3", if rng.range(3) < 2 { 0.0 } else { 16.0 })),
-            "oTemple" => {
-                if rng.chance(1, 4) {
-                    Some(("bgCaveTop4", 0.0))
-                } else if rng.chance(1, 4) {
-                    Some(("bgCaveTop4", 16.0))
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        };
-        if let Some((background, source_x)) = choice {
-            decoration(
-                world,
-                background,
-                Vec2::new(origin.x, origin.y - 16.0),
-                source_x,
-                16.0,
-                3.0,
-            );
-        }
+    if !sides.up
+        && let Some((background, source_x)) = roll_top_fringe(rng, object)
+    {
+        let above = Vec2::new(origin.x, origin.y - 16.0);
+        decoration(world, background, above, source_x, 16.0, 3.0);
     }
-    if object != "oLush" || down {
+    if object != "oLush" || sides.down {
         return;
     }
     let below = Vec2::new(origin.x, origin.y + 16.0);
-    let occupied = if revision == crate::GenerationRevision::SourceClassicV2 {
-        source_point_family(world, below, "oSolid")
-    } else {
-        world.solid_point_except(below, 0)
-    };
-    if occupied {
-        return;
-    }
-    let source_x = if rng.chance(1, 12) {
-        Some(48.0)
-    } else if rng.chance(1, 12) {
-        Some(64.0)
-    } else {
-        None
-    };
-    if let Some(source_x) = source_x {
+    if !wall_solid_point(world, below, revision)
+        && let Some(source_x) = [48.0, 64.0].into_iter().find(|_| rng.chance(1, 12))
+    {
         decoration(world, "bgCaveTop2", below, source_x, 16.0, 3.0);
     }
+}
+
+fn roll_top_fringe(rng: &mut Rng, object: &str) -> Option<(&'static str, f64)> {
+    let background = match object {
+        "oBrick" => "bgCaveTop",
+        "oLush" if rng.chance(1, 8) => return Some(("bgCaveTop2", 32.0)),
+        "oLush" => "bgCaveTop2",
+        "oDark" => "bgCaveTop3",
+        "oTemple" => {
+            let source_x = [0.0, 16.0].into_iter().find(|_| rng.chance(1, 4))?;
+            return Some(("bgCaveTop4", source_x));
+        }
+        _ => return None,
+    };
+    let source_x = if rng.chance(2, 3) { 0.0 } else { 16.0 };
+    Some((background, source_x))
 }
 
 fn setup_fake_temple(
@@ -1262,9 +1118,9 @@ fn setup_fake_temple(
     rng: &mut Rng,
     city: bool,
     graphics_high: bool,
-    revision: crate::GenerationRevision,
+    revision: GenerationRevision,
 ) {
-    let source = revision == crate::GenerationRevision::SourceClassicV2;
+    let source = revision == GenerationRevision::SourceClassicV2;
     let ids = world.snapshot_entity_ids(|entity| {
         entity.alive
             && entity.object == "oTempleFake"
@@ -1287,21 +1143,16 @@ fn setup_fake_temple(
                     })
             }
         };
-        let up = origin.y == 0.0 || connected(Vec2::new(origin.x, origin.y - 16.0));
-        let down = connected(Vec2::new(origin.x, origin.y + 16.0));
-        let left = connected(Vec2::new(origin.x - 16.0, origin.y));
-        let right = connected(Vec2::new(origin.x + 16.0, origin.y));
+        let sides = WallSides {
+            up: origin.y == 0.0 || connected(Vec2::new(origin.x, origin.y - 16.0)),
+            down: connected(Vec2::new(origin.x, origin.y + 16.0)),
+            left: connected(Vec2::new(origin.x - 16.0, origin.y)),
+            right: connected(Vec2::new(origin.x + 16.0, origin.y)),
+        };
         if city && graphics_high {
-            setup_fringe(
-                world,
-                rng,
-                "oTemple",
-                origin,
-                (up, down, left, right),
-                revision,
-            );
+            setup_fringe(world, rng, "oTemple", origin, sides, revision);
         }
-        let sprite = edge_sprite("oTemple", city, (up, down, left, right));
+        let sprite = edge_sprite("oTemple", city, sides);
         let entity = world.entity_mut(id).unwrap();
         if let Some(sprite) = sprite {
             entity.sprite = sprite;
@@ -1354,32 +1205,27 @@ fn insert_birth_after(world: &mut World, id: u64, after_serial: u64) {
     }
 }
 
-fn spawn_live_terrain_child(
-    world: &mut World,
-    rng: &mut Rng,
-    object: &str,
-    pos: Vec2,
-    has_spectacles: bool,
-    parent_serial: Option<u64>,
-) -> u64 {
-    let id =
-        crate::creation::spawn_generated_terrain_child(world, rng, object, pos, has_spectacles);
-    if let Some(parent_serial) = parent_serial {
-        insert_birth_after(world, id, parent_serial);
+// Deferred Destroy births keep any treasure already supplied by the room.
+fn embed_treasure(parent: &mut Entity, (object, dx, dy): (&str, f64, f64), has_spectacles: bool) {
+    if parent.text.contains_key("treasure") {
+        return;
     }
+    parent.data.insert("embedded_treasure".into(), 1.0);
+    parent.data.insert("treasure_dx".into(), dx);
+    parent.data.insert("treasure_dy".into(), dy);
     if crate::catalog::is_a(object, "oItem") {
-        // scrGenerateItem(...,2) applies these producer overrides after Create.
-        let child = world.entity_mut(id).unwrap();
-        child.data.insert("cost".into(), 0.0);
-        child.data.insert("forSale".into(), 0.0);
+        parent
+            .data
+            .insert("create_has_spectacles".into(), f64::from(has_spectacles));
     }
-    id
+    parent.text.insert("treasure".into(), object.into());
 }
 
 fn initialize_custom_instance(
     world: &mut World,
     rng: &mut Rng,
     id: u64,
+    object: &str,
     context: super::GenerationContext,
 ) {
     // Custom compound symbols can overlap static terrain with pools or room
@@ -1391,54 +1237,38 @@ fn initialize_custom_instance(
     if entity.value("terrain_initialized") != 0.0 {
         return;
     }
-    let object = entity.object.clone();
     let origin = entity.pos;
     let creation_serial = entity.creation_serial;
-    let mut treasure = None;
     if object == "oIce" {
         if rng.chance(1, 80) {
             release_custom_frozen(world, rng, origin, creation_serial);
         }
     } else {
-        if object == "oBrick" {
-            rng.range(10);
-        }
-        let roll = rng.range(100) + 1;
-        if roll >= 30
-            && origin.x > 1.0
-            && origin.x < (world.width - 1) as f64 * 16.0
-            && origin.y > 1.0
-            && origin.y < (world.height - 1) as f64 * 16.0
+        let (_, surface) = GroundSurface::roll(rng, object, false);
+        if !surface.has_gold()
+            && inside_room_boundary(world, origin)
+            && let Some(treasure) = BuriedTreasure::roll(rng, object)
         {
-            treasure = BuriedTreasure::roll(rng, &object);
+            treasure.spawn(
+                world,
+                rng,
+                origin,
+                context.has_spectacles,
+                Some(creation_serial),
+            );
         }
-    }
-    if let Some(treasure) = treasure {
-        let (object, dx, dy) = treasure.spawn_spec();
-        spawn_live_terrain_child(
-            world,
-            rng,
-            object,
-            Vec2::new(origin.x + 8.0 + dx, origin.y + 8.0 + dy),
-            context.has_spectacles,
-            Some(creation_serial),
-        );
     }
     let entity = world.entity_mut(id).unwrap();
     entity.data.insert("terrain_initialized".into(), 1.0);
     entity.sprite = format!("s{}", &object[1..]);
 }
 
-fn lava_exposed(world: &World, origin: Vec2, revision: crate::GenerationRevision) -> bool {
+fn lava_exposed(world: &World, origin: Vec2, revision: GenerationRevision) -> bool {
     // scrSetupWalls probes the original instance origin, not its tile center.
     // oLava itself inherits oWater, so this also suppresses buried lava layers.
     let above = Vec2::new(origin.x, origin.y - 16.0);
-    let solid_above = if revision == crate::GenerationRevision::SourceClassicV2 {
-        world.solid_point_active(above, crate::CollisionPrecision::BoundingBox, None)
-    } else {
-        world.solid_point_except(above, 0)
-    };
-    let water_above = if revision == crate::GenerationRevision::SourceClassicV2 {
+    let solid_above = wall_solid_point(world, above, revision);
+    let water_above = if revision == GenerationRevision::SourceClassicV2 {
         world.point_family_active(above, "oWater")
     } else {
         world.tiles_point(above, "oWater")
@@ -1476,12 +1306,10 @@ fn create_lava(entity: &mut Entity, rng: &mut Rng) {
         if entity.data.contains_key("spurt") {
             entity.data.insert("lava_explicit_spurt".into(), 1.0);
         }
-        let time = entity
+        let time = *entity
             .data
-            .get("spurt_time")
-            .copied()
-            .unwrap_or_else(|| 100.0 + f64::from(rng.range(201)));
-        entity.data.entry("spurt_time".into()).or_insert(time);
+            .entry("spurt_time".into())
+            .or_insert_with(|| 100.0 + f64::from(rng.range(201)));
         entity.data.entry("spurt_counter".into()).or_insert(time);
         entity.data.entry("spurt".into()).or_insert(0.0);
         entity.data.insert("lava_initialized".into(), 1.0);

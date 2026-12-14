@@ -47,7 +47,7 @@ impl Game {
     }
 
     pub fn try_new(seed: u64, rules: RulesPreset) -> Result<Self, RngSeedError> {
-        Ok(Self::generate_first_room(Self::try_shell(seed, rules)?))
+        Self::try_shell(seed, rules).map(Self::generate_first_room)
     }
 
     pub fn legacy(seed: u64, rules: RulesPreset) -> Self {
@@ -60,9 +60,7 @@ impl Game {
         rules: RulesPreset,
         algorithm: RngAlgorithm,
     ) -> Result<Self, RngSeedError> {
-        Ok(Self::generate_first_room(Self::shell_with_algorithm(
-            seed, rules, algorithm,
-        )?))
+        Self::shell_with_algorithm(seed, rules, algorithm).map(Self::generate_first_room)
     }
 
     /// Restore the pre-Jungle-revision contract before initial generation.
@@ -104,7 +102,7 @@ impl Game {
     }
 
     pub fn try_tutorial(seed: u64, rules: RulesPreset) -> Result<Self, RngSeedError> {
-        Ok(Self::prepare_tutorial(Self::try_shell(seed, rules)?))
+        Self::try_shell(seed, rules).map(Self::prepare_tutorial)
     }
 
     pub fn legacy_tutorial(seed: u64, rules: RulesPreset) -> Self {
@@ -186,22 +184,17 @@ impl Game {
         ]) {
             self.data.insert(key.into(), 0.);
         }
-        for (key, value) in [
-            ("probDarkLevel", 12.),
-            ("probSnakePit", 8.),
-            ("probCemetary", 10.),
-            ("probLake", 10.),
-            ("probYetiLair", 6.),
-            ("probAlien", 10.),
-            ("probSacPit", 8.),
-            ("marketChance", f64::from(DEFAULT_CAMPAIGN_CHANCE)),
-            ("goldChance", f64::from(DEFAULT_CAMPAIGN_CHANCE)),
-            ("flares", 3.),
-            ("arrows", 0.),
-            ("currLevel", 1.),
-            ("levelType", 0.),
-        ] {
-            self.data.insert(key.into(), value);
+        for (key, value) in generation::SourceProbabilities::default()
+            .counters()
+            .into_iter()
+            .chain([
+                ("marketChance", DEFAULT_CAMPAIGN_CHANCE),
+                ("goldChance", DEFAULT_CAMPAIGN_CHANCE),
+                ("flares", 3),
+                ("currLevel", 1),
+            ])
+        {
+            self.data.insert(key.into(), f64::from(value));
         }
     }
 
@@ -258,26 +251,20 @@ impl Game {
     }
 
     fn campaign_generation_state(&self) -> generation::GenerationState {
-        let (probabilities, market_chance, gold_chance) = match self.generation_revision {
-            GenerationRevision::HistoricalV1 => (
-                generation::SourceProbabilities::default(),
-                DEFAULT_CAMPAIGN_CHANCE,
-                DEFAULT_CAMPAIGN_CHANCE,
-            ),
-            GenerationRevision::SourceClassicV2 => (
-                generation::SourceProbabilities::from_globals(&self.data),
-                self.read_campaign_chance("marketChance", generation::MIN_SUPPORTED_MARKET_CHANCE),
-                self.read_campaign_chance("goldChance", generation::MIN_SUPPORTED_SOURCE_CHANCE),
-            ),
-        };
-        generation::GenerationState {
+        let mut state = generation::GenerationState {
             revision: self.generation_revision,
-            market_chance,
-            gold_chance,
             made_market_entrance: self.flags.contains("made_market_entrance")
                 || self.flags.contains("madeMarketEntrance"),
-            probabilities,
+            ..generation::GenerationState::fresh(&self.rng)
+        };
+        if state.revision == GenerationRevision::SourceClassicV2 {
+            state.probabilities = generation::SourceProbabilities::from_globals(&self.data);
+            state.market_chance =
+                self.read_campaign_chance("marketChance", generation::MIN_SUPPORTED_MARKET_CHANCE);
+            state.gold_chance =
+                self.read_campaign_chance("goldChance", generation::MIN_SUPPORTED_SOURCE_CHANCE);
         }
+        state
     }
 
     fn read_campaign_chance(&self, key: &str, minimum: i32) -> i32 {
@@ -304,7 +291,7 @@ impl Game {
         self.data
             .insert("levelType".into(), f64::from(campaign_level_type(level)));
         let context = self.generation_context();
-        let historical = self.generation_revision == GenerationRevision::HistoricalV1;
+        let source_classic = self.generation_revision == GenerationRevision::SourceClassicV2;
         let mut state = self.campaign_generation_state();
         #[cfg(test)]
         CAMPAIGN_ROOM_CREATE_HEALTH.with(|observed| {
@@ -312,7 +299,7 @@ impl Game {
                 observed.set(Some((level, self.player.health)));
             }
         });
-        if !historical {
+        if source_classic {
             generation::reset_dark_history(&mut self.flags, level);
         }
         let generated = generation::generate_campaign_result_for_route(
@@ -326,57 +313,49 @@ impl Game {
         if generated.dark_roll_selected {
             self.flags.insert("had_dark_level".into());
         }
-        if !historical {
-            // scrInitLevel resets global.cemetary for the new room, then sets
-            // it when the Jungle cemetery roll wins. Runtime Create callbacks
-            // (leaves, branches, and idol traps) read this global after level
-            // generation, so project the selected result out of the generator.
-            self.flags.remove("cemetary");
-            self.flags.remove("cemetery");
-            if generated.cemetery_selected {
-                self.flags.insert("cemetary".into());
-            }
-            // scrLevelGen resets the per-room sacrifice latch, selects the
-            // pit before the City of Gold path override, and leaves the latch
-            // set even if that override replaces one shaft cell.
-            self.flags.remove("sacrifice_pit");
-            self.flags.remove("sacrificePit");
-            if generated.sacrifice_pit_selected {
-                self.flags.insert("sacrifice_pit".into());
-            }
+        if source_classic {
+            self.publish_source_layout(&generated, &state);
         }
         self.world = generated.world;
-        if !historical {
-            // scrInitLevel runs scrEntityGen after terrain setup. Its final
-            // statement clears global.cleanSolids after population, so the
-            // exit-animation setting cannot leak into the newly loaded room.
-            self.data.insert("cleanSolids".into(), 0.0);
-        }
-        // scrLevelGen sets global.madeMoai as soon as it schedules a Moai
-        // room. Persist that source side effect with the generated room so a
-        // hub start at level 9 suppresses another Moai on level 10.
-        if !historical && self.world.has_live("oMoai") {
-            self.flags.insert("made_moai".into());
-        }
-        // `moai` only forces the room being generated. Once that request has
-        // produced its terrain, consume it so it cannot override the
-        // persistent `made_moai` guard on a later Ice level.
+        // The one-room Moai request must not bypass the persistent guard.
         self.flags.remove("moai");
-        if !historical {
-            self.data
-                .insert("marketChance".into(), f64::from(state.market_chance));
-            self.data
-                .insert("goldChance".into(), f64::from(state.gold_chance));
-            if state.made_market_entrance {
-                self.flags.insert("made_market_entrance".into());
-            }
-        }
         // scrLevelGen sets madeBlackMarket before returning from the forced
         // layout. Keep that lifecycle edge synchronous with generation so a
         // persistent genBlackMarket cannot select the room again.
         if self.world.name == "Black Market" {
             self.flags.insert("made_black_market".into());
         }
+    }
+
+    fn publish_source_layout(
+        &mut self,
+        room: &generation::GeneratedLevel,
+        state: &generation::GenerationState,
+    ) {
+        // Runtime Create reads the selected globals, even when the City of Gold
+        // path override has replaced a shaft from the selected sacrifice pit.
+        for (flag, alias, selected) in [
+            ("cemetary", "cemetery", room.cemetery_selected),
+            ("sacrifice_pit", "sacrificePit", room.sacrifice_pit_selected),
+        ] {
+            self.flags.remove(alias);
+            self.flags.remove(flag);
+            if selected {
+                self.flags.insert(flag.into());
+            }
+        }
+        if room.world.has_live("oMoai") {
+            self.flags.insert("made_moai".into());
+        }
+        if state.made_market_entrance {
+            self.flags.insert("made_market_entrance".into());
+        }
+        // scrEntityGen clears exit-animation suppression after population.
+        self.data.insert("cleanSolids".into(), 0.0);
+        self.data
+            .insert("marketChance".into(), f64::from(state.market_chance));
+        self.data
+            .insert("goldChance".into(), f64::from(state.gold_chance));
     }
 
     pub fn next_level(&mut self) {
@@ -419,25 +398,15 @@ impl Game {
             }
         }
         self.generate_campaign_room(next);
-        for e in &self.world.entities {
-            match e.object.as_str() {
-                "oKey"
-                    if e.alive
-                        && self.generation_revision == GenerationRevision::SourceClassicV2 =>
-                {
-                    self.flags.insert("made_udjat_eye".into());
-                }
-                "oLockedChest" if self.generation_revision == GenerationRevision::HistoricalV1 => {
-                    self.flags.insert("made_udjat_eye".into());
-                }
-                "oMoai" => {
-                    self.flags.insert("made_moai".into());
-                }
-                "oXMarket" => {
-                    self.flags.insert("made_market_entrance".into());
-                }
-                _ => {}
-            }
+        for entity in &self.world.entities {
+            let discovery = match (self.generation_revision, entity.object.as_str()) {
+                (GenerationRevision::SourceClassicV2, "oKey") if entity.alive => "made_udjat_eye",
+                (GenerationRevision::HistoricalV1, "oLockedChest") => "made_udjat_eye",
+                (_, "oMoai") => "made_moai",
+                (_, "oXMarket") => "made_market_entrance",
+                _ => continue,
+            };
+            self.flags.insert(discovery.into());
         }
         self.reset_room_runtime();
         self.restore_transition_carry(carry);

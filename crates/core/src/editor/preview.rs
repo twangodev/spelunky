@@ -1,11 +1,15 @@
 //! Authored editor instances, independent of the file's one-character grid.
-use crate::{Area, CollisionPrecision, Entity, Rng, Vec2, World, catalog};
+use crate::{CollisionPrecision, Entity, Rng, TILE_SIZE, Vec2, catalog, level};
 use indexmap::IndexMap;
 use std::sync::{Arc, OnceLock};
 
 mod create;
 mod dark_fall;
 mod effects;
+
+fn border_positions() -> impl Iterator<Item = Vec2> {
+    level::border_cells().map(|(x, y)| Vec2::new(x as f64 * TILE_SIZE, y as f64 * TILE_SIZE))
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PreviewContext {
@@ -48,7 +52,7 @@ impl PreviewInstance {
             self.object,
             self.sprite,
             self.pos,
-            self.body.as_ref().map_or(0.0, |body| body.animation),
+            self.animation(),
             Vec2::new(1.0, 1.0),
             0.0,
         )
@@ -64,8 +68,8 @@ impl PreviewInstance {
     }
     pub fn cell(&self) -> (usize, usize) {
         (
-            ((self.pos.x - 16.0) / 16.0) as usize,
-            ((self.pos.y - 16.0) / 16.0) as usize,
+            ((self.pos.x - TILE_SIZE) / TILE_SIZE) as usize,
+            ((self.pos.y - TILE_SIZE) / TILE_SIZE) as usize,
         )
     }
 }
@@ -77,16 +81,7 @@ struct PreviewBody {
     animation: f64,
     data: std::collections::BTreeMap<String, f64>,
 }
-impl PreviewBody {
-    fn from_entity(entity: &Entity) -> Self {
-        Self {
-            vel: entity.vel,
-            state: entity.state,
-            animation: entity.animation,
-            data: entity.data.clone(),
-        }
-    }
-}
+
 #[derive(Debug, Clone)]
 pub struct PreviewRoom {
     // An edit can change a single live instance while Draw and undo retain its old value.
@@ -174,23 +169,30 @@ impl PreviewRoom {
     pub fn draw_instances(&self) -> impl Iterator<Item = &PreviewInstance> {
         self.drawn_instances.iter().map(Arc::as_ref)
     }
-    pub fn at_point(&self, point: Vec2, family: &str) -> Option<u64> {
-        self.family_order.iter().copied().find(|&id| {
-            self.instance(id).is_some_and(|instance| {
-                catalog::is_a(instance.object, family)
-                    && instance.mask().contains(point, CollisionPrecision::Precise)
-            })
+    fn ordered_instances(&self) -> impl Iterator<Item = &PreviewInstance> {
+        self.family_order.iter().filter_map(|&id| self.instance(id))
+    }
+    fn family(&self, name: &str) -> impl Iterator<Item = &PreviewInstance> {
+        self.ordered_instances()
+            .filter(move |instance| catalog::is_a(instance.object, name))
+    }
+    fn family_bbox_contains(&self, point: Vec2, family: &str) -> bool {
+        self.family(family).any(|instance| {
+            instance
+                .mask()
+                .contains(point, CollisionPrecision::BoundingBox)
         })
     }
+    pub fn at_point(&self, point: Vec2, family: &str) -> Option<u64> {
+        self.family(family)
+            .find(|instance| instance.mask().contains(point, CollisionPrecision::Precise))
+            .map(|instance| instance.id)
+    }
     fn at_rectangle(&self, pos: Vec2) -> Option<u64> {
-        self.family_order.iter().copied().find(|&id| {
-            self.instance(id).is_some_and(|instance| {
-                catalog::is_a(instance.object, "oDrawnSprite")
-                    && instance
-                        .mask()
-                        .intersects_rectangle_bbox(pos, Vec2::new(pos.x + 15.0, pos.y + 15.0))
-            })
-        })
+        let corner = Vec2::new(pos.x + 15.0, pos.y + 15.0);
+        self.family("oDrawnSprite")
+            .find(|instance| instance.mask().intersects_rectangle_bbox(pos, corner))
+            .map(|instance| instance.id)
     }
     fn destroy(&mut self, id: u64) {
         let Some(receiver) = self.shared_instance(id).cloned() else {
@@ -203,7 +205,7 @@ impl PreviewRoom {
             self.destroy(spike);
         }
         if receiver.object == "oBlock" {
-            let mut world = World::new(42, 34, Area::Mines, 1);
+            let mut world = level::empty_room();
             crate::items::explosives::destroy_generated_block_literal(
                 &mut world,
                 &mut self.rng,
@@ -224,14 +226,12 @@ impl PreviewRoom {
     }
     fn append_body(&mut self, entity: Entity) {
         let object = catalog::object(&entity.object).expect("bundled source debris");
-        let sprite = match entity.sprite.as_str() {
-            "sRubbleLush" => "sRubbleLush",
-            "sRubbleLushSmall" => "sRubbleLushSmall",
-            "sGoldChunk" => "sGoldChunk",
-            "sGoldNugget" => "sGoldNugget",
-            "sSmokePuff" => "sSmokePuff",
-            "sRubbleDark" => "sRubbleDark",
-            _ => unreachable!("source debris sprite"),
+        let sprite = catalog::sprite_key(&entity.sprite).expect("bundled source debris sprite");
+        let body = PreviewBody {
+            vel: entity.vel,
+            state: entity.state,
+            animation: entity.animation,
+            data: entity.data,
         };
         self.append_instance(
             '0',
@@ -239,7 +239,7 @@ impl PreviewRoom {
             sprite,
             entity.pos,
             object.depth,
-            Some(PreviewBody::from_entity(&entity)),
+            Some(body),
         );
     }
 
@@ -321,7 +321,7 @@ impl PreviewRoom {
         dark_fall::advance_animation(self);
     }
     pub fn create_tile(&mut self, tile: char, x: usize, y: usize) -> Option<u64> {
-        let pos = Vec2::new(16.0 + x as f64 * 16.0, 16.0 + y as f64 * 16.0);
+        let pos = level::tile_anchor(x, y);
         if self.at_rectangle(pos).is_some() {
             let hit = self
                 .at_point(Vec2::new(pos.x + 8.0, pos.y + 12.0), "oDrawnSprite")
@@ -354,7 +354,7 @@ impl PreviewRoom {
         Some(self.append_instance(tile, object, sprite, pos, classic_depth(tile, x), None))
     }
     pub fn erase(&mut self, x: usize, y: usize) {
-        let pos = Vec2::new(16.0 + x as f64 * 16.0, 16.0 + y as f64 * 16.0);
+        let pos = level::tile_anchor(x, y);
         if let Some(id) = self.at_rectangle(pos) {
             let instance = self.instance(id).unwrap();
             if !matches!(instance.tile, 'S' | 'T') || instance.pos == pos {

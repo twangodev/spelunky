@@ -31,9 +31,7 @@ pub(crate) fn game_step(game: &mut Game, _input: &InputFrame) {
 fn update_udjat_alarm(game: &mut Game) {
     let market = game
         .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.engine_active && crate::catalog::is_a(&e.object, "oXMarket"))
+        .active_family_entities("oXMarket", None)
         .map(|e| {
             // oGame executes this query inside with oPlayer1. The receiver
             // is Player's cached envelope, not Game's origin or mask.
@@ -57,7 +55,7 @@ fn update_udjat_alarm(game: &mut Game) {
 }
 
 /// Source room Create work must run before inactive instances are partitioned.
-/// The host clears this marker in reset_position for every new authored world.
+/// Each new room clears this marker in reset_room_runtime.
 pub(crate) fn initialize_level(game: &mut Game) {
     if game.flags.contains("hub") || game.data.contains_key("progression_initialized") {
         return;
@@ -112,13 +110,13 @@ pub(crate) fn level_music_step(game: &mut Game) {
     if !game.flags.contains("music_fade") || timer >= 100.0 {
         return;
     }
-    if game.is_level() {
-        if let Some(music) = crate::music::level_track(game) {
-            // Keep signed source requests, even beyond this port's positive-Hz backend domain.
-            let hz = game.source_music.frequency(music) - 100;
-            game.data.insert("music_frequency".into(), hz as f64);
-            game.set_source_music_frequency(music, hz);
-        }
+    if game.is_level()
+        && let Some(music) = crate::music::level_track(game)
+    {
+        // Keep signed source requests, even beyond this port's positive-Hz backend domain.
+        let hz = game.source_music.frequency(music) - 100;
+        game.data.insert("music_frequency".into(), hz as f64);
+        game.set_source_music_frequency(music, hz);
     }
     game.data.insert("music_fade_timer".into(), timer + 1.0);
 }
@@ -129,10 +127,7 @@ fn ghost_step(game: &mut Game) {
     let elapsed = game.data.get("xtime").copied().unwrap_or(0.);
     if game.world.level <= 1
         || game.world.area == Area::Boss
-        // oGame Step explicitly suppresses both ghost branches in rLoadLevel.
-        || game.world.name == "rLoadLevel"
-        || game.flags.contains("custom_level")
-        || game.flags.contains("custom")
+        || game.is_load_level()
         || game.player.has("Crown")
         || matches!(game.player.sprite.as_str(), "sPExit" | "sDamselExit")
     {

@@ -438,6 +438,13 @@ pub fn tick(game: &mut Game) {
     }
 }
 
+// Destroy finishes synchronously. The retired receiver can still finish its current event.
+fn record_death_and_destroy(game: &mut Game, e: &mut Entity) {
+    record_death(game, e);
+    e.alive = false;
+    destroyed(game, e);
+}
+
 /// Source Destroy runs even when a different system destroys an instance.
 /// Keep this idempotent because a callback may already run at its producer.
 fn destroyed(game: &mut Game, e: &mut Entity) {
@@ -935,6 +942,17 @@ fn countdown(e: &mut Entity, key: &str) {
     if count > 0.0 {
         e.data.insert(key.into(), count - 1.0);
     }
+}
+
+fn tick_body_burn(game: &mut Game, e: &mut Entity, chance_denominator: u32) {
+    if game.rng.chance(1, chance_denominator) {
+        let pos = Vec2::new(
+            e.pos.x + f64::from(4 + game.rng.range(9)),
+            e.pos.y + f64::from(4 + game.rng.range(9)),
+        );
+        game.spawn("oBurn", pos);
+    }
+    e.data.insert("burning".into(), e.value("burning") - 1.0);
 }
 
 // A destroyed receiver can still finish its Step and query active targets.

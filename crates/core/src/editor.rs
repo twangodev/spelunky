@@ -1,11 +1,12 @@
 //! Platform-independent level editing, with reversible tile and metadata edits.
 use crate::{
-    level::{LEVEL_HEIGHT, LEVEL_WIDTH, Level, RecordIndices, RecordKind, RecordTile},
+    level::{LEVEL_HEIGHT, LEVEL_WIDTH, Level, RecordIndices, RecordKind, RecordTile, tile_anchor},
     model::World,
 };
 use std::collections::VecDeque;
 
 pub mod preview;
+#[cfg(test)]
 use crate::Vec2;
 use preview::{PreviewContext, PreviewRoom};
 
@@ -337,16 +338,12 @@ impl EditorState {
         let mut next = self.level.clone();
         next.exit_targets = Vec::new();
         next.signs = Vec::new();
-        for y in 0..LEVEL_HEIGHT {
-            for x in 0..LEVEL_WIDTH {
-                let Some(kind) = self.level.get_tile(x, y).and_then(RecordKind::for_tile) else {
-                    continue;
-                };
-                if let Some(id) = kind.preview_at(&self.previews, x, y)
-                    && let Some(instance) = self.previews.instance(id)
-                {
-                    kind.records_mut(&mut next).push(instance.text.clone());
-                }
+        for (x, y, tile) in self.level.cells() {
+            if let Some(kind) = RecordKind::for_tile(tile)
+                && let Some(id) = kind.preview_at(&self.previews, x, y)
+                && let Some(instance) = self.previews.instance(id)
+            {
+                kind.records_mut(&mut next).push(instance.text.clone());
             }
         }
         next
@@ -378,29 +375,23 @@ impl EditorState {
     }
 }
 
-fn anchor(x: usize, y: usize) -> Vec2 {
-    Vec2::new(16.0 + x as f64 * 16.0, 16.0 + y as f64 * 16.0)
-}
 fn build_previews(level: &Level, context: PreviewContext, rng: crate::Rng) -> PreviewRoom {
     let mut previews = PreviewRoom::with_rng(context, rng);
     let mut record_indices = RecordIndices::default();
     // The source creates every cell, including zero: a later empty cell may
     // remove an earlier overlapping preview while its saved anchor remains.
-    for y in 0..LEVEL_HEIGHT {
-        for x in 0..LEVEL_WIDTH {
-            let tile = level.get_tile(x, y).unwrap_or('0');
-            previews.create_tile(tile, x, y);
-            let Some(record) = RecordTile::for_tile(tile) else {
-                continue;
-            };
-            let kind = record.kind();
-            if !kind.records(level).is_empty()
-                && let Some(id) = previews.at_point(anchor(x, y), record.receiver())
-            {
-                // Classic advances the preview cursor only when this receiver exists.
-                let index = record_indices.next(kind);
-                previews.edit_instance(id).unwrap().text = kind.text(level, index).to_owned();
-            }
+    for (x, y, tile) in level.cells() {
+        previews.create_tile(tile, x, y);
+        let Some(record) = RecordTile::for_tile(tile) else {
+            continue;
+        };
+        let kind = record.kind();
+        if !kind.records(level).is_empty()
+            && let Some(id) = previews.at_point(tile_anchor(x, y), record.receiver())
+        {
+            // Classic advances the preview cursor only when this receiver exists.
+            let index = record_indices.next(kind);
+            previews.edit_instance(id).unwrap().text = kind.text(level, index).to_owned();
         }
     }
     previews.finish_source_frame();
@@ -445,7 +436,7 @@ impl RecordKind {
     }
 
     fn preview_at(self, previews: &PreviewRoom, x: usize, y: usize) -> Option<u64> {
-        let point = anchor(x, y);
+        let point = tile_anchor(x, y);
         match self {
             Self::Door => previews
                 .at_point(point, RecordTile::Exit.receiver())

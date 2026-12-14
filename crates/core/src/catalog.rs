@@ -125,6 +125,10 @@ fn at_origin(bounds: Option<Rect>, pos: Vec2) -> Rect {
     Rect::new(pos.x + r.x, pos.y + r.y, r.w, r.h)
 }
 
+pub(crate) fn sprite_key(name: &str) -> Option<&'static str> {
+    SPRITES.get_key_value(name).map(|(&key, _)| key)
+}
+
 pub fn sprite_def(name: &str) -> Option<&'static SpriteDef> {
     Some(&SPRITES.get(name)?.def)
 }
@@ -727,20 +731,9 @@ impl CollisionMask {
         second: Vec2,
         precision: CollisionPrecision,
     ) -> bool {
-        if !first.x.is_finite()
-            || !first.y.is_finite()
-            || !second.x.is_finite()
-            || !second.y.is_finite()
-            || (first.x != second.x && first.y != second.y)
-        {
+        let Some(query) = Rect::axis_line_bounds(first, second) else {
             return false;
-        }
-        let query = Rect::new(
-            first.x.min(second.x),
-            first.y.min(second.y),
-            (first.x - second.x).abs() + 1.0,
-            (first.y - second.y).abs() + 1.0,
-        );
+        };
         if !self.supports_source_query_pixels() {
             return self.intersects(query, precision);
         }

@@ -1,7 +1,7 @@
 //! Tile decoding from Classic's scrRoomGen*, preserving area-dependent alphabets.
 use super::GenerationContext;
 use crate::economy::{classic_pickup_price, classic_shop_price, high_end_prize};
-use crate::model::{Area, Rng, Vec2, World};
+use crate::model::{Area, Entity, Rng, Vec2, World};
 
 pub(super) struct StampOptions<'a> {
     pub origin: (usize, usize),
@@ -77,6 +77,21 @@ impl TemplateTile {
     fn origin(self) -> Vec2 {
         Vec2::new(self.x as f64 * 16.0, self.y as f64 * 16.0)
     }
+
+    fn mark_shop_wall(self, world: &mut World, sprite: Option<&str>) {
+        let id = terrain_property(world, self.x, self.y, "shopWall", 1.0);
+        if let Some(sprite) = sprite {
+            let wall = world.entity_mut(id).unwrap();
+            wall.text.insert("terrain_sprite".into(), sprite.into());
+        }
+    }
+
+    fn below(self, rows: usize) -> Self {
+        Self {
+            y: self.y + rows,
+            ..self
+        }
+    }
 }
 
 struct RoomStamp<'a> {
@@ -107,7 +122,9 @@ pub(super) fn stamp(world: &mut World, rng: &mut Rng, template: &str, options: S
         let tile = TemplateTile { symbol, x, y };
         if room.options.source.is_none() {
             let occupied = solid_point(world, tile.origin());
-            stamp_tile_body(world, rng, &room, tile, occupied);
+            if passes_tile_roll(rng, dialect, symbol) {
+                stamp_tile_body(world, rng, &room, tile, occupied);
+            }
             continue;
         }
 
@@ -115,11 +132,10 @@ pub(super) fn stamp(world: &mut World, rng: &mut Rng, template: &str, options: S
         for group in source_statement_groups(dialect) {
             let occupied = source_solid_point(world, tile.origin());
             for &candidate in *group {
-                let pass = source_random_predicate(dialect, candidate)
-                    .is_none_or(|width| rng.range(width) == 0);
+                let pass = passes_tile_roll(rng, dialect, candidate);
                 if candidate == symbol
                     && pass
-                    && !(occupied && source_clear_predicate(dialect, candidate))
+                    && !(occupied && requires_clear_cell(dialect, candidate))
                 {
                     stamp_tile_body(world, rng, &room, tile, occupied);
                     break;
@@ -154,17 +170,11 @@ fn stamp_tile_body(
         y: ty,
     } = tile;
     let p = tile.origin();
-    let predicates_prechecked = source.is_some();
     let source_context = source.map(|source| source.context);
     match symbol {
-        b'1' | b'2' => {
-            if symbol == b'2' && !predicates_prechecked && !rng.chance(1, 2) {
-                return;
-            }
-            if !occupied {
-                let object = ground(world.area, yeti, symbol == b'1', rng);
-                room_terrain(world, rng, tx, ty, object, source_context);
-            }
+        b'1' | b'2' if !occupied => {
+            let object = ground(world.area, yeti, symbol == b'1', rng);
+            room_terrain(world, rng, tx, ty, object, source_context);
         }
         b'9' => {
             let floor = super::base_room_material(world.area);
@@ -200,16 +210,8 @@ fn stamp_tile_body(
             };
             climbable(world, rng, tx, ty, object, p);
         }
-        b'7' => {
-            if predicates_prechecked || (world.area == Area::Ice && !yeti) || rng.chance(1, 3) {
-                spawn(world, rng, "oSpikes", p);
-            }
-        }
-        b'4' => {
-            if predicates_prechecked || world.area == Area::Jungle || rng.chance(1, 4) {
-                spawn(world, rng, "oPushBlock", p);
-            }
-        }
+        b'7' => place(world, rng, "oSpikes", p),
+        b'4' => place(world, rng, "oPushBlock", p),
         b'x' if world.area != Area::Boss => altar(world, rng, p, true),
         b'I' => {
             let dy = if world.area == Area::Boss {
@@ -222,52 +224,30 @@ fn stamp_tile_body(
             };
             spawn(world, rng, "oGoldIdol", offset(p, 16.0, dy));
         }
-        b'.' if world.area != Area::Boss => {
-            if !occupied {
-                let object = if world.area == Area::Mines && rng.chance(1, 10) {
-                    "oBlock"
-                } else {
-                    super::base_room_material(world.area)
-                };
-                room_terrain(world, rng, tx, ty, object, source_context);
-                terrain_property(world, tx, ty, "shopWall", 1.0);
-            }
+        b'.' if world.area != Area::Boss && !occupied => {
+            let object = if world.area == Area::Mines && rng.chance(1, 10) {
+                "oBlock"
+            } else {
+                super::base_room_material(world.area)
+            };
+            room_terrain(world, rng, tx, ty, object, source_context);
+            tile.mark_shop_wall(world, None);
         }
         b'+' if world.area != Area::Boss => {
             world.set_tile(tx, ty, "oSolid");
-            let id = terrain_property(world, tx, ty, "shopWall", 1.0);
-            world
-                .entity_mut(id)
-                .unwrap()
-                .text
-                .insert("terrain_sprite".into(), "sIceBlock".into());
+            tile.mark_shop_wall(world, Some("sIceBlock"));
         }
         b'K' if world.area != Area::Boss => {
-            let id = spawn(world, rng, "oShopkeeper", p);
-            world
-                .entity_mut(id)
-                .unwrap()
-                .text
-                .insert("style".into(), shop_type.into());
+            let keeper = spawn_mut(world, rng, "oShopkeeper", p);
+            keeper.text.insert("style".into(), shop_type.into());
         }
         b'k' if world.area != Area::Boss => {
-            let id = spawn(world, rng, "oSign", p);
-            world.entity_mut(id).unwrap().sprite = format!("sSign{shop_type}");
+            spawn_mut(world, rng, "oSign", p).sprite = format!("sSign{shop_type}");
         }
         b'l' if world.area != Area::Boss => {
-            spawn(
-                world,
-                rng,
-                if source.map_or(shop_type == "Kissing", |source| source.damsel)
-                    && world.area != Area::Temple
-                    && !market
-                {
-                    "oLampRed"
-                } else {
-                    "oLamp"
-                },
-                p,
-            );
+            let damsel = source.map_or(shop_type == "Kissing", |source| source.damsel);
+            let red = damsel && world.area != Area::Temple && !market;
+            spawn(world, rng, if red { "oLampRed" } else { "oLamp" }, p);
         }
         b'Q' if shop_type == "Craps" && world.area != Area::Boss => {
             decoration(world, rng, "bgDiceSign", p);
@@ -275,22 +255,14 @@ fn stamp_tile_body(
         // The coordinator applies run crime/character globals after room
         // stamping, retaining this exact template-authored position.
         b'W' => {
-            let id = decoration(world, rng, "bgWanted", p);
-            world
-                .entity_mut(id)
-                .unwrap()
-                .data
-                .insert("wanted_marker".into(), 1.0);
+            let poster = decoration(world, rng, "bgWanted", p);
+            poster.data.insert("wanted_marker".into(), 1.0);
         }
         b'q' if world.area != Area::Boss => {
             rng.range(6); // Source's unused dice roll still consumes a draw.
             let object = high_end_prize(rng);
-            let id = spawn(world, rng, object, offset(p, 8.0, 8.0));
-            world
-                .entity_mut(id)
-                .unwrap()
-                .data
-                .insert("inDiceHouse".into(), 1.0);
+            let prize = spawn_mut(world, rng, object, offset(p, 8.0, 8.0));
+            prize.data.insert("inDiceHouse".into(), 1.0);
         }
         b'i' if world.area != Area::Ice && world.area != Area::Boss => {
             shop_item(world, rng, p, shop_type)
@@ -303,8 +275,8 @@ fn stamp_tile_body(
                 _ => market,
             } =>
         {
-            let id = spawn(world, rng, "oDice", offset(p, 8.0, 8.0));
-            crate::items::initialize_dice(rng, world.entity_mut(id).unwrap());
+            let dice = spawn_mut(world, rng, "oDice", offset(p, 8.0, 8.0));
+            crate::items::initialize_dice(rng, dice);
         }
         b'D' if world.area == Area::Mines || yeti || world.area == Area::Jungle && !market => {
             sale_damsel(world, rng, p)
@@ -312,37 +284,19 @@ fn stamp_tile_body(
         b'!' if world.area == Area::Ice && !yeti => sale_damsel(world, rng, p),
         b'A' if world.area == Area::Temple => sale_damsel(world, rng, p),
         b'b' if world.area != Area::Boss && (world.area != Area::Ice || yeti) => {
-            let tile = if world.area == Area::Temple {
-                "oTemple"
-            } else {
-                "oBrickSmooth"
+            // scrRoomGen4 keeps the sprite chosen by Temple Create, including City of Gold.
+            let (wall, sprite) = match world.area {
+                Area::Jungle => ("oBrickSmooth", Some("sLushSmooth")),
+                Area::Ice => ("oBrickSmooth", Some("sDarkSmooth")),
+                Area::Temple => ("oTemple", source.is_none().then_some("sTemple")),
+                _ => ("oBrickSmooth", Some("sCaveSmooth")),
             };
-            room_terrain(world, rng, tx, ty, tile, source_context);
-            let id = terrain_property(world, tx, ty, "shopWall", 1.0);
-            let sprite = match world.area {
-                Area::Jungle => "sLushSmooth",
-                Area::Ice => "sDarkSmooth",
-                Area::Temple => "sTemple",
-                _ => "sCaveSmooth",
-            };
-            // scrRoomGen4's b caller assigns only shopWall. Its own Temple
-            // variant (including CityGold) survives; Historical keeps the adapter.
-            if !(source_context.is_some() && world.area == Area::Temple) {
-                world
-                    .entity_mut(id)
-                    .unwrap()
-                    .text
-                    .insert("terrain_sprite".into(), sprite.into());
-            }
+            room_terrain(world, rng, tx, ty, wall, source_context);
+            tile.mark_shop_wall(world, sprite);
         }
         b':' if world.area == Area::Ice && !yeti => {
             world.set_tile(tx, ty, "oBrickSmooth");
-            let id = terrain_property(world, tx, ty, "shopWall", 1.0);
-            world
-                .entity_mut(id)
-                .unwrap()
-                .text
-                .insert("terrain_sprite".into(), "sDarkSmooth".into());
+            tile.mark_shop_wall(world, Some("sDarkSmooth"));
         }
         _ => stamp_biome(world, rng, dialect, tile, occupied, source_context),
     }
@@ -381,31 +335,28 @@ fn source_statement_groups(dialect: TileDialect) -> &'static [&'static [u8]] {
         TileDialect::Yeti => &[b"1", b"2", b"tLP749AaIB.Qq+WblKk$dDsSTijYy"],
     }
 }
-fn source_random_predicate(dialect: TileDialect, symbol: u8) -> Option<u32> {
+fn passes_tile_roll(rng: &mut Rng, dialect: TileDialect, symbol: u8) -> bool {
+    use TileDialect::*;
     match symbol {
-        b'2' => Some(2),
-        b'7' if dialect != TileDialect::Ice => Some(3),
-        b'4' if !matches!(dialect, TileDialect::Jungle | TileDialect::Market) => Some(4),
-        b'j' if matches!(dialect, TileDialect::Ice | TileDialect::Yeti) => Some(2),
-        _ => None,
+        b'2' => rng.chance(1, 2),
+        b'7' if dialect != Ice => rng.chance(1, 3),
+        b'4' if !matches!(dialect, Jungle | Market) => rng.chance(1, 4),
+        b'j' if matches!(dialect, Ice | Yeti) => rng.chance(1, 2),
+        _ => true,
     }
 }
-fn source_clear_predicate(dialect: TileDialect, symbol: u8) -> bool {
-    match symbol {
-        b'1' | b'2' | b'.' => true,
-        b't' => matches!(
-            dialect,
-            TileDialect::Jungle | TileDialect::Market | TileDialect::Yeti
-        ),
-        b'r' => dialect == TileDialect::Jungle,
-        b'3' => matches!(
-            dialect,
-            TileDialect::Jungle | TileDialect::Market | TileDialect::Temple
-        ),
-        b'R' => dialect == TileDialect::Temple,
-        b'M' | b'm' => dialect == TileDialect::Ice,
-        _ => false,
-    }
+
+fn requires_clear_cell(dialect: TileDialect, symbol: u8) -> bool {
+    use TileDialect::*;
+    matches!(
+        (dialect, symbol),
+        (_, b'1' | b'2' | b'.')
+            | (Jungle | Market | Yeti, b't')
+            | (Jungle, b'r')
+            | (Jungle | Market | Temple, b'3')
+            | (Temple, b'R')
+            | (Ice, b'M' | b'm')
+    )
 }
 
 #[cfg(test)]
@@ -431,7 +382,7 @@ fn room_terrain(
         && x < world.width
         && y < world.height
     {
-        super::terrain::create_source_room_terrain(world, rng, x, y, context);
+        super::terrain::create_source_room_terrain_for_object(world, rng, x, y, object, context);
     }
 }
 
@@ -460,38 +411,32 @@ fn room_lava(
 }
 
 fn ground(area: Area, yeti: bool, certain: bool, rng: &mut Rng) -> &'static str {
-    match area {
-        Area::Mines => {
-            if rng.chance(1, 10) {
-                "oBlock"
-            } else {
-                "oBrick"
-            }
-        }
-        Area::Jungle => "oLush",
-        Area::Ice if yeti => {
-            if rng.chance(1, 6) {
-                "oDark"
-            } else {
-                "oIce"
-            }
-        }
-        Area::Ice => {
-            if rng.chance(1, 10) {
-                "oIce"
-            } else {
-                "oDark"
-            }
-        }
-        Area::Temple if certain && rng.chance(1, 100) => "oLush",
-        _ => {
-            if rng.chance(1, 10) {
-                "oBlock"
-            } else {
-                "oTemple"
-            }
-        }
+    let (rare, common, denominator) = match area {
+        Area::Jungle => return "oLush",
+        Area::Ice if yeti => ("oDark", "oIce", 6),
+        Area::Ice => ("oIce", "oDark", 10),
+        Area::Temple if certain && rng.chance(1, 100) => return "oLush",
+        _ => ("oBlock", super::base_room_material(area), 10),
+    };
+    if rng.chance(1, denominator) {
+        rare
+    } else {
+        common
     }
+}
+
+fn roll_object(rng: &mut Rng, choices: &[(u32, &'static str)]) -> Option<&'static str> {
+    choices
+        .iter()
+        .find_map(|&(denominator, object)| rng.chance(1, denominator).then_some(object))
+}
+
+fn place_treasure(world: &mut World, rng: &mut Rng, object: &str, origin: Vec2) {
+    let dy = match object {
+        "oRubyBig" | "oSapphireBig" | "oEmeraldBig" => 12.0,
+        _ => 8.0,
+    };
+    spawn(world, rng, object, offset(origin, 8.0, dy));
 }
 
 fn place(world: &mut World, rng: &mut Rng, object: &str, origin: Vec2) {
@@ -508,6 +453,9 @@ fn stamp_biome(
 ) {
     use TileDialect::*;
     let TemplateTile { symbol, x, y } = tile;
+    if occupied && requires_clear_cell(dialect, symbol) {
+        return;
+    }
     let origin = tile.origin();
     let center = offset(origin, 8.0, 8.0);
     match (dialect, symbol) {
@@ -534,10 +482,7 @@ fn stamp_biome(
             origin,
             dialect == Temple || source_context.is_none(),
         ),
-        (Ice | Yeti, b'i') => room_terrain(world, rng, x, y, "oIce", source_context),
-        (Ice | Yeti, b'j') if source_context.is_some() || rng.chance(1, 2) => {
-            room_terrain(world, rng, x, y, "oIce", source_context)
-        }
+        (Ice | Yeti, b'i' | b'j') => room_terrain(world, rng, x, y, "oIce", source_context),
         (Mines, b'B') => tiki(world, rng, origin),
         (Mines, b's') => {
             if rng.chance(1, 10) {
@@ -550,14 +495,12 @@ fn stamp_biome(
             room_terrain(world, rng, x, y, "oBrick", source_context);
             free_item(world, rng, "oMattock", center);
         }
-        (Jungle | Market, b't') if !occupied => {
-            room_terrain(world, rng, x, y, "oTemple", source_context)
-        }
-        (Jungle, b'r') if !occupied => {
+        (Jungle | Market, b't') => room_terrain(world, rng, x, y, "oTemple", source_context),
+        (Jungle, b'r') => {
             let object = if rng.chance(1, 2) { "oTemple" } else { "oLush" };
             room_terrain(world, rng, x, y, object, source_context);
         }
-        (Jungle | Market, b'3') if !occupied => {
+        (Jungle | Market, b'3') => {
             if rng.chance(1, 2) {
                 spawn(world, rng, "oWaterSwim", origin);
             } else {
@@ -588,12 +531,8 @@ fn stamp_biome(
             spawn(world, rng, "oCrystalSkull", offset(origin, 16.0, 12.0));
         }
         (Market, b'A') => {
-            let id = spawn(world, rng, "oAnkh", offset(origin, 8.0, 8.0));
-            world
-                .entity_mut(id)
-                .unwrap()
-                .data
-                .insert("cost".into(), 50000.0);
+            let ankh = spawn_mut(world, rng, "oAnkh", center);
+            ankh.data.insert("cost".into(), 50000.0);
         }
         (Jungle | Market, b'B') => {
             let id = spawn(world, rng, "oTrapBlock", origin);
@@ -620,50 +559,30 @@ fn stamp_biome(
             origin,
             source_context.is_some_and(|context| context.has_cemetery),
         ),
-        (Yeti, b't') if !occupied => place(world, rng, "oThinIce", origin),
+        (Yeti, b't') => place(world, rng, "oThinIce", origin),
         (Yeti, b'B') => place(world, rng, "oGiantTikiHead", offset(origin, 16.0, 12.0)),
         (Yeti, b'Y') => place(world, rng, "oYetiKing", origin),
         (Yeti, b'y') | (Ice, b'Y') => place(world, rng, "oYeti", origin),
-        (Ice, b'A') => ship(world, rng, x, y, origin, "sAlienTop", 9005.0),
-        (Ice, b'B') => ship(world, rng, x, y, origin, "sAlienFloor", 9005.0),
+        (Ice, b'A') => ship(world, rng, tile, "sAlienTop", 9005.0),
+        (Ice, b'B') => ship(world, rng, tile, "sAlienFloor", 9005.0),
         (Ice, b'b') => {
             if rng.chance(1, 2) {
                 let obj = ground(Area::Ice, false, true, rng);
                 room_terrain(world, rng, x, y, obj, source_context);
             } else {
-                ship(world, rng, x, y, origin, "sAlienFloor", 9005.0);
+                ship(world, rng, tile, "sAlienFloor", 9005.0);
             }
         }
         (Ice, b'C') => {
-            ship(world, rng, x, y, origin, "sAlienFront", 9005.0);
-            ship(
-                world,
-                rng,
-                x,
-                y + 1,
-                offset(origin, 0.0, 16.0),
-                "sAlienFront",
-                160.0,
-            );
-            ship(
-                world,
-                rng,
-                x,
-                y + 2,
-                offset(origin, 0.0, 32.0),
-                "sAlienFront2",
-                160.0,
-            );
+            ship(world, rng, tile, "sAlienFront", 9005.0);
+            ship(world, rng, tile.below(1), "sAlienFront", 160.0);
+            ship(world, rng, tile.below(2), "sAlienFront2", 160.0);
         }
-        (Ice, b'D') => ship(world, rng, x, y, origin, "sAlienFront3", 9005.0),
+        (Ice, b'D') => ship(world, rng, tile, "sAlienFront3", 9005.0),
         (Ice, b'E') => {
-            let id = decoration(world, rng, "bgAlienShip", origin);
-            let frame = if rng.chance(1, 3) { 1.0 } else { 0.0 };
-            world
-                .entity_mut(id)
-                .unwrap()
-                .data
-                .insert("variant".into(), frame);
+            let ship = decoration(world, rng, "bgAlienShip", origin);
+            ship.data
+                .insert("variant".into(), f64::from(rng.chance(1, 3)));
         }
         (Ice, b'G') => {
             decoration(world, rng, "bgAlienShip2", origin);
@@ -675,20 +594,20 @@ fn stamp_biome(
         }
         (Ice, b't') => place(world, rng, "oBarrierEmitter", origin),
         (Ice, b'c') => place(world, rng, "oThinIce", origin),
-        (Ice, b'M') if !occupied => moai(world, rng, origin),
-        (Ice, b'm') if !occupied => {
+        (Ice, b'M') => moai(world, rng, origin),
+        (Ice, b'm') => {
             room_terrain(world, rng, x, y, "oDark", source_context);
             terrain_property(world, x, y, "invincible", 1.0);
         }
         (Ice, b'f') => place(world, rng, "oDarkFall", origin),
-        (Temple, b'3') if !occupied => {
+        (Temple, b'3') => {
             if rng.chance(1, 2) {
                 room_lava(world, rng, origin, source_context);
             } else {
                 room_terrain(world, rng, x, y, "oTemple", source_context);
             }
         }
-        (Temple, b'R') if !occupied => {
+        (Temple, b'R') => {
             room_terrain(world, rng, x, y, "oTemple", source_context);
             terrain_treasure(world, x, y, "Big Ruby");
         }
@@ -698,21 +617,12 @@ fn stamp_biome(
             spawn(world, rng, object, offset(origin, 8.0, 8.0));
         }
         (Temple, b't') => {
-            let object = if rng.chance(1, 120) {
-                "oRubyBig"
-            } else if rng.chance(1, 80) {
-                "oSapphireBig"
-            } else if rng.chance(1, 60) {
-                "oEmeraldBig"
-            } else {
-                "oGoldBars"
-            };
-            spawn(
-                world,
+            let object = roll_object(
                 rng,
-                object,
-                offset(origin, 8.0, if object == "oGoldBars" { 8.0 } else { 12.0 }),
-            );
+                &[(120, "oRubyBig"), (80, "oSapphireBig"), (60, "oEmeraldBig")],
+            )
+            .unwrap_or("oGoldBars");
+            place_treasure(world, rng, object, origin);
         }
         (Temple, b'X') => xoc(world, rng, x, y, origin),
         (Temple, b';') => {
@@ -732,22 +642,22 @@ fn stamp_biome(
         }
         (Temple, b'T') => tree(world, rng, x, y, origin, false),
         (Boss, b'T') => {
-            if rng.chance(1, 15) {
-                spawn(world, rng, "oChest", offset(origin, 8.0, 8.0));
-            } else if rng.chance(1, 6) {
-                spawn(world, rng, "oGoldBars", offset(origin, 8.0, 8.0));
-            } else if rng.chance(1, 6) {
-                spawn(world, rng, "oEmeraldBig", offset(origin, 8.0, 12.0));
-            } else if rng.chance(1, 8) {
-                spawn(world, rng, "oSapphireBig", offset(origin, 8.0, 12.0));
-            } else if rng.chance(1, 10) {
-                spawn(world, rng, "oRubyBig", offset(origin, 8.0, 12.0));
-            } else if rng.chance(1, 10) {
-                spawn(world, rng, "oCrate", offset(origin, 8.0, 8.0));
-            } else if rng.chance(1, 10) {
-                room_terrain(world, rng, x, y, "oBlock", source_context);
+            let treasure = roll_object(
+                rng,
+                &[
+                    (15, "oChest"),
+                    (6, "oGoldBars"),
+                    (6, "oEmeraldBig"),
+                    (8, "oSapphireBig"),
+                    (10, "oRubyBig"),
+                    (10, "oCrate"),
+                ],
+            );
+            if let Some(object) = treasure {
+                place_treasure(world, rng, object, origin);
             } else {
-                room_terrain(world, rng, x, y, "oTemple", source_context);
+                let object = ground(Area::Boss, false, true, rng);
+                room_terrain(world, rng, x, y, object, source_context);
             }
         }
         (Boss, b't') => place(world, rng, "oThwompTrap", origin),
@@ -758,47 +668,30 @@ fn stamp_biome(
 fn tiki(w: &mut World, r: &mut Rng, p: Vec2) {
     spawn(w, r, "oGiantTikiHead", offset(p, 16.0, 12.0));
     let body = decoration(w, r, "bgTiki", offset(p, 0.0, 32.0));
-    w.entity_mut(body)
-        .unwrap()
-        .data
-        .insert("depth".into(), 10001.0);
+    body.data.insert("depth".into(), 10001.0);
     for (dx, source_y) in [(32.0, 0.0), (-16.0, 16.0)] {
         let source_x = f64::from(r.range(3)) * 16.0;
-        let arm = decoration(w, r, "bgTikiArms", offset(p, dx, 32.0));
-        let arm = w.entity_mut(arm).unwrap();
-        for (key, value) in [
-            ("depth", 10001.0),
-            ("source_x", source_x),
-            ("source_y", source_y),
-            ("source_w", 16.0),
-            ("source_h", 16.0),
-        ] {
-            arm.data.insert(key.into(), value);
-        }
+        let source = Vec2::new(source_x, source_y);
+        decoration_tile(w, r, "bgTikiArms", offset(p, dx, 32.0), source, 10001.0);
     }
 }
+
 fn moai(w: &mut World, r: &mut Rng, p: Vec2) {
-    for (dx, object) in [(0, "oMoai"), (1, "oMoai2"), (2, "oMoai3")] {
-        let id = spawn(w, r, object, offset(p, dx as f64 * 16.0, 0.0));
-        w.entity_mut(id)
-            .unwrap()
-            .data
-            .insert("invincible".into(), 1.0);
+    for (object, dx, dy) in [
+        ("oMoai", 0.0, 0.0),
+        ("oMoai2", 16.0, 0.0),
+        ("oMoai3", 32.0, 0.0),
+        ("oMoaiInside", 16.0, 16.0),
+    ] {
+        let segment = spawn_mut(w, r, object, offset(p, dx, dy));
+        segment.data.insert("invincible".into(), 1.0);
     }
-    let id = spawn(w, r, "oMoaiInside", offset(p, 16.0, 16.0));
-    w.entity_mut(id)
-        .unwrap()
-        .data
-        .insert("invincible".into(), 1.0);
     for dy in [16.0, 32.0] {
         super::terrain::decoration(w, "bgAlienShip3", offset(p, 16.0, dy), 0.0, 16.0, 150.0);
     }
     spawn(w, r, "oThinIce", offset(p, 16.0, 32.0));
-    let id = spawn(w, r, "oExit", offset(p, 16.0, 48.0));
-    w.entity_mut(id)
-        .unwrap()
-        .text
-        .insert("type".into(), "Moai Exit".into());
+    let exit = spawn_mut(w, r, "oExit", offset(p, 16.0, 48.0));
+    exit.text.insert("type".into(), "Moai Exit".into());
     free_item(w, r, "oCrown", offset(p, 24.0, 56.0));
 }
 fn xoc(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2) {
@@ -815,22 +708,9 @@ fn xoc(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2) {
             if !treasure.is_empty() {
                 terrain_treasure(w, x + dx, y + dy, treasure);
             }
-            let id = decoration(
-                w,
-                r,
-                "bgLadyXoc",
-                offset(p, dx as f64 * 16.0, dy as f64 * 16.0),
-            );
-            let mural = w.entity_mut(id).unwrap();
-            for (key, value) in [
-                ("source_x", dx as f64 * 16.0),
-                ("source_y", dy as f64 * 16.0),
-                ("source_w", 16.0),
-                ("source_h", 16.0),
-                ("depth", 99.0),
-            ] {
-                mural.data.insert(key.into(), value);
-            }
+            let source = Vec2::new(dx as f64 * 16.0, dy as f64 * 16.0);
+            let origin = offset(p, source.x, source.y);
+            decoration_tile(w, r, "bgLadyXoc", origin, source, 99.0);
         }
     }
 }
@@ -838,56 +718,37 @@ fn xoc(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2) {
 fn offset(p: Vec2, x: f64, y: f64) -> Vec2 {
     Vec2::new(p.x + x, p.y + y)
 }
-fn spawn(w: &mut World, r: &mut Rng, object: &str, p: Vec2) -> u64 {
-    let id = crate::creation::spawn_generated_entity(w, r, object, p);
-    if w.source_create_projection && object == "oShopkeeper" {
+fn spawn(world: &mut World, rng: &mut Rng, object: &str, origin: Vec2) -> u64 {
+    spawn_mut(world, rng, object, origin).id
+}
+
+fn spawn_mut<'a>(
+    world: &'a mut World,
+    rng: &mut Rng,
+    object: &str,
+    origin: Vec2,
+) -> &'a mut Entity {
+    let id = crate::creation::spawn_generated_entity(world, rng, object, origin);
+    let source_keeper = world.source_create_projection && object == "oShopkeeper";
+    let level = world.level;
+    let entity = world
+        .entity_mut(id)
+        .expect("generated room instance remains live");
+    if source_keeper {
         // oShopkeeper.Create inherits oEnemy's fields, then sets favor=12 and
         // betValue=1000+global.currLevel*500. The shop-symbol producer writes
         // style after this synchronous Create returns.
-        let bet_value = 1000.0 + f64::from(w.level) * 500.0;
-        let keeper = w.entity_mut(id).expect("generated Shopkeeper remains live");
-        keeper.data.insert("favor".into(), 12.0);
-        keeper.data.insert("betValue".into(), bet_value);
-    }
-    let e = w.entity_mut(id).unwrap();
-    let sprite = match object {
-        "oTreeBranch" => "sTreeBranchRight",
-        "oCeilingTrap" => "sBlock",
-        "oTempleFake" => "sTemple",
-        "oWaterSwim" => "sWater",
-        "oKaliHead" => "sKaliHead1",
-        "oThinIce" => "sThinIce1",
-        "oDice" => "sDice1",
-        "oBow" => "sBowRight",
-        "oMattock" => "sMattockRight",
-        "oPistol" => "sPistolRight",
-        "oShotgun" => "sShotgunRight",
-        "oMachete" => "sMacheteRight",
-        "oWebCannon" => "sWebCannonR",
-        "oDamsel" => "sDamselLeft",
-        "oShopkeeper" => "sShopLeft",
-        "oTrapBlock" => "sSkullBlock",
-        "oGloves" => "sGlove",
-        "oFakeBones" => "sFakeBonesLeft",
-        "oCapePickup" => "sCape",
-        "oJetpack" => "sJetpackRight",
-        "oYeti" => "sYetiLeft",
-        "oTombLord" => "sTombLordLeft",
-        "oSnake" => "sSnakeLeft",
-        "oYetiKing" => "sYetiKingLeft",
-        "oJaws" => "sJawsLeft",
-        _ => "",
-    };
-    if !sprite.is_empty() {
-        e.sprite = sprite.into();
+        let bet_value = 1000.0 + f64::from(level) * 500.0;
+        entity.data.insert("favor".into(), 12.0);
+        entity.data.insert("betValue".into(), bet_value);
     }
     // Entity::new derives collision membership from the original parent chain.
     // In particular, oTreeBranch is a one-way oPlatform and oTempleFake is
     // decoration while its door remains; neither belongs to the oSolid family.
     if object == "oDarkFall" {
-        e.set_movement_bounds([0.0, 0.0, 16.0, 8.0]);
+        entity.set_movement_bounds([0.0, 0.0, 16.0, 8.0]);
     }
-    id
+    entity
 }
 
 /// Historical tile-stamping occupancy adapter. SourceClassicV2 uses the
@@ -912,21 +773,21 @@ fn climbable(world: &mut World, rng: &mut Rng, x: usize, y: usize, object: &str,
         world.set_tile(x, y, object);
     }
 }
-fn free_item(w: &mut World, r: &mut Rng, object: &str, p: Vec2) {
-    let id = spawn(w, r, object, p);
-    let e = w.entity_mut(id).unwrap();
-    e.data.insert("cost".into(), 0.0);
-    e.data.insert("forSale".into(), 0.0);
+fn free_item(world: &mut World, rng: &mut Rng, object: &str, origin: Vec2) {
+    let item = spawn_mut(world, rng, object, origin);
+    item.data.insert("cost".into(), 0.0);
+    item.data.insert("forSale".into(), 0.0);
 }
-fn sale_damsel(w: &mut World, r: &mut Rng, p: Vec2) {
-    let cost = 15000.0 * w.level as f64;
-    let id = spawn(w, r, "oDamsel", offset(p, 8.0, 8.0));
-    let e = w.entity_mut(id).unwrap();
-    e.data.insert("forSale".into(), 1.0);
-    e.data.insert("status".into(), 5.0);
-    e.state = 5;
-    e.data.insert("cost".into(), cost);
+
+fn sale_damsel(world: &mut World, rng: &mut Rng, origin: Vec2) {
+    let cost = 15000.0 * f64::from(world.level);
+    let damsel = spawn_mut(world, rng, "oDamsel", offset(origin, 8.0, 8.0));
+    damsel.data.insert("forSale".into(), 1.0);
+    damsel.data.insert("status".into(), 5.0);
+    damsel.state = 5;
+    damsel.data.insert("cost".into(), cost);
 }
+
 fn fake_door(w: &mut World, r: &mut Rng, p: Vec2, door_first: bool) {
     if door_first {
         spawn(w, r, "oDoor", p);
@@ -937,13 +798,38 @@ fn fake_door(w: &mut World, r: &mut Rng, p: Vec2, door_first: bool) {
         spawn(w, r, "oDoor", p);
     }
 }
-fn decoration(w: &mut World, r: &mut Rng, bg: &str, p: Vec2) -> u64 {
-    let id = spawn(w, r, "oGenerationDecoration", p);
-    let e = w.entity_mut(id).unwrap();
-    e.sprite = bg.into();
-    e.data.insert("decoration".into(), 1.0);
-    id
+fn decoration<'a>(
+    world: &'a mut World,
+    rng: &mut Rng,
+    background: &str,
+    origin: Vec2,
+) -> &'a mut Entity {
+    let tile = spawn_mut(world, rng, "oGenerationDecoration", origin);
+    tile.sprite = background.into();
+    tile.data.insert("decoration".into(), 1.0);
+    tile
 }
+
+fn decoration_tile(
+    world: &mut World,
+    rng: &mut Rng,
+    background: &str,
+    origin: Vec2,
+    source: Vec2,
+    depth: f64,
+) {
+    let tile = decoration(world, rng, background, origin);
+    for (key, value) in [
+        ("source_x", source.x),
+        ("source_y", source.y),
+        ("source_w", 16.0),
+        ("source_h", 16.0),
+        ("depth", depth),
+    ] {
+        tile.data.insert(key.into(), value);
+    }
+}
+
 fn altar(w: &mut World, r: &mut Rng, p: Vec2, sacrifice: bool) {
     let (left, right) = if sacrifice {
         ("oSacAltarLeft", "oSacAltarRight")
@@ -979,24 +865,22 @@ fn terrain_treasure(w: &mut World, x: usize, y: usize, treasure: &str) {
         .text
         .insert("treasure".into(), treasure.into());
 }
-fn ship(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2, sprite: &str, depth: f64) {
-    w.set_tile(x, y, "oAlienShip");
-    let id = terrain_property(w, x, y, "alien_ship", 1.0);
-    w.entity_mut(id)
+fn ship(world: &mut World, rng: &mut Rng, tile: TemplateTile, sprite: &str, depth: f64) {
+    world.set_tile(tile.x, tile.y, "oAlienShip");
+    let id = terrain_property(world, tile.x, tile.y, "alien_ship", 1.0);
+    world
+        .entity_mut(id)
         .unwrap()
         .text
         .insert("terrain_sprite".into(), sprite.into());
-    let id = decoration(w, r, "bgAlienShip3", p);
-    let entity = w.entity_mut(id).unwrap();
-    for (key, value) in [
-        ("source_x", 0.0),
-        ("source_y", 0.0),
-        ("source_w", 16.0),
-        ("source_h", 16.0),
-        ("depth", depth),
-    ] {
-        entity.data.insert(key.into(), value);
-    }
+    decoration_tile(
+        world,
+        rng,
+        "bgAlienShip3",
+        tile.origin(),
+        Vec2::default(),
+        depth,
+    );
 }
 
 fn tree(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2, cemetery: bool) {
@@ -1023,23 +907,16 @@ fn tree(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2, cemetery: bool)
         w.set_tile(x, ty as usize, "oTree");
         crate::world_events::initialize_tree(w, x, ty as usize);
         if m < 4 {
-            if r.range(5) < 3 && !right {
-                let id = spawn(w, r, "oTreeBranch", Vec2::new(p.x + 16.0, ty as f64 * 16.0));
-                if cemetery {
-                    w.entity_mut(id).unwrap().set_sprite("sTreeBranchDeadR");
+            for (dx, previous_branch) in [(16.0, &mut right), (-16.0, &mut left)] {
+                let grow_branch = r.range(5) < 3 && !*previous_branch;
+                if grow_branch {
+                    let origin = Vec2::new(p.x + dx, f64::from(ty) * 16.0);
+                    let branch = spawn_mut(w, r, "oTreeBranch", origin);
+                    if cemetery {
+                        branch.set_sprite("sTreeBranchDeadR");
+                    }
                 }
-                right = true;
-            } else if right {
-                right = false;
-            }
-            if r.range(5) < 3 && !left {
-                let id = spawn(w, r, "oTreeBranch", Vec2::new(p.x - 16.0, ty as f64 * 16.0));
-                if cemetery {
-                    w.entity_mut(id).unwrap().set_sprite("sTreeBranchDeadR");
-                }
-                left = true;
-            } else if left {
-                left = false;
+                *previous_branch = grow_branch;
             }
         }
         ty -= 1;
@@ -1054,81 +931,57 @@ fn tree(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2, cemetery: bool)
     }
 }
 
+fn shop_candidate(rng: &mut Rng, style: &str, attempts: u32) -> &'static str {
+    let retry_odds = attempts.max(1);
+    let (stock, overrides): (&[&str], &[(u32, &str)]) = match style {
+        "Bomb" => return roll_object(rng, &[(5, "oPaste"), (4, "oBombBox")]).unwrap_or("oBombBag"),
+        "Weapon" => (
+            &["oPistol", "oMachete", "oBombBag", "oBow"],
+            &[(12, "oWebCannon"), (10, "oShotgun"), (6, "oBombBox")],
+        ),
+        "Clothing" => (
+            &[
+                "oSpringShoes",
+                "oSpectacles",
+                "oGloves",
+                "oMitt",
+                "oCapePickup",
+                "oSpikeShoes",
+            ],
+            &[(retry_odds, "oRopePile")],
+        ),
+        "Rare" => (
+            &[
+                "oSpringShoes",
+                "oCompass",
+                "oMattock",
+                "oSpectacles",
+                "oJetpack",
+                "oGloves",
+                "oMitt",
+                "oWebCannon",
+                "oCapePickup",
+                "oTeleporter",
+                "oSpikeShoes",
+            ],
+            &[(retry_odds, "oBombBox")],
+        ),
+        _ => (
+            &["oBombBag", "oRopePile", "oParaPickup"],
+            &[(20, "oMattock"), (10, "oGloves"), (10, "oCompass")],
+        ),
+    };
+    let index = rng.range(stock.len() as u32) as usize;
+    if style == "Weapon" && attempts == 0 {
+        return "oBombBag";
+    }
+    roll_object(rng, overrides).unwrap_or(stock[index])
+}
+
 fn shop_item(w: &mut World, r: &mut Rng, p: Vec2, style: &str) {
     let mut attempts = 20_u32;
     let object = loop {
-        let candidate = match style {
-            "Bomb" => {
-                if r.chance(1, 5) {
-                    "oPaste"
-                } else if r.chance(1, 4) {
-                    "oBombBox"
-                } else {
-                    "oBombBag"
-                }
-            }
-            "Weapon" => {
-                let n = r.range(4);
-                if attempts == 0 {
-                    "oBombBag"
-                } else if r.chance(1, 12) {
-                    "oWebCannon"
-                } else if r.chance(1, 10) {
-                    "oShotgun"
-                } else if r.chance(1, 6) {
-                    "oBombBox"
-                } else {
-                    ["oPistol", "oMachete", "oBombBag", "oBow"][n as usize]
-                }
-            }
-            "Clothing" => {
-                let n = r.range(6);
-                if r.chance(1, attempts.max(1)) {
-                    "oRopePile"
-                } else {
-                    [
-                        "oSpringShoes",
-                        "oSpectacles",
-                        "oGloves",
-                        "oMitt",
-                        "oCapePickup",
-                        "oSpikeShoes",
-                    ][n as usize]
-                }
-            }
-            "Rare" => {
-                let n = r.range(11);
-                if r.chance(1, attempts.max(1)) {
-                    "oBombBox"
-                } else {
-                    [
-                        "oSpringShoes",
-                        "oCompass",
-                        "oMattock",
-                        "oSpectacles",
-                        "oJetpack",
-                        "oGloves",
-                        "oMitt",
-                        "oWebCannon",
-                        "oCapePickup",
-                        "oTeleporter",
-                        "oSpikeShoes",
-                    ][n as usize]
-                }
-            }
-            _ => {
-                let n = r.range(3);
-                if r.chance(1, 20) {
-                    "oMattock"
-                } else if r.chance(1, 10) {
-                    "oGloves"
-                } else if r.chance(1, 10) {
-                    "oCompass"
-                } else {
-                    ["oBombBag", "oRopePile", "oParaPickup"][n as usize]
-                }
-            }
-        };
+        let candidate = shop_candidate(r, style, attempts);
         let duplicate = w.entities.iter().any(|e| e.alive && e.object == candidate);
         if !duplicate
             || matches!(
@@ -1147,9 +1000,8 @@ fn shop_item(w: &mut World, r: &mut Rng, p: Vec2, style: &str) {
         "oRopePile" => 11.0,
         _ => 10.0,
     };
-    let id = spawn(w, r, object, offset(p, 8.0, dy));
     let level = w.level;
-    let e = w.entity_mut(id).unwrap();
+    let e = spawn_mut(w, r, object, offset(p, 8.0, dy));
     let base = classic_pickup_price(object);
     e.data
         .insert("cost".into(), classic_shop_price(base, level));

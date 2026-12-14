@@ -9,7 +9,10 @@ mod tunnels;
 
 #[cfg(test)]
 use crate::model::{Area, RunState, Vec2};
-use crate::model::{Game, InputFrame};
+use crate::{
+    dispatcher::{self, Instance},
+    model::{Game, InputFrame},
+};
 
 pub(crate) use door_unlocks::{final_boss_step, gold_door_collision};
 pub(crate) use exits::{player_actions, player_deposits, record_damsel_rescue};
@@ -33,15 +36,17 @@ pub(crate) fn money_count_increment(remaining: u32) -> u32 {
     }
 }
 
-fn active_family_entities(game: &Game, family: &str) -> Vec<u64> {
-    use crate::dispatcher::{self, Instance};
+fn active_entity_id(game: &Game, instance: Instance) -> Option<u64> {
+    match instance {
+        Instance::Entity(id) if dispatcher::is_active(game, instance) => Some(id),
+        _ => None,
+    }
+}
 
+fn active_family_entities(game: &Game, family: &str) -> Vec<u64> {
     dispatcher::descendant_instances(game, family)
         .into_iter()
-        .filter_map(|instance| match instance {
-            Instance::Entity(id) if dispatcher::is_active(game, instance) => Some(id),
-            _ => None,
-        })
+        .filter_map(|instance| active_entity_id(game, instance))
         .collect()
 }
 
@@ -53,12 +58,10 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
     if game.generation_revision == crate::GenerationRevision::HistoricalV1 {
         final_boss_step(game, None);
     } else {
-        crate::dispatcher::register_instances(game);
-        for instance in crate::dispatcher::descendant_instances(game, "oFinalBoss") {
-            if let crate::dispatcher::Instance::Entity(id) = instance {
-                if crate::dispatcher::is_active(game, instance) {
-                    final_boss_step(game, Some(id));
-                }
+        dispatcher::register_instances(game);
+        for instance in dispatcher::descendant_instances(game, "oFinalBoss") {
+            if let Some(id) = active_entity_id(game, instance) {
+                final_boss_step(game, Some(id));
             }
         }
     }

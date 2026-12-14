@@ -1,12 +1,17 @@
 //! Ice enemies translated from Classic 1.1 Create/Step/Animation end events.
 //! Positions retain the original GameMaker sprite origins and source offsets.
 //! The engine owns automatic collision, alarms, and sprite playback phases.
+//! A status change keeps the current animation frame unless an attack explicitly resets it.
 //! Decorative blood remains approximate.
 //! Source contains no oAlienUFO object; this module does not invent that alias.
 
 use super::contact::{self, Stomp};
 use super::{distance_to_player, motion, move_body};
-use crate::{CollisionPrecision, Entity, Game, GameEvent, PlayerState, Rect, Vec2};
+use crate::dispatcher::Instance;
+use crate::statistics::EnemyDeath;
+use crate::{CollisionPrecision, Entity, Game, Rect, Vec2};
+#[cfg(test)]
+use crate::{GameEvent, PlayerState};
 
 #[cfg(test)]
 #[path = "player_hurt_rectangle_contract_tests.rs"]
@@ -29,70 +34,58 @@ pub fn matches(object: &str) -> bool {
 }
 
 pub fn init(e: &mut Entity) {
-    e.health = match e.object.as_str() {
-        "oYeti" => 5,
-        "oYetiKing" => 30,
-        "oAlienBoss" => 10,
-        _ => 1,
-    };
-    e.state = 0;
-    e.set_image_speed(match e.object.as_str() {
-        "oAlienEject" => 0.6,
-        "oPsychicCreate" => 0.4,
-        "oPsychicWave" | "oYetiKing" | "oAlienBoss" => 0.25,
-        "oLaser" | "oUFOCrash" => 1.0,
-        _ => 0.5,
-    });
-    if matches!(e.object.as_str(), "oYetiKing" | "oAlienBoss") {
-        e.data.insert(
-            "size_width".into(),
-            if e.object == "oYetiKing" { 20.0 } else { 32.0 },
-        );
-        e.data.insert("size_height".into(), 32.0);
-        e.set_image_speed(0.25);
-    }
-    if e.object == "oYetiKing" {
-        e.data.insert("contact_damage".into(), 2.0);
-    }
-    match e.object.as_str() {
+    let (health, image_speed, sprite) = match e.object.as_str() {
+        "oYeti" => {
+            e.vel.x = 2.5;
+            (5, 0.5, Some("sYetiLeft"))
+        }
+        "oYetiKing" => {
+            e.vel.x = 2.5;
+            e.data.insert("size_width".into(), 20.0);
+            e.data.insert("size_height".into(), 32.0);
+            e.data.insert("contact_damage".into(), 2.0);
+            // Create leaves the original left sprite despite facing right.
+            (30, 0.25, None)
+        }
+        "oAlien" => {
+            e.vel.x = 2.5;
+            (1, 0.5, Some("sAlien"))
+        }
         "oAlienBoss" => {
             e.vel.x = 2.5;
             e.facing = -1;
+            e.data.insert("size_width".into(), 32.0);
+            e.data.insert("size_height".into(), 32.0);
             e.data.insert("psychic_recover".into(), 100.0);
+            (10, 0.25, Some("sAlienBoss"))
         }
-        "oYeti" | "oYetiKing" | "oAlien" => e.vel.x = 2.5,
         "oAlienEject" => {
             e.vel.y = -6.0;
             e.data.insert("counts_as_kill".into(), 1.0);
+            e.data.insert("drift_unset".into(), 1.0);
+            e.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
+            (1, 0.6, Some("sAlienEject"))
         }
         "oUFO" => {
             e.data.insert("shift_toggle".into(), -1.0);
+            (1, 0.5, Some("sUFO"))
         }
-        _ => {}
-    }
-    if e.object == "oUFOCrash" {
-        e.alarms[0] = 3;
-    }
-    if e.object == "oLaser" {
-        e.alarms[0] = 1;
-    }
-    if e.object == "oAlienEject" {
-        e.data.insert("drift_unset".into(), 1.0);
-        e.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
-    }
-    let sprite = match e.object.as_str() {
-        "oYeti" => "sYetiLeft",
-        "oAlienBoss" => "sAlienBoss",
-        "oAlienEject" => "sAlienEject",
-        "oUFOCrash" => "sUFOCrash",
-        "oPsychicWave" => "sPsychicWave",
-        "oPsychicCreate" => "sPsychicCreate",
-        "oLaser" => "sLaser",
-        "oUFO" => "sUFO",
-        _ => "sAlien",
+        "oUFOCrash" => {
+            e.alarms[0] = 3;
+            (1, 1.0, Some("sUFOCrash"))
+        }
+        "oLaser" => {
+            e.alarms[0] = 1;
+            (1, 1.0, Some("sLaser"))
+        }
+        "oPsychicWave" => (1, 0.25, Some("sPsychicWave")),
+        "oPsychicCreate" => (1, 0.4, Some("sPsychicCreate")),
+        _ => (1, 0.5, Some("sAlien")),
     };
-    // Create leaves sYetiKingLeft despite facing RIGHT. Its Step chooses art.
-    if e.object != "oYetiKing" {
+    e.state = 0;
+    e.health = health;
+    e.set_image_speed(image_speed);
+    if let Some(sprite) = sprite {
         e.set_sprite(sprite);
     }
 }
@@ -120,7 +113,7 @@ pub(super) fn create(game: &mut Game, e: &mut Entity) {
     }
     match e.object.as_str() {
         "oAlienEject" => {
-            e.facing = if game.rng.range(2) == 0 { -1 } else { 1 };
+            e.facing = super::random_facing(game);
             e.data.remove("drift_unset");
         }
         "oPsychicCreate" => {
@@ -152,7 +145,7 @@ fn first_boss_center(game: &Game, caller: Option<&Entity>) -> Option<Vec2> {
         .registration_order
         .iter()
         .find_map(|instance| {
-            let crate::dispatcher::Instance::Entity(id) = *instance else {
+            let Instance::Entity(id) = *instance else {
                 return None;
             };
             let boss = caller
@@ -192,10 +185,11 @@ fn yeti_source_solid_point(game: &Game, point: Vec2) -> bool {
         .solid_point_active(point, CollisionPrecision::BoundingBox, None)
 }
 
-fn enter(e: &mut Entity, state: i32) {
-    // Source status writes do not restart sprite playback. Only explicit
-    // image_index writes at attack entry reset the animation.
-    e.state = state;
+fn pause_patrol(game: &mut Game, e: &mut Entity) {
+    e.state = 0;
+    e.vel.x = 0.0;
+    e.data
+        .insert("counter".into(), f64::from(20 + game.rng.range(31)));
 }
 
 pub(super) fn animation_end(game: &mut Game, e: &mut Entity, ended_sprite: &str) {
@@ -267,14 +261,12 @@ fn yeti(game: &mut Game, e: &mut Entity) {
     // STUNNED before the source scrCheckCollisions guard, so retain that value.
     let (_, contacts) = motion::move_walker(&game.world, e, 10.0);
     let recovery_y = e.vel.y;
-    let mut impact_y = recovery_y;
-    let wall = contacts.left || contacts.right;
     let floor = contacts.bottom;
     // Source clears supported non-STUNNED yVel before testing hp/status.
     if floor && e.state != 98 {
         e.vel.y = 0.0;
-        impact_y = 0.0;
     }
+    let impact_y = e.vel.y;
     if e.state != 99 && e.state != 98 && e.health < 1 {
         e.state = 99;
     }
@@ -296,53 +288,23 @@ fn yeti(game: &mut Game, e: &mut Entity) {
         if e.vel.x > 0.0 || e.vel.y > 0.0 {
             e.state = 98;
         }
-        settle_yeti(e, contacts, impact_y);
-        if e.vel.x == 0.0 && e.vel.y == 0.0 && e.health < 1 {
-            e.state = 99;
-        }
-        // Source's final held-sprite selection also follows the DEAD branch.
-        if e.held {
-            e.set_sprite(if e.health > 0 {
-                "sYetiHeldL"
-            } else {
-                "sYetiDHeldL"
-            });
-        }
-        return;
-    }
-    if e.state == 98 {
-        if e.vel.x == 0.0 && e.health > 0 {
-            e.set_sprite("sYetiStunL");
+    } else if e.state == 98 {
+        e.set_sprite(if e.vel.x == 0.0 && e.health > 0 {
+            "sYetiStunL"
         } else if e.value("bounced") != 0.0 {
-            e.set_sprite(if e.vel.y < 0.0 {
+            if e.vel.y < 0.0 {
                 "sYetiBounceL"
             } else {
                 "sYetiFallL"
-            });
+            }
+        } else if e.vel.x.abs() > 0.0 {
+            "sYetiDieLL"
         } else {
-            e.set_sprite(if e.vel.x.abs() > 0.0 {
-                "sYetiDieLL"
-            } else {
-                "sYetiDieLR"
-            });
-        }
+            "sYetiDieLR"
+        });
         // Normal Step binds other to this receiver. The source uses a
         // bounding-box point query, then one roll before direct Blood Create.
-        let on_spikes = (game.world.width > 0
-            && game.world.tiles.iter().enumerate().any(|(index, spikes)| {
-                spikes.engine_active
-                    && crate::catalog::is_a(&spikes.object, "oSpikes")
-                    && game
-                        .world
-                        .tile_mask_at_index(index)
-                        .contains(e.pos, crate::CollisionPrecision::BoundingBox)
-            }))
-            || game.world.entities.iter().any(|spikes| {
-                spikes.alive
-                    && spikes.engine_active
-                    && crate::catalog::is_a(&spikes.object, "oSpikes")
-                    && spikes.mask_contains(e.pos, crate::CollisionPrecision::BoundingBox)
-            });
+        let on_spikes = game.world.point_family_active(e.pos, "oSpikes");
         if on_spikes && e.value("dead") != 0.0 && e.vel.y != 0.0 && game.rng.range(8) == 0 {
             game.spawn("oBlood", e.pos);
         }
@@ -354,76 +316,60 @@ fn yeti(game: &mut Game, e: &mut Entity) {
         // carried Yeti in midair; horizontal settling is independent below.
         if motion::wake_when_supported(game, e, floor) {
             e.data.insert("counter".into(), 0.0);
-        }
-        if e.state >= 98 {
-            settle_yeti(e, contacts, impact_y);
-            if e.vel.x == 0.0 && e.vel.y == 0.0 && e.health < 1 {
-                e.state = 99;
-            }
-        } else {
-            // Source status now IDLE skips scrCheckCollisions, then performs
-            // only the ordinary friction and normal sprite epilogue.
             e.vel.y = recovery_y;
-            motion::apply_walking_friction(e);
+        }
+    } else {
+        yeti_patrol(game, e, contacts);
+    }
+
+    if matches!(e.state, 98 | 99) {
+        super::settle_body(e, contacts, impact_y);
+        motion::apply_body_friction(e);
+        // Yeti checks for rest after friction. Hawkman checks before it.
+        if e.vel == Vec2::default() && e.health < 1 {
+            e.state = 99;
+        }
+    } else {
+        motion::apply_walking_friction(e);
+        if e.state != 3 {
             e.set_sprite(if e.vel.x == 0.0 {
                 "sYetiLeft"
             } else {
                 "sYetiRunLeft"
             });
         }
-        if e.held {
-            e.set_sprite(if e.health > 0 {
-                "sYetiHeldL"
-            } else {
-                "sYetiDHeldL"
-            });
-        }
-        return;
     }
+    if e.held {
+        e.set_sprite(if e.health > 0 {
+            "sYetiHeldL"
+        } else {
+            "sYetiDHeldL"
+        });
+    }
+}
+
+fn yeti_patrol(game: &mut Game, e: &mut Entity, contacts: super::BodyContacts) {
+    let wall = contacts.left || contacts.right;
+    let floor = contacts.bottom;
     // THROW has no own AI branch. Entry stops xVel, but a later Laser/Wave
     // collision can impart velocity that still passes through final friction.
     match e.state {
         0 => {
             e.data.insert("bounced".into(), 0.0);
-            if floor
-                && (yeti_source_solid_point(game, Vec2::new(e.pos.x - 1.0, e.pos.y))
-                    || yeti_source_solid_point(game, Vec2::new(e.pos.x + 16.0, e.pos.y)))
-            {
+            if floor && motion::idle_wall(&game.world, e) {
                 e.vel.y = -6.0;
                 e.vel.x = f64::from(e.facing);
                 e.data.insert("counter".into(), e.value("counter") - 10.0);
             }
-            if e.vel.y < 0.0 {
-                let body = super::bounds(e);
-                let top = (body.y - 1.0).round_ties_even();
-                let first = Vec2::new(body.x.round_ties_even(), top);
-                let second = Vec2::new((body.x + body.w - 1.0).round_ties_even(), top);
-                let ceiling = game.world.tiles_line_active_precision(
-                    first,
-                    second,
-                    "oSolid",
-                    crate::CollisionPrecision::Precise,
-                ) || game.world.entities.iter().any(|other| {
-                    other.id != e.id
-                        && other.alive
-                        && other.engine_active
-                        && crate::catalog::is_a(&other.object, "oSolid")
-                        && other.collision_mask().intersects_axis_line(
-                            first,
-                            second,
-                            crate::CollisionPrecision::Precise,
-                        )
-                });
-                if ceiling {
-                    e.vel.y = 0.0;
-                }
+            if e.vel.y < 0.0 && contacts.top {
+                e.vel.y = 0.0;
             }
             if floor && e.value("counter") > 0.0 {
                 counter(e, "counter");
             }
             if e.value("counter") < 1.0 {
-                e.facing = if game.rng.range(2) == 0 { -1 } else { 1 };
-                enter(e, 1);
+                e.facing = super::random_facing(game);
+                e.state = 1;
             }
         }
         1 => {
@@ -440,10 +386,7 @@ fn yeti(game: &mut Game, e: &mut Entity) {
                         ),
                     )
                 {
-                    enter(e, 0);
-                    e.vel.x = 0.0;
-                    e.data
-                        .insert("counter".into(), f64::from(20 + game.rng.range(31)));
+                    pause_patrol(game, e);
                 } else {
                     e.vel.x = f64::from(e.facing) * 1.5;
                 }
@@ -473,30 +416,6 @@ fn yeti(game: &mut Game, e: &mut Entity) {
     } else if matches!(e.state, 0 | 1) {
         counter(e, "sight");
     }
-    motion::apply_walking_friction(e);
-    if e.state != 3 {
-        let sprite = if e.vel.x == 0.0 {
-            "sYetiLeft"
-        } else {
-            "sYetiRunLeft"
-        };
-        e.set_sprite(sprite);
-    }
-    if e.held {
-        e.set_sprite(if e.health > 0 {
-            "sYetiHeldL"
-        } else {
-            "sYetiDHeldL"
-        });
-    }
-}
-
-fn settle_yeti(e: &mut Entity, contacts: super::BodyContacts, impact_y: f64) {
-    super::settle_body(e, contacts, impact_y);
-    e.vel.x = (e.vel.x.abs() - 0.1).max(0.0) * e.vel.x.signum();
-    if e.vel.x.abs() < 0.5 {
-        e.vel.x = 0.0;
-    }
 }
 
 fn alien(game: &mut Game, e: &mut Entity) {
@@ -511,11 +430,7 @@ fn alien(game: &mut Game, e: &mut Entity) {
     }
     if e.health < 1 {
         super::create_blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 3);
-        super::record_death(game, e);
-        e.alive = false;
-        // instance_destroy runs Enemy Destroy synchronously, then the current
-        // Alien Step continues through gravity and its independent AI branch.
-        super::destroyed(game, e);
+        super::record_death_and_destroy(game, e);
     }
     // Alien Step does not apply the inherited yVelLimit and moveTo itself
     // does not clear velocity when it resolves a ceiling collision.
@@ -524,8 +439,8 @@ fn alien(game: &mut Game, e: &mut Entity) {
     // IDLE, so Fly's status=98/counter=20 remains STUNNED while alive.
     if e.state == 0 {
         if counter(e, "counter") == 0.0 {
-            e.facing = if game.rng.range(2) == 0 { -1 } else { 1 };
-            enter(e, 1);
+            e.facing = super::random_facing(game);
+            e.state = 1;
         }
     } else if e.state == 1 {
         let contacts = super::body_contacts(&game.world, e);
@@ -567,10 +482,7 @@ fn alien(game: &mut Game, e: &mut Entity) {
             e.vel.x = f64::from(e.facing);
         }
         if game.rng.range(100) == 0 {
-            enter(e, 0);
-            e.vel.x = 0.0;
-            e.data
-                .insert("counter".into(), f64::from(20 + game.rng.range(31)));
+            pause_patrol(game, e);
         }
     }
 }
@@ -621,42 +533,20 @@ fn king(game: &mut Game, e: &mut Entity) {
                 loot.vel = Vec2::new(vx, vy);
             }
         }
-        super::record_death(game, e);
-        e.alive = false;
-        // Enemy Destroy finishes at the source statement; the retired King
-        // still executes its following state/yell/ThinIce statements.
-        super::destroyed(game, e);
+        super::record_death_and_destroy(game, e);
     }
-    for key in ["attack_timer", "hit_cooldown"] {
-        if e.value(key) > 0.0 {
-            e.data.insert(key.into(), e.value(key) - 1.0);
-        }
-    }
-    if matches!(e.state, 0 | 1) && e.value("counter") > 0.0 {
-        e.data.insert("counter".into(), e.value("counter") - 1.0);
+    super::countdown(e, "attack_timer");
+    super::countdown(e, "hit_cooldown");
+    if matches!(e.state, 0 | 1) {
+        super::countdown(e, "counter");
     }
     match e.state {
-        0 => {
-            if e.value("counter") <= 0.0 {
-                enter(e, 1);
-            }
-        }
+        0 if e.value("counter") <= 0.0 => e.state = 1,
         1 => {
             let dx = game.player.pos.x - (e.pos.x + 16.0);
             let dy = (game.player.pos.y - (e.pos.y + 16.0)).abs();
             let turn_dy = (game.player.pos.y - (e.pos.y + 32.0)).abs();
-            let bounds = e.bounds();
-            let side = if e.facing < 0 {
-                bounds.x - 1.0
-            } else {
-                bounds.x + bounds.w
-            }
-            .round_ties_even();
-            let wall = game.world.solid_line_except(
-                Vec2::new(side, bounds.y.round_ties_even()),
-                Vec2::new(side, (bounds.y + bounds.h - 1.0).round_ties_even()),
-                e.id,
-            );
+            let wall = motion::side_contact(&game.world, e, e.facing);
             if wall
                 || (dx * f64::from(e.facing) < 0.0 && turn_dy < 16.0 && e.value("counter") == 0.0)
             {
@@ -665,11 +555,11 @@ fn king(game: &mut Game, e: &mut Entity) {
                 } else {
                     "sYetiKingTurnL"
                 });
-                enter(e, 2);
+                e.state = 2;
                 e.data.insert("counter".into(), 30.0);
             } else if dx * f64::from(e.facing) > 0.0 && dy < 32.0 && e.value("attack_timer") == 0.0
             {
-                enter(e, 3);
+                e.state = 3;
                 e.set_sprite(if e.facing < 0 {
                     "sYetiKingYellL"
                 } else {
@@ -699,21 +589,16 @@ fn king(game: &mut Game, e: &mut Entity) {
     if super::body_overlaps_solid(&game.world, e) {
         e.pos.y -= 2.0;
     }
-    let sprite = match (e.state, e.facing < 0) {
-        (1, true) => Some("sYetiKingWalkL"),
-        (1, false) => Some("sYetiKingWalkR"),
-        (0, true) => Some("sYetiKingLeft"),
-        (0, false) => Some("sYetiKingRight"),
-        _ => None,
-    };
-    if let Some(sprite) = sprite {
-        e.set_sprite(sprite);
+    match (e.state, e.facing < 0) {
+        (0, true) => e.set_sprite("sYetiKingLeft"),
+        (0, false) => e.set_sprite("sYetiKingRight"),
+        (1, true) => e.set_sprite("sYetiKingWalkL"),
+        (1, false) => e.set_sprite("sYetiKingWalkR"),
+        _ => {}
     }
 }
 
 fn king_yell_ice(game: &mut Game, receiver: &Entity) {
-    use crate::dispatcher::Instance;
-
     // Object-qualified oYetiKing.x/y select the first active family member.
     // with_actor detaches this event's receiver, so retain its position at its
     // original registration slot while alive. A retired King is absent from
@@ -790,27 +675,26 @@ fn king_yell_ice(game: &mut Game, receiver: &Entity) {
 }
 
 fn ufo(game: &mut Game, e: &mut Entity) {
+    const SEARCH: i32 = 0;
+    const DESTROY: i32 = 1;
+    const BLAST: i32 = 2;
+
     let previous_y = e.vel.y;
     move_body(&game.world, e, 0.0);
     e.vel.y = previous_y;
     if e.health < 1 {
         game.spawn("oUFOCrash", e.pos);
-        super::record_death(game, e);
-        e.alive = false;
-        // Enemy Destroy completes before the remaining alert and independent
-        // flight-state branch on this retired own-Step receiver.
-        super::destroyed(game, e);
+        super::record_death_and_destroy(game, e);
     }
 
     if e.pos.distance(game.player.pos) < 160.0 && e.value("alerted") == 0.0 {
         e.data.insert("alerted".into(), 1.0);
         game.sound("sndAlien", e.pos);
     }
-    if e.state == 2 {
+    if e.state == BLAST {
         e.vel = Vec2::default();
         e.set_sprite("sUFOBlast");
-        let frame = e.animation;
-        if frame == 16.0 {
+        if e.animation == 16.0 {
             game.spawn("oLaser", Vec2::new(e.pos.x + 8.0, e.pos.y + 16.0));
             game.sound("sndLaser", e.pos);
         }
@@ -818,15 +702,12 @@ fn ufo(game: &mut Game, e: &mut Entity) {
     }
     // Only SEARCH checks the character's swimming/dead flags. Its moveTo
     // above still uses the previous velocity while this branch is skipped.
-    if e.state != 1
-        && (!super::player_alive(game)
-            || game.player.data.get("swimming").copied().unwrap_or(0.0) != 0.0)
-    {
+    if e.state != DESTROY && !super::player_available(game) {
         return;
     }
     // Keep the selected branch even when SEARCH's vertical crossover writes
     // DESTROY: its horizontal limit and target reset remain SEARCH's ones.
-    let destroying = e.state == 1;
+    let destroying = e.state == DESTROY;
     let limit = if destroying { 64.0 } else { 32.0 };
     if destroying {
         e.vel.y = 0.0;
@@ -837,38 +718,33 @@ fn ufo(game: &mut Game, e: &mut Entity) {
             2.0
         };
         if e.vel.y == -next {
-            enter(e, 1);
+            e.state = DESTROY;
         }
         e.vel.y = next;
     }
-    let mut shift = e.value("shift");
-    if e.value("shift_toggle") == 0.0 {
-        e.vel.x = 1.0;
-        shift += 1.0;
-        if shift >= limit {
-            e.data.insert("shift_toggle".into(), 1.0);
-            if !destroying && game.player.pos.x > e.pos.x {
-                shift = 0.0;
-            }
-        }
-    } else {
-        e.vel.x = -1.0;
-        shift -= 1.0;
-        if shift <= -limit {
-            e.data.insert("shift_toggle".into(), 0.0);
-            if !destroying && game.player.pos.x < e.pos.x {
-                shift = 0.0;
-            }
+    let moving_right = e.value("shift_toggle") == 0.0;
+    e.vel.x = if moving_right { 1.0 } else { -1.0 };
+    let mut shift = e.value("shift") + e.vel.x;
+    if shift * e.vel.x >= limit {
+        e.data
+            .insert("shift_toggle".into(), f64::from(moving_right));
+        let player_ahead = if moving_right {
+            game.player.pos.x > e.pos.x
+        } else {
+            game.player.pos.x < e.pos.x
+        };
+        if !destroying && player_ahead {
+            shift = 0.0;
         }
     }
     // Source probes both sides independently after movement, including when
     // incoming xVel was zero. The right probe observes the left nudge.
-    if super::body_contacts(&game.world, e).left {
+    if motion::side_contact(&game.world, e, -1) {
         e.pos.x += 1.0;
         e.data.insert("shift_toggle".into(), 0.0);
         shift = -limit;
     }
-    if super::body_contacts(&game.world, e).right {
+    if motion::side_contact(&game.world, e, 1) {
         e.pos.x -= 1.0;
         e.data.insert("shift_toggle".into(), 1.0);
         shift = limit;
@@ -876,11 +752,11 @@ fn ufo(game: &mut Game, e: &mut Entity) {
     e.data.insert("shift".into(), shift);
     if destroying {
         if (game.player.pos.x - (e.pos.x + 8.0)).abs() < 8.0 {
-            enter(e, 2);
+            e.state = BLAST;
             game.sound("sndLaserCharge", e.pos);
         }
         if game.player.pos.y < e.pos.y || e.pos.y < game.player.pos.y - 96.0 {
-            enter(e, 0);
+            e.state = SEARCH;
         }
     }
 }
@@ -895,7 +771,7 @@ fn boss(game: &mut Game, e: &mut Entity) {
         e.health = 0;
     }
     if e.health < 1 && e.state != 99 {
-        enter(e, 99);
+        e.state = 99;
         e.set_sprite("sAlienBossDie");
         e.data.insert("depth".into(), 101.0);
         for _ in 0..4 {
@@ -921,15 +797,13 @@ fn boss(game: &mut Game, e: &mut Entity) {
         let pos = Vec2::new(e.pos.x + 8.0, e.pos.y + 14.0 + f64::from(game.rng.range(5)));
         game.spawn("oBlood", pos);
     }
-    e.vel.x = (e.vel.x.abs() - 0.1).max(0.0) * e.vel.x.signum();
-    if e.vel.x.abs() < 0.5 || e.state == 0 {
+    motion::apply_body_friction(e);
+    if e.state == 0 {
         e.vel.x = 0.0;
     }
     // Boss Step applies gravity before moveTo (the walkers do it after).
     e.vel.y = (e.vel.y + 0.6).min(10.0);
-    let b = e.bounds();
-    let feet = Rect::new(b.x, b.y + b.h, b.w, 1.0);
-    if super::solid_mask(&game.world, feet, e.id) && e.state != 98 {
+    if motion::solid_below(&game.world, e) && e.state != 98 {
         e.vel.y = 0.0;
     }
     super::move_body_preserving_velocity(&game.world, e, 0.0);
@@ -945,12 +819,7 @@ fn boss(game: &mut Game, e: &mut Entity) {
             .insert("psychic_recover".into(), e.value("psychic_recover") - 1.0);
     } else if distance < 96.0
         && e.state != 99
-        && super::player_alive(game)
-        && if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
-            !game.player.is_stunned()
-        } else {
-            game.player.stun == 0 && game.player.state != PlayerState::Stunned
-        }
+        && contact::player_alive_and_unstunned(game)
         && game.player.invincible == 0
     {
         for _ in 0..6 {
@@ -981,7 +850,7 @@ fn eject(game: &mut Game, e: &mut Entity) {
         e.vel.y += 0.5;
         let top = Rect::new(e.pos.x - 4.0, e.pos.y - 5.0, 8.0, 1.0);
         if e.vel.y >= 0.0 || super::solid_mask(&game.world, top, e.id) {
-            enter(e, 2);
+            e.state = 2;
             e.vel.y = 0.0;
             e.set_sprite("sAlienDeploy");
         }
@@ -1001,8 +870,7 @@ fn eject(game: &mut Game, e: &mut Entity) {
             CollisionPrecision::BoundingBox,
             None,
         ) {
-            game.spawn("oAlien", Vec2::new(e.pos.x - 8.0, e.pos.y - 12.0));
-            e.alive = false;
+            land_alien(game, e);
             return;
         }
         e.vel.x = f64::from(e.facing);
@@ -1016,22 +884,17 @@ fn eject(game: &mut Game, e: &mut Entity) {
     }
 }
 
+fn land_alien(game: &mut Game, e: &mut Entity) {
+    game.spawn("oAlien", Vec2::new(e.pos.x - 8.0, e.pos.y - 12.0));
+    e.alive = false;
+}
+
 fn crash(_game: &mut Game, e: &mut Entity) {
     e.pos.x += e.vel.x;
     e.pos.y += e.vel.y;
     if e.vel.y < 6.0 {
         e.vel.y += 0.6;
     }
-}
-
-/// These two hazards explicitly subtract life in oPlayer1 Step. They bypass
-/// contact invincibility and do not grant a new invincibility interval.
-fn hurt_player(game: &mut Game, amount: i32) {
-    if game.player.health > 0.0 {
-        game.player.lose_health(amount);
-        game.events.push(GameEvent::Damage { amount });
-    }
-    game.sound("sndHurt", game.player.pos);
 }
 
 fn laser(_game: &mut Game, e: &mut Entity) {
@@ -1043,8 +906,6 @@ fn laser(_game: &mut Game, e: &mut Entity) {
 }
 
 fn psychic(game: &mut Game, e: &mut Entity) {
-    use crate::dispatcher::Instance;
-
     // Qualified oCharacter.x/y read the first active, unretired family member.
     // The Step receiver is detached by with_actor; do not rebuild its arrays.
     let target = crate::dispatcher::descendant_instances(game, "oCharacter")
@@ -1072,33 +933,21 @@ fn psychic(game: &mut Game, e: &mut Entity) {
 
 /// Literal late oPlayer1 Step queries: first test an imprecise rectangle,
 /// then affect the nearest active instance, which need not be that overlap.
+/// Both hazards bypass contact invincibility and grant no new interval.
 pub(super) fn player_hurt(game: &mut Game) {
     // The dispatcher latches the enclosing source hurt guard before Crush;
     // writes inside that block do not reevaluate it for Laser/PsychicWave.
     for (object, damage, stun, cause) in [
-        ("oLaser", 3, 20, crate::statistics::EnemyDeath::Ufo),
-        (
-            "oPsychicWave",
-            1,
-            40,
-            crate::statistics::EnemyDeath::AlienBoss,
-        ),
+        ("oLaser", 3, 20, EnemyDeath::Ufo),
+        ("oPsychicWave", 1, 40, EnemyDeath::AlienBoss),
     ] {
-        if object == "oPsychicWave"
-            && ((if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
-                game.player.is_stunned()
-            } else {
-                game.player.stun > 0 || game.player.state == PlayerState::Stunned
-            }) || !super::player_alive(game))
-        {
+        if object == "oPsychicWave" && !contact::player_alive_and_unstunned(game) {
             continue;
         }
         let first = Vec2::new(game.player.pos.x - 8.0, game.player.pos.y - 8.0);
         let second = Vec2::new(game.player.pos.x + 8.0, game.player.pos.y + 8.0);
-        if !game.world.entities.iter().any(|entity| {
-            entity.alive
-                && entity.engine_active
-                && entity.object == object
+        if !game.world.live_named(object).any(|entity| {
+            entity.engine_active
                 && entity
                     .collision_mask()
                     .intersects_rectangle_bbox(first, second)
@@ -1111,14 +960,13 @@ pub(super) fn player_hurt(game: &mut Game) {
         let rank = |entity: &Entity| {
             family
                 .iter()
-                .position(|instance| *instance == crate::dispatcher::Instance::Entity(entity.id))
+                .position(|instance| *instance == Instance::Entity(entity.id))
                 .map_or((1_u8, entity.creation_serial), |index| (0, index as u64))
         };
         let Some(target) = game
             .world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && entity.engine_active && entity.object == object)
+            .live_named(object)
+            .filter(|entity| entity.engine_active)
             .min_by(|a, b| {
                 a.pos
                     .distance(game.player.pos)
@@ -1146,46 +994,24 @@ pub(super) fn player_hurt(game: &mut Game) {
 
 /// Direct source Collision handlers. Pair precision and event ordering are
 /// supplied by the dispatcher; this callback never scans for another pair.
-pub(super) fn collision(
-    game: &mut Game,
-    e: &mut Entity,
-    other: crate::dispatcher::Instance,
-) -> bool {
-    use crate::dispatcher::Instance;
+pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> bool {
     match other {
         Instance::Player => match e.object.as_str() {
-            "oYeti" => {
-                yeti_player_collision(game, e);
-                true
-            }
-            "oYetiKing" => {
-                king_player_collision(game, e);
-                true
-            }
-            "oAlienBoss" => {
-                alien_boss_player_collision(game, e);
-                true
-            }
-            "oAlienEject" => {
-                eject_player_collision(game, e);
-                true
-            }
-            _ => false,
+            "oYeti" => yeti_player_collision(game, e),
+            "oYetiKing" => king_player_collision(game, e),
+            "oAlienBoss" => alien_boss_player_collision(game, e),
+            "oAlienEject" => eject_player_collision(game, e),
+            _ => return false,
         },
         Instance::Terrain(index) => {
-            let solid = game
-                .world
-                .tiles
-                .get(index)
-                .is_some_and(|tile| crate::catalog::is_a(&tile.object, "oSolid"));
-            if !solid {
+            let Some(tile) = game.world.tiles.get(index) else {
+                return false;
+            };
+            if !crate::catalog::is_solid(&tile.object) {
                 return false;
             }
             match e.object.as_str() {
-                "oUFOCrash" => {
-                    crash_impact(game, e);
-                    true
-                }
+                "oUFOCrash" => crash_impact(game, e),
                 "oLaser" => {
                     let source = laser_terrain_source(game, index);
                     if source.value("invincible") == 0.0 {
@@ -1196,65 +1022,45 @@ pub(super) fn collision(
                             index / game.world.width,
                         );
                     }
-                    laser_solid_decoration(game, source.pos);
-                    laser_impact(game, e);
-                    true
+                    finish_laser_hit_on_solid(game, e, source.pos);
                 }
-                _ => false,
+                _ => return false,
             }
         }
         Instance::Entity(id) => {
-            let Some(target) = game.world.stored_entity(id) else {
+            let Some(target) = game.world.stored_entity_mut(id) else {
                 return false;
             };
-            let object = target.object.clone();
-            if e.object == "oYetiKing" && crate::catalog::is_a(&object, "oWhip") {
-                let attack = target.clone();
-                king_whip_collision(game, e, &attack);
-                return true;
-            }
-            let solid = crate::catalog::is_a(&object, "oSolid");
-            let enemy = crate::catalog::is_a(&object, "oEnemy");
+            let object = target.object.as_str();
             match e.object.as_str() {
-                "oAlienEject" if object == "oWeb" => {
-                    game.spawn("oAlien", Vec2::new(e.pos.x - 8.0, e.pos.y - 12.0));
-                    e.alive = false;
-                    true
+                "oYetiKing" if crate::catalog::is_a(object, "oWhip") => {
+                    let attack = target.clone();
+                    king_whip_collision(game, e, &attack);
                 }
-                "oUFOCrash" if solid || enemy => {
+                "oAlienEject" if object == "oWeb" => land_alien(game, e),
+                "oUFOCrash" if crate::catalog::is_any_a(object, &["oSolid", "oEnemy"]) => {
                     crash_impact(game, e);
-                    true
                 }
-                "oLaser" if solid => {
-                    let target = target.clone();
+                "oLaser" if crate::catalog::is_solid(object) => {
+                    let pos = target.pos;
                     if target.value("invincible") == 0.0 {
-                        remove_embedded_gold(game, &target);
+                        let source = target.clone();
+                        remove_embedded_gold(game, &source);
                         crate::items::explosives::destroy_solid_self(game, id);
                     }
-                    // The receiver continues here even after instance_destroy,
-                    // and invincible targets also lose one layer-3 tile.
-                    laser_solid_decoration(game, target.pos);
-                    laser_impact(game, e);
-                    true
+                    finish_laser_hit_on_solid(game, e, pos);
                 }
-                "oLaser" | "oPsychicWave" if enemy || object == "oDamsel" => {
+                "oLaser" | "oPsychicWave" if super::is_enemy(object) || object == "oDamsel" => {
                     let laser = e.object == "oLaser";
                     let damsel = object == "oDamsel";
-                    let excluded = if laser {
-                        object == "oUFO"
-                    } else {
-                        object == "oAlienBoss"
-                    };
-                    let vulnerable = !excluded && target.value("invincible") == 0.0;
-                    if vulnerable {
+                    let owner = if laser { "oUFO" } else { "oAlienBoss" };
+                    if object != owner && target.value("invincible") == 0.0 {
                         // Both original handlers consume these two draws even
                         // though the following xVel=-1 overwrites their result.
                         let _ = game.rng.range(3);
                         let _ = game.rng.range(2);
-                        if let Some(target) = game.world.stored_entity_mut(id) {
-                            target.health -= 3;
-                            target.vel = Vec2::new(-1.0, -6.0);
-                        }
+                        target.health -= 3;
+                        target.vel = Vec2::new(-1.0, -6.0);
                         if damsel {
                             e.state = 2;
                         }
@@ -1265,12 +1071,12 @@ pub(super) fn collision(
                     if !laser && damsel {
                         e.alive = false;
                     }
-                    true
                 }
-                _ => false,
+                _ => return false,
             }
         }
     }
+    true
 }
 
 fn laser_terrain_source(game: &Game, index: usize) -> Entity {
@@ -1286,11 +1092,8 @@ fn laser_terrain_source(game: &Game, index: usize) -> Entity {
     source
         .data
         .insert("invincible".into(), f64::from(invincible));
-    if let Some(metadata) = game.world.entities.iter().find(|metadata| {
-        metadata.alive
-            && metadata.object == "oTerrainMetadata"
-            && metadata.pos == Vec2::new(origin.x + 8.0, origin.y + 8.0)
-    }) {
+    let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
+    if let Some(metadata) = game.world.terrain_metadata_at_center(center) {
         source.data.extend(metadata.data.clone());
         if let Some(sprite) = metadata.text.get("terrain_sprite") {
             source.set_sprite(sprite);
@@ -1303,35 +1106,26 @@ fn remove_embedded_gold(game: &mut Game, source: &Entity) {
     for object in ["oGold", "oGoldBig"] {
         // Source first gates with collision_point(...,precise=0), then selects
         // one instance_place using the solid receiver's full sprite mask.
-        if !game.world.entities.iter().any(|gold| {
-            gold.alive
-                && gold.engine_active
-                && crate::catalog::is_a(&gold.object, object)
-                && gold.mask_contains(source.pos, crate::CollisionPrecision::BoundingBox)
-        }) {
+        let candidates = || game.world.active_family_entities(object, None);
+        if !candidates().any(|gold| gold.mask_contains(source.pos, CollisionPrecision::BoundingBox))
+        {
             continue;
         }
-        if let Some(id) = game
-            .world
-            .entities
-            .iter()
-            .find(|gold| {
-                gold.alive
-                    && gold.engine_active
-                    && crate::catalog::is_a(&gold.object, object)
-                    && source.event_intersects(gold)
-            })
-            .map(|gold| gold.id)
-        {
+        let hit = candidates()
+            .find(|gold| source.event_intersects(gold))
+            .map(|gold| gold.id);
+        if let Some(id) = hit {
             crate::items::collectibles::destroy_gold(game, id);
         }
     }
 }
 
-fn laser_solid_decoration(game: &mut Game, origin: Vec2) {
+fn finish_laser_hit_on_solid(game: &mut Game, e: &mut Entity, origin: Vec2) {
+    // Invincible targets and destroyed solids both lose one layer-3 tile.
     let point = Vec2::new(origin.x, origin.y - 16.0);
     game.dispatcher
         .remove_decoration_at(&mut game.world.entities, 3.0, point);
+    laser_impact(game, e);
 }
 
 fn laser_impact(game: &mut Game, e: &mut Entity) {
@@ -1345,26 +1139,16 @@ fn crash_impact(game: &mut Game, e: &mut Entity) {
     e.alive = false;
 }
 
-fn hurt_player_cause(game: &mut Game, amount: i32, cause: crate::statistics::EnemyDeath) {
-    let had_life = game.player.health > 0.0;
-    hurt_player(game, amount);
-    if had_life && game.player.health <= 0.0 && crate::statistics::is_real_level(game) {
-        game.lifetime_stats.enemy_death(cause);
-    }
+fn hurt_player_on_contact(game: &mut Game, amount: i32, cause: Option<EnemyDeath>) {
+    super::damage_living_player(game, amount, cause);
+    game.sound("sndHurt", game.player.pos);
 }
 
 fn yeti_player_collision(game: &mut Game, e: &mut Entity) {
     if (game.player.pos.x - (e.pos.x + 8.0)).abs() > 8.0 {
         return;
     }
-    if super::player_alive(game)
-        && if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
-            !game.player.is_stunned()
-        } else {
-            game.player.stun == 0 && game.player.state != PlayerState::Stunned
-        }
-        && contact::airborne_above(game, e.pos.y + 5.0)
-    {
+    if contact::player_alive_and_unstunned(game) && contact::airborne_above(game, e.pos.y + 5.0) {
         if e.state < 98 {
             contact::stomp(game, e, Stomp::CeilDirect);
             contact::stun_from_stomp(game, e);
@@ -1377,7 +1161,7 @@ fn yeti_player_collision(game: &mut Game, e: &mut Entity) {
         if contact::throw_blocked(game, e) {
             contact::push_sideways(game, e);
             game.spawn("oBlood", game.player.pos);
-            hurt_player_cause(game, 1, crate::statistics::EnemyDeath::Yeti);
+            hurt_player_on_contact(game, 1, Some(EnemyDeath::Yeti));
         } else if e.state != 3 {
             contact::throw_player(game, e);
             game.player.data.insert("wall_hurt".into(), 1.0);
@@ -1418,7 +1202,7 @@ fn king_player_collision(game: &mut Game, e: &mut Entity) {
     } else if game.player.invincible == 0 {
         contact::knock_back(game, e);
         if crate::statistics::is_real_level(game) {
-            hurt_player_cause(game, 2, crate::statistics::EnemyDeath::YetiKing);
+            hurt_player_on_contact(game, 2, Some(EnemyDeath::YetiKing));
         } else {
             game.sound("sndHurt", game.player.pos);
         }
@@ -1435,7 +1219,7 @@ fn alien_boss_player_collision(game: &mut Game, e: &mut Entity) {
         game.sound("sndHit", e.pos);
     } else if game.player.invincible == 0 && e.state != 99 {
         contact::knock_back(game, e);
-        hurt_player_cause(game, 1, crate::statistics::EnemyDeath::AlienBoss);
+        hurt_player_on_contact(game, 1, Some(EnemyDeath::AlienBoss));
     }
 }
 
@@ -1455,7 +1239,7 @@ fn eject_player_collision(game: &mut Game, e: &mut Entity) {
     } else if game.player.invincible == 0 {
         contact::knock_back(game, e);
         // AlienEject's override subtracts life without an enemyDeaths write.
-        hurt_player(game, 1);
+        hurt_player_on_contact(game, 1, None);
     }
 }
 

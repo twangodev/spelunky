@@ -5,7 +5,7 @@ use crate::{
     collision_queries::player_door_contact,
     game::{set_custom_exit_target, set_transition_carry},
     items::collectibles::pay_pending_collection,
-    model::{Area, Game, GameEvent, InputFrame, RunState, Vec2},
+    model::{Area, Entity, Game, GameEvent, InputFrame, RunState, Vec2},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -39,9 +39,7 @@ pub(crate) fn player_actions(game: &mut Game, input: &InputFrame) {
         return;
     }
     // The oXStart-derived ending branch precedes ordinary oExit in the source.
-    let door = exit_query(game, "oXEnd")
-        .receiver
-        .or_else(|| exit_query(game, "oExit").receiver);
+    let door = exit_query(game, "oXEnd").or_else(|| exit_query(game, "oExit"));
     if let Some(id) = door {
         complete_exit(game, id);
     }
@@ -49,8 +47,21 @@ pub(crate) fn player_actions(game: &mut Game, input: &InputFrame) {
 
 /// Player Step2199: touching an ordinary exit deposits a remaining held item.
 pub(crate) fn player_deposits(game: &mut Game) {
-    if game.is_level() {
-        deposit_at_exit(game);
+    let Some(id) = game.player.held.filter(|_| game.is_level()) else {
+        return;
+    };
+    // An idol needs only the origin gate. A damsel also needs a mask receiver.
+    let Some(contact) = player_door_contact(game, "oExit") else {
+        return;
+    };
+    let center = contact.receiver.map(|door| door_center(door.pos));
+    let Some(item) = game.world.entity(id) else {
+        return;
+    };
+    match (item.object.as_str(), center) {
+        ("oDamsel", Some(pos)) => rescue_held_damsel(game, id, pos, ExitAction::TouchDeposit),
+        ("oGoldIdol" | "oCrystalSkull", _) => redeem_held_idol(game, id, ExitAction::TouchDeposit),
+        _ => {}
     }
 }
 
@@ -125,52 +136,17 @@ pub(super) fn redeem_held_idol(game: &mut Game, id: u64, action: ExitAction) {
         "oBigCollect",
         Vec2::new(game.player.pos.x, game.player.pos.y - 8.),
     );
-    retire_held_item(game, id);
+    if let Some(idol) = game.world.entity_mut(id) {
+        retire_held_item(idol);
+    }
     game.player.held = None;
     game.sound("sndCoin", game.player.pos);
 }
 
-/// Source oPlayer1 Step also deposits idols and live damsels merely by touching
-/// an exit. This does not require Up, standing on the floor, or leaving the room.
-fn deposit_at_exit(game: &mut Game) {
-    let Some(id) = game.player.held else {
-        return;
-    };
-    let contact = exit_query(game, "oExit");
-    if !contact.contains_player_origin {
-        return;
-    }
-    let Some(item) = game.world.entity(id) else {
-        return;
-    };
-    let object = item.object.as_str();
-    if object == "oDamsel" {
-        if let Some(center) = contact
-            .receiver
-            .and_then(|door| game.world.entity(door))
-            .map(|door| door_center(door.pos))
-        {
-            rescue_held_damsel(game, id, center, ExitAction::TouchDeposit);
-        }
-    } else if matches!(object, "oGoldIdol" | "oCrystalSkull") {
-        redeem_held_idol(game, id, ExitAction::TouchDeposit);
-    }
-}
-
-#[derive(Debug, Default)]
-pub(super) struct ExitContact {
-    contains_player_origin: bool,
-    receiver: Option<u64>,
-}
-
-pub(super) fn exit_query(game: &mut Game, family: &str) -> ExitContact {
-    let Some(contact) = player_door_contact(game, family) else {
-        return ExitContact::default();
-    };
-    ExitContact {
-        contains_player_origin: true,
-        receiver: contact.receiver.map(|door| door.id),
-    }
+pub(super) fn exit_query(game: &mut Game, family: &str) -> Option<u64> {
+    player_door_contact(game, family)?
+        .receiver
+        .map(|door| door.id)
 }
 
 fn door_center(origin: Vec2) -> Vec2 {
@@ -239,68 +215,48 @@ fn settle_exit_carry(game: &mut Game, center: Vec2, ending: bool) {
 
 /// Returns whether a loose supply stood in for the item type remembered by inventory cycling.
 fn settle_held_item(game: &mut Game, id: u64, center: Vec2, ending: bool) -> bool {
-    let Some(item) = game.world.entity(id) else {
+    let Some(item) = game.world.entity_mut(id) else {
         return false;
     };
-    let object = item.object.as_str();
     let heavy = item.value("heavy") > 0.;
-    let armed = item.value("armed") > 0.;
-    let live_damsel = object == "oDamsel" && item.health > 0;
-    // oXEnd inherits oXStart. Its portal drops heavy items before redemption.
-    if ending && heavy {
-        release_item(game, id);
-        return false;
-    }
-    match object {
-        "oDamsel" if live_damsel => rescue_held_damsel(game, id, center, ExitAction::LeaveRoom),
+    match item.object.as_str() {
+        // oXEnd inherits oXStart. Its portal drops heavy items before redemption.
+        _ if ending && heavy => item.held = false,
+        "oDamsel" if item.health > 0 => rescue_held_damsel(game, id, center, ExitAction::LeaveRoom),
         "oGoldIdol" | "oCrystalSkull" => redeem_held_idol(game, id, ExitAction::LeaveRoom),
         "oDamsel" => {
-            if let Some(damsel) = game.world.entity_mut(id) {
-                // Its later own Step executes the THROWN branch after release.
-                damsel.state = 2;
-                damsel.held = false;
-            }
+            // Its later own Step executes the THROWN branch after release.
+            item.state = 2;
+            item.held = false;
         }
-        _ if heavy => release_item(game, id),
+        _ if heavy => item.held = false,
         "oBomb" => {
-            if armed {
-                release_item(game, id);
+            if item.value("armed") > 0. {
+                item.held = false;
             } else {
                 game.player.bombs += 1.0;
-                retire_held_item(game, id);
+                retire_held_item(item);
             }
             return true;
         }
         "oRopeThrow" | "oRope" => {
             game.player.ropes += 1.0;
-            retire_held_item(game, id);
+            retire_held_item(item);
             return true;
         }
-        _ => {
-            // Store only pickupItem's type. The old instance is destroyed
-            // without spawning fragments before the exit animation.
+        object => {
+            // Destroy the old instance without fragments, retaining only its type.
             set_transition_carry(&mut game.flags, Some(object));
-            if let Some(item) = game.world.entity_mut(id) {
-                item.data.insert("breakPieces".into(), 0.);
-                item.held = false;
-                item.alive = false;
-            }
+            item.data.insert("breakPieces".into(), 0.);
+            retire_held_item(item);
         }
     }
     false
 }
 
-fn release_item(game: &mut Game, id: u64) {
-    if let Some(item) = game.world.entity_mut(id) {
-        item.held = false;
-    }
-}
-
-fn retire_held_item(game: &mut Game, id: u64) {
-    if let Some(item) = game.world.entity_mut(id) {
-        item.alive = false;
-        item.held = false;
-    }
+fn retire_held_item(item: &mut Entity) {
+    item.alive = false;
+    item.held = false;
 }
 
 fn advance_from_ordinary_exit(game: &mut Game) {

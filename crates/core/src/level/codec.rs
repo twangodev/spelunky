@@ -1,6 +1,7 @@
 //! Read and write Classic's custom level text and legacy port encodings.
 
 use super::{DEFAULT_STARTING_INVENTORY, EMPTY_SOURCE_CELL, LEVEL_HEIGHT, LEVEL_WIDTH, Level};
+use encoding_rs::WINDOWS_1252;
 use std::{borrow::Cow, ops::Range};
 
 const INVENTORY_START: usize = LEVEL_HEIGHT + 2;
@@ -8,6 +9,10 @@ const METADATA_END: usize = LEVEL_HEIGHT + 6;
 // GM8 arrays allow indices 0 through 32,000, including unused exit/sign records.
 const MAX_LEVEL_RECORDS: usize = 32_001;
 const CLASSIC_CP1252_TRAILER: &[u8] = b"\n#SPelunky-Rust-Encoding=Windows-1252";
+
+fn decode_windows_1252(bytes: &[u8]) -> Cow<'_, str> {
+    WINDOWS_1252.decode_without_bom_handling(bytes).0
+}
 
 /// Decode a `.lvl` using Classic's Windows-1252 text format, accepting
 /// the port's UTF-8 BOM and legacy Windows-1252 marker.
@@ -21,9 +26,7 @@ pub fn decode_classic_text_bytes(bytes: &[u8]) -> Cow<'_, str> {
     {
         return Cow::Borrowed(text);
     }
-    encoding_rs::WINDOWS_1252
-        .decode_without_bom_handling(bytes)
-        .0
+    decode_windows_1252(bytes)
 }
 
 fn decode_legacy_marked_level(bytes: &[u8]) -> Option<Cow<'_, str>> {
@@ -33,7 +36,7 @@ fn decode_legacy_marked_level(bytes: &[u8]) -> Option<Cow<'_, str>> {
     }
 
     // The marker can also be the text of the last declared sign.
-    let (full_text, _) = encoding_rs::WINDOWS_1252.decode_without_bom_handling(bytes);
+    let full_text = decode_windows_1252(bytes);
     let marker_is_record = {
         let lines = normalized_level_lines(&full_text);
         declared_records_end(&lines) == Some(lines.len())
@@ -45,11 +48,7 @@ fn decode_legacy_marked_level(bytes: &[u8]) -> Option<Cow<'_, str>> {
     let utf8 = std::str::from_utf8(unmarked).ok()?;
     let utf8 = utf8.strip_prefix('\u{feff}').unwrap_or(utf8);
     declared_records_end(&normalized_level_lines(utf8))?;
-    Some(
-        encoding_rs::WINDOWS_1252
-            .decode_without_bom_handling(unmarked)
-            .0,
-    )
+    Some(decode_windows_1252(unmarked))
 }
 
 pub use decode_classic_text_bytes as decode_classic_level_file_bytes;
@@ -90,7 +89,7 @@ fn declared_records_end(lines: &[Cow<'_, str>]) -> Option<usize> {
 /// writes text files without an encoding marker, so silently replacing a
 /// character would make an exported level lose metadata when reopened.
 pub fn encode_classic_text_bytes(text: &str) -> Result<Vec<u8>, String> {
-    let (bytes, _, had_errors) = encoding_rs::WINDOWS_1252.encode(text);
+    let (bytes, _, had_errors) = WINDOWS_1252.encode(text);
     if had_errors {
         return Err(
             "Level text contains characters that Classic's Windows-1252 format cannot represent"
@@ -110,10 +109,7 @@ impl Level {
     /// Read a level with the editor's permissive inventory rules.
     /// Classic's `oLoadLevel` opens the editor via `scrLoadLevel(-1)`.
     pub fn parse_for_editor(text: &str) -> Result<Self, String> {
-        Self::parse_lines(
-            &normalized_level_lines(text),
-            InventoryMode::ExistingRunOrEditor,
-        )
+        Self::parse_for_linked_load(text)
     }
 
     /// Read the numeric level and the original life, bomb and rope text in one pass.
@@ -175,19 +171,13 @@ impl Level {
 
     /// Serialize the editor's raw life, bomb and rope fields verbatim.
     pub fn to_editor_text(&self, inventory: &[String; 3]) -> String {
-        let mut lines = Vec::new();
-        for y in 0..LEVEL_HEIGHT {
-            let mut row = String::new();
-            for x in 0..LEVEL_WIDTH {
-                match self.get_tile(x, y) {
-                    Some(EMPTY_SOURCE_CELL) => {}
-                    Some(c) if !matches!(c, '\n' | '\r') => row.push(c),
-                    Some(_) => {}
-                    None => row.push('0'),
-                }
-            }
-            lines.push(row);
-        }
+        let mut lines: Vec<String> = (0..LEVEL_HEIGHT)
+            .map(|y| {
+                self.row(y)
+                    .filter(|&c| !matches!(c, EMPTY_SOURCE_CELL | '\n' | '\r'))
+                    .collect()
+            })
+            .collect();
         lines.extend([one_line(&self.author), one_line(&self.music)]);
         lines.extend(inventory.iter().cloned());
         lines.push(one_line(&self.next_level));
@@ -219,13 +209,10 @@ pub fn source_real(text: &str) -> Result<f64, String> {
     if text.is_empty() {
         return Ok(0.0);
     }
-    let number = text
-        .parse::<f64>()
-        .map_err(|_| "Error in function real().".to_owned())?;
-    if !number.is_finite() {
-        return Err("Error in function real().".to_owned());
-    }
-    Ok(number)
+    text.parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite())
+        .ok_or_else(|| "Error in function real().".to_owned())
 }
 
 #[derive(Clone, Copy)]
@@ -270,11 +257,7 @@ fn parse_count(text: &str, name: &str) -> Result<usize, String> {
     // Classic uses `real()` and loops while the integer index is less than
     // this value, so an empty count means zero and a positive fraction reads
     // the next whole number of records.
-    let count = if count > 0.0 {
-        count.ceil() as usize
-    } else {
-        0
-    };
+    let count = count.max(0.0).ceil() as usize;
     if count > MAX_LEVEL_RECORDS {
         return Err(format!("Too many {name} records"));
     }
@@ -290,8 +273,7 @@ fn read_records(lines: &[Cow<'_, str>], range: Range<usize>) -> Vec<String> {
         .map(|index| {
             lines
                 .get(index)
-                .map(ToString::to_string)
-                .unwrap_or_default()
+                .map_or_else(String::new, ToString::to_string)
         })
         .collect()
 }
