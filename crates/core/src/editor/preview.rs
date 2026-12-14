@@ -189,7 +189,7 @@ impl PreviewRoom {
             .map(|instance| instance.id)
     }
     fn at_rectangle(&self, pos: Vec2) -> Option<u64> {
-        let corner = Vec2::new(pos.x + 15.0, pos.y + 15.0);
+        let corner = pos.offset(15.0, 15.0);
         self.family("oDrawnSprite")
             .find(|instance| instance.mask().intersects_rectangle_bbox(pos, corner))
             .map(|instance| instance.id)
@@ -324,8 +324,8 @@ impl PreviewRoom {
         let pos = level::tile_anchor(x, y);
         if self.at_rectangle(pos).is_some() {
             let hit = self
-                .at_point(Vec2::new(pos.x + 8.0, pos.y + 12.0), "oDrawnSprite")
-                .or_else(|| self.at_point(Vec2::new(pos.x + 8.0, pos.y + 4.0), "oDrawnSprite"));
+                .at_point(pos.offset(8.0, 12.0), "oDrawnSprite")
+                .or_else(|| self.at_point(pos.offset(8.0, 4.0), "oDrawnSprite"));
             if let Some(id) = hit {
                 let instance = self.instance(id).unwrap();
                 let protected = matches!(instance.tile, 'S' | '{' | 'Y' | 'E' | 'T');

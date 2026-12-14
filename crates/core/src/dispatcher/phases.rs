@@ -4,7 +4,7 @@ use super::{
     membership::can_receive_events, normal_instance, registry::registration_revision, source_name,
     sync_newborns,
 };
-use crate::{Game, InputFrame, PlayerState, RunState, catalog};
+use crate::{Game, InputFrame, RunState, catalog};
 use rustc_hash::FxHashMap;
 use std::ops::{
     Bound::{Excluded, Unbounded},
@@ -148,7 +148,7 @@ fn dispatch_alarm(game: &mut Game, i: Instance, index: u8) {
 }
 
 fn game_controller_step(game: &mut Game, input: &InputFrame) {
-    if game.is_level() && game.state != RunState::Dead && game.player.state != PlayerState::Dead {
+    if game.is_level() && !game.player_is_dead() {
         *game.data.entry("time".into()).or_default() += 30.0;
         *game.data.entry("xtime".into()).or_default() += 30.0;
     }

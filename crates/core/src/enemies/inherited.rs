@@ -184,7 +184,7 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
     if e.vel.y > 2.0
         && game
             .world
-            .point_family_active(Vec2::new(e.pos.x + 8.0, e.pos.y + 16.0), "oSpikes")
+            .point_family_active(e.pos.offset(8.0, 16.0), "oSpikes")
     {
         if e.value("bloodless") == 0.0 {
             stain_spike(game, e);
@@ -238,8 +238,8 @@ fn extended_spear(game: &mut Game, pos: Vec2) -> Option<Vec2> {
     // Any overlapping spear opens the gate, but the nearest origin across
     // the entire active family supplies the animation, even outside the gate.
     crate::dispatcher::register_instances(game);
-    let first = Vec2::new(pos.x + 2.0, pos.y + 2.0);
-    let last = Vec2::new(pos.x + 14.0, pos.y + 14.0);
+    let first = pos.offset(2.0, 2.0);
+    let last = pos.offset(14.0, 14.0);
     let mut overlaps = false;
     let mut nearest = None;
     let mut distance = f64::INFINITY;
@@ -262,7 +262,7 @@ fn extended_spear(game: &mut Game, pos: Vec2) -> Option<Vec2> {
 }
 
 fn stain_spike(game: &mut Game, e: &Entity) {
-    stain_spike_at(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 14.0));
+    stain_spike_at(game, e, e.pos.offset(8.0, 14.0));
 }
 
 pub(super) fn stain_spike_at(game: &mut Game, e: &Entity, origin: Vec2) {
@@ -290,7 +290,7 @@ pub(super) fn stain_spike_at(game: &mut Game, e: &Entity, origin: Vec2) {
         }
         Some(Instance::Terrain(index)) => {
             let origin = Instance::Terrain(index).position(game);
-            let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
+            let center = origin.offset(8.0, 8.0);
             let existing = game
                 .world
                 .live_named("oTerrainMetadata")
@@ -317,7 +317,7 @@ fn body_projectile(game: &mut Game, e: &Entity) {
             other.id != e.id
                 && other
                     .collision_mask()
-                    .intersects_rectangle_bbox(e.pos, Vec2::new(e.pos.x + 16.0, e.pos.y + 16.0))
+                    .intersects_rectangle_bbox(e.pos, e.pos.offset(16.0, 16.0))
         })
         .map(|other| other.id)
     else {
@@ -330,81 +330,9 @@ fn body_projectile(game: &mut Game, e: &Entity) {
         if target.state < 98 {
             target.vel.x = e.vel.x;
         }
-        let center = Vec2::new(target.pos.x + 8.0, target.pos.y + 8.0);
-        match target.object.as_str() {
-            "oCaveman" | "oManTrap" | "oVampire" | "oYeti" | "oHawkman" => {
-                if target.state >= 98 {
-                    return;
-                }
-                if target.object == "oManTrap" {
-                    let pos = Vec2::new(
-                        target.pos.x + f64::from(game.rng.range(17)),
-                        target.pos.y - 8.0 + f64::from(game.rng.range(17)),
-                    );
-                    game.spawn("oLeaf", pos);
-                } else {
-                    create_blood(game, target, center, 1);
-                }
-                target.health -= 1;
-                target.state = 98;
-                target.timer = target.value("stun_time") as u32;
-                target.vel.y = -6.0;
-            }
-            "oShopkeeper" | "oShopkeeper2" => {
-                if target.state >= 98 {
-                    return;
-                }
-                create_blood(game, target, target.pos, 1);
-                target.health -= 1;
-                target.state = 2;
-                target.vel.y = -6.0;
-            }
-            "oGiantSpider" | "oTombLord" => {
-                if target.value("hit_cooldown") != 0.0 {
-                    return;
-                }
-                let (offset, cooldown) = if target.object == "oTombLord" {
-                    (16.0, 20.0)
-                } else {
-                    (24.0, 10.0)
-                };
-                let wound = Vec2::new(target.pos.x + 16.0, target.pos.y + offset);
-                create_blood(game, target, wound, 1);
-                target.health -= 1;
-                target.data.insert("hit_cooldown".into(), cooldown);
-            }
-            "oAlienBoss" => {
-                if target.state == 99 || target.sprite == "sAlienBossHurt" {
-                    return;
-                }
-                create_blood(game, target, center, 1);
-                target.health -= 1;
-                target.set_sprite("sAlienBossHurt");
-                target.set_image_speed(0.8);
-            }
-            "oUFO" => {
-                game.spawn("oExplosion", center);
-                game.sound("sndExplosion", target.pos);
-                if game.rng.range(3) == 0 {
-                    game.spawn("oAlienEject", center);
-                }
-                // Unlike the oItem branch, source credits run totals only and
-                // does not write receiver hp or add the common hit sound.
-                target.data.insert("death_recorded".into(), 1.0);
-                *game.data.entry("ufos".into()).or_default() += 1.0;
-                *game.data.entry("kills".into()).or_default() += 1.0;
-                target.alive = false;
-                super::destroyed(game, target);
-                return;
-            }
-            _ => {
-                create_blood(game, target, center, 1);
-                target.health -= 1;
-                target.data.insert("origX".into(), target.pos.x);
-                target.data.insert("origY".into(), target.pos.y);
-            }
+        if apply_enemy_hit(game, target, ImpactSource::Body) {
+            game.sound("sndHit", target.pos);
         }
-        game.sound("sndHit", target.pos);
     });
 }
 

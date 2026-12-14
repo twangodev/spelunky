@@ -107,9 +107,8 @@ pub fn alarm(game: &mut Game, number: u8) {
             set(&mut game.player, key, f64::from(!toggle));
         }
         10 => {
-            let x = game.player.pos.x + f64::from(game.rng.range(4)) - f64::from(game.rng.range(4));
-            let y = game.player.pos.y + f64::from(game.rng.range(4)) - f64::from(game.rng.range(4));
-            let id = crate::world_events::spawn_effect(game, "oFlareSpark", Vec2::new(x, y));
+            let pos = game.rng.scatter(game.player.pos, 4);
+            let id = crate::world_events::spawn_effect(game, "oFlareSpark", pos);
             let vy = f64::from(1 + game.rng.range(3));
             let vx = f64::from(game.rng.range(4)) - f64::from(game.rng.range(4));
             if let Some(spark) = game.world.entity_mut(id) {

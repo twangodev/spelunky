@@ -124,13 +124,7 @@ pub(crate) fn create_instance(game: &mut Game, id: u64) {
         initialize_source_drawn_sprite_create(&mut e);
         crate::creation::initialize_source_jungle_market(&mut e);
     }
-    create_local(
-        &mut crate::creation::EntityCreateContext {
-            world: &game.world,
-            rng: &mut game.rng,
-        },
-        &mut e,
-    );
+    create_local(&mut game.creation_context(), &mut e);
     if e.object == "oTemple" {
         temple::create(game, id);
         return;
@@ -175,7 +169,7 @@ fn source_create_variables(entity: &mut Entity) {
     if catalog::is_any_a(&entity.object, &["oEnemy", "oItem"]) {
         entity.text.insert(
             "type".into(),
-            crate::items::explosives::source_type_for_object(&entity.object),
+            crate::items::explosives::source_type_for_object(&entity.object).to_owned(),
         );
         entity.data.entry("active".into()).or_insert(1.0);
     }

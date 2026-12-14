@@ -1,6 +1,6 @@
 use crate::{
     characters::{Character, selected},
-    model::{CollisionPrecision, Entity, Game, GenerationRevision, InputFrame, Rect, Vec2, World},
+    model::{Entity, Game, GenerationRevision, InputFrame, Rect, Vec2, World},
 };
 
 use super::{
@@ -255,8 +255,7 @@ pub(super) fn actor_step(game: &mut Game, s: &mut EndingState, e: &mut Entity, i
         "oPDummy" => dummy_step(game, s, e),
         "oPDummy2" => landing_step(game, s, e),
         "oPDummy5" => {
-            e.pos.x += e.vel.x;
-            e.pos.y += e.vel.y;
+            e.pos += e.vel;
             if e.pos.y < -32. {
                 s.fade_out = true;
             }
@@ -268,24 +267,7 @@ pub(super) fn actor_step(game: &mut Game, s: &mut EndingState, e: &mut Entity, i
                 e.data.insert("xVel".into(), e.vel.x);
                 e.data.insert("yVel".into(), e.vel.y);
             }
-            let Some(dummy) = crate::collision_queries::first_active_family_entity(game, "oPDummy")
-            else {
-                return;
-            };
-            // Distance checks every active dummy, but the leash anchors to the first.
-            let source = e.collision_mask().point_bounds();
-            let within_reach = game
-                .world
-                .active_family_entities("oPDummy", None)
-                .any(|target| {
-                    crate::world_events::mask_distance(
-                        source,
-                        target.collision_mask().point_bounds(),
-                    ) < 24.
-                });
-            if !within_reach {
-                e.pos.x = dummy.pos.x - 24.;
-            }
+            crate::traps::tether_ball_to_dummy(game, e);
         }
         "oLavaSpray" => {
             e.pos.y += e.vel.y;
@@ -328,8 +310,7 @@ pub(super) fn actor_step(game: &mut Game, s: &mut EndingState, e: &mut Entity, i
                 e.vel.x = e.value("xVel");
                 e.vel.y = e.value("yVel");
             }
-            e.pos.x += e.vel.x;
-            e.pos.y += e.vel.y;
+            e.pos += e.vel;
             if e.vel.x < 0. {
                 e.vel.x += 0.1;
             }
@@ -346,7 +327,7 @@ pub(super) fn actor_step(game: &mut Game, s: &mut EndingState, e: &mut Entity, i
         }
         "oDamselKiss" => {
             if matches!(e.sprite.as_str(), "sDamselKissL" | "sPKissL") && e.animation == 7. {
-                spawn(game, s, "oHeart", Vec2::new(e.pos.x - 8., e.pos.y - 8.));
+                spawn(game, s, "oHeart", e.pos.offset(-8., -8.));
                 game.sound("sndKiss", e.pos);
             }
         }
@@ -367,21 +348,16 @@ pub(super) fn actor_step(game: &mut Game, s: &mut EndingState, e: &mut Entity, i
         }
         "oHeart" => e.pos.y -= 1.,
         "oPoof" => {
-            e.pos.x += e.vel.x;
-            e.pos.y += e.vel.y;
+            e.pos += e.vel;
         }
         "oBurn" => {
             e.pos.y += e.vel.y;
-            if game
-                .world
-                .solid_point_active(e.pos, CollisionPrecision::BoundingBox, None)
-            {
+            if game.world.active_solid_at(e.pos) {
                 e.alive = false;
             }
         }
         "oVolcanoFlame" => {
-            e.pos.x += e.vel.x;
-            e.pos.y += e.vel.y;
+            e.pos += e.vel;
             if e.vel.y < 6. {
                 e.vel.y += e.value("gravity");
             }
@@ -513,8 +489,7 @@ pub(super) fn dummy_step(game: &mut Game, s: &mut EndingState, e: &mut Entity) {
     }
 }
 fn landing_step(game: &mut Game, s: &mut EndingState, e: &mut Entity) {
-    e.pos.x += e.vel.x;
-    e.pos.y += e.vel.y;
+    e.pos += e.vel;
     match e.state {
         0 => {
             e.sprite = selected_sprite(game, "sDieLFall", "sDamselFallL", "sTunnelFallL").into();
@@ -525,7 +500,7 @@ fn landing_step(game: &mut Game, s: &mut EndingState, e: &mut Entity) {
                 e.sprite = selected_sprite(game, "sStunL", "sDamselStunL", "sTunnelStunL").into();
                 game.sound("sndThud", e.pos);
                 for dx in [-4., 4.] {
-                    let id = spawn(game, s, "oPoof", Vec2::new(e.pos.x + dx, e.pos.y + 6.));
+                    let id = spawn(game, s, "oPoof", e.pos.offset(dx, 6.));
                     game.world.entity_mut(id).unwrap().vel.x = dx.signum() * 0.4;
                 }
             }
@@ -580,8 +555,7 @@ pub(super) fn treasure_step(game: &mut Game, s: &mut EndingState, e: &mut Entity
         .get("myGrav")
         .copied()
         .unwrap_or_else(|| e.value("gravity"));
-    e.pos.x += e.vel.x;
-    e.pos.y += e.vel.y;
+    e.pos += e.vel;
     if e.vel.y < 6. {
         e.vel.y += gravity;
     }
@@ -600,17 +574,13 @@ pub(super) fn treasure_step(game: &mut Game, s: &mut EndingState, e: &mut Entity
     if bottom {
         if e.vel.y > 5. {
             for dx in [12., 20.] {
-                let id = spawn(game, s, "oPoof", Vec2::new(e.pos.x + dx, e.pos.y + 30.));
+                let id = spawn(game, s, "oPoof", e.pos.offset(dx, 30.));
                 game.world.entity_mut(id).unwrap().vel.x = if dx == 12. { -0.4 } else { 0.4 };
             }
             game.sound("sndThump", e.pos);
         }
         e.vel.y = if e.vel.y > 1. { -e.vel.y * 0.5 } else { 0. };
-        e.vel.x = if e.vel.x.abs() < 0.1 {
-            0.
-        } else {
-            e.vel.x * 0.3
-        };
+        e.vel.x = crate::movement::floor_friction(e.vel.x, 0.3);
     }
     if solid_edge(&game.world, row(e.pos.y + 31.), e.id) && e.vel.y.abs() < 1. {
         e.pos.y -= 1.;

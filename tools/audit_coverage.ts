@@ -381,21 +381,31 @@ function readSource(path: string): RustSource {
   return source;
 }
 const index = JSON.parse(readFileSync(join(root, 'references/source-index.json'), 'utf8'));
+const classificationTables = new Map([
+  ['crates/core/src/items/inventory.rs', 'source_type_for_object'],
+  ['crates/core/src/items/explosives.rs', 'solid_destroy_family'],
+  ['crates/core/src/enemies/shop_dialogue.rs', 'scaled_shop_description'],
+]);
+const itemBodyRegistrations = new Map([
+  ['crates/core/src/items.rs', 'is_item'],
+  ['crates/core/src/items/collectibles.rs', 'is_collectible'],
+  ['crates/core/src/items/weapons.rs', 'is_hand_weapon'],
+]);
 type Handler = { module: string; line: number; kind: string };
 const handlers = new Map<string, Handler[]>();
 const add = (name: string, handler: Handler) => { if (!handlers.has(name)) handlers.set(name, []); handlers.get(name)!.push(handler); };
 for (const p of [...sources.keys()].sort(pathCompare)) {
  const source = sources.get(p)!;
  const module = relative(root, p).split(sep).join('/');
- const dispatch = module === 'crates/core/src/items/inventory.rs'
-  ? withoutDispatch(source, 'source_type_for_object')
-  : source;
+ const classifier = classificationTables.get(module);
+ const dispatch = classifier ? withoutDispatch(source, classifier) : source;
  for (const [name,line] of objectMatchArms(dispatch)) add(name, { module, line, kind:'explicit_object_match_arm' });
  const registrations: [string, string][] = [];
  if (module.includes('/enemies/')) registrations.push(['matches','enemy_dispatch_registration']);
  if (basename(p) === 'enemies.rs') registrations.push(['actor_group','enemy_dispatch_registration']);
  if (['items.rs','traps.rs','world_events.rs'].includes(basename(p)) || module.includes('/items/') || module.includes('/traps/')) registrations.push(['handles','instance_event_family_registration']);
- if (basename(p) === 'items.rs') registrations.push(['is_item','generic_item_body_registration']);
+ const itemBody = itemBodyRegistrations.get(module);
+ if (itemBody) registrations.push([itemBody,'generic_item_body_registration']);
  if (basename(p) === 'traps.rs') registrations.push(['is_hazard','hazard_dispatch_registration']);
  for (const [fn, kind] of registrations) for (const [name, line] of registeredObjects(source, fn)) add(name, { module, line, kind });
 }

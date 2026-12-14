@@ -1,5 +1,5 @@
 //! Psychic effects from the player and Olmec, including Create ownership.
-use crate::{Entity, Game, GameEvent, Vec2, catalog};
+use crate::{Entity, Game, Vec2};
 
 use super::{initialize_source_drawn_sprite_create, spawn_runtime_object};
 
@@ -37,9 +37,7 @@ pub(crate) fn qualified_olmec_target(game: &mut Game, receiver: Option<&Entity>)
         });
     // Existing family queries use registration_order, refreshed from the
     // active array by activation. Merge just the detached executing receiver.
-    if let Some(receiver) =
-        receiver.filter(|e| e.alive && e.engine_active && catalog::is_a(&e.object, "oOlmec"))
-    {
+    if let Some(receiver) = receiver.filter(|e| e.is_active_member_of("oOlmec")) {
         let own = crate::dispatcher::Instance::Entity(receiver.id);
         let order = &game.dispatcher.registration_order;
         if let Some(index) = order.iter().position(|instance| *instance == own) {
@@ -53,7 +51,7 @@ pub(crate) fn qualified_olmec_target(game: &mut Game, receiver: Option<&Entity>)
             }
         }
     }
-    first.map(|(_, pos)| Vec2::new(pos.x + 32.0, pos.y + 16.0))
+    first.map(|(_, pos)| pos.offset(32.0, 16.0))
 }
 
 pub(crate) fn psychic_direction(pos: Vec2, target: Vec2) -> f64 {
@@ -97,11 +95,9 @@ fn initialize_psychic_create_2(e: &mut Entity, target: Option<Vec2>) {
 }
 
 fn report_psychic_create_missing_owner(game: &mut Game) {
-    *game.data.entry("source_runtime_errors".into()).or_default() += 1.0;
-    game.events.push(GameEvent::Message(
-        "SOURCE RUNTIME ERROR: oPsychicCreate2 Create: oOlmec has no active instance; child Create code block aborted."
-            .into(),
-    ));
+    game.source_runtime_error(
+        "oPsychicCreate2 Create: oOlmec has no active instance; child Create code block aborted.",
+    );
 }
 
 pub(crate) fn spawn_psychic_create_2(game: &mut Game, pos: Vec2, target: Vec2) -> u64 {
@@ -148,11 +144,9 @@ pub(super) fn psychic_create(game: &mut Game, e: &mut Entity) {
     initialize_psychic_create(game, e);
     if e.object == "oPsychicCreate2" {
         let Some(dir) = e.data.get("dir").copied() else {
-            *game.data.entry("source_runtime_errors".into()).or_default() += 1.0;
-            game.events.push(GameEvent::Message(
-                "SOURCE RUNTIME ERROR: oPsychicCreate2 Step: dir is uninitialized; Step code block aborted."
-                    .into(),
-            ));
+            game.source_runtime_error(
+                "oPsychicCreate2 Step: dir is uninitialized; Step code block aborted.",
+            );
             return;
         };
         // Entity.vel is the movement cache for this manually moved effect.
@@ -160,8 +154,7 @@ pub(super) fn psychic_create(game: &mut Game, e: &mut Entity) {
         let radians = dir.to_radians();
         e.vel = Vec2::new(2.0 * radians.cos(), -2.0 * radians.sin());
     }
-    e.pos.x += e.vel.x;
-    e.pos.y += e.vel.y;
+    e.pos += e.vel;
     let player_effect = e.object == "oPsychicCreateP";
     if player_effect && e.vel.y < 6.0 {
         e.vel.y += 0.6;

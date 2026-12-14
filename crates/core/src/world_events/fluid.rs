@@ -76,7 +76,7 @@ impl FluidCell {
             Some(id) => game.world.entity_mut(id).unwrap(),
             None => game
                 .world
-                .spawn_hidden_terrain_metadata(Vec2::new(origin.x + 8.0, origin.y + 8.0)),
+                .spawn_hidden_terrain_metadata(origin.offset(8.0, 8.0)),
         };
         metadata.text.insert("terrain_sprite".into(), sprite.into());
     }
@@ -98,8 +98,7 @@ impl FluidCell {
             spawn_runtime_object(game, drip, position);
         }
         if lava && game.rng.chance(1, 6) {
-            let id =
-                spawn_runtime_object(game, "oFlame", Vec2::new(origin.x + 8.0, origin.y + 8.0));
+            let id = spawn_runtime_object(game, "oFlame", origin.offset(8.0, 8.0));
             let mut flame = game.world.entity(id).unwrap().clone();
             initialize_detritus(game, &mut flame);
             flame.vel.y = 4.0;
@@ -258,9 +257,7 @@ pub(super) fn lava(game: &mut Game, e: &mut Entity) {
     } else {
         "oFlame"
     };
-    let id = game
-        .world
-        .spawn(object, Vec2::new(origin.x + 8.0, origin.y - 4.0));
+    let id = game.world.spawn(object, origin.offset(8.0, -4.0));
     let mut particle = game.world.entity(id).unwrap().clone();
     // Source Create runs before the caller overrides yVel. Initialize here so
     // the first particle tick cannot replace the lava's deliberate launch.

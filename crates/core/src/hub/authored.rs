@@ -178,7 +178,7 @@ pub(crate) fn add_instance(world: &mut World, object: &str, pos: Vec2, challenge
     }
     world.set_tile(x, y, object);
     if solid {
-        let id = world.spawn("oTerrainMetadata", Vec2::new(pos.x + 8.0, pos.y + 8.0));
+        let id = world.spawn("oTerrainMetadata", pos.offset(8.0, 8.0));
         let metadata = world.entity_mut(id).unwrap();
         let border = pos.x <= 16.0 || pos.x >= 288.0 || pos.y <= 16.0 || pos.y >= 208.0;
         if matches!(object, "oHardBlock" | "oLavaSolid")

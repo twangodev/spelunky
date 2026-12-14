@@ -6,8 +6,8 @@ fn selected_target(game: &mut Game, item: &Entity, family: &str) -> Option<u64> 
     let targets: Vec<_> = crate::dispatcher::active_descendant_entities(game, family)
         .filter(|target| target.id != item.id)
         .collect();
-    let first = Vec2::new(item.pos.x - 3.0, item.pos.y - 3.0);
-    let second = Vec2::new(item.pos.x + 3.0, item.pos.y + 3.0);
+    let first = item.pos.offset(-3.0, -3.0);
+    let second = item.pos.offset(3.0, 3.0);
     if !targets.iter().any(|target| {
         target
             .collision_mask()
@@ -38,7 +38,7 @@ pub(crate) fn step_impacts(game: &mut Game, item_id: u64) -> bool {
             target.vel.x = item.vel.x;
             let kind = crate::items::explosives::source_type(target);
             if matches!(
-                kind.as_str(),
+                kind,
                 "Caveman" | "ManTrap" | "Yeti" | "Hawkman" | "Shopkeeper"
             ) {
                 if target.state != 98 {
@@ -53,7 +53,7 @@ pub(crate) fn step_impacts(game: &mut Game, item_id: u64) -> bool {
                     game.sound("sndHit", target.pos);
                 }
             } else {
-                game.spawn("oBlood", Vec2::new(target.pos.x + 8.0, target.pos.y + 8.0));
+                game.spawn("oBlood", target.pos.offset(8.0, 8.0));
                 target.health -= 1;
                 target.data.insert("origX".into(), target.pos.x);
                 target.data.insert("origY".into(), target.pos.y);

@@ -53,6 +53,18 @@ impl Instance {
             Self::Terrain(i) => game.world.tile_origin(i),
         }
     }
+    pub(crate) fn destroy_solid_self(self, game: &mut Game) {
+        use crate::items::explosives::{destroy_solid_self, destroy_terrain_self};
+        match self {
+            Self::Entity(id) => destroy_solid_self(game, id),
+            Self::Terrain(index) => {
+                let width = game.world.width;
+                destroy_terrain_self(game, index % width, index / width)
+            }
+            Self::Player => return,
+        };
+    }
+
     pub fn alarms_mut(self, game: &mut Game) -> Option<&mut [i32; 12]> {
         match self {
             Self::Player => Some(&mut game.player.alarms),
@@ -335,7 +347,7 @@ pub(crate) fn create(game: &mut Game, id: u64) {
 }
 
 fn inventory_input(game: &Game, input: InputFrame, container_consumed: bool) -> InputFrame {
-    if game.player.data.get("active") == Some(&0.0) {
+    if !game.player.controller_active() {
         return InputFrame::default();
     }
     // DUCKTOHANG and exits skip characterStepEvent. Keep its previous key samples.
@@ -551,37 +563,32 @@ fn advance_one(game: &mut Game, i: Instance) {
         Instance::Terrain(_) => {}
     }
 }
-fn sort_draw_order(game: &mut Game) {
+fn sort_draw_order(game: &mut Game) -> FxHashMap<u64, usize> {
     // Classic sorts the global active list in place before Draw. Object event
     // arrays remain independent until an activation change rebuilds them from
     // this newly sorted global order.
-    if game.dispatcher.active_order.len() < 2 {
-        return;
-    }
-    // The first physical World entry owns the depth override, even if dead.
-    let mut actors =
-        FxHashMap::with_capacity_and_hasher(game.world.entities.len(), Default::default());
-    for actor in &game.world.entities {
-        actors.entry(actor.id).or_insert(actor);
+    let entities = &game.world.entities;
+    let mut slots = FxHashMap::with_capacity_and_hasher(entities.len(), Default::default());
+    for (slot, actor) in entities.iter().enumerate() {
+        slots.entry(actor.id).or_insert(slot);
     }
     let terrain = registry::terrain_names(&game.world, &game.dispatcher.hidden_tiles);
     let default = |object: &str| catalog::object(object).map_or(0.0, |o| f64::from(o.depth));
-    let depth = |instance| match instance {
-        Instance::Player => game
-            .player
-            .data
-            .get("depth")
+    let depth = |instance| {
+        let (object, data) = match instance {
+            Instance::Player => ("oPlayer1", &game.player.data),
+            Instance::Terrain(index) => return default(terrain(index)),
+            Instance::Entity(id) => {
+                let Some(&slot) = slots.get(&id) else {
+                    return default(instance.object(game));
+                };
+                let actor = &entities[slot];
+                (actor.object.as_str(), &actor.data)
+            }
+        };
+        data.get("depth")
             .copied()
-            .unwrap_or_else(|| default("oPlayer1")),
-        Instance::Terrain(index) => default(terrain(index)),
-        Instance::Entity(id) => match actors.get(&id) {
-            Some(actor) => actor
-                .data
-                .get("depth")
-                .copied()
-                .unwrap_or_else(|| default(&actor.object)),
-            None => default(instance.object(game)),
-        },
+            .unwrap_or_else(|| default(object))
     };
     let mut ranked: Vec<_> = game
         .dispatcher
@@ -593,6 +600,7 @@ fn sort_draw_order(game: &mut Game) {
     for (slot, (instance, _)) in game.dispatcher.active_order.iter_mut().zip(ranked) {
         *slot = instance;
     }
+    slots
 }
 
 fn animation_end_order(game: &Game) -> Vec<Instance> {
@@ -740,24 +748,20 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
     });
     remove_entity_registrations(game, &destroyed);
     sync_newborns(game);
-    sort_draw_order(game);
+    let slots = sort_draw_order(game);
     game.dispatcher.phase = Phase::Draw;
-    for i in game.dispatcher.active_order.clone() {
-        if i == Instance::Player
-            && game.player.data.get("hidden").copied().unwrap_or(0.0) == 0.0
-            && game.player.data.get("visible").copied().unwrap_or(1.0) != 0.0
-        {
-            crate::player::draw_event(game);
+    for &i in &game.dispatcher.active_order {
+        if i == Instance::Player && game.player.is_visible() {
+            crate::player::draw_event(&mut game.player);
         }
         if let Instance::Entity(id) = i
-            && let Some(entity) = game.world.stored_entity(id)
+            && let Some(&slot) = slots.get(&id)
+            && let entity = &mut game.world.entities[slot]
             && entity.alive
-            && entity.data.get("visible").map_or_else(
-                || catalog::object(&entity.object).is_some_and(|object| object.visible),
-                |&visible| visible != 0.0,
-            )
+            && entity.is_visible()
         {
-            crate::enemies::draw_instance(game, id);
+            crate::items::draw_price_marker(entity, &mut game.render_history, game.tick);
+            crate::enemies::draw_instance(entity);
         }
     }
     let message_draw_timer = crate::world_events::message_draw(game);

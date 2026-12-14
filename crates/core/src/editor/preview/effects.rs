@@ -30,7 +30,7 @@ pub(super) fn inherited_spike_target(
     if !inherits_solid_destroy(receiver.object) {
         return None;
     }
-    let probe = Vec2::new(receiver.pos.x + 8.0, receiver.pos.y - 1.0);
+    let probe = receiver.pos.offset(8.0, -1.0);
     if !room.family_bbox_contains(probe, "oSpikes") {
         return None;
     }
@@ -104,8 +104,7 @@ fn border_masks() -> impl Iterator<Item = catalog::CollisionMask> {
 // type="None", so neither the Drip nor Leaf child-only branches apply.
 fn rubble_step(room: &PreviewRoom, receiver: &mut PreviewInstance, camera: Vec2) {
     let body = receiver.body.as_mut().unwrap();
-    receiver.pos.x += body.vel.x;
-    receiver.pos.y += body.vel.y;
+    receiver.pos += body.vel;
     body.vel.y += body.data.get("gravity").copied().unwrap_or(0.6);
     if point_family(room, receiver.pos, "oWaterSwim") {
         body.vel.y = 0.2;
@@ -242,11 +241,7 @@ fn treasure_step(
         body.vel.x *= -0.5;
     }
     if bottom {
-        body.vel.x = if body.vel.x.abs() < 0.1 {
-            0.0
-        } else {
-            body.vel.x * 0.3
-        };
+        body.vel.x = crate::movement::floor_friction(body.vel.x, 0.3);
         receiver.pos.y -= 1.0;
         let clear = !contact(room, receiver, 0, 1, false);
         let body = receiver.body.as_mut().unwrap();
@@ -257,17 +252,13 @@ fn treasure_step(
         }
         body.vel.y = 0.0;
     }
-    match (left, right) {
-        (true, false) => receiver.pos.x += 1.0,
-        (false, true) => receiver.pos.x -= 1.0,
-        _ => {}
-    }
+    crate::movement::nudge_from_walls(&mut receiver.pos, left, right);
     receiver.depth = if vision { 0 } else { 101 };
     // Palette LavaTile is not oLava; retain the literal family selection.
     let lava = room.family("oLava").any(|instance| {
         instance.mask().intersects_rectangle_bbox(
-            Vec2::new(receiver.pos.x - 3.0, receiver.pos.y - 3.0),
-            Vec2::new(receiver.pos.x + 3.0, receiver.pos.y + 3.0),
+            receiver.pos.offset(-3.0, -3.0),
+            receiver.pos.offset(3.0, 3.0),
         )
     });
     if lava {

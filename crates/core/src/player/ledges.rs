@@ -69,9 +69,7 @@ pub(super) fn arrow_ledge(w: &World, point: Vec2, arrow_order: &[u64]) -> bool {
     arrow_order
         .iter()
         .filter_map(|id| w.entity(*id))
-        .filter(|entity| {
-            entity.alive && entity.engine_active && crate::catalog::is_a(&entity.object, "oArrow")
-        })
+        .filter(|entity| entity.is_active_member_of("oArrow"))
         .reduce(|nearest, candidate| {
             if squared_distance(candidate) < squared_distance(nearest) {
                 candidate
@@ -96,8 +94,7 @@ pub(super) fn grab_ledge(
     if !can_reach {
         return false;
     }
-    let side_point =
-        |direction: f64, offset: f64| Vec2::new(p.pos.x + direction * 9.0, p.pos.y + offset);
+    let side_point = |direction: f64, offset: f64| p.pos.offset(direction * 9.0, offset);
     let touches = |direction: f64, family: &str| {
         ledge_point(w, side_point(direction, -5.0), family)
             || ledge_point(w, side_point(direction, -6.0), family)
@@ -166,12 +163,8 @@ pub(super) fn begin_duck_to_hang(game: &mut Game) {
     }
     // `with oMonkey` affects every active GRAB instance, including actors
     // outside their own Step viewport guard. It consumes no random draws.
-    for monkey in &mut game.world.entities {
-        if monkey.alive
-            && monkey.engine_active
-            && crate::catalog::is_a(&monkey.object, "oMonkey")
-            && monkey.state == 7
-        {
+    for monkey in game.world.active_family_entities_mut("oMonkey") {
+        if monkey.state == 7 {
             monkey.vel = Vec2::new(direction, -4.0);
             monkey.state = 1;
             monkey.data.insert("vine_counter".into(), 20.0);

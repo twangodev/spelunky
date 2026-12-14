@@ -4,7 +4,7 @@
 //! and the Gold Idol pickup branch of oPlayer1 Step (Classic 1.1).
 #[cfg(test)]
 use crate::model::Rect;
-use crate::model::{Area, CollisionPrecision, Game, GameEvent, Vec2};
+use crate::model::{Area, Game, GameEvent, Vec2};
 
 #[cfg(test)]
 pub(super) fn tick(game: &mut Game) {
@@ -167,13 +167,9 @@ fn altars(game: &mut Game) {
 pub(super) fn step_instance(game: &mut Game, instance: crate::dispatcher::Instance) {
     let pos = instance.position(game);
     if super::in_trap_view(game, pos, 20.0, 4.0)
-        && !game.world.solid_point_active(
-            Vec2::new(pos.x, pos.y + 16.0),
-            CollisionPrecision::BoundingBox,
-            None,
-        )
+        && !game.world.active_solid_at(Vec2::new(pos.x, pos.y + 16.0))
     {
-        super::destroy_trap_self(game, instance);
+        instance.destroy_solid_self(game);
     }
 }
 
@@ -215,7 +211,7 @@ pub(crate) fn offering_entity(game: &mut Game, entity: &mut crate::Entity) {
     let feet = if damsel {
         Vec2::new(entity.pos.x, entity.pos.y + 8.)
     } else {
-        Vec2::new(entity.pos.x + 8., entity.pos.y + 16.)
+        entity.pos.offset(8., 16.)
     };
     let altar = game
         .world
@@ -252,7 +248,7 @@ pub(crate) fn offering_entity(game: &mut Game, entity: &mut crate::Entity) {
     let pos = if damsel {
         entity.pos
     } else {
-        Vec2::new(entity.pos.x + 8., entity.pos.y + 8.)
+        entity.pos.offset(8., 8.)
     };
     // Both source offering callers create Flame, play the sound and create
     // capped Blood before scrGetFavorMsg's equipment roll.
@@ -286,11 +282,7 @@ pub(crate) fn offering_entity(game: &mut Game, entity: &mut crate::Entity) {
                 .unwrap_or(0.)
                 .max(0.) as u32,
         }));
-        *game.data.entry("source_runtime_errors".into()).or_default() += 1.;
-        game.events.push(GameEvent::Message(
-            "SOURCE RUNTIME ERROR: scrGetFavorMsg: oSacAltarRight.x has no active instance; sacrifice code block aborted."
-                .into(),
-        ));
+        game.source_runtime_error("scrGetFavorMsg: oSacAltarRight.x has no active instance; sacrifice code block aborted.");
         return;
     };
     crate::enemies::shop_dialogue::say(game, first, second, 200);
@@ -369,8 +361,7 @@ fn reward(game: &mut Game, _altar: Vec2, offering_y: f64) -> RewardOutcome {
         if let Some(altar) = right_altar_position(game) {
             let gift_pos = Vec2::new(altar.x, offering_y - 8.0);
             for x_velocity in [-1.0, 1.0] {
-                let id = game.spawn("oPoof", gift_pos);
-                game.world.entity_mut(id).unwrap().vel = Vec2::new(x_velocity, 0.0);
+                game.spawn_mut("oPoof", gift_pos).vel = Vec2::new(x_velocity, 0.0);
             }
             let object = equipment_gift(game);
             spawn_gift(game, object, gift_pos);
@@ -409,10 +400,7 @@ fn equipment_gift(game: &mut Game) -> &'static str {
 
 fn spawn_gift(game: &mut Game, object: &str, pos: Vec2) {
     let id = game.spawn(object, pos);
-    if let Some(gift) = game.world.entity_mut(id) {
-        gift.data.insert("cost".into(), 0.0);
-        gift.data.insert("forSale".into(), 0.0);
-    }
+    crate::economy::clear_sale_by_id(game, id);
 }
 
 fn punish(game: &mut Game) {
@@ -428,10 +416,7 @@ fn punish(game: &mut Game) {
     if count == 1 {
         game.spawn("oBall", game.player.pos);
         for link in 1..=4 {
-            let id = game.spawn("oChain", game.player.pos);
-            game.world
-                .entity_mut(id)
-                .unwrap()
+            game.spawn_mut("oChain", game.player.pos)
                 .data
                 .insert("linkVal".into(), link as f64);
         }
@@ -466,7 +451,7 @@ fn punish(game: &mut Game) {
             entity.data.insert("defile".into(), 0.0);
         }
         // The terrain callback sets defile=false before any child Creates.
-        super::destroy_trap_self(game, target);
+        target.destroy_solid_self(game);
     }
     game.flags.remove("altar_defile_cascade");
     game.data.retain(|key, _| !key.starts_with("altar_tile:"));
@@ -590,19 +575,15 @@ pub(crate) fn idol_pickup(game: &mut Game, id: u64) -> bool {
                 }
                 crate::camera_shake::request(game, 20.0);
                 for target in [
-                    Vec2::new(game.player.pos.x - 64.0, game.player.pos.y - 64.0),
-                    Vec2::new(game.player.pos.x + 64.0, game.player.pos.y - 64.0),
+                    game.player.pos.offset(-64.0, -64.0),
+                    game.player.pos.offset(64.0, -64.0),
                 ] {
                     let Some(door) = nearest_active_trap_entity(game, "oDoor", target) else {
                         // The source directly reads trap.status after
                         // instance_nearest. A noone result aborts this Player
                         // Action after the ceiling trap writes and scrShake,
                         // leaving the idol trigger enabled for another pickup.
-                        *game.data.entry("source_runtime_errors".into()).or_default() += 1.0;
-                        game.events.push(GameEvent::Message(
-                            "SOURCE RUNTIME ERROR: oPlayer1 Step: trap.status has no active oDoor instance; Action code block aborted."
-                                .into(),
-                        ));
+                        game.source_runtime_error("oPlayer1 Step: trap.status has no active oDoor instance; Action code block aborted.");
                         return true;
                     };
                     if let Some(entity) = game.world.entity_mut(door) {

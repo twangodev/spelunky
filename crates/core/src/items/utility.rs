@@ -97,10 +97,7 @@ pub(crate) fn initialize_dice(rng: &mut Rng, entity: &mut Entity) {
 /// reports reads of uninitialized variables; its exact continuation is not
 /// reproduced here.
 fn teleporter_target_error(game: &mut Game, field: &str) {
-    *game.data.entry("source_runtime_errors".into()).or_default() += 1.0;
-    game.events.push(GameEvent::Message(format!(
-        "SOURCE RUNTIME ERROR: scrUseItem reads uninitialized {field}."
-    )));
+    game.source_runtime_error(format_args!("scrUseItem reads uninitialized {field}."));
 }
 
 /// Returns whether the held object consumed this use. Down is handled by the
@@ -151,8 +148,8 @@ pub fn use_utility(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
     for _ in 0..3 {
         if target.y <= 16.0
             || !game.world.rectangle_family_except(
-                Vec2::new(target.x - 4.0, target.y - 4.0),
-                Vec2::new(target.x + 4.0, target.y + 4.0),
+                target.offset(-4.0, -4.0),
+                target.offset(4.0, 4.0),
                 "oSolid",
                 None,
                 CollisionPrecision::BoundingBox,
@@ -169,8 +166,7 @@ pub fn use_utility(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
             origin.x - 4.0 + f64::from(game.rng.range(9)),
             origin.y - 4.0 + f64::from(game.rng.range(9)),
         );
-        let id = game.spawn("oFlareSpark", pos);
-        init_entity(game.world.entity_mut(id).unwrap());
+        init_entity(game.spawn_mut("oFlareSpark", pos));
     }
     game.player.place_at(target);
     game.player.state = PlayerState::Falling;
@@ -261,10 +257,9 @@ fn nearest_basketball_target(game: &Game, origin: Vec2, family: &str) -> Option<
 // Stable port error record, not a claim about the native dialog's exact text.
 // The original interpreter aborts this code block while retaining prior writes.
 fn basketball_owner_error(game: &mut Game, field: &str) {
-    *game.data.entry("source_runtime_errors".into()).or_default() += 1.0;
-    game.events.push(GameEvent::Message(format!(
-        "SOURCE RUNTIME ERROR: oBasketball Step: {field}; code block aborted."
-    )));
+    game.source_runtime_error(format_args!(
+        "oBasketball Step: {field}; code block aborted."
+    ));
 }
 
 pub(crate) fn deflect_from_rim(ball: &mut Entity, rim_x: f64) {
@@ -305,8 +300,8 @@ fn basketball_step(game: &mut Game, ball: &mut Entity) {
     }
     if source_rectangle_bbox(
         game,
-        Vec2::new(ball.pos.x - 1.0, ball.pos.y + 4.0),
-        Vec2::new(ball.pos.x + 1.0, ball.pos.y + 5.0),
+        ball.pos.offset(-1.0, 4.0),
+        ball.pos.offset(1.0, 5.0),
         "oRimDeflect",
     ) && ball.value("goingIn") == 0.0
         && ball.value("bounces") < 40.0
@@ -396,12 +391,8 @@ pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {
         return;
     };
     let origin = entity.pos;
-    let pos = Vec2::new(
-        origin.x + f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
-        origin.y - 4.0 + f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
-    );
-    let spark = game.spawn("oFlareSpark", pos);
-    init_entity(game.world.entity_mut(spark).unwrap());
+    let pos = game.rng.scatter(Vec2::new(origin.x, origin.y - 4.0), 4);
+    init_entity(game.spawn_mut("oFlareSpark", pos));
     if let Some(entity) = game.world.entity_mut(id) {
         entity.alarms[0] = 2;
     }
@@ -1001,7 +992,7 @@ mod tests {
         // Facing alone does not update the loaded collision mask transform.
         assert_eq!(game.player.facing, 1);
         let draw_rng = game.rng.state_bits();
-        crate::player::draw_event(&mut game);
+        crate::player::draw_event(&mut game.player);
         assert_eq!(game.player.data["image_xscale"], -1.0);
         assert_eq!(game.rng.state_bits(), draw_rng);
         game.world.set_tile_row(0..game.world.width, 11, "oBlock");

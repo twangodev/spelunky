@@ -43,16 +43,13 @@ pub(super) fn create(game: &mut Game, id: u64) {
     };
     let (object, dx, dy) = treasure.spawn_spec();
     let child = game.spawn(object, Vec2::new(origin.x + 8.0 + dx, origin.y + 8.0 + dy));
-    if matches!(treasure, BuriedTreasure::Underground(_))
-        && let Some(item) = game.world.entity_mut(child)
-    {
-        item.data.insert("cost".into(), 0.0);
-        item.data.insert("forSale".into(), 0.0);
+    if matches!(treasure, BuriedTreasure::Underground(_)) {
+        crate::economy::clear_sale_by_id(game, child);
     }
 }
 
 pub(super) fn fake_step(game: &mut Game, fake: &mut Entity) {
-    let probe = Vec2::new(fake.pos.x + 8.0, fake.pos.y + 8.0);
+    let probe = fake.pos.offset(8.0, 8.0);
     let door = super::point_family(game, probe, "oDoor");
     if !door {
         // instance_create returns only after inherited/nested Create callbacks;

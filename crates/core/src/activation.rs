@@ -305,10 +305,9 @@ pub fn finish(game: &mut Game, frozen: FrozenEntities) {
 }
 
 pub(crate) fn restore_entity_order(entities: &mut [Entity], order: &[u64]) {
-    let ranks: FxHashMap<_, _> = order
-        .iter()
-        .enumerate()
-        .map(|(rank, &id)| (id, rank))
-        .collect();
+    let mut ranks = FxHashMap::with_capacity_and_hasher(order.len(), Default::default());
+    for (rank, &id) in order.iter().enumerate() {
+        ranks.insert(id, rank);
+    }
     entities.sort_by_key(|entity| ranks.get(&entity.id).copied().unwrap_or(usize::MAX));
 }

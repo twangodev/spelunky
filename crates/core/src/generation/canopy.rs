@@ -33,8 +33,8 @@ pub(super) fn vines(world: &mut World) {
             continue;
         }
         let p = receiver.origin;
-        let up = world.point_family_active(Vec2::new(p.x + 8.0, p.y - 8.0), "oLadder");
-        let down = world.point_family_active(Vec2::new(p.x + 8.0, p.y + 16.0), "oLadder");
+        let up = world.point_family_active(p.offset(8.0, -8.0), "oLadder");
+        let down = world.point_family_active(p.offset(8.0, 16.0), "oLadder");
         record_neighbors(world, receiver, [up, down, false, false]);
         if !up {
             set_sprite(world, receiver, "sVineSource");

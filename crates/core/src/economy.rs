@@ -3,7 +3,7 @@
 use crate::collision_queries::{nearest_by_origin, registered_family_masks};
 use crate::dispatcher::Instance;
 use crate::enemies::shop_dialogue::say;
-use crate::model::{Entity, Game, InputFrame, Rng, RunState, Vec2};
+use crate::model::{Entity, Game, InputFrame, Rng, RunState, Vec2, World};
 use crate::statistics::{LifetimeCounter, is_real_level};
 
 pub(crate) fn shop_room(pos: Vec2) -> (i32, i32) {
@@ -114,10 +114,8 @@ pub(crate) fn keeper_attack_step(game: &mut Game, keeper: &mut Entity) {
     if keeper.value("angered") != 0. {
         return;
     }
-    for item in &mut game.world.entities {
-        if item.alive && item.engine_active && crate::catalog::is_a(&item.object, "oItem") {
-            clear_sale(item);
-        }
+    for item in game.world.active_family_entities_mut("oItem") {
+        clear_sale(item);
     }
     keeper.data.insert("angered".into(), 1.);
 }
@@ -127,7 +125,7 @@ pub(crate) fn clear_sale(item: &mut Entity) {
     item.data.insert("forSale".into(), 0.);
 }
 
-fn clear_sale_by_id(game: &mut Game, id: u64) {
+pub(crate) fn clear_sale_by_id(game: &mut Game, id: u64) {
     if let Some(item) = game.world.entity_mut(id) {
         clear_sale(item);
     }
@@ -202,9 +200,14 @@ pub(crate) fn high_end_prize(rng: &mut Rng) -> &'static str {
 
 fn prize_poofs(game: &mut Game, pos: Vec2) {
     for (dx, velocity) in [(-4., -0.4), (4., 0.4)] {
-        let poof = game.spawn("oPoof", Vec2::new(pos.x + dx, pos.y + 6.));
-        game.world.entity_mut(poof).unwrap().vel.x = velocity;
+        game.spawn_mut("oPoof", pos.offset(dx, 6.)).vel.x = velocity;
     }
+}
+
+fn rolled_dice(world: &World) -> Option<[&Entity; 2]> {
+    let mut dice = world.active_named("oDice");
+    let pair = [dice.next()?, dice.next()?];
+    (dice.next().is_none() && pair.iter().all(|die| die.value("rolled") != 0.)).then_some(pair)
 }
 
 fn settle_dice(game: &mut Game) {
@@ -212,17 +215,9 @@ fn settle_dice(game: &mut Game) {
     if bet <= 0. {
         return;
     }
-    let mut dice = game
-        .world
-        .entities
-        .iter()
-        .filter(|die| die.alive && die.engine_active && die.object == "oDice");
-    let (Some(first), Some(second), None) = (dice.next(), dice.next(), dice.next()) else {
+    let Some([first, second]) = rolled_dice(&game.world) else {
         return;
     };
-    if first.value("rolled") == 0. || second.value("rolled") == 0. {
-        return;
-    }
     let ids = [first.id, second.id];
     let total = first.value("value") as u32 + second.value("value") as u32;
     if total >= 7 {
@@ -244,10 +239,7 @@ fn settle_dice(game: &mut Game) {
             // then the second pair at the awarded item's shifted position.
             prize_poofs(game, pos);
             let object = high_end_prize(&mut game.rng);
-            let replacement = game.spawn(object, pos);
-            game.world
-                .entity_mut(replacement)
-                .unwrap()
+            game.spawn_mut(object, pos)
                 .data
                 .insert("inDiceHouse".into(), 1.);
             let awarded = Vec2::new(
@@ -324,18 +316,18 @@ pub(crate) fn item_step(game: &mut Game, item: &mut Entity) {
     }
 }
 
+pub(crate) fn held_priced_item(game: &Game) -> Option<&Entity> {
+    game.world
+        .entity(game.player.held?)
+        .filter(|item| item.value("cost") > 0.)
+}
+
 /// Player Step580 runs before doors and its later inventory/pay actions.
 pub(crate) fn player_held_step(game: &mut Game) {
-    let Some(id) = game.player.held else {
+    let Some(item) = held_priced_item(game) else {
         return;
     };
-    if !game
-        .world
-        .entity(id)
-        .is_some_and(|item| item.value("cost") > 0.)
-    {
-        return;
-    }
+    let id = item.id;
     if game.is_level() && player_in_shop(game, game.player.pos) {
         return;
     }
@@ -452,12 +444,7 @@ pub(crate) fn kiss_price(level: u32) -> u32 {
 /// Player Step1400, after inventory actions and before its hurt block.
 pub(crate) fn player_pay_step(game: &mut Game, input: &InputFrame) {
     let wanted = is_wanted(game);
-    if !input.pay_pressed
-        || !game.is_level()
-        || game.player.data.get("active").copied().unwrap_or(1.) == 0.
-        || crate::items::player_dead(game)
-        || game.player.is_stunned()
-    {
+    if !input.pay_pressed || !game.is_level() || !game.player_can_act() {
         return;
     }
     if !player_in_shop(game, game.player.pos) {

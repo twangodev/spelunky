@@ -3,7 +3,7 @@
 mod moon;
 
 use super::HubKind;
-use crate::{CollisionPrecision, Game, GameEvent, GenerationRevision, Vec2, items::player_dead};
+use crate::{Game, GameEvent, GenerationRevision, Vec2};
 
 #[cfg(test)]
 pub(super) use moon::{basketball, step as step_moon};
@@ -61,8 +61,8 @@ pub(super) fn step(game: &mut Game, kind: HubKind) {
         return;
     }
     match kind {
-        HubKind::Sun if player_dead(game) => record(game, "mini1", value(game, "points")),
-        HubKind::Stars if game.player.health <= 0.0 || player_dead(game) => {
+        HubKind::Sun if game.player_is_dead() => record(game, "mini1", value(game, "points")),
+        HubKind::Stars if game.player.health <= 0.0 || game.player_is_dead() => {
             record(game, "mini3", value(game, "stars_kills"));
         }
         _ => {}
@@ -172,7 +172,7 @@ pub(crate) fn challenge_alarm(game: &mut Game, index: u8) {
         game.data.insert("hub_draw_status".into(), f64::from(index));
     }
     // Player Step resolves fatal health after the alarms. Moon has no death guard.
-    let dead = player_dead(game);
+    let dead = game.player_is_dead();
     match (kind, index) {
         (_, 1) => {
             game.data.insert("hub_alarm2".into(), 30.0);
@@ -214,10 +214,7 @@ pub(crate) fn challenge_alarm(game: &mut Game, index: u8) {
 
 fn sun_alarm0(game: &mut Game) {
     let x = game.player.pos.x.clamp(40.0, 280.0);
-    if game
-        .world
-        .solid_point_active(Vec2::new(x, 32.0), CollisionPrecision::BoundingBox, None)
-    {
+    if game.world.active_solid_at(Vec2::new(x, 32.0)) {
         game.data.insert("hub_alarm0".into(), 1.0);
         return;
     }
@@ -232,12 +229,10 @@ fn sun_alarm0(game: &mut Game) {
             game.spawn("oGhost", Vec2::new(spawn_x, 104.0));
         }
     } else if score >= 50.0 {
-        let id = game.spawn("oVampire", Vec2::new(152.0, 32.0));
-        game.world.entity_mut(id).unwrap().state = 7;
+        game.spawn_mut("oVampire", Vec2::new(152.0, 32.0)).state = 7;
         spawn_horizontal_poofs(game, Vec2::new(160.0, 40.0));
     } else {
-        let id = game.spawn("oBomb", Vec2::new(x, 32.0));
-        let e = game.world.entity_mut(id).unwrap();
+        let e = game.spawn_mut("oBomb", Vec2::new(x, 32.0));
         e.set_sprite("sBombArmed");
         e.timer = 80;
         e.alarms[0] = 80;
@@ -252,8 +247,7 @@ fn sun_alarm0(game: &mut Game) {
 fn stars_alarm0(game: &mut Game) {
     let kills = value(game, "stars_kills");
     let x = 32.0 + 80.0 * f64::from(game.rng.range(4));
-    let id = game.spawn("oShopkeeper2", Vec2::new(x, 0.0));
-    let e = game.world.entity_mut(id).unwrap();
+    let e = game.spawn_mut("oShopkeeper2", Vec2::new(x, 0.0));
     e.text.insert("source_object".into(), "oShopkeeper2".into());
     e.state = 2;
     e.data.insert("hasGun".into(), 0.0);

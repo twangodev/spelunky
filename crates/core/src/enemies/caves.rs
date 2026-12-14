@@ -13,11 +13,11 @@
 //! `Alarm 0.xml`/`Alarm 1.xml` and `Step.xml` define recovery and drowning.
 
 use super::contact::{self, Stomp};
-use super::motion::{self, floor_ahead, solid_above, solid_below, wall_ahead};
+use super::motion::{self, StunPose, floor_ahead, solid_above, solid_below, wall_ahead};
 use super::{
     bounds, center, distance_to_object, move_body, move_body_preserving_velocity, steer_toward,
 };
-use crate::{CollisionPrecision, Entity, Game, PlayerState, Rect, Vec2, World};
+use crate::{Entity, Game, Rect, Vec2, World};
 
 pub fn matches(object: &str) -> bool {
     matches!(
@@ -103,7 +103,7 @@ pub(super) fn on_spawn(world: &mut World, id: u64) {
     spider.data.insert("hanging_webs_created".into(), 1.0);
     let pos = spider.pos;
     world.spawn("oWeb", Vec2::new(pos.x, pos.y + 16.0));
-    world.spawn("oWeb", Vec2::new(pos.x + 16.0, pos.y + 16.0));
+    world.spawn("oWeb", pos.offset(16.0, 16.0));
 }
 
 /// Context-dependent source Create actions use the game's authoritative RNG.
@@ -133,10 +133,7 @@ pub fn tick(game: &mut Game, e: &mut Entity) {
 
 /// Spider's water check is outside its viewport-guarded Step body.
 pub(super) fn tick_independent_events(game: &mut Game, e: &mut Entity) {
-    if e.object == "oSpider"
-        && e.state != 4
-        && in_water(game, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0))
-    {
+    if e.object == "oSpider" && e.state != 4 && in_water(game, e.pos.offset(8.0, 8.0)) {
         e.state = 4;
         e.set_sprite("sSpiderDrowning");
         e.alarms[1] = 30;
@@ -183,11 +180,7 @@ pub(super) fn animation_end(_game: &mut Game, e: &mut Entity) {
 }
 
 fn crushed(game: &Game, e: &Entity, offset: Vec2) -> bool {
-    game.world.solid_point_active(
-        Vec2::new(e.pos.x + offset.x, e.pos.y + offset.y),
-        CollisionPrecision::BoundingBox,
-        None,
-    )
+    game.world.active_solid_at(e.pos + offset)
 }
 
 pub(super) fn collision(
@@ -214,19 +207,10 @@ pub(super) fn collision(
     if !crate::catalog::is_a(other.object(game), "oCharacter") {
         return false;
     }
-    // Source executes two separate with statements: all Cavemen, then all
-    // Hawkmen. Each family follows its current native array, independent of
-    // storage partitioning. Pending raw World births append by creation order
-    // without an impure registration/Create call inside this query.
     for object in ["oCaveman", "oHawkman"] {
-        let family = crate::dispatcher::descendant_instances(game, object);
+        let rank = crate::collision_queries::family_rank(game, object);
         let mut targets: Vec<_> = game.world.active_family_entities(object, None).collect();
-        targets.sort_by_key(|target| {
-            family
-                .iter()
-                .position(|instance| *instance == crate::dispatcher::Instance::Entity(target.id))
-                .map_or((1_u8, target.creation_serial), |rank| (0, rank as u64))
-        });
+        targets.sort_by_key(|target| rank(target));
         let alerted: Vec<_> = targets
             .into_iter()
             .filter(|target| {
@@ -247,13 +231,9 @@ pub(super) fn collision(
 }
 
 fn jumping_player(game: &Game, ceiling: f64) -> bool {
-    super::player_alive(game)
-        && matches!(
-            game.player.state,
-            PlayerState::Jumping | PlayerState::Falling
-        )
+    super::player_available(game)
+        && crate::player::airborne(game.player.state)
         && game.player.pos.y < ceiling
-        && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0
 }
 
 fn caveman_character_collision(game: &mut Game, e: &mut Entity) {
@@ -275,7 +255,7 @@ fn giant_spider_character_collision(game: &mut Game, e: &mut Entity) {
     if jumping_player(game, e.pos.y + 16.0) {
         contact::stomp(game, e, Stomp::FloorGuarded);
         // This child event deliberately does not restore countsAsKill.
-        game.spawn("oBlood", Vec2::new(e.pos.x + 16.0, e.pos.y + 24.0));
+        game.spawn("oBlood", e.pos.offset(16.0, 24.0));
         game.sound("sndHit", e.pos);
     } else if game.player.invincible == 0 {
         cave_contact_damage(game, e, 2, crate::statistics::EnemyDeath::GiantSpider);
@@ -307,7 +287,7 @@ fn blood(game: &mut Game, e: &Entity, pos: Vec2, count: usize) {
 
 fn spider_death(game: &mut Game, e: &mut Entity, giant: bool) {
     if giant {
-        let pos = Vec2::new(e.pos.x + 16.0, e.pos.y + 24.0);
+        let pos = e.pos.offset(16.0, 24.0);
         for _ in 0..1 + game.rng.range(3) {
             let object = match game.rng.range(3) {
                 0 => "oEmeraldBig",
@@ -320,12 +300,10 @@ fn spider_death(game: &mut Game, e: &mut Entity, giant: bool) {
             gem.vel = Vec2::new(vx, -2.0);
         }
         let paste = game.spawn("oPaste", pos);
-        let paste = game.world.entity_mut(paste).unwrap();
-        paste.data.insert("cost".into(), 0.0);
-        paste.data.insert("forSale".into(), 0.0);
+        crate::economy::clear_sale(game.world.entity_mut(paste).unwrap());
         blood(game, e, pos, 4);
     } else {
-        blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 3);
+        blood(game, e, e.pos.offset(8.0, 8.0), 3);
     }
     super::record_death(game, e);
     e.alive = false;
@@ -345,17 +323,15 @@ fn hanging_spider(game: &mut Game, e: &mut Entity, giant: bool) {
         && game.player.pos.y > e.pos.y
         && (game.player.pos.x - (e.pos.x + half)).abs() < 8.0;
     if (giant && e.health < 10)
-        || !game.world.solid_point_active(
-            Vec2::new(e.pos.x, e.pos.y - 16.0),
-            CollisionPrecision::BoundingBox,
-            None,
-        )
+        || !game
+            .world
+            .active_solid_at(Vec2::new(e.pos.x, e.pos.y - 16.0))
         || beneath
     {
         // Both hanging Step events create a fresh actor and copy only hp.
         // Reusing the ID would also incorrectly retain whip-hit bookkeeping.
-        let id = game.spawn(if giant { "oGiantSpider" } else { "oSpider" }, e.pos);
-        game.world.entity_mut(id).unwrap().health = e.health;
+        game.spawn_mut(if giant { "oGiantSpider" } else { "oSpider" }, e.pos)
+            .health = e.health;
         e.alive = false;
     }
 }
@@ -387,7 +363,7 @@ fn snake(game: &mut Game, e: &mut Entity) {
         e.health = 0;
     }
     if e.health <= 0 {
-        blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 3);
+        blood(game, e, e.pos.offset(8.0, 8.0), 3);
         super::record_death_and_destroy(game, e);
     }
     if e.state == 0 {
@@ -446,18 +422,14 @@ fn bat(game: &mut Game, e: &mut Entity) {
         e.health = -999;
     }
     if e.health <= 0 {
-        blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 3);
+        blood(game, e, e.pos.offset(8.0, 8.0), 3);
         super::record_death_and_destroy(game, e);
     }
     // Bat's source distances and obstacle comparisons use literal x+8/y+8,
     // independently of the sprite mask's narrower bounding box.
-    let body_center = Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0);
+    let body_center = e.pos.offset(8.0, 8.0);
     let distance = body_center.distance(game.player.pos);
-    let ceiling = game.world.solid_point_active(
-        Vec2::new(e.pos.x + 8.0, e.pos.y - 1.0),
-        CollisionPrecision::BoundingBox,
-        None,
-    );
+    let ceiling = game.world.active_solid_at(e.pos.offset(8.0, -1.0));
     if e.state == 0 {
         e.set_sprite("sBatHang");
         if super::player_available(game)
@@ -496,7 +468,7 @@ fn bat(game: &mut Game, e: &mut Entity) {
             e.vel = Vec2::new(f64::from(target_side), 0.0);
         }
         // The original avoids chasing players into water.
-        if in_water(game, Vec2::new(e.pos.x + 8.0, e.pos.y + 16.0)) && e.vel.y > 0.0 {
+        if in_water(game, e.pos.offset(8.0, 16.0)) && e.vel.y > 0.0 {
             e.vel = Vec2::new(0.0, -1.0);
         }
         if in_water(game, Vec2::new(e.pos.x, e.pos.y + 12.0)) && target.y >= e.pos.y {
@@ -623,7 +595,7 @@ fn spider(game: &mut Game, e: &mut Entity, giant: bool) {
             if e.animation >= 5.0 && squirt == 0.0 {
                 // Source instance_create completes WebBall Create before
                 // the following squirtTimer draw in GiantSpider Step.
-                game.spawn("oWebBall", Vec2::new(e.pos.x + 16.0, e.pos.y + 16.0));
+                game.spawn("oWebBall", e.pos.offset(16.0, 16.0));
                 squirt = f64::from(100 + game.rng.range(901));
             }
         }
@@ -676,7 +648,7 @@ fn caveman(game: &mut Game, e: &mut Entity) {
     let (_, contacts) = motion::move_walker(&game.world, e, 10.0);
     let mut impact_y = e.vel.y;
     if motion::walker_crushed(&game.world, e) {
-        blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 3);
+        blood(game, e, e.pos.offset(8.0, 8.0), 3);
         e.alive = false;
         game.sound("sndCavemanDie", e.pos);
         // instance_destroy completes Enemy Destroy, then this Step continues.
@@ -721,22 +693,16 @@ fn caveman(game: &mut Game, e: &mut Entity) {
             e.vel.x = f64::from(e.facing) * 3.0;
         }
         98 => {
-            e.set_sprite(if e.vel.x == 0.0 && e.health > 0 {
-                "sCavemanStunL"
-            } else if e.value("bounced") > 0.0 {
-                if e.vel.y < 0.0 {
-                    "sCavemanBounceL"
-                } else {
-                    "sCavemanFallL"
-                }
-            } else if e.vel.x.abs() > 0.0 {
-                "sCavemanDieLL"
-            } else {
-                "sCavemanDieLR"
+            e.set_sprite(match motion::stun_pose(e, e.value("bounced") > 0.0) {
+                StunPose::Stunned => "sCavemanStunL",
+                StunPose::Bounce => "sCavemanBounceL",
+                StunPose::Fall => "sCavemanFallL",
+                StunPose::HitMoving => "sCavemanDieLL",
+                StunPose::HitStill => "sCavemanDieLR",
             });
             if grounded && e.value("bounced") == 0.0 {
                 e.data.insert("bounced".into(), 1.0);
-                blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 1);
+                blood(game, e, e.pos.offset(8.0, 8.0), 1);
             }
             // Destroy may have already released the player while leaving this actor held.
             motion::wake_when_supported(game, e, grounded);

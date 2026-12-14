@@ -141,11 +141,7 @@ fn detector(game: &Game, h: &Hazard, faces_right: bool) -> Rect {
     if faces_right {
         let mut x = h.pos.x + 16.0;
         let mut remaining = 100;
-        while !game
-            .world
-            .solid_point_active(Vec2::new(x, y), CollisionPrecision::BoundingBox, None)
-            && remaining > 0
-        {
+        while !game.world.active_solid_at(Vec2::new(x, y)) && remaining > 0 {
             if x - h.pos.x > 96.0 {
                 break;
             }
@@ -161,10 +157,7 @@ fn detector(game: &Game, h: &Hazard, faces_right: bool) -> Rect {
         )
     } else {
         let mut x = h.pos.x - 1.0;
-        while !game
-            .world
-            .solid_point_active(Vec2::new(x, y), CollisionPrecision::BoundingBox, None)
-        {
+        while !game.world.active_solid_at(Vec2::new(x, y)) {
             if h.pos.x - x > 96.0 {
                 break;
             }
@@ -197,7 +190,7 @@ fn fire_arrow(game: &mut Game, trap: &Hazard) {
 }
 
 fn emit_arrow(game: &mut Game, h: &Hazard, speed: f64, offset: f64) {
-    let id = game.spawn("oArrow", Vec2::new(h.pos.x + offset, h.pos.y + 4.0));
+    let id = game.spawn("oArrow", h.pos.offset(offset, 4.0));
     if let Some(arrow) = game.world.entity_mut(id) {
         arrow.vel.x = speed;
         arrow.facing = if speed > 0.0 { 1 } else { -1 };
@@ -217,8 +210,7 @@ pub(super) fn alarm(game: &mut Game, instance: Instance, index: u8) {
                 return;
             }
             let area = detector(game, &h, right(&h.object));
-            let id = game.spawn("oArrowTrapTest", Vec2::new(area.x, area.y));
-            let detector = game.world.entity_mut(id).unwrap();
+            let detector = game.spawn_mut("oArrowTrapTest", Vec2::new(area.x, area.y));
             detector.data.insert("image_xscale".into(), area.w / 16.0);
             match instance {
                 Instance::Entity(parent) => {
@@ -264,7 +256,7 @@ pub(super) fn step_instance(game: &mut Game, instance: Instance) {
             spear_step(game, &h);
             let active = in_trap_view(game, h.pos, 8.0, 8.0);
             if active && !spear_support(game, Vec2::new(h.pos.x, h.pos.y + 16.0), "oSolid") {
-                destroy_trap_self(game, instance);
+                instance.destroy_solid_self(game);
             }
             if h.object == "oSpearTrapBottom" {
                 if let Some(id) = h.id {
@@ -431,7 +423,7 @@ fn spear_step(game: &mut Game, h: &Hazard) {
     if let Some(receiver) = h.id.and_then(|id| game.world.entity_mut(id)) {
         receiver.data.insert("range".into(), 64.0);
     }
-    let center = Vec2::new(h.pos.x + 8.0, h.pos.y + 8.0);
+    let center = h.pos.offset(8.0, 8.0);
     // Each source side performs Player, Enemy, MoveableSolid, Item in order.
     // Nearest scratch writes still occur after firing; a configured zero maximum
     // can legitimately admit subsequent branches in the same Step.
@@ -587,7 +579,7 @@ mod tests {
 
 // oTemp is an older movement-triggered trap, not the stretched detector family.
 fn temp_emit(game: &mut Game, h: &Hazard, speed: f64) {
-    let arrow = game.spawn("oArrow", Vec2::new(h.pos.x - 16.0, h.pos.y + 4.0));
+    let arrow = game.spawn("oArrow", h.pos.offset(-16.0, 4.0));
     game.world.entity_mut(arrow).unwrap().vel.x = speed;
     if let Some(id) = h.id {
         game.world
@@ -645,7 +637,7 @@ fn temp_step(game: &mut Game, h: &Hazard) {
         || game.data.get(&key).copied().unwrap_or(0.0),
         |e| e.value("fired"),
     );
-    let center = Vec2::new(h.pos.x + 8.0, h.pos.y + 8.0);
+    let center = h.pos.offset(8.0, 8.0);
     let mut try_fire = |game: &mut Game, target: Instance, origin: Vec2, requires_motion: bool| {
         let pos = target.position(game);
         if fired == 0.0

@@ -1,12 +1,12 @@
 //! ManTrap movement, eating, and its own collision callbacks.
-use super::super::contact;
 use super::super::{
     BodyContacts, body_overlaps_solid, center, create_blood, finish_actor_destroy, init_entity,
     move_body, record_death, set_counts_as_kill, settle_body,
 };
+use super::super::{contact, motion};
 use super::{collision_offset, ground};
 use crate::dispatcher::Instance;
-use crate::{CollisionPrecision, Entity, Game, Vec2, catalog};
+use crate::{Entity, Game, Vec2, catalog};
 
 const IDLE: i32 = 0;
 const WALK: i32 = 1;
@@ -46,7 +46,7 @@ fn burst(game: &mut Game, e: &Entity) {
         let pos = leaf_position(game, e);
         crate::world_events::spawn_effect(game, "oLeaf", pos);
     }
-    create_blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 1);
+    create_blood(game, e, e.pos.offset(8.0, 8.0), 1);
 }
 
 fn release_shopkeeper(game: &mut Game, e: &Entity) {
@@ -96,30 +96,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
             if contacts.left || contacts.right {
                 e.facing *= -1;
             }
-            // Classic's registered collision_point handler at 0x55C044
-            // compares both flags with 0.5, so the source -1,-1 probes use
-            // bbox masks and do not exclude the calling instance.
-            let support = |x| {
-                (
-                    game.world
-                        .point_family_active(Vec2::new(x, e.pos.y), "oSolid"),
-                    game.world
-                        .point_family_active(Vec2::new(x, e.pos.y + 16.0), "oSolid"),
-                )
-            };
-            let (left_top, left_floor) = support(e.pos.x - 1.0);
-            let (right_top, right_floor) = support(e.pos.x + 16.0);
-            if e.facing < 0 && !left_top && !left_floor {
-                e.facing = 1;
-            } else if e.facing > 0 && !right_top && !right_floor {
-                e.facing = -1;
-            }
-            if (!left_floor || left_top) && (!right_floor || right_top) {
-                e.facing = if left_top { 1 } else { -1 };
-                e.vel.x = 0.0;
-            } else {
-                e.vel.x = e.facing as f64;
-            }
+            motion::patrol_between_ledges(&game.world, e);
             if game.rng.chance(1, 100) {
                 e.state = IDLE;
                 e.timer = 20 + game.rng.range(31);
@@ -131,14 +108,9 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
         }
         STUNNED => {
             e.set_sprite("sManTrapStunL");
-            if contacts.bottom && e.value("bounced") == 0.0 {
-                e.data.insert("bounced".into(), 1.0);
-                create_blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 1);
-            }
-            if contacts.bottom || e.held {
-                if e.timer > 0 {
-                    e.timer -= 1;
-                } else if e.value("ate_shopkeeper") != 0.0 {
+            motion::stun_landing(game, e, contacts.bottom);
+            if motion::stun_expired(e, contacts.bottom) {
+                if e.value("ate_shopkeeper") != 0.0 {
                     release_shopkeeper(game, e);
                     e.alive = false;
                 } else if e.health > 0 {
@@ -152,11 +124,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
         settle_body(e, contacts, e.vel.y);
     }
     if contacts.bottom {
-        if e.vel.x.abs() < 0.1 {
-            e.vel.x = 0.0;
-        } else {
-            e.vel.x *= 0.3;
-        }
+        e.vel.x = crate::movement::floor_friction(e.vel.x, 0.3);
     }
     if body_overlaps_solid(&game.world, e) {
         e.pos.y -= 2.0;
@@ -168,10 +136,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
     // excludes a Bone. Blood Create above must consume its RNG first.
     let spit_bone = game.rng.range(8) == 0;
     if e.state == SLEEPY && e.animation == 6.0 && spit_bone {
-        let pos = Vec2::new(
-            e.pos.x + if e.facing < 0 { 2.0 } else { 14.0 },
-            e.pos.y + 4.0,
-        );
+        let pos = e.pos.offset(if e.facing < 0 { 2.0 } else { 14.0 }, 4.0);
         let bone = crate::world_events::spawn_detritus(game, "oBone", pos);
         if let Some(bone) = game.world.entity_mut(bone) {
             bone.vel.x = if e.facing < 0 { -2.0 } else { 2.0 };
@@ -186,17 +151,12 @@ fn wake_up(game: &mut Game, e: &mut Entity) {
     e.state = IDLE;
     e.timer = 20 + game.rng.range(31);
     if e.held {
-        if game.world.solid_point_active(
-            Vec2::new(e.pos.x + 16.0, e.pos.y + 8.0),
-            CollisionPrecision::BoundingBox,
-            None,
-        ) {
+        if game.world.active_solid_at(e.pos.offset(16.0, 8.0)) {
             e.pos.x = game.player.pos.x - 12.0;
-        } else if game.world.solid_point_active(
-            Vec2::new(e.pos.x, e.pos.y + 8.0),
-            CollisionPrecision::BoundingBox,
-            None,
-        ) {
+        } else if game
+            .world
+            .active_solid_at(Vec2::new(e.pos.x, e.pos.y + 8.0))
+        {
             e.pos.x = game.player.pos.x - 4.0;
         }
         e.pos.y = game.player.pos.y - 8.0;
@@ -322,14 +282,13 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
         if victim.data.get("has_gun").copied().unwrap_or(1.0) != 0.0 {
             let pos = victim.pos;
             let velocity_x = victim.vel.x;
-            let gun = game.spawn("oShotgun", Vec2::new(pos.x + 8.0, pos.y + 8.0));
+            let gun = game.spawn("oShotgun", pos.offset(8.0, 8.0));
             let vertical = f64::from(4 + game.rng.range(3));
             let horizontal =
                 f64::from(4 + game.rng.range(3)) * if velocity_x < 0.0 { -1.0 } else { 1.0 };
             if let Some(gun) = game.world.entity_mut(gun) {
                 gun.vel = Vec2::new(horizontal, vertical);
-                gun.data.insert("cost".into(), 0.0);
-                gun.data.insert("forSale".into(), 0.0);
+                crate::economy::clear_sale(gun);
                 gun.data.insert("for_sale".into(), 0.0);
                 gun.data
                     .insert("released_by_enemy_tick".into(), game.tick as f64);

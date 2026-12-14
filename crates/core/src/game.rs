@@ -25,6 +25,18 @@ std::thread_local! {
 }
 
 impl Game {
+    pub(crate) fn player_is_dead(&self) -> bool {
+        self.player.state == PlayerState::Dead || self.state == RunState::Dead
+    }
+
+    pub(crate) fn player_is_incapacitated(&self) -> bool {
+        self.player_is_dead() || self.player.is_stunned()
+    }
+
+    pub(crate) fn player_can_act(&self) -> bool {
+        self.player.controller_active() && !self.player_is_incapacitated()
+    }
+
     /// Advance exactly one original 1/30-second tick.
     pub fn step(&mut self, input: &InputFrame) {
         let input = &self.normalize_input_edges(input);

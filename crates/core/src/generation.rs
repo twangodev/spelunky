@@ -37,7 +37,7 @@ fn rand(rng: &mut Rng, low: u32, high: u32) -> u32 {
 
 fn source_point_family(world: &World, point: Vec2, family: &str) -> bool {
     if family == "oSolid" {
-        return world.solid_point_active(point, crate::CollisionPrecision::BoundingBox, None);
+        return world.active_solid_at(point);
     }
     world.point_family_active(point, family)
 }

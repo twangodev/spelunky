@@ -6,11 +6,20 @@
 //! except the explicit Spectacles snapshot for terrain's RNG-free item children.
 #[cfg(test)]
 use crate::Entity;
-use crate::{Rng, Vec2, World};
+use crate::{Game, Rng, Vec2, World};
 
 pub(crate) struct EntityCreateContext<'a> {
     pub world: &'a World,
     pub rng: &'a mut Rng,
+}
+
+impl Game {
+    pub(crate) fn creation_context(&mut self) -> EntityCreateContext<'_> {
+        EntityCreateContext {
+            world: &self.world,
+            rng: &mut self.rng,
+        }
+    }
 }
 
 /// Fixed defaults, then the shared local Create body, then producer overrides.

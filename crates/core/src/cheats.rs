@@ -130,8 +130,7 @@ impl Cheats {
                 }
             }
             // Stock acquired while free stays free after the cheat is disabled.
-            entity.data.insert("cost".into(), 0.0);
-            entity.data.insert("forSale".into(), 0.0);
+            crate::economy::clear_sale(entity);
         }
         if !self.free_shops {
             // Snapshots from earlier rooms refer to entities that no longer

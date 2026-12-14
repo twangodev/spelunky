@@ -130,7 +130,7 @@ pub(super) fn stamp(world: &mut World, rng: &mut Rng, template: &str, options: S
 
         // Each Classic chain sees the previous chain's placements and rolls even on mismatches.
         for group in source_statement_groups(dialect) {
-            let occupied = source_solid_point(world, tile.origin());
+            let occupied = world.active_solid_at(tile.origin());
             for &candidate in *group {
                 let pass = passes_tile_roll(rng, dialect, candidate);
                 if candidate == symbol
@@ -185,9 +185,9 @@ fn stamp_tile_body(
             }
             let id = spawn(world, rng, if is_start { "oEntrance" } else { "oExit" }, p);
             if is_start {
-                world.entrance = offset(p, 8.0, 8.0);
+                world.entrance = p.offset(8.0, 8.0);
             } else {
-                world.exit = offset(p, 8.0, 8.0);
+                world.exit = p.offset(8.0, 8.0);
             }
             world
                 .entity_mut(id)
@@ -222,7 +222,7 @@ fn stamp_tile_body(
             } else {
                 12.0
             };
-            spawn(world, rng, "oGoldIdol", offset(p, 16.0, dy));
+            spawn(world, rng, "oGoldIdol", p.offset(16.0, dy));
         }
         b'.' if world.area != Area::Boss && !occupied => {
             let object = if world.area == Area::Mines && rng.chance(1, 10) {
@@ -261,7 +261,7 @@ fn stamp_tile_body(
         b'q' if world.area != Area::Boss => {
             rng.range(6); // Source's unused dice roll still consumes a draw.
             let object = high_end_prize(rng);
-            let prize = spawn_mut(world, rng, object, offset(p, 8.0, 8.0));
+            let prize = spawn_mut(world, rng, object, p.offset(8.0, 8.0));
             prize.data.insert("inDiceHouse".into(), 1.0);
         }
         b'i' if world.area != Area::Ice && world.area != Area::Boss => {
@@ -275,7 +275,7 @@ fn stamp_tile_body(
                 _ => market,
             } =>
         {
-            let dice = spawn_mut(world, rng, "oDice", offset(p, 8.0, 8.0));
+            let dice = spawn_mut(world, rng, "oDice", p.offset(8.0, 8.0));
             crate::items::initialize_dice(rng, dice);
         }
         b'D' if world.area == Area::Mines || yeti || world.area == Area::Jungle && !market => {
@@ -430,7 +430,7 @@ fn place_treasure(world: &mut World, rng: &mut Rng, object: &str, origin: Vec2) 
         "oRubyBig" | "oSapphireBig" | "oEmeraldBig" => 12.0,
         _ => 8.0,
     };
-    spawn(world, rng, object, offset(origin, 8.0, dy));
+    spawn(world, rng, object, origin.offset(8.0, dy));
 }
 
 fn place(world: &mut World, rng: &mut Rng, object: &str, origin: Vec2) {
@@ -451,7 +451,7 @@ fn stamp_biome(
         return;
     }
     let origin = tile.origin();
-    let center = offset(origin, 8.0, 8.0);
+    let center = origin.offset(8.0, 8.0);
     match (dialect, symbol) {
         (Mines | Yeti, b'A') => altar(world, rng, origin, false),
         (Mines | Yeti, b'a') | (Jungle | Market, b'c') => place(world, rng, "oChest", origin),
@@ -522,7 +522,7 @@ fn stamp_biome(
             spawn(world, rng, "oJaws", origin);
         }
         (Jungle, b'C') => {
-            spawn(world, rng, "oCrystalSkull", offset(origin, 16.0, 12.0));
+            spawn(world, rng, "oCrystalSkull", origin.offset(16.0, 12.0));
         }
         (Market, b'A') => {
             let ankh = spawn_mut(world, rng, "oAnkh", center);
@@ -554,7 +554,7 @@ fn stamp_biome(
             source_context.is_some_and(|context| context.has_cemetery),
         ),
         (Yeti, b't') => place(world, rng, "oThinIce", origin),
-        (Yeti, b'B') => place(world, rng, "oGiantTikiHead", offset(origin, 16.0, 12.0)),
+        (Yeti, b'B') => place(world, rng, "oGiantTikiHead", origin.offset(16.0, 12.0)),
         (Yeti, b'Y') => place(world, rng, "oYetiKing", origin),
         (Yeti, b'y') | (Ice, b'Y') => place(world, rng, "oYeti", origin),
         (Ice, b'A') => ship(world, rng, tile, "sAlienTop", 9005.0),
@@ -608,7 +608,7 @@ fn stamp_biome(
         (Temple, b'a') => place(world, rng, "oChest", center),
         (Temple, b'c') => {
             let object = if rng.chance(1, 2) { "oChest" } else { "oCrate" };
-            spawn(world, rng, object, offset(origin, 8.0, 8.0));
+            spawn(world, rng, object, origin.offset(8.0, 8.0));
         }
         (Temple, b't') => {
             let object = rng
@@ -622,8 +622,8 @@ fn stamp_biome(
         }
         (Temple, b'X') => xoc(world, rng, x, y, origin),
         (Temple, b';') => {
-            free_item(world, rng, "oDamsel", offset(origin, 8.0, 8.0));
-            spawn(world, rng, "oGoldIdol", offset(origin, 24.0, 12.0));
+            free_item(world, rng, "oDamsel", origin.offset(8.0, 8.0));
+            spawn(world, rng, "oGoldIdol", origin.offset(24.0, 12.0));
         }
         (Temple, b'B') => {
             rng.range(1);
@@ -659,13 +659,13 @@ fn stamp_biome(
 }
 
 fn tiki(w: &mut World, r: &mut Rng, p: Vec2) {
-    spawn(w, r, "oGiantTikiHead", offset(p, 16.0, 12.0));
-    let body = decoration(w, r, "bgTiki", offset(p, 0.0, 32.0));
+    spawn(w, r, "oGiantTikiHead", p.offset(16.0, 12.0));
+    let body = decoration(w, r, "bgTiki", p.offset(0.0, 32.0));
     body.data.insert("depth".into(), 10001.0);
     for (dx, source_y) in [(32.0, 0.0), (-16.0, 16.0)] {
         let source_x = f64::from(r.range(3)) * 16.0;
         let source = Vec2::new(source_x, source_y);
-        decoration_tile(w, r, "bgTikiArms", offset(p, dx, 32.0), source, 10001.0);
+        decoration_tile(w, r, "bgTikiArms", p.offset(dx, 32.0), source, 10001.0);
     }
 }
 
@@ -676,16 +676,16 @@ fn moai(w: &mut World, r: &mut Rng, p: Vec2) {
         ("oMoai3", 32.0, 0.0),
         ("oMoaiInside", 16.0, 16.0),
     ] {
-        let segment = spawn_mut(w, r, object, offset(p, dx, dy));
+        let segment = spawn_mut(w, r, object, p.offset(dx, dy));
         segment.data.insert("invincible".into(), 1.0);
     }
     for dy in [16.0, 32.0] {
-        super::terrain::decoration(w, "bgAlienShip3", offset(p, 16.0, dy), 0.0, 16.0, 150.0);
+        super::terrain::decoration(w, "bgAlienShip3", p.offset(16.0, dy), 0.0, 16.0, 150.0);
     }
-    spawn(w, r, "oThinIce", offset(p, 16.0, 32.0));
-    let exit = spawn_mut(w, r, "oExit", offset(p, 16.0, 48.0));
+    spawn(w, r, "oThinIce", p.offset(16.0, 32.0));
+    let exit = spawn_mut(w, r, "oExit", p.offset(16.0, 48.0));
     exit.text.insert("type".into(), "Moai Exit".into());
-    free_item(w, r, "oCrown", offset(p, 24.0, 56.0));
+    free_item(w, r, "oCrown", p.offset(24.0, 56.0));
 }
 fn xoc(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2) {
     for dy in 0..6 {
@@ -702,15 +702,12 @@ fn xoc(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2) {
                 terrain_treasure(w, x + dx, y + dy, treasure);
             }
             let source = Vec2::new(dx as f64 * 16.0, dy as f64 * 16.0);
-            let origin = offset(p, source.x, source.y);
+            let origin = p + source;
             decoration_tile(w, r, "bgLadyXoc", origin, source, 99.0);
         }
     }
 }
 
-fn offset(p: Vec2, x: f64, y: f64) -> Vec2 {
-    Vec2::new(p.x + x, p.y + y)
-}
 fn spawn(world: &mut World, rng: &mut Rng, object: &str, origin: Vec2) -> u64 {
     spawn_mut(world, rng, object, origin).id
 }
@@ -750,10 +747,6 @@ fn solid_point(world: &World, point: Vec2) -> bool {
     world.solid_point_except(point, 0)
 }
 
-fn source_solid_point(world: &World, point: Vec2) -> bool {
-    world.solid_point_active(point, crate::CollisionPrecision::BoundingBox, None)
-}
-
 fn climbable(world: &mut World, rng: &mut Rng, x: usize, y: usize, object: &str, point: Vec2) {
     // GameMaker can place a ladder atop an already created door support. Keep
     // both collision layers rather than replacing the support with a ladder.
@@ -767,14 +760,12 @@ fn climbable(world: &mut World, rng: &mut Rng, x: usize, y: usize, object: &str,
     }
 }
 fn free_item(world: &mut World, rng: &mut Rng, object: &str, origin: Vec2) {
-    let item = spawn_mut(world, rng, object, origin);
-    item.data.insert("cost".into(), 0.0);
-    item.data.insert("forSale".into(), 0.0);
+    crate::economy::clear_sale(spawn_mut(world, rng, object, origin));
 }
 
 fn sale_damsel(world: &mut World, rng: &mut Rng, origin: Vec2) {
     let cost = 15000.0 * f64::from(world.level);
-    let damsel = spawn_mut(world, rng, "oDamsel", offset(origin, 8.0, 8.0));
+    let damsel = spawn_mut(world, rng, "oDamsel", origin.offset(8.0, 8.0));
     damsel.data.insert("forSale".into(), 1.0);
     damsel.data.insert("status".into(), 5.0);
     damsel.state = 5;
@@ -786,7 +777,7 @@ fn fake_door(w: &mut World, r: &mut Rng, p: Vec2, door_first: bool) {
         spawn(w, r, "oDoor", p);
     }
     spawn(w, r, "oTempleFake", p);
-    spawn(w, r, "oTempleFake", offset(p, 0.0, 16.0));
+    spawn(w, r, "oTempleFake", p.offset(0.0, 16.0));
     if !door_first {
         spawn(w, r, "oDoor", p);
     }
@@ -830,12 +821,12 @@ fn altar(w: &mut World, r: &mut Rng, p: Vec2, sacrifice: bool) {
         ("oAltarLeft", "oAltarRight")
     };
     for (object, dx) in [(left, 0.0), (right, 16.0)] {
-        let q = offset(p, dx, 0.0);
+        let q = p.offset(dx, 0.0);
         w.set_tile((q.x / 16.0) as usize, (q.y / 16.0) as usize, object);
     }
     if sacrifice {
-        decoration(w, r, "bgKaliBody", offset(p, -16.0, -48.0));
-        let head = spawn(w, r, "oKaliHead", offset(p, 16.0, -64.0));
+        decoration(w, r, "bgKaliBody", p.offset(-16.0, -48.0));
+        let head = spawn(w, r, "oKaliHead", p.offset(16.0, -64.0));
         crate::traps::initialize_kali_head(w, r, head);
     }
 }
@@ -916,7 +907,7 @@ fn tree(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2, cemetery: bool)
     }
     let top = Vec2::new(p.x, ty as f64 * 16.0 + 16.0);
     for dx in [-16.0, 16.0] {
-        let id = spawn(w, r, "oLeaves", offset(top, dx, 0.0));
+        let id = spawn(w, r, "oLeaves", top.offset(dx, 0.0));
         // Create chooses its orientation immediately, using only instances
         // already present. The coordinator applies the cemetery sprite variant
         // before the first frame, without changing these equal-sized masks.
@@ -975,17 +966,15 @@ fn shop_candidate(rng: &mut Rng, style: &str, attempts: u32) -> &'static str {
     rng.first_successful_roll(overrides).unwrap_or(stock[index])
 }
 
-fn shop_item(w: &mut World, r: &mut Rng, p: Vec2, style: &str) {
+fn shop_item(world: &mut World, rng: &mut Rng, origin: Vec2, style: &str) {
     let mut attempts = 20_u32;
     let object = loop {
-        let candidate = shop_candidate(r, style, attempts);
-        let duplicate = w.entities.iter().any(|e| e.alive && e.object == candidate);
-        if !duplicate
-            || matches!(
-                candidate,
-                "oBombBag" | "oBombBox" | "oRopePile" | "oParaPickup"
-            )
-        {
+        let candidate = shop_candidate(rng, style, attempts);
+        let repeatable = matches!(
+            candidate,
+            "oBombBag" | "oBombBox" | "oRopePile" | "oParaPickup"
+        );
+        if repeatable || !world.has_live(candidate) {
             break candidate;
         }
         attempts = attempts.saturating_sub(1);
@@ -997,20 +986,18 @@ fn shop_item(w: &mut World, r: &mut Rng, p: Vec2, style: &str) {
         "oRopePile" => 11.0,
         _ => 10.0,
     };
-    let level = w.level;
-    let e = spawn_mut(w, r, object, offset(p, 8.0, dy));
-    let base = classic_pickup_price(object);
-    e.data
-        .insert("cost".into(), classic_shop_price(base, level));
-    e.data.insert("forSale".into(), 1.0);
+    let level = world.level;
+    let item = spawn_mut(world, rng, object, origin.offset(8.0, dy));
+    let cost = classic_shop_price(classic_pickup_price(object), level);
+    item.data.insert("cost".into(), cost);
+    item.data.insert("forSale".into(), 1.0);
     if level > 2 {
         // scrShopItemsGen updates buyMessage after Create alongside the
         // inflated price. Generated stock predates Game Create, so its source
         // type/shopDesc fields come from the object-name fallback.
-        let description = crate::enemies::shop_dialogue::scaled_shop_description(e);
-        let cost = e.value("cost").max(0.0) as u32;
-        let message = format!("{description} FOR ${cost}.");
-        e.text.insert("buyMessage".into(), message);
+        let description = crate::enemies::shop_dialogue::scaled_shop_description(item);
+        let message = format!("{description} FOR ${}.", cost as u32);
+        item.text.insert("buyMessage".into(), message);
     }
 }
 
