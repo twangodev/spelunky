@@ -207,7 +207,7 @@ fn arrow_shop_gate_uses_persistent_marker_before_roll_and_preserves_clean_and_de
                         }
                     }
                 }
-                arrows(&mut world, &mut actual, &[(19, 5), (20, 5)]);
+                place_arrow_traps(&mut world, &mut actual);
                 assert_eq!(
                     actual.state_bits(),
                     u64::from(literal),

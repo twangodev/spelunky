@@ -1,4 +1,4 @@
-use crate::{Entity, Game, RunState, VIEW_WIDTH, Vec2, hub, items};
+use crate::{Entity, Game, Rect, RunState, VIEW_WIDTH, Vec2, hub, items};
 
 use super::{OpeningKind, OpeningState, hide_player, spawn_dummy};
 
@@ -51,76 +51,40 @@ fn intro_camera_x(old: f64, actor: f64, room_width: f64) -> f64 {
 }
 
 fn setup_intro_walls(game: &mut Game) {
-    let ids = game.world.snapshot_entity_ids(|e| {
-        e.object == "oTerrainMetadata"
-            && game
-                .world
-                .tile((e.pos.x / 16.) as i32, (e.pos.y / 16.) as i32)
-                .is_some_and(|t| t.object == "oDark")
-    });
-    for id in ids {
-        let pos = game.world.entity(id).unwrap().pos;
-        let x = (pos.x / 16.) as i32;
-        let y = (pos.y / 16.) as i32;
-        let dark = |dy| {
-            game.world
-                .tile(x, y + dy)
-                .is_some_and(|t| t.object == "oDark")
+    for slot in 0..game.world.entities.len() {
+        let metadata = &game.world.entities[slot];
+        if metadata.object != "oTerrainMetadata" {
+            continue;
+        }
+        let x = (metadata.pos.x / 16.).floor() as i32;
+        let y = (metadata.pos.y / 16.).floor() as i32;
+        let tile = |row| game.world.tile(x, row).map(|tile| tile.object.as_str());
+        let (sprite, fringe) = match tile(y) {
+            Some("oDesert") => ("sDesertNight", false),
+            Some("oDesert2") => ("sDesertNight2", false),
+            Some("oDark") => {
+                let up = y == 0 || tile(y - 1) == Some("oDark");
+                let down = y * 16 >= 224 || tile(y + 1) == Some("oDark");
+                let sprite = match (up, down) {
+                    (false, false) => "sDarkUp2",
+                    (false, true) => "sDarkUp",
+                    (true, false) => "sDarkDown",
+                    (true, true) => "sDark",
+                };
+                (sprite, !up)
+            }
+            _ => continue,
         };
-        let up = y == 0 || dark(-1);
-        let down = y * 16 >= 224 || dark(1);
-        let sprite = match (up, down) {
-            (false, false) => "sDarkUp2",
-            (false, true) => "sDarkUp",
-            (true, false) => "sDarkDown",
-            _ => "sDark",
-        };
-        game.world
-            .entity_mut(id)
-            .unwrap()
+        game.world.entities[slot]
             .text
             .insert("terrain_sprite".into(), sprite.into());
-        if !up && !game.flags.contains("low_graphics") {
+        if fringe && !game.flags.contains("low_graphics") {
             let crop = if game.rng.range(3) < 2 { 0. } else { 16. };
             let e = game.spawn_mut(
                 "oGenerationDecoration",
                 Vec2::new(f64::from(x * 16), f64::from(y * 16 - 16)),
             );
-            e.set_sprite("bgCaveTop3");
-            for (key, value) in [
-                ("decoration", 1.),
-                ("source_x", crop),
-                ("source_y", 0.),
-                ("source_w", 16.),
-                ("source_h", 16.),
-                ("depth", 3.),
-            ] {
-                e.set_value(key, value);
-            }
-        }
-    }
-    // oBricks is a one-shot room setup controller, not a drawn live actor.
-    // oDesert/oDesert2 are authored as solids and stored in the Rust world as
-    // tiles. Their Classic Create events replace the tile sprite in rIntro, so
-    // apply the same override to the metadata that supplies the rendered tile
-    // mask and sprite.
-    let night_terrain: Vec<_> = game
-        .world
-        .stored_named("oTerrainMetadata")
-        .filter_map(|entity| {
-            let x = (entity.pos.x / 16.0).floor() as i32;
-            let y = (entity.pos.y / 16.0).floor() as i32;
-            let sprite = match game.world.tile(x, y)?.object.as_str() {
-                "oDesert" => "sDesertNight",
-                "oDesert2" => "sDesertNight2",
-                _ => return None,
-            };
-            Some((entity.id, sprite))
-        })
-        .collect();
-    for (id, sprite) in night_terrain {
-        if let Some(metadata) = game.world.entity_mut(id) {
-            metadata.text.insert("terrain_sprite".into(), sprite.into());
+            e.set_decoration("bgCaveTop3", Rect::new(crop, 0., 16., 16.), 3.);
         }
     }
     for e in &mut game.world.entities {

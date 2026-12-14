@@ -29,34 +29,27 @@ pub(crate) fn atan_qword(value: f64) -> Result<f64, ArithmeticError> {
         return Err(ArithmeticError::NonFinite);
     }
     if value.is_infinite() {
-        return Ok(if value.is_sign_negative() {
-            -std::f64::consts::FRAC_PI_2
-        } else {
-            std::f64::consts::FRAC_PI_2
-        });
+        return Ok(std::f64::consts::FRAC_PI_2.copysign(value));
     }
-    if value == 0.0 || value.abs() <= SMALL_ATAN_LIMIT {
+    if value.abs() <= SMALL_ATAN_LIMIT {
         // For this interval atan(x) rounds to x at QWORD precision.
         return Ok(value);
     }
 
-    let negative = value.is_sign_negative();
     let magnitude = f::from_f64(value.abs())?;
-    let pi = f::from_ext80(PI_EXT80)?;
     let result = if value.abs() > 1.0 {
         let reciprocal = f::div113_nearest(ONE, magnitude)?;
         f::sub113_nearest(
-            f::div113_nearest(pi, f::from_f64(2.0)?)?,
+            f::mul113_nearest(f::from_ext80(PI_EXT80)?, HALF)?,
             atan_unit(reciprocal)?,
         )?
     } else {
         atan_unit(magnitude)?
     };
-    let result = if negative { result.neg() } else { result };
 
     // FPATAN returns an extended result; the GML builtin then stores a QWORD.
     let ext80 = f::to_ext80_nearest(result)?;
-    f::to_f64_nearest(f::from_ext80(ext80)?)
+    Ok(f::to_f64_nearest(f::from_ext80(ext80)?)?.copysign(value))
 }
 
 /// Match `radtodeg`: load the QWORD radians, multiply by the source's exact
@@ -92,21 +85,19 @@ fn atan_series(value: F128) -> Result<F128, ArithmeticError> {
     if value.is_zero() {
         return Ok(value);
     }
-    let square = f::mul113_nearest(value, value)?;
+    let ratio = f::mul113_nearest(value, value)?.neg();
     let mut power = value;
     let mut sum = value;
-    // The input magnitude is at most 1/2. After 64 added terms the analytic
-    // remainder is below 2^-128; the 113-bit arithmetic error is also far
-    // below a QWORD rounding boundary for the source's materialized inputs.
-    for index in 1..=64 {
-        power = f::mul113_nearest(power, square)?;
-        let divisor = f::from_f64((2 * index + 1) as f64)?;
-        let term = f::div113_nearest(power, divisor)?;
-        sum = if index % 2 == 0 {
-            f::add113_nearest(sum, term)?
-        } else {
-            f::sub113_nearest(sum, term)?
-        };
+    // Each remaining term is at most a quarter as large, so once adding
+    // one rounds back to the sum, no later term can change it.
+    for odd in (3..=129).step_by(2) {
+        power = f::mul113_nearest(power, ratio)?;
+        let term = f::div113_nearest(power, f::from_f64(f64::from(odd))?)?;
+        let next = f::add113_nearest(sum, term)?;
+        if next == sum {
+            break;
+        }
+        sum = next;
     }
     Ok(sum)
 }

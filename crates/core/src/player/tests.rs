@@ -1469,7 +1469,7 @@ fn collision_never_tunnels_through_one_tile_wall() {
     g.player.vel.x = 16.0;
     step(&mut g, InputFrame::default());
     assert!(g.player.pos.x <= 107.0);
-    assert!(!g.world.collides(bounds_at(&g.player, g.player.pos)));
+    assert!(!g.world.collides(g.player.bounds()));
 }
 #[test]
 fn spring_shoes_multiply_jump_acceleration() {
@@ -1571,7 +1571,7 @@ fn low_step_is_climbed_with_slope_distance_damping() {
     }
     .follow_slope(&mut g, false);
     assert_eq!(g.player.pos, Vec2::new(97.0, 148.0));
-    assert!(!solid(&g.world, &g.player, g.player.pos));
+    assert!(!collision_rect(&g.world, g.player.bounds(), "oSolid"));
 }
 #[test]
 fn full_height_block_remains_a_wall_under_slope_movement() {
@@ -1747,7 +1747,7 @@ fn restored_falling_head_mask_can_escape_ceiling_overlap_without_false_landing()
             assert_eq!(g.player.pos.y, 169.0);
             assert!(!g.player.grounded);
             assert!(g.player.vel.y > 0.0);
-            assert!(!solid(&g.world, &g.player, g.player.pos));
+            assert!(!collision_rect(&g.world, g.player.bounds(), "oSolid"));
         }
     }
 }

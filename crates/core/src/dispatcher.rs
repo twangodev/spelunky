@@ -2,7 +2,7 @@
 use crate::{Entity, Game, InputFrame, Rect, RunStats, Tile, Vec2, World, activation, catalog};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 mod automatic_collision;
@@ -21,7 +21,7 @@ pub(crate) use membership::{
 use registry::resource;
 pub(crate) use registry::{
     active_descendant_entities, descendant_families, first_active_descendant_position,
-    live_entity_source_name, sync_newborns as register_instances,
+    live_entity_source, sync_newborns as register_instances,
 };
 pub use registry::{changed_instance, descendant_instances};
 use registry::{remove_entity_registrations, source_name, sync_newborns};
@@ -33,18 +33,19 @@ pub enum Instance {
     Terrain(usize),
 }
 impl Instance {
-    pub(crate) fn live_entity(self, world: &World) -> Option<&Entity> {
+    fn entity_id(self) -> Option<u64> {
         match self {
-            Self::Entity(id) => world.entity(id),
+            Self::Entity(id) => Some(id),
             _ => None,
         }
     }
 
+    pub(crate) fn live_entity(self, world: &World) -> Option<&Entity> {
+        world.entity(self.entity_id()?)
+    }
+
     pub(crate) fn live_entity_mut(self, world: &mut World) -> Option<&mut Entity> {
-        match self {
-            Self::Entity(id) => world.entity_mut(id),
-            _ => None,
-        }
+        world.entity_mut(self.entity_id()?)
     }
 
     pub fn object(self, game: &Game) -> &str {
@@ -150,18 +151,27 @@ pub struct State {
     #[serde(skip)]
     interpolation_starts: BTreeMap<u64, Vec2>,
 }
+
+/// Each resource visit freezes its receiver order across callbacks.
+#[derive(Default)]
+struct ResourceSnapshot(Vec<Instance>);
+
+impl ResourceSnapshot {
+    fn capture(&mut self, game: &Game, resource: i32) -> &[Instance] {
+        self.0.clear();
+        if let Some(instances) = game.dispatcher.resource_order.get(&resource) {
+            self.0.extend_from_slice(instances);
+        }
+        &self.0
+    }
+}
+
 impl State {
     fn managed_instances(&self) -> impl Iterator<Item = Instance> {
         self.active_order
             .iter()
             .chain(&self.inactive_order)
             .copied()
-    }
-
-    fn resource_instances(&self, resource: i32) -> &[Instance] {
-        self.resource_order
-            .get(&resource)
-            .map_or(&[], Vec::as_slice)
     }
 
     fn hidden_objects(&self) -> impl Iterator<Item = &str> {
@@ -622,21 +632,14 @@ fn animation_end_order(game: &Game) -> Vec<Instance> {
 }
 
 pub fn animate_entities(game: &mut Game) {
-    let live: BTreeSet<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.alive)
-        .map(|e| e.id)
-        .collect();
-    let removed: FxHashSet<_> = game
+    let mut removed: FxHashSet<_> = game
         .dispatcher
         .managed_instances()
-        .filter_map(|instance| match instance {
-            Instance::Entity(id) if !live.contains(&id) => Some(id),
-            _ => None,
-        })
+        .filter_map(Instance::entity_id)
         .collect();
+    for entity in game.world.entities.iter().filter(|e| e.alive) {
+        removed.remove(&entity.id);
+    }
     remove_entity_registrations(game, &removed);
     sync_newborns(game);
     // Opening callers normally discard dead storage before reaching Draw, but
@@ -747,13 +750,12 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
         Instance::Terrain(_) => {}
     });
     crate::enemies::finish_destroy_events(game);
-    let mut destroyed = FxHashSet::default();
-    game.world.entities.retain(|entity| {
-        if !entity.alive {
-            destroyed.insert(entity.id);
-        }
-        entity.alive
-    });
+    let destroyed = game
+        .world
+        .entities
+        .extract_if(.., |e| !e.alive)
+        .map(|e| e.id)
+        .collect();
     remove_entity_registrations(game, &destroyed);
     sync_newborns(game);
     let slots = sort_draw_order(game);

@@ -28,9 +28,6 @@ fn live_solids(world: &World) -> impl Iterator<Item = Receiver> + '_ {
         .into_iter()
         .filter(|support| support.is_live(world, SOLID, Activity::Active))
 }
-fn point(world: &World, position: Vec2, family: &str) -> bool {
-    world.point_family_active(position, family)
-}
 fn place_solid(world: &World, support: &SolidReceiver, position: Vec2) -> Option<crate::Entity> {
     let mask = support.source.collision_mask_at(position);
     live_solids(world)
@@ -58,7 +55,6 @@ fn retire(world: &mut World, rng: &mut Rng, receiver: &mut SolidReceiver, specta
 pub(super) fn populate(
     world: &mut World,
     rng: &mut Rng,
-    water: &WaterMasks,
     treasure_state: &mut TreasureState,
     mut market: Option<&mut super::super::GenerationState>,
     room_path: &[[u8; 4]; 5],
@@ -84,17 +80,16 @@ pub(super) fn populate(
         let high = Vec2::new(origin.x, origin.y - 32.0);
         #[cfg(test)]
         let before_bg = MARKET_TRACE.with(|trace| trace.borrow().as_ref().map(|_| rng.clone()));
-        let bg_roll = rng.range(100) == 0;
-        if bg_roll && !point(world, above, "oSolid") {
+        if rng.chance(1, 100) && !world.point_family_active(above, "oSolid") {
             background_column(world, origin, "bgTrees");
         }
         if shop_on_path(room_path, origin) {
             continue;
         }
-        if origin.y > 32.0
-            && point(world, above, "oSolid")
-            && let Some(campaign) = market.as_deref_mut()
+        if let Some(campaign) = market.as_deref_mut()
             && !campaign.made_market_entrance
+            && origin.y > 32.0
+            && world.point_family_active(above, "oSolid")
         {
             let upper = place_solid(world, &receiver, above)
                 .expect("source instance_place requires a translated Solid receiver");
@@ -151,36 +146,32 @@ pub(super) fn populate(
             )
             && !source_rectangle_family(world, Rect::new(origin.x, above.y, 16.0, 16.0), "oEnemy")
             && exposed_ledge(world, origin)
-            && !point(world, origin, "oXMarket")
+            && !world.point_family_active(origin, "oXMarket")
             && origin.distance(entrance) > 64.0
         {
-            let torch_roll = rng.range(20) == 0;
-            if dark && !point(world, high, "oWater") && torch_roll {
+            if rng.chance(1, 20) && dark && !world.point_family_active(high, "oWater") {
                 spawn(world, rng, "oTikiTorch", high, spectacles);
-            } else {
-                let spear_roll = rng.range(12) == 0;
-                if spear_roll && !ROOM_SEAM_COLUMNS.contains(&origin.x) {
-                    if point(world, above, "oSolid") {
-                        let nearest = live_solids(world).min_by(|a, b| {
-                            a.origin
-                                .distance(above)
-                                .total_cmp(&b.origin.distance(above))
-                        });
-                        if let Some(mut upper) = nearest.and_then(|support| {
-                            SolidReceiver::capture(world, support, Activity::Active)
-                        }) {
-                            retire(world, rng, &mut upper, spectacles);
-                        }
+            } else if rng.chance(1, 12) && !ROOM_SEAM_COLUMNS.contains(&origin.x) {
+                if world.point_family_active(above, "oSolid") {
+                    let nearest = live_solids(world).min_by(|a, b| {
+                        a.origin
+                            .distance(above)
+                            .total_cmp(&b.origin.distance(above))
+                    });
+                    if let Some(mut upper) = nearest.and_then(|support| {
+                        SolidReceiver::capture(world, support, Activity::Active)
+                    }) {
+                        retire(world, rng, &mut upper, spectacles);
                     }
-                    spawn(world, rng, "oSpearTrapBottom", origin, spectacles);
-                    spawn(world, rng, spear_top(dark), above, spectacles);
-                    retire(world, rng, &mut receiver, spectacles);
                 }
+                spawn(world, rng, "oSpearTrapBottom", origin, spectacles);
+                spawn(world, rng, spear_top(dark), above, spectacles);
+                retire(world, rng, &mut receiver, spectacles);
             }
         }
         // Deliberately use the captured frame after self Destroy. New Spears
         // and callback side effects already participate in these live queries.
-        receiver.place_treasure(world, rng, water, treasure_state);
+        receiver.place_treasure(world, rng, treasure_state);
         if source_room(above) != start {
             #[cfg(test)]
             trace_population_phase(
@@ -191,21 +182,20 @@ pub(super) fn populate(
             );
             if source_ceiling_gap(world, origin) {
                 let below = Vec2::new(origin.x, origin.y + 16.0);
-                let scarab_roll = rng.chance(1, 40);
-                if dark && scarab_roll {
+                if rng.chance(1, 40) && dark {
                     spawn(world, rng, "oScarab", below, spectacles);
                 } else if rng.chance(1, if cemetery { 60 } else { 80 }) {
                     spawn(world, rng, "oBat", below, spectacles);
                 }
             }
             if origin.y > 16.0
-                && !point(world, above, "oSolid")
-                && !point(world, origin, "oEnemy")
-                && !point(world, origin, "oSpikes")
+                && !world.point_family_active(above, "oSolid")
+                && !world.point_family_active(origin, "oEnemy")
+                && !world.point_family_active(origin, "oSpikes")
             {
                 let floor = if cemetery {
                     JungleFloor::Cemetery
-                } else if point(world, above, "oWater") {
+                } else if world.point_family_active(above, "oWater") {
                     JungleFloor::Water
                 } else if black_market && origin.y % 128.0 == 0.0 {
                     // The source still rolls for a ManTrap against an impossible target.
@@ -232,7 +222,7 @@ pub(super) fn populate(
             let origin = receiver.origin;
             let instance = receiver.instance;
             let above = Vec2::new(origin.x, origin.y - 16.0);
-            if origin.y > 32.0 && point(world, above, "oSolid") {
+            if origin.y > 32.0 && world.point_family_active(above, "oSolid") {
                 let upper = place_solid(world, &receiver, above)
                     .expect("source forced instance_place translated Solid target");
                 set_receiver_data(world, instance, "obj", upper.id as f64);

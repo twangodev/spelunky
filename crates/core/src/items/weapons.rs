@@ -4,22 +4,14 @@
 //! oPsychicWaveP and oFlare events in Classic 1.1. Enemy damage is dispatched
 //! by the enemy subsystem, after projectile movement.
 use super::ProjectileMotion;
+use crate::characters::{self, Character};
 use crate::collision_queries::source_point_bbox;
 use crate::economy::classic_pickup_price;
 use crate::enemies::shop_dialogue::pickup_buy_message;
 use crate::game::set_transition_carry;
 use crate::model::*;
 use crate::statistics::{EnemyDeath, LifetimeStats, MiscDeath};
-
-fn attack_sprite(game: &Game) -> &'static str {
-    if game.flags.contains("character_tunnelman") {
-        "sTunnelAttackL"
-    } else if game.flags.contains("character_damsel") {
-        "sDamselAttackL"
-    } else {
-        "sAttackLeft"
-    }
-}
+use std::f64::consts::PI;
 
 fn owned(e: &mut Entity, damage: f64) {
     e.set_value("owner", 1.0);
@@ -176,31 +168,25 @@ fn launch_speed(speed: f64, facing: f64, minimum: f64) -> f64 {
 /// Returns true for recognized weapons, including when blocked by cooldown.
 /// The host supplies continuous attack state in player.data["attack_held"].
 pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
-    let Some(weapon) = game.world.entity(held_id) else {
+    let Some(weapon) = game
+        .world
+        .entity(held_id)
+        .filter(|item| is_hand_weapon(&item.object))
+    else {
         return false;
     };
-    let object = weapon.object.as_str();
-    if !is_hand_weapon(object) {
-        return false;
-    }
     let ducking = super::player_is_ducking(&game.player);
-    let firing = game.player.value("weapon_cooldown");
-    let melee = matches!(object, "oMachete" | "oMattock");
-    if (melee && (ducking || game.player.attack_timer > 0))
-        || (!melee && object != "oBow" && (ducking || firing != 0.0))
-    {
-        return true;
-    }
+    let can_fire = !ducking && game.player.value("weapon_cooldown") == 0.0;
     let facing = f64::from(game.player.facing);
     let pos = game.player.pos;
-    match object {
+    match weapon.object.as_str() {
         "oBow" => {
             if input.down {
                 return true;
             }
             let armed = game.player.value("bow_armed") != 0.0;
             let arrows = game.value("arrows");
-            if !ducking && firing == 0.0 && !armed && arrows > 0.0 {
+            if can_fire && !armed && arrows > 0.0 {
                 game.player.set_value("bow_armed", 1.0);
                 game.player.set_value("bow_strength", 0.0);
                 game.sound("sndBowPull", pos);
@@ -209,15 +195,22 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
             }
         }
         "oMachete" | "oMattock" => {
-            let mattock = object == "oMattock";
-            if mattock && !crate::player::source_platform_grounded(game) {
+            let mattock = weapon.object == "oMattock";
+            if ducking
+                || game.player.attack_timer > 0
+                || mattock && !crate::player::source_platform_grounded(game)
+            {
                 return true;
             }
             // characterStepEvent restores speed 1 every tick. Mattock's 0.2
             // applies only to the onset tick, extending the 11-frame attack
             // by one tick; its separate hit effect still advances at 0.5.
             game.player.attack_timer = if mattock { 12 } else { 11 };
-            game.player.set_sprite(attack_sprite(game));
+            game.player.set_sprite(match characters::selected(game) {
+                Character::Explorer => "sAttackLeft",
+                Character::Damsel => "sDamselAttackL",
+                Character::TunnelMan => "sTunnelAttackL",
+            });
             game.player.animation = 0.0;
             game.player.set_image_speed(if mattock { 0.2 } else { 1.0 });
             if mattock {
@@ -228,6 +221,7 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
             }
             remember_swing(&mut game.player, held_id, mattock, 0.0);
         }
+        _ if !can_fire => return true,
         "oSceptre" => {
             for _ in 0..3 {
                 let velocity = Vec2::new(
@@ -247,21 +241,15 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
             game.player.set_value("weapon_cooldown", 20.0);
             game.sound("sndPsychic", pos);
         }
-        _ => {
+        object => {
             let shotgun = object == "oShotgun";
             let web = object == "oWebCannon";
-            let muzzle_x = if web {
-                12.0 * facing
-            } else if facing < 0.0 {
-                -9.0
+            let (muzzle, flash) = if facing < 0.0 {
+                (-9.0, "oShotgunBlastLeft")
             } else {
-                8.0
+                (8.0, "oShotgunBlastRight")
             };
-            let flash = if facing < 0.0 {
-                "oShotgunBlastLeft"
-            } else {
-                "oShotgunBlastRight"
-            };
+            let muzzle_x = if web { 12.0 * facing } else { muzzle };
             init_entity(game.spawn_mut(flash, pos.offset(muzzle_x, if web { 0.0 } else { 1.0 })));
             for _ in 0..if shotgun { 6 } else { 1 } {
                 let id = game.spawn(
@@ -299,6 +287,13 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
 
 const BOMB_ARROW_FUSE_TICKS: f64 = 80.0;
 
+fn ensure_bomb_arrow_fuse(player: &mut Player) -> &mut f64 {
+    player
+        .data
+        .entry("bow_bomb_fuse".into())
+        .or_insert(BOMB_ARROW_FUSE_TICKS)
+}
+
 fn reset_bomb_arrow(player: &mut Player) {
     player.set_value("bow_bomb_armed", 0.0);
     player.set_value("bow_bomb_fuse", BOMB_ARROW_FUSE_TICKS);
@@ -309,19 +304,15 @@ pub fn arm_bomb_arrow(game: &mut Game) -> bool {
     if !holding_drawn_bow(game) {
         return false;
     }
-    if game.player.value("bow_bomb_armed") != 0.0 {
-        return true;
-    }
-    if game.player.bombs <= 0.0 || game.player_is_incapacitated() {
+    if game.player.value("bow_bomb_armed") != 0.0
+        || game.player.bombs <= 0.0
+        || game.player_is_incapacitated()
+    {
         return true;
     }
     game.player.set_value("bow_bomb_armed", 1.0);
-    // `bombArrowCounter` survives while a normal arrow is held and resumes if
-    // Bomb is pressed again; only a fired or expired bomb arrow resets it.
-    game.player
-        .data
-        .entry("bow_bomb_fuse".into())
-        .or_insert(BOMB_ARROW_FUSE_TICKS);
+    // Re-arming resumes the fuse left by a normal arrow.
+    ensure_bomb_arrow_fuse(&mut game.player);
     game.player.set_value("hold_arrow", 2.0);
     game.player.alarms[11] = 1;
     true
@@ -382,16 +373,13 @@ fn fire_bow(game: &mut Game) {
     e.alarms[2] = 10;
     e.set_value("thrown_by_player", 1.0);
     e.vel.x = launch_speed(speed, facing, 1.0);
-    e.sprite = if bomb_arrow {
-        "sBombArrowRight"
-    } else {
-        "sArrowRight"
-    }
-    .into();
     if bomb_arrow {
+        e.set_sprite("sBombArrowRight");
         e.set_value("bomb_arrow", 1.0);
         e.alarms[1] = bomb_fuse as i32;
         reset_bomb_arrow(&mut game.player);
+    } else {
+        e.set_sprite("sArrowRight");
     }
     if let Some(ammo) = game.data.get_mut("arrows") {
         // scrFireBow decrements even a zero resource balance on late hurt.
@@ -441,37 +429,22 @@ pub(super) fn item_orientation_with_revision(
     } else {
         0.0
     };
-    let mut source_image_angle = None;
-    let angle = if x > zero_band && y < -zero_band {
-        let (radians, degrees) = source_ratio_angle(-y / x, source);
-        source_image_angle = degrees;
-        radians
-    } else if x < -zero_band && y < -zero_band {
-        let (radians, degrees) = source_ratio_angle(-y / -x, source);
-        source_image_angle = degrees.map(|degrees| 180.0 - degrees);
-        std::f64::consts::PI - radians
-    } else if x > zero_band && y > zero_band {
-        let (radians, degrees) = source_ratio_angle(y / x, source);
-        source_image_angle = degrees;
-        radians
-    } else if x < -zero_band && y > zero_band {
-        let (radians, degrees) = source_ratio_angle(y / -x, source);
-        source_image_angle = degrees.map(|degrees| 180.0 + degrees);
-        std::f64::consts::PI + radians
+    if x.abs() > zero_band && y.abs() > zero_band {
+        let (radians, degrees) = source_ratio_angle(y.abs() / x.abs(), source);
+        if x > 0.0 {
+            (-radians, degrees)
+        } else if y < 0.0 {
+            (-(PI - radians), degrees.map(|angle| 180.0 - angle))
+        } else {
+            (-(PI + radians), degrees.map(|angle| 180.0 + angle))
+        }
     } else if x < -zero_band {
-        if source {
-            source_image_angle = Some(180.0);
-        }
-        std::f64::consts::PI
-    } else if !stuck {
-        if source {
-            source_image_angle = Some(0.0);
-        }
-        0.0
+        (-PI, source.then_some(180.0))
+    } else if stuck {
+        (previous, None)
     } else {
-        return (previous, None);
-    };
-    (-angle, source_image_angle)
+        (-0.0, source.then_some(0.0))
+    }
 }
 
 fn source_ratio_angle(ratio: f64, source: bool) -> (f64, Option<f64>) {
@@ -777,11 +750,7 @@ pub fn pre_tick(game: &mut Game) {
     if game.player.value("bow_bomb_armed") == 0.0 {
         return;
     }
-    let fuse = game
-        .player
-        .data
-        .entry("bow_bomb_fuse".into())
-        .or_insert(BOMB_ARROW_FUSE_TICKS);
+    let fuse = ensure_bomb_arrow_fuse(&mut game.player);
     if *fuse > 0.0 {
         *fuse -= 1.0;
     } else {

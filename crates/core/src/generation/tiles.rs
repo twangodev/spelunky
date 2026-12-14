@@ -1,7 +1,8 @@
 //! Tile decoding from Classic's scrRoomGen*, preserving area-dependent alphabets.
-use super::{GenerationContext, terrain::centered_metadata};
+use super::{GenerationContext, Generator, terrain::centered_metadata};
+use crate::creation::spawn_generated_entity as spawn;
 use crate::economy::{classic_pickup_price, classic_shop_price, high_end_prize};
-use crate::model::{Area, Entity, Rng, Vec2, World};
+use crate::model::{Area, Entity, Rect, Rng, Vec2, World};
 
 pub(super) struct StampOptions<'a> {
     pub origin: (usize, usize),
@@ -78,6 +79,14 @@ impl TemplateTile {
         Vec2::new(self.x as f64 * 16.0, self.y as f64 * 16.0)
     }
 
+    fn blocked(self, world: &World, room: &RoomStamp<'_>) -> bool {
+        requires_clear_cell(room.dialect, self.symbol)
+            && match room.options.source {
+                Some(_) => world.active_solid_at(self.origin()),
+                None => solid_point(world, self.origin()),
+            }
+    }
+
     fn mark_shop_wall(self, world: &mut World, sprite: Option<&str>) {
         let wall = centered_metadata(world, self.x, self.y);
         wall.set_value("shopWall", 1.0);
@@ -98,7 +107,7 @@ struct RoomStamp<'a> {
     options: StampOptions<'a>,
     yeti: bool,
     market: bool,
-    dialect: TileDialect,
+    dialect: Generator,
 }
 
 pub(super) fn stamp(world: &mut World, rng: &mut Rng, template: &str, options: StampOptions<'_>) {
@@ -106,7 +115,7 @@ pub(super) fn stamp(world: &mut World, rng: &mut Rng, template: &str, options: S
     let name = world.name.to_ascii_lowercase();
     let yeti = name.contains("yeti");
     let market = name.contains("market");
-    let dialect = tile_dialect(world.area, yeti, market);
+    let dialect = Generator::for_area(world.area, yeti, market);
     let room = RoomStamp {
         options,
         yeti,
@@ -120,38 +129,25 @@ pub(super) fn stamp(world: &mut World, rng: &mut Rng, template: &str, options: S
             continue;
         }
         let tile = TemplateTile { symbol, x, y };
-        if room.options.source.is_none() {
-            let occupied = solid_point(world, tile.origin());
-            if passes_tile_roll(rng, dialect, symbol) {
-                stamp_tile_body(world, rng, &room, tile, occupied);
-            }
-            continue;
-        }
-
-        // Each Classic chain sees the previous chain's placements and rolls even on mismatches.
-        for group in source_statement_groups(dialect) {
-            let occupied = world.active_solid_at(tile.origin());
-            for &candidate in *group {
-                let pass = passes_tile_roll(rng, dialect, candidate);
-                if candidate == symbol
-                    && pass
-                    && !(occupied && requires_clear_cell(dialect, candidate))
-                {
-                    stamp_tile_body(world, rng, &room, tile, occupied);
-                    break;
-                }
+        // Historical decoding tries just this symbol. Each Classic chain rolls
+        // every reached predicate, including mismatches and blocked placements.
+        let groups: &[&[u8]] = match room.options.source {
+            Some(_) => source_statement_groups(dialect),
+            None => &[&[symbol]],
+        };
+        for group in groups {
+            if group.iter().any(|&candidate| {
+                passes_tile_roll(rng, dialect, candidate)
+                    && candidate == symbol
+                    && !tile.blocked(world, &room)
+            }) {
+                stamp_tile_body(world, rng, &room, tile);
             }
         }
     }
 }
 
-fn stamp_tile_body(
-    world: &mut World,
-    rng: &mut Rng,
-    room: &RoomStamp<'_>,
-    tile: TemplateTile,
-    occupied: bool,
-) {
+fn stamp_tile_body(world: &mut World, rng: &mut Rng, room: &RoomStamp<'_>, tile: TemplateTile) {
     let StampOptions {
         is_start,
         shop_type,
@@ -172,7 +168,7 @@ fn stamp_tile_body(
     let p = tile.origin();
     let source_context = source.map(|source| source.context);
     match symbol {
-        b'1' | b'2' if !occupied => {
+        b'1' | b'2' => {
             let object = ground(world.area, yeti, symbol == b'1', rng);
             room_terrain(world, rng, tx, ty, object, source_context);
         }
@@ -183,16 +179,13 @@ fn stamp_tile_body(
             if !door_first {
                 room_terrain(world, rng, tx, ty + 1, floor, source_context);
             }
-            let id = spawn(world, rng, if is_start { "oEntrance" } else { "oExit" }, p);
+            let door = if is_start { "oEntrance" } else { "oExit" };
+            spawn_mut(world, rng, door, p).set_value("level_exit", f64::from(!is_start));
             if is_start {
                 world.entrance = p.offset(8.0, 8.0);
             } else {
                 world.exit = p.offset(8.0, 8.0);
             }
-            world
-                .entity_mut(id)
-                .unwrap()
-                .set_value("level_exit", if is_start { 0.0 } else { 1.0 });
             if door_first {
                 room_terrain(world, rng, tx, ty + 1, floor, source_context);
             }
@@ -223,7 +216,7 @@ fn stamp_tile_body(
             };
             spawn(world, rng, "oGoldIdol", p.offset(16.0, dy));
         }
-        b'.' if world.area != Area::Boss && !occupied => {
+        b'.' if world.area != Area::Boss => {
             let object = if world.area == Area::Mines && rng.chance(1, 10) {
                 "oBlock"
             } else {
@@ -237,7 +230,13 @@ fn stamp_tile_body(
             tile.mark_shop_wall(world, Some("sIceBlock"));
         }
         b'K' if world.area != Area::Boss => {
+            let level = world.level;
+            let source_keeper = world.source_create_projection;
             let keeper = spawn_mut(world, rng, "oShopkeeper", p);
+            if source_keeper {
+                keeper.set_value("favor", 12.0);
+                keeper.set_value("betValue", 1000.0 + f64::from(level) * 500.0);
+            }
             keeper.text.insert("style".into(), shop_type.into());
         }
         b'k' if world.area != Area::Boss => {
@@ -297,45 +296,23 @@ fn stamp_tile_body(
             world.set_tile(tx, ty, "oBrickSmooth");
             tile.mark_shop_wall(world, Some("sDarkSmooth"));
         }
-        _ => stamp_biome(world, rng, dialect, tile, occupied, source_context),
+        _ => stamp_biome(world, rng, dialect, tile, source_context),
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TileDialect {
-    Mines,
-    Jungle,
-    Ice,
-    Temple,
-    Boss,
-    Market,
-    Yeti,
-}
-
-fn tile_dialect(area: Area, yeti: bool, market: bool) -> TileDialect {
-    match area {
-        Area::Mines => TileDialect::Mines,
-        Area::Jungle if market => TileDialect::Market,
-        Area::Jungle => TileDialect::Jungle,
-        Area::Ice if yeti => TileDialect::Yeti,
-        Area::Ice => TileDialect::Ice,
-        Area::Temple => TileDialect::Temple,
-        Area::Boss => TileDialect::Boss,
-    }
-}
-fn source_statement_groups(dialect: TileDialect) -> &'static [&'static [u8]] {
+fn source_statement_groups(dialect: Generator) -> &'static [&'static [u8]] {
     match dialect {
-        TileDialect::Mines => &[b"12LP749AxaIBQq+W.blKkidDsSTM"],
-        TileDialect::Jungle => &[b"12", b"t", b"r3LP7s49cdwv,JIC.Qq+WblKkiuDBxpT"],
-        TileDialect::Ice => &[b"12LP749aI.Qq+W:lKk$u!YABbCDEGXxTtcMmijfw"],
-        TileDialect::Temple => &[b"123RLP749actxXI;BCDA?.Qq+WblpKkiwudeT"],
-        TileDialect::Boss => &[b"12LP749aTtICDw"],
-        TileDialect::Market => &[b"12", b"t3LPGH7s49cdwI.+qQWblKkiAzBpT"],
-        TileDialect::Yeti => &[b"1", b"2", b"tLP749AaIB.Qq+WblKk$dDsSTijYy"],
+        Generator::Mines => &[b"12LP749AxaIBQq+W.blKkidDsSTM"],
+        Generator::Jungle => &[b"12", b"t", b"r3LP7s49cdwv,JIC.Qq+WblKkiuDBxpT"],
+        Generator::Ice => &[b"12LP749aI.Qq+W:lKk$u!YABbCDEGXxTtcMmijfw"],
+        Generator::Temple => &[b"123RLP749actxXI;BCDA?.Qq+WblpKkiwudeT"],
+        Generator::Boss => &[b"12LP749aTtICDw"],
+        Generator::Market => &[b"12", b"t3LPGH7s49cdwI.+qQWblKkiAzBpT"],
+        Generator::Yeti => &[b"1", b"2", b"tLP749AaIB.Qq+WblKk$dDsSTijYy"],
     }
 }
-fn passes_tile_roll(rng: &mut Rng, dialect: TileDialect, symbol: u8) -> bool {
-    use TileDialect::*;
+fn passes_tile_roll(rng: &mut Rng, dialect: Generator, symbol: u8) -> bool {
+    use Generator::*;
     match symbol {
         b'2' => rng.chance(1, 2),
         b'7' if dialect != Ice => rng.chance(1, 3),
@@ -345,8 +322,8 @@ fn passes_tile_roll(rng: &mut Rng, dialect: TileDialect, symbol: u8) -> bool {
     }
 }
 
-fn requires_clear_cell(dialect: TileDialect, symbol: u8) -> bool {
-    use TileDialect::*;
+fn requires_clear_cell(dialect: Generator, symbol: u8) -> bool {
+    use Generator::*;
     matches!(
         (dialect, symbol),
         (_, b'1' | b'2' | b'.')
@@ -439,16 +416,12 @@ fn place(world: &mut World, rng: &mut Rng, object: &str, origin: Vec2) {
 fn stamp_biome(
     world: &mut World,
     rng: &mut Rng,
-    dialect: TileDialect,
+    dialect: Generator,
     tile: TemplateTile,
-    occupied: bool,
     source_context: Option<GenerationContext>,
 ) {
-    use TileDialect::*;
+    use Generator::*;
     let TemplateTile { symbol, x, y } = tile;
-    if occupied && requires_clear_cell(dialect, symbol) {
-        return;
-    }
     let origin = tile.origin();
     let center = origin.offset(8.0, 8.0);
     match (dialect, symbol) {
@@ -591,7 +564,9 @@ fn stamp_biome(
             room_terrain(world, rng, x, y, "oDark", source_context);
             terrain_property(world, x, y, "invincible", 1.0);
         }
-        (Ice, b'f') => place(world, rng, "oDarkFall", origin),
+        (Ice, b'f') => {
+            spawn_mut(world, rng, "oDarkFall", origin).set_movement_bounds([0.0, 0.0, 16.0, 8.0])
+        }
         (Temple, b'3') => {
             if rng.chance(1, 2) {
                 room_lava(world, rng, origin, source_context);
@@ -706,37 +681,16 @@ fn xoc(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2) {
     }
 }
 
-fn spawn(world: &mut World, rng: &mut Rng, object: &str, origin: Vec2) -> u64 {
-    spawn_mut(world, rng, object, origin).id
-}
-
 fn spawn_mut<'a>(
     world: &'a mut World,
     rng: &mut Rng,
     object: &str,
     origin: Vec2,
 ) -> &'a mut Entity {
-    let id = crate::creation::spawn_generated_entity(world, rng, object, origin);
-    let source_keeper = world.source_create_projection && object == "oShopkeeper";
-    let level = world.level;
-    let entity = world
+    let id = spawn(world, rng, object, origin);
+    world
         .entity_mut(id)
-        .expect("generated room instance remains live");
-    if source_keeper {
-        // oShopkeeper.Create inherits oEnemy's fields, then sets favor=12 and
-        // betValue=1000+global.currLevel*500. The shop-symbol producer writes
-        // style after this synchronous Create returns.
-        let bet_value = 1000.0 + f64::from(level) * 500.0;
-        entity.set_value("favor", 12.0);
-        entity.set_value("betValue", bet_value);
-    }
-    // Entity::new derives collision membership from the original parent chain.
-    // In particular, oTreeBranch is a one-way oPlatform and oTempleFake is
-    // decoration while its door remains; neither belongs to the oSolid family.
-    if object == "oDarkFall" {
-        entity.set_movement_bounds([0.0, 0.0, 16.0, 8.0]);
-    }
-    entity
+        .expect("generated room instance remains live")
 }
 
 /// Historical tile-stamping occupancy adapter. SourceClassicV2 uses the
@@ -800,16 +754,8 @@ fn decoration_tile(
     source: Vec2,
     depth: f64,
 ) {
-    let tile = decoration(world, rng, background, origin);
-    for (key, value) in [
-        ("source_x", source.x),
-        ("source_y", source.y),
-        ("source_w", 16.0),
-        ("source_h", 16.0),
-        ("depth", depth),
-    ] {
-        tile.set_value(key, value);
-    }
+    let tile = spawn_mut(world, rng, "oGenerationDecoration", origin);
+    tile.set_decoration(background, Rect::new(source.x, source.y, 16.0, 16.0), depth);
 }
 
 fn altar(w: &mut World, r: &mut Rng, p: Vec2, sacrifice: bool) {
@@ -1116,13 +1062,12 @@ mod tests {
         stamp_biome(
             &mut world,
             &mut rng,
-            TileDialect::Jungle,
+            Generator::Jungle,
             TemplateTile {
                 symbol: b'T',
                 x: 10,
                 y: 10,
             },
-            false,
             Some(super::super::GenerationContext {
                 has_spectacles: false,
                 has_cemetery: true,
@@ -1159,13 +1104,12 @@ mod tests {
         stamp_biome(
             &mut world,
             &mut rng,
-            TileDialect::Jungle,
+            Generator::Jungle,
             TemplateTile {
                 symbol: b'T',
                 x: 10,
                 y: 10,
             },
-            false,
             Some(super::super::GenerationContext::default()),
         );
         let covered = world

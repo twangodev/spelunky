@@ -1,10 +1,10 @@
 //! Source collision pair traversal and directional event dispatch.
 use super::{
-    EntityHandler, Instance, alive, collision_events,
+    EntityHandler, Instance, ResourceSnapshot, alive, collision_events,
     membership::can_receive_events,
     registry::{source_name, sync_newborns},
 };
-use crate::{Entity, Game, catalog};
+use crate::{Entity, Game, World, catalog};
 use rustc_hash::FxHashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,13 +23,13 @@ struct CollisionEntityIndex {
 }
 
 impl CollisionEntityIndex {
-    fn new(world: &crate::World) -> Self {
+    fn new(world: &World) -> Self {
         let mut cache = Self::default();
         cache.synchronize(world);
         cache
     }
 
-    fn synchronize(&mut self, world: &crate::World) {
+    fn synchronize(&mut self, world: &World) {
         // Each spawn appends one slot. Direct appends may leave next_id unchanged.
         let appended = world.entities.len().checked_sub(self.entity_len);
         let spawned = world.next_id.checked_sub(self.next_id);
@@ -39,6 +39,7 @@ impl CollisionEntityIndex {
             self.by_id.clear();
             self.entity_len = 0;
         }
+        self.by_id.reserve(world.entities.len() - self.entity_len);
         for (index, entity) in world.entities.iter().enumerate().skip(self.entity_len) {
             self.by_id
                 .entry(entity.id)
@@ -49,38 +50,31 @@ impl CollisionEntityIndex {
         self.next_id = world.next_id;
     }
 
-    fn locate(&mut self, world: &crate::World, id: u64) -> CachedEntityIndex {
-        self.synchronize(world);
-        match self.by_id.get(&id).copied() {
-            Some(CachedEntityIndex::Duplicate) => return CachedEntityIndex::Duplicate,
-            Some(cached @ CachedEntityIndex::Unique(index)) if world.entities[index].id == id => {
-                return cached;
-            }
+    fn locate(&mut self, world: &World, id: u64) -> CachedEntityIndex {
+        use CachedEntityIndex::{Duplicate, Missing, Unique};
+        if self.entity_len != world.entities.len() || self.next_id != world.next_id {
+            self.synchronize(world);
+        }
+        match self.by_id.get(&id) {
+            Some(Duplicate) => return Duplicate,
+            Some(&Unique(i)) if world.entities[i].id == id => return Unique(i),
             _ => {}
         }
-
-        // A remove, sort, or other in-place edit can leave a stale index even
-        // when vector length and next_id are unchanged. Recover using the
-        // original first-match order and detect duplicates on this slow path.
-        let mut matches = world
-            .entities
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.id == id);
-        let Some((index, _)) = matches.next() else {
+        // A same-length edit can replace one ID without recording a birth.
+        let Some(index) = world.stored_entity_index(id) else {
             self.by_id.remove(&id);
-            return CachedEntityIndex::Missing;
+            return Missing;
         };
-        let lookup = if matches.next().is_some() {
-            CachedEntityIndex::Duplicate
+        let slot = if world.entities[index + 1..].iter().any(|e| e.id == id) {
+            Duplicate
         } else {
-            CachedEntityIndex::Unique(index)
+            Unique(index)
         };
-        self.by_id.insert(id, lookup);
-        lookup
+        self.by_id.insert(id, slot);
+        slot
     }
 
-    fn entity<'a>(&mut self, world: &'a crate::World, id: u64) -> Option<&'a Entity> {
+    fn entity<'a>(&mut self, world: &'a World, id: u64) -> Option<&'a Entity> {
         match self.locate(world, id) {
             CachedEntityIndex::Unique(index) => world.entities.get(index),
             CachedEntityIndex::Duplicate => world.stored_entity(id),
@@ -313,27 +307,15 @@ fn replay_motion(game: &mut Game, i: Instance) {
 pub(super) fn run(game: &mut Game) {
     sync_newborns(game);
     let mut entity_indices = CollisionEntityIndex::new(&game.world);
+    let mut outer = ResourceSnapshot::default();
+    let mut inner = ResourceSnapshot::default();
     for &(aid, bid) in catalog::collision_pairs() {
-        // Classic captures the outer class count once for this pair, then
-        // queries the inner class count again before each outer instance's
-        // loop. Reconcile prior-pair births here and births from earlier
-        // outer instances before building each inner list.
+        // Births in a collision callback enter the next inner snapshot;
+        // the outer list stays fixed for the whole class pair.
         sync_newborns(game);
-        let first = game.dispatcher.resource_instances(aid).to_vec();
-        if first.is_empty() {
-            continue;
-        }
-        let mut second = Vec::new();
-        for (ai, a) in first.into_iter().enumerate() {
-            // GameMaker re-reads instance_number(B) for each outer A, so a
-            // collision callback that creates B participates from the next
-            // outer iteration onward, but never extends this inner loop. Keep
-            // this identity snapshot stable while callbacks mutate and
-            // compact resource_order; reuse its allocation between A values.
+        for (ai, &a) in outer.capture(game, aid).iter().enumerate() {
             sync_newborns(game);
-            second.clear();
-            second.extend_from_slice(game.dispatcher.resource_instances(bid));
-            for (bi, b) in second.iter().copied().enumerate() {
+            for (bi, &b) in inner.capture(game, bid).iter().enumerate() {
                 if (aid == bid && bi < ai)
                     || a == b
                     || !can_receive_events_cached(game, &mut entity_indices, a)

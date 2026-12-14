@@ -18,15 +18,10 @@ pub(super) struct BossTempleCreate {
     pub treasure: Option<BuriedTreasure>,
 }
 
-/// The source Create results captured before any route or room draws. Temple
-/// outcomes are attached at their source phase, before oGame.Create starts the
-/// generated level.
+/// Authored Create rolls needed after the room templates run.
 pub(super) struct BossCreateTape {
-    city_of_gold: bool,
-    has_spectacles: bool,
-    temple_creates: [BossTempleCreate; 80],
     olmec_facing: i8,
-    lava_spurt_times: [u16; 240],
+    lava_spurt_times: [u16; BOSS_LAVA_CREATE_ORDER.len()],
 }
 
 fn create_boss_temple(rng: &mut Rng, city: bool) -> BossTempleCreate {
@@ -39,23 +34,30 @@ fn create_boss_temple(rng: &mut Rng, city: bool) -> BossTempleCreate {
     BossTempleCreate { roll, treasure }
 }
 
-pub(super) fn create_source_boss_tape(
+fn arena_cell(position: u8, top: usize) -> (usize, usize) {
+    let index = usize::from(position);
+    (1 + index % 40, top + index / 40)
+}
+
+/// rOlmec.xml rolls the Temples, Olmec and Lava before oGame.Create.
+/// Only the Temples need their birth serials before boundary construction.
+pub(super) fn initialize_source_boss(
+    world: &mut World,
     rng: &mut Rng,
-    city_of_gold: bool,
+    city: bool,
     has_spectacles: bool,
 ) -> BossCreateTape {
-    // oTemple.Create always consumes rand(1,100). Its treasure predicates
-    // short-circuit in source order when the tile is in the level interior.
-    let temple_creates = std::array::from_fn(|_| create_boss_temple(rng, city_of_gold));
-    let olmec_facing = if rng.range(2) == 0 { -1 } else { 1 };
-    let lava_spurt_times = std::array::from_fn(|_| (100 + rng.range(201)) as u16);
-    BossCreateTape {
-        city_of_gold,
-        has_spectacles,
-        temple_creates,
-        olmec_facing,
-        lava_spurt_times,
+    assert_eq!(world.area, Area::Boss);
+    let temples = BOSS_TEMPLE_CREATE_ORDER.map(|_| create_boss_temple(rng, city));
+    let tape = BossCreateTape {
+        olmec_facing: if rng.range(2) == 0 { -1 } else { 1 },
+        lava_spurt_times: BOSS_LAVA_CREATE_ORDER.map(|_| (100 + rng.range(201)) as u16),
+    };
+    for (position, create) in BOSS_TEMPLE_CREATE_ORDER.into_iter().zip(temples) {
+        let (x, y) = arena_cell(position, 35);
+        super::terrain::create_authored_boss_temple(world, rng, x, y, create, city, has_spectacles);
     }
+    tape
 }
 
 /// A Temple created later by oFinalBoss runs its Create event immediately,
@@ -73,27 +75,6 @@ pub(crate) fn create_runtime_boss_temple(game: &mut crate::Game, x: usize, y: us
         city_of_gold,
         has_spectacles,
     );
-}
-
-/// Birth rOlmec's authored Temple instances at the source room-entry boundary.
-/// rOlmec.xml lists these before oGame, so their parent serials precede
-/// scrInitLevel's boundaries and generated rooms.
-pub(super) fn create_source_boss_temples(world: &mut World, rng: &mut Rng, tape: &BossCreateTape) {
-    assert_eq!(world.area, Area::Boss);
-    for (&position, create) in BOSS_TEMPLE_CREATE_ORDER.iter().zip(tape.temple_creates) {
-        let position = usize::from(position);
-        let x = 1 + position % 40;
-        let y = 35 + position / 40;
-        super::terrain::create_authored_boss_temple(
-            world,
-            rng,
-            x,
-            y,
-            create,
-            tape.city_of_gold,
-            tape.has_spectacles,
-        );
-    }
 }
 
 pub(super) fn tutorial() -> World {
@@ -271,18 +252,14 @@ fn boss_arena(
     // surface sprite masks, so its exact-origin probes also need this order.
     if let Some(tape) = boss_create_tape {
         assert_eq!(revision, crate::GenerationRevision::SourceClassicV2);
-        for (birth, &position) in BOSS_LAVA_CREATE_ORDER.iter().enumerate() {
-            let position = usize::from(position);
-            let x = 1 + position % 40;
-            let y = 48 + position / 40;
+        for (position, &time) in BOSS_LAVA_CREATE_ORDER
+            .into_iter()
+            .zip(&tape.lava_spurt_times)
+        {
+            let (x, y) = arena_cell(position, 48);
             let id = world.spawn("oLava", Vec2::new(x as f64 * 16.0, y as f64 * 16.0));
-            // The room resource's Lava Create precedes oGame and generation.
-            // Its timer was consumed in the source prefix tape; attach that
-            // result and finish the remaining Create state at this birth.
-            super::terrain::initialize_source_lava_create(
-                world.entity_mut(id).expect("new authored lava"),
-                f64::from(tape.lava_spurt_times[birth]),
-            );
+            let lava = world.entity_mut(id).expect("new authored lava");
+            super::terrain::initialize_source_lava_create(lava, f64::from(time));
         }
     } else {
         // HistoricalV1 retains its original producer order. This also keeps
@@ -303,30 +280,24 @@ fn boss_arena(
         ("oCavemanWorship", 232.0, 544.0, "sCavemanWorshipR"),
         ("oHawkmanWorship", 280.0, 544.0, "sHawkLeft"),
     ] {
-        let id = if object == "oOlmec" && revision == crate::GenerationRevision::SourceClassicV2 {
-            if let Some(tape) = boss_create_tape {
-                // Reuse the authored Create draw made before route generation.
-                let id = world.spawn(object, Vec2::new(x, y));
-                {
-                    let entity = world.entity_mut(id).expect("new authored Olmec");
-                    entity.facing = tape.olmec_facing;
-                    entity.set_value("olmec_facing_created", 1.0);
-                }
-                // Run the source Create projection after recording the taped
-                // random facing, so its shared local handler cannot draw a
-                // second facing value.
+        let pos = Vec2::new(x, y);
+        let id = match (object, boss_create_tape) {
+            ("oOlmec", Some(tape)) => {
+                let id = world.spawn(object, pos);
+                let entity = world.entity_mut(id).expect("new authored Olmec");
+                // Claim the recorded facing before local Create can roll another.
+                entity.facing = tape.olmec_facing;
+                entity.set_value("olmec_facing_created", 1.0);
                 crate::creation::initialize_entity_local(world, rng, id);
                 crate::world_events::initialize_source_generated_create(
                     world.entity_mut(id).expect("initialized authored Olmec"),
                 );
                 id
-            } else {
-                // Preserve standalone arena fixtures that do not run the
-                // level-generation preamble.
-                crate::creation::spawn_generated_entity(world, rng, object, Vec2::new(x, y))
             }
-        } else {
-            world.spawn(object, Vec2::new(x, y))
+            ("oOlmec", None) if revision == crate::GenerationRevision::SourceClassicV2 => {
+                crate::creation::spawn_generated_entity(world, rng, object, pos)
+            }
+            _ => world.spawn(object, pos),
         };
         let entity = world.entity_mut(id).expect("new authored boss entity");
         entity.sprite = sprite.into();
@@ -626,13 +597,20 @@ mod tests {
     #[test]
     fn authored_temple_underground_item_reuses_its_recorded_choice_without_later_draws() {
         let mut rng = Rng::new(32);
-        let tape = create_source_boss_tape(&mut rng, false, false);
-        assert_eq!(
-            tape.temple_creates[78].treasure,
-            Some(BuriedTreasure::Underground(6))
-        );
+        let mut expected = rng.clone();
+        let temples = BOSS_TEMPLE_CREATE_ORDER.map(|_| create_boss_temple(&mut expected, false));
+        assert_eq!(temples[78].treasure, Some(BuriedTreasure::Underground(6)));
+        expected.range(2);
+        for _ in BOSS_LAVA_CREATE_ORDER {
+            expected.range(201);
+        }
         let mut world = World::new(42, 55, Area::Boss, 16);
-        super::create_source_boss_temples(&mut world, &mut rng, &tape);
+        let tape = initialize_source_boss(&mut world, &mut rng, false, false);
+        assert_eq!(rng.state_bits(), expected.state_bits());
+        assert_eq!(
+            world.first_stored("oSpectacles").unwrap().pos,
+            Vec2::new(72.0, 584.0)
+        );
         let state_after_source_creates = rng.state_bits();
         boss_arena(
             &mut world,

@@ -51,7 +51,7 @@ impl<'a> Input<'a> {
     {
         Context {
             revision: crate::GenerationRevision::SourceClassicV2,
-            script_name: self.script,
+            generator: self.script.parse().unwrap(),
             path: self.path,
             above: self.above,
             start: self.start,

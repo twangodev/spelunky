@@ -117,11 +117,13 @@ impl Game {
         game
     }
 
+    pub(super) fn set_source_level(&mut self, level: u32) {
+        self.set_value("currLevel", f64::from(level));
+        self.set_value("levelType", f64::from(campaign_level_type(level)));
+    }
+
     fn load_tutorial_world(&mut self) {
-        // xSTART/xTUTORIAL assign these before room_goto(rTutorial). The
-        // tutorial bypasses scrInitLevel, so both entry paths publish them.
-        self.set_value("currLevel", 0.0);
-        self.set_value("levelType", 0.0);
+        self.set_source_level(0);
         self.set_tutorial_supplies();
 
         self.world = if self.generation_revision == GenerationRevision::SourceClassicV2 {
@@ -280,11 +282,7 @@ impl Game {
     }
 
     fn generate_campaign_room_from(&mut self, level: u32, entry: CampaignEntry) {
-        // scrInitLevel publishes these source globals before generating the
-        // room. Keep the serialized source namespace aligned with `World`,
-        // including direct hub starts and ordinary transition loads.
-        self.set_value("currLevel", f64::from(level));
-        self.set_value("levelType", f64::from(campaign_level_type(level)));
+        self.set_source_level(level);
         let context = self.generation_context();
         let source_classic = self.generation_revision == GenerationRevision::SourceClassicV2;
         let mut state = self.campaign_generation_state();
@@ -312,11 +310,8 @@ impl Game {
             self.publish_source_layout(&generated, &state);
         }
         self.world = generated.world;
-        // The one-room Moai request must not bypass the persistent guard.
+        // The Moai request lasts one room. The market request persists until guarded.
         self.flags.remove("moai");
-        // scrLevelGen sets madeBlackMarket before returning from the forced
-        // layout. Keep that lifecycle edge synchronous with generation so a
-        // persistent genBlackMarket cannot select the room again.
         if self.world.name == "Black Market" {
             self.flags.insert("made_black_market".into());
         }
@@ -367,23 +362,14 @@ impl Game {
             self.events.push(GameEvent::Won);
             return;
         }
-        // Classic resets the per-room special layout globals at the start of
-        // scrLevelGen, before it selects the next room. Clear their previous
-        // room values before passing flags into generation so they cannot
-        // force the same special layout to repeat.
         clear_level_layout_flags(&mut self.flags);
-        if self.generation_revision == GenerationRevision::SourceClassicV2 {
-            // oTransition Draw updates noDarkLevel from the completed room's
-            // elapsed seconds before the player can confirm into the next
-            // room. The source uses floor(xtime / 1000), then wraps its
-            // displayed seconds at 60; only seconds 0 through 20 suppress the
-            // next room's dark-level roll.
-            let seconds = (self.value("xtime") / 1000.0).floor();
-            let seconds = if seconds > 59.0 {
-                seconds % 60.0
-            } else {
-                seconds
-            };
+        let source_classic = self.generation_revision == GenerationRevision::SourceClassicV2;
+        if source_classic {
+            // oTransition Draw uses the completed room's displayed seconds within the minute.
+            let mut seconds = (self.value("xtime") / 1000.0).floor();
+            if seconds >= 60.0 {
+                seconds %= 60.0;
+            }
             if seconds <= 20.0 {
                 self.flags.insert("no_dark_level".into());
             } else {
@@ -407,6 +393,8 @@ impl Game {
         if !self.flags.contains("wanted") && !self.flags.contains("murderer") {
             self.flags.remove("shopkeepers_angry");
         }
-        self.initialize_source_room_progression();
+        if source_classic {
+            progression::initialize_level(self);
+        }
     }
 }

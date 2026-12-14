@@ -193,9 +193,7 @@ pub fn reset_tunnel_balances(game: &mut Game) {
 /// The amount displayed to a donor, capped at the cost of the shortcut.
 pub fn payable_tunnel_balance(game: &Game, stage: u8) -> u32 {
     let stage = TunnelStage(stage);
-    stage
-        .raw_remaining(&game.data)
-        .clamp(0., f64::from(stage.maximum_cost())) as u32
+    stage.remaining(game).min(stage.maximum_cost())
 }
 
 /// Unlock flag for a destination, including legacy stages outside the campaign.
@@ -264,7 +262,7 @@ pub(crate) fn apply_donation(game: &mut Game, stage: u8, requested: u32) -> u32 
     game.player.money -= amount;
     game.data
         .insert(stage.progress_key(), f64::from(remaining - amount));
-    if amount == remaining {
+    let message = if amount == remaining {
         // Classic reuses tunnel1 for the third tunnel after the second is
         // complete, initializing it to tunnel3Max + 1 so its first transition
         // encounter consumes the marker instead of creating Tunnel Man.
@@ -272,23 +270,18 @@ pub(crate) fn apply_donation(game: &mut Game, stage: u8, requested: u32) -> u32 
             TunnelStage::THIRD.mark_first_encounter(game);
         }
         game.flags.insert(tunnel_shortcut_flag(stage.destination()));
-        game.events.push(GameEvent::Message(
-            "THANKS! THE SHORTCUT IS COMPLETE!".into(),
-        ));
+        "THANKS! THE SHORTCUT IS COMPLETE!"
     } else {
-        game.events
-            .push(GameEvent::Message("THANKS FOR THE DONATION!".into()));
-    }
+        "THANKS FOR THE DONATION!"
+    };
+    game.events.push(GameEvent::Message(message.into()));
     amount
 }
 
 /// Pay only an eligible transition's offer, clamped to money and remaining cost.
 /// Returns the amount actually paid; simulation, world and carried items stay intact.
 pub fn donate_to_tunnel(game: &mut Game, amount: u32) -> u32 {
-    let Some(offer) = tunnel_offer(game) else {
-        return 0;
-    };
-    apply_donation(game, offer.stage, amount)
+    tunnel_offer(game).map_or(0, |offer| apply_donation(game, offer.stage, amount))
 }
 
 pub(crate) fn tunnel_step(game: &mut Game, input: &InputFrame) {
@@ -321,9 +314,10 @@ pub(crate) fn tunnel_step(game: &mut Game, input: &InputFrame) {
         amount += if input.up { delta } else { -delta };
     }
     amount = amount.max(0.).min(remaining).min(game.player.money as f64);
-    entity.set_value("donate", amount);
     if input.pay_pressed && amount > 0. {
-        apply_donation(game, stage.0, amount as u32);
-        game.world.entity_mut(id).unwrap().set_value("donate", 0.);
+        entity.set_value("donate", 0.);
+        apply_donation(game, stage.number(), amount as u32);
+    } else {
+        entity.set_value("donate", amount);
     }
 }

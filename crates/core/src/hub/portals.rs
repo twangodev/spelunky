@@ -1,6 +1,6 @@
 //! Source start-door selection and Animation End transitions.
 
-use super::{HubDestination, HubKind, authored::ShortcutUnlocks, scores_start_from_challenge};
+use super::{HubDestination, HubKind, authored::furthest_shortcut, scores_start_from_challenge};
 use crate::{Game, PlayerState, RunState, characters, collision_queries::player_door_contact};
 use serde::{Deserialize, Serialize};
 
@@ -101,14 +101,13 @@ pub(super) fn activate_portal(game: &mut Game) {
     })
     .unwrap_or(HubPortal::Start);
     game.player.pos.x = portal_point.x;
-    let shortcuts = ShortcutUnlocks::from_flags(&game.flags);
-    // The level-five shortcut is authored into rTitle and the source player
-    // accepts it unconditionally. Only the later doors appear after their
-    // tunnel donations; those rooms are already guarded by their creation
-    // conditions, with this check protecting stray/custom instances too.
-    if portal == HubPortal::Shortcut9 && !shortcuts.level_nine
-        || portal == HubPortal::Shortcut13 && !shortcuts.level_thirteen
-    {
+    // rTitle includes the level-five door even before any tunnel is unlocked.
+    let required = match portal {
+        HubPortal::Shortcut9 => 9,
+        HubPortal::Shortcut13 => 13,
+        _ => 0,
+    };
+    if furthest_shortcut(&game.flags).unwrap_or_default() < required {
         return;
     }
     release_portal_item(game);

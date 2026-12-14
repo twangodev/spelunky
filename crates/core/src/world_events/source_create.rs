@@ -7,6 +7,11 @@ use super::{
     vegetation,
 };
 
+pub(super) fn reset_drawn_sprite(entity: &mut Entity) {
+    entity.set_value("blinkToggle", 0.0);
+    entity.text.insert("type".into(), String::new());
+}
+
 pub(crate) fn initialize_solid(entity: &mut Entity, kind: &str) {
     for field in ["blinkToggle", "invincible", "shopWall", "cleanDeath"] {
         entity.set_value(field, 0.0);
@@ -36,37 +41,21 @@ pub(crate) fn init_entity(e: &mut Entity) {
     if let Some(speed) = speed {
         e.set_image_speed(speed);
     }
-    if e.object == "oWeb" {
-        // oWeb Create: life = 12; dying = false.
-        e.set_value("life", 12.0);
-        e.set_value("dying", 0.0);
-    }
     if catalog::is_a(&e.object, "oDetritus") {
         e.set_value("bounce", 1.0);
     }
     match e.object.as_str() {
-        "oBackdrop" => {
-            // Classic Create puts authored backdrops behind the full scene.
-            e.set_value("depth", 1_000_000_000.0);
+        "oBackdrop" => e.set_value("depth", 1_000_000_000.0),
+        "oForeground" => e.set_value("depth", 1.0),
+        "oCape" => e.set_value("open", 0.0),
+        "oWeb" => {
+            e.set_value("life", 12.0);
+            e.set_value("dying", 0.0);
         }
-        "oForeground" => {
-            // Classic Create places foreground overlays just above ordinary actors.
-            e.set_value("depth", 1.0);
-        }
-        "oCape" => {
-            // oCape Create assigns open=false; its default image_speed stays 1.
-            e.set_value("open", 0.0);
-        }
-        "oHardBlock" | "oLavaSolid" => {
-            // Both concrete source Creates override oSolid's false default.
-            e.set_value("invincible", 1.0);
-        }
+        "oHardBlock" | "oLavaSolid" => e.set_value("invincible", 1.0),
         "oGrave" => initialize_solid(e, "None"),
-        "oRubbleDark" => {
-            // oRubbleDark inherits oDrawnSprite Create before its own Create.
-            e.set_value("blinkToggle", 0.0);
-            e.text.insert("type".into(), String::new());
-        }
+        "oRubbleDark" => reset_drawn_sprite(e),
+        "oLamp" | "oLampRed" | "oTikiTorch" => light::initialize_emitter(e),
         "oSmallCollect" | "oBigCollect" | "oHeart" => e.alarms[0] = 30,
         "oItemsGet" => {
             e.alarms[0] = 40;
@@ -82,7 +71,6 @@ pub(crate) fn init_entity(e: &mut Entity) {
             e.set_value("gravity", 0.01);
         }
         "oParaUsed" => {
-            // oParaUsed Create sets yVel and yAcc for its fallen decoration Step.
             e.vel.y = 0.0;
             e.set_value("gravity", 0.2);
         }
@@ -91,9 +79,6 @@ pub(crate) fn init_entity(e: &mut Entity) {
     if catalog::is_a(&e.object, "oRubblePiece") {
         e.set_default("gravity", 0.6);
         e.set_value("world_effect_initialized", 1.0);
-    }
-    if matches!(e.object.as_str(), "oLamp" | "oLampRed" | "oTikiTorch") {
-        light::initialize_emitter(e);
     }
 }
 
@@ -125,26 +110,16 @@ pub(crate) fn create_instance(game: &mut Game, id: u64) {
         crate::creation::initialize_source_jungle_market(&mut e);
     }
     create_local(&mut game.creation_context(), &mut e);
-    if e.object == "oTemple" {
-        temple::create(game, id);
-        return;
-    }
-    if e.object == "oLeaves" {
-        return vegetation::create_runtime_leaves(game, id);
-    }
-    if matches!(e.object.as_str(), "oPsychicCreateP" | "oPsychicCreate2") {
-        psychic::initialize_psychic_create(game, &mut e);
-    } else if catalog::is_a(&e.object, "oDetritus") {
-        initialize_detritus(game, &mut e);
-    } else if e.object == "oLava" {
-        fluid::initialize_lava(&mut e, &mut game.rng, game.generation_revision);
-    } else if handles(&e.object) {
-        particles::initialize_effect(game, &mut e);
+    match e.object.as_str() {
+        "oTemple" => return temple::create(game, id),
+        "oLeaves" => return vegetation::create_runtime_leaves(game, id),
+        "oPsychicCreateP" | "oPsychicCreate2" => psychic::initialize_psychic_create(game, &mut e),
+        object if catalog::is_a(object, "oDetritus") => initialize_detritus(game, &mut e),
+        "oLava" => fluid::initialize_lava(&mut e, &mut game.rng, game.generation_revision),
+        object if handles(object) => particles::initialize_effect(game, &mut e),
+        _ => {}
     }
     if source {
-        // Parent initialization may set inherited defaults first (for example
-        // oDetritus sets type=""), then the concrete Create callback assigns
-        // its own type. Apply the explicit source values after that chain.
         source_create_variables(&mut e);
         initialize_source_item_create(&mut e);
     }
@@ -196,14 +171,8 @@ fn source_create_variables(entity: &mut Entity) {
     // The item and enemy types were resolved above. Placement objects have
     // their own labels even when they represent an item or enemy.
     let label = match entity.object.as_str() {
-        "oBigTreasure" => {
-            initialize_source_big_treasure_create(entity);
-            return;
-        }
-        "oOlmec" => {
-            initialize_source_olmec_create(entity);
-            return;
-        }
+        "oBigTreasure" => return initialize_source_big_treasure_create(entity),
+        "oOlmec" => return initialize_source_olmec_create(entity),
         "oWater" | "oWaterSwim" => {
             entity.set_value("checked", 0.0);
             "Water"
@@ -285,28 +254,17 @@ fn initialize_source_item_create(entity: &mut Entity) {
         }
         "oDarkFall" => {
             entity.set_movement_bounds([0.0, 0.0, 16.0, 8.0]);
-            for (key, value) in [
-                ("invincible", 0.0),
-                ("grav", 1.0),
-                ("timeFall", 20.0),
-                ("timeFallMax", 20.0),
-            ] {
-                entity.set_value(key, value);
-            }
+            entity.set_value("invincible", 0.0);
+            entity.set_value("grav", 1.0);
+            entity.set_value("timeFall", 20.0);
+            entity.set_value("timeFallMax", 20.0);
         }
         "oSkull" => {
             entity.set_value("active", 1.0);
             entity.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
-            for (key, value) in [
-                ("x_acc", 0.0),
-                ("y_acc", 0.0),
-                ("breakPieces", 1.0),
-                ("colTop", 0.0),
-                ("colLeft", 0.0),
-                ("colRight", 0.0),
-                ("colBot", 0.0),
-            ] {
-                entity.set_value(key, value);
+            entity.set_value("breakPieces", 1.0);
+            for field in ["x_acc", "y_acc", "colTop", "colLeft", "colRight", "colBot"] {
+                entity.set_value(field, 0.0);
             }
         }
         "oLockedChest" => initialize_source_crate_create(entity, -2.0),

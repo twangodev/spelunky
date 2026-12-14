@@ -6,7 +6,7 @@ use crate::model::{Entity, Game, InputFrame, Player, PlayerState, Vec2, World};
 use super::animation::play_duck_to_hang;
 use super::injury::record_fall_time;
 use super::ladders::duck_to_hang_ladder;
-use super::probes::{ControllerContacts, ledge_point, solid_point};
+use super::probes::{ControllerContacts, solid_point};
 use super::{
     CLIMBING_GLOVES, gm_round, grounded_state, has, platform_state, remember_platform_traits,
 };
@@ -30,18 +30,17 @@ pub(super) fn duck_to_hang_end(game: &mut Game) {
     p.set_value("yAcc", 0.0);
     p.set_value("source_stunned", f64::from(stunned));
     p.pos.y = y;
-    if let Some(ladder) = ladder {
+    let state = if let Some(ladder) = ladder {
         p.pos.x = ladder.x;
-        platform_state::assign(p, platform_state::State::Climbing, canonical);
+        PlayerState::Climbing
     } else {
         p.pos.x += if p.facing < 0 { -5.0 } else { 6.0 };
         p.facing = -p.facing;
-        platform_state::assign(p, platform_state::State::Hanging, canonical);
-    }
+        PlayerState::Hanging
+    };
+    platform_state::assign(p, state, canonical);
     p.previous_pos = p.pos;
-    if canonical && matches!(p.state, PlayerState::Stunned | PlayerState::Dead) {
-        platform_state::capture(p, true);
-    } else {
+    if p.state == state {
         remember_platform_traits(p);
     }
     // The source callback changes movement state, leaving sprite/index/speed
@@ -51,15 +50,23 @@ pub(super) fn duck_to_hang_end(game: &mut Game) {
     record_fall_time(p, 0.0);
 }
 
+fn handhold(w: &World, x: f64, y: f64, family: &str) -> bool {
+    [5.0, 6.0]
+        .into_iter()
+        .any(|dy| w.point_family_active(Vec2::new(x, y - dy), family))
+}
+
+fn open_ledge(w: &World, center: Vec2, grip_x: f64, family: &str) -> bool {
+    handhold(w, grip_x, center.y, family)
+        && !w.point_family_active(Vec2::new(grip_x, center.y - 9.0), family)
+        && !w.point_family_active(Vec2::new(center.x, center.y + 9.0), family)
+}
+
 pub(super) fn arrow_ledge(w: &World, point: Vec2, arrow_order: &[Instance]) -> bool {
-    let upper = Vec2::new(point.x, point.y - 5.0);
-    if !(ledge_point(w, upper, "oArrow")
-        || ledge_point(w, Vec2::new(point.x, point.y - 6.0), "oArrow"))
-        || ledge_point(w, Vec2::new(point.x, point.y - 9.0), "oArrow")
-        || ledge_point(w, Vec2::new(point.x, point.y + 9.0), "oArrow")
-    {
+    if !open_ledge(w, point, point.x, "oArrow") {
         return false;
     }
+    let upper = Vec2::new(point.x, point.y - 5.0);
     // The point queries gate the attempt; nearest searches ALL active Arrows.
     // Strict comparison retains the source parent-array order for equal ties.
     let squared_distance = |entity: &Entity| {
@@ -95,30 +102,18 @@ pub(super) fn grab_ledge(
     if !can_reach {
         return false;
     }
-    let side_point = |direction: f64, offset: f64| p.pos.offset(direction * 9.0, offset);
-    let touches = |direction: f64, family: &str| {
-        ledge_point(w, side_point(direction, -5.0), family)
-            || ledge_point(w, side_point(direction, -6.0), family)
-    };
-    let ordinary = |direction: f64| {
-        touches(direction, "oSolid")
-            && !ledge_point(w, side_point(direction, -9.0), "oSolid")
-            && !ledge_point(w, Vec2::new(p.pos.x, p.pos.y + 9.0), "oSolid")
-    };
-    let mut directions = [
-        (input.right && contacts.right, 1.0),
-        (input.left && contacts.left, -1.0),
+    let mut grips = [
+        (input.right && contacts.right, p.pos.x + 9.0),
+        (input.left && contacts.left, p.pos.x - 9.0),
     ]
     .into_iter()
-    .filter_map(|(pushing_wall, direction)| pushing_wall.then_some(direction));
+    .filter_map(|(pushing_wall, x)| pushing_wall.then_some(x));
     // Classic tries both tree sides before either ordinary ledge.
     let grab = if has(p, CLIMBING_GLOVES) && p.vel.y > 0.0 {
-        directions.any(|direction| touches(direction, "oSolid"))
+        grips.any(|x| handhold(w, x, p.pos.y, "oSolid"))
     } else {
-        directions
-            .clone()
-            .any(|direction| touches(direction, "oTree"))
-            || directions.any(ordinary)
+        grips.clone().any(|x| handhold(w, x, p.pos.y, "oTree"))
+            || grips.any(|x| open_ledge(w, p.pos, x, "oSolid"))
     };
     if grab {
         p.place_at(Vec2::new(gm_round(p.pos.x), gm_round(p.pos.y / 8.0) * 8.0));
@@ -151,22 +146,21 @@ pub(super) fn begin_duck_to_hang(game: &mut Game) {
     p.vel = Vec2::default();
     play_duck_to_hang(p);
     platform_state::cache_traits(p, false, false);
-    let direction = f64::from(p.facing);
+    let launch = Vec2::new(f64::from(p.facing), -4.0);
     if let Some(id) = p.held {
-        if let Some(held) = game.world.entity_mut(id) {
-            // The ledge script adjusts the existing held origin before
-            // scrDropItem; Crystal Skull inherits the Gold Idol type.
-            if crate::catalog::is_a(&held.object, "oGoldIdol") {
-                held.pos.y -= 8.0;
-            }
+        // Gold Idols and Crystal Skulls move up before the drop script.
+        if let Some(held) = game.world.entity_mut(id)
+            && crate::catalog::is_a(&held.object, "oGoldIdol")
+        {
+            held.pos.y -= 8.0;
         }
-        crate::items::drop_held_with_velocity(game, Vec2::new(direction, -4.0));
+        crate::items::drop_held_with_velocity(game, launch);
     }
     // `with oMonkey` affects every active GRAB instance, including actors
     // outside their own Step viewport guard. It consumes no random draws.
     for monkey in game.world.active_family_entities_mut("oMonkey") {
         if monkey.state == 7 {
-            monkey.vel = Vec2::new(direction, -4.0);
+            monkey.vel = launch;
             monkey.state = 1;
             monkey.set_value("vine_counter", 20.0);
             monkey.set_value("grab_counter", 60.0);

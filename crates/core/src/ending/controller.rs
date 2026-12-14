@@ -11,64 +11,58 @@ use super::{
     transition,
 };
 
-pub(super) fn controller_alarm(game: &mut Game, s: &mut EndingState, i: usize) {
-    match s.stage {
-        EndingStage::Volcano => match i {
-            0 => {
-                spawn(game, s, "oPlayerSil", Vec2::new(240., 132.));
+pub(super) fn controller_alarm(game: &mut Game, s: &mut EndingState, slot: usize) {
+    use EndingStage::{Credits, Landing, Summary, Transition, Volcano};
+
+    match (s.stage, slot) {
+        (Volcano, 0 | 1) => {
+            let silhouette = ["oPlayerSil", "oTreasureSil"][slot];
+            spawn(game, s, silhouette, Vec2::new(240., 132.));
+            if slot == 0 {
                 s.alarms[1] = 30;
             }
-            1 => {
-                spawn(game, s, "oTreasureSil", Vec2::new(240., 132.));
-            }
-            2 => {
-                let x = 224. + game.rng.range(49) as f64;
-                let y = 144. + game.rng.range(9) as f64;
-                spawn(game, s, "oVolcanoFlame", Vec2::new(x, y));
-                s.alarms[2] = 10 + game.rng.range(11) as i32;
-            }
-            _ => {}
-        },
-        EndingStage::Landing if i == 0 => {
-            spawn(game, s, "oPDummy2", Vec2::new(144., -32.));
-            game.sound("sndPFall", Vec2::new(144., -32.));
         }
-        EndingStage::Summary => match i {
-            0 => {
-                reveal_summary(game, s);
-                set_menu(game, true);
+        (Volcano, 2) => {
+            let x = 224. + game.rng.range(49) as f64;
+            let y = 144. + game.rng.range(9) as f64;
+            spawn(game, s, "oVolcanoFlame", Vec2::new(x, y));
+            s.alarms[2] = 10 + game.rng.range(11) as i32;
+        }
+        (Landing, 0) => {
+            let drop = Vec2::new(144., -32.);
+            spawn(game, s, "oPDummy2", drop);
+            game.sound("sndPFall", drop);
+        }
+        (Summary, 0) => {
+            reveal_summary(game, s);
+            set_menu(game, true);
+        }
+        (Summary, 1) => {
+            s.draw_status = 2;
+            s.alarms[2] = 50;
+        }
+        (Summary, 2) => s.draw_status = 3,
+        (Summary, 11) => {
+            s.draw_status = 4;
+            if !s.bonus_awarded {
+                game.player.money = game.player.money.saturating_add(50_000);
+                s.money_count = s.money_count.saturating_add(50_000);
+                s.bonus_awarded = true;
+                game.sound("sndThump", Vec2::new(160., 120.));
             }
-            1 => {
-                s.draw_status = 2;
-                s.alarms[2] = 50;
-            }
-            2 => s.draw_status = 3,
-            11 => {
-                s.draw_status = 4;
-                if !s.bonus_awarded {
-                    game.player.money = game.player.money.saturating_add(50_000);
-                    s.money_count = s.money_count.saturating_add(50_000);
-                    s.bonus_awarded = true;
-                    game.sound("sndThump", Vec2::new(160., 120.));
-                }
-                s.alarms[3] = 50;
-            }
-            3 => {
-                s.draw_status = 5;
-                s.alarms[4] = 10;
-            }
-            4 => {
-                s.draw_status = 6;
-                s.alarms[5] = 10;
-            }
-            5 => s.draw_status = 7,
-            _ => {}
-        },
-        EndingStage::Transition => transition::controller_alarm(game, s, i),
-        EndingStage::Credits => credits::controller_alarm(game, s, i),
+            s.alarms[3] = 50;
+        }
+        (Summary, 3 | 4) => {
+            s.draw_status = if slot == 3 { 5 } else { 6 };
+            s.alarms[slot + 1] = 10;
+        }
+        (Summary, 5) => s.draw_status = 7,
+        (Transition, _) => transition::controller_alarm(game, s, slot),
+        (Credits, _) => credits::controller_alarm(game, s, slot),
         _ => {}
     }
 }
+
 pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &InputFrame) {
     match s.stage {
         EndingStage::Exit if s.kind == EndingKind::TitleCredits => {

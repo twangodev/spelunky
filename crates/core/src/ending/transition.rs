@@ -4,7 +4,7 @@ use crate::{
     progression::{TunnelStage, campaign_shortcuts_allowed},
 };
 
-use super::{EndingState, action, actors::spawn, finish, selected_sprite};
+use super::{EndingState, action, actors::spawn, finish};
 
 pub(super) const LOOT_START: Vec2 = Vec2::new(100., 83.);
 const KILLS_START: Vec2 = Vec2::new(96., 91.);
@@ -60,10 +60,10 @@ pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &Inpu
     // an amount during the donor's introductory dialogue.
     if let Some(tunnel) = game.world.first_live_mut("oTunnelMan") {
         let remaining = TunnelStage::from_actor(tunnel).raw_remaining(&game.data);
-        let mut donate = tunnel.value("donate");
+        let donate = tunnel.value("donate");
         if input.up_pressed {
-            donate = (donate + 100.).min(remaining).min(game.player.money as f64);
-            tunnel.set_value("donate", donate);
+            let increased = (donate + 100.).min(remaining).min(game.player.money as f64);
+            tunnel.set_value("donate", increased);
         } else if input.down_pressed {
             tunnel.set_value("donate", (donate - 100.).max(0.));
         }
@@ -77,23 +77,19 @@ pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &Inpu
     }
 }
 
-fn consume_icon(game: &mut Game, categories: &[(&str, &str)]) -> Option<String> {
-    for &(key, sprite) in categories {
-        let Some(count) = game.data.get_mut(key).filter(|n| **n > 0.) else {
-            continue;
-        };
+fn consume_icon(game: &mut Game, categories: &[(&str, &'static str)]) -> Option<&'static str> {
+    categories.iter().find_map(|&(key, sprite)| {
+        let count = game.data.get_mut(key).filter(|n| **n > 0.)?;
         *count -= 1.;
-        let sprite = match (selected(game), key) {
+        Some(match (selected(game), key) {
             (Character::Damsel, "xdamsels") => "sStandLeft",
             (Character::Damsel, "damselsKilled") => "sStandLeftIco",
             _ => sprite,
-        };
-        return Some(sprite.into());
-    }
-    None
+        })
+    })
 }
 
-fn next_tally_icon(game: &mut Game, s: &mut EndingState) -> Option<String> {
+fn next_tally_icon(game: &mut Game, s: &mut EndingState) -> Option<&'static str> {
     use crate::game::run_globals::{TALLY_KILLS, TALLY_LOOT};
     if let Some(loot) = consume_icon(game, TALLY_LOOT) {
         s.is_loot = true;
@@ -127,8 +123,7 @@ fn transition_icon(game: &mut Game, s: &mut EndingState) {
     }
     if s.draw_loot >= 0 {
         if let Some(sprite) = next_tally_icon(game, s) {
-            let id = spawn(game, s, "oSprite", s.draw_pos);
-            game.world.entity_mut(id).unwrap().sprite = sprite;
+            spawn(game, s, "oSprite", s.draw_pos).set_sprite(sprite);
         }
         s.draw_pos.x += if s.draw_loot == 0 { 4. } else { 8. };
     }
@@ -156,8 +151,7 @@ pub(super) fn setup_tunnel(game: &mut Game, s: &mut EndingState, room: &str) {
         return;
     }
     game.set_value(stage.legacy_progress_key(), remaining);
-    let id = spawn(game, s, "oTunnelMan", Vec2::new(104., 184.));
-    let e = game.world.entity_mut(id).unwrap();
+    let e = spawn(game, s, "oTunnelMan", Vec2::new(104., 184.));
     stage.write_actor(e);
     e.set_value("talk", 0.);
     e.set_value("donate", 0.);
@@ -170,20 +164,17 @@ pub(super) fn tunnel_step(game: &mut Game, e: &mut Entity, input: &InputFrame) {
     if input.attack_pressed && talk == 1 {
         e.set_value("talk", 2.);
     } else if input.attack_pressed && talk == 2 {
-        let new_talk = if donate > 0. {
-            if donate >= remaining { 5 } else { 3 }
-        } else {
-            4
-        };
-        e.set_value("talk", new_talk as f64);
         if donate > 0. {
+            e.set_value("talk", if donate >= remaining { 5. } else { 3. });
             crate::progression::apply_donation(game, stage.number(), donate as u32);
             game.set_value(stage.legacy_progress_key(), (remaining - donate).max(0.));
+        } else {
+            e.set_value("talk", 4.);
         }
-        let sprite = selected_sprite(game, "sRunLeft", "sDamselRunL", "sRunLeft");
+        let damsel = selected(game) == Character::Damsel;
         if let Some(dummy) = game.world.first_stored_mut("oPDummy") {
             dummy.state = 0;
-            dummy.sprite = sprite.into();
+            dummy.set_sprite(if damsel { "sDamselRunL" } else { "sRunLeft" });
         }
     }
     if e.value("talk") == 2. {

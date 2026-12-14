@@ -2,12 +2,11 @@
 use super::{Instance, State, membership::actor_slots};
 use crate::{Entity, Game, catalog};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub(super) fn source_name(game: &Game, instance: Instance) -> &str {
     if let Instance::Entity(id) = instance
-        && let Some(name) = live_entity_source_name(game, id)
+        && let Some((_, name)) = live_entity_source(game, id)
     {
         name
     } else {
@@ -15,8 +14,10 @@ pub(super) fn source_name(game: &Game, instance: Instance) -> &str {
     }
 }
 
-pub(crate) fn live_entity_source_name(game: &Game, id: u64) -> Option<&str> {
-    entity_source_name(game, game.world.entity(id)?)
+pub(crate) fn live_entity_source(game: &Game, id: u64) -> Option<(usize, &str)> {
+    let actors = &game.world.entities;
+    let slot = actors.iter().position(|e| e.id == id && e.alive)?;
+    Some((slot, entity_source_name(game, &actors[slot])?))
 }
 
 pub(super) fn resource(game: &Game, instance: Instance) -> i32 {
@@ -41,9 +42,7 @@ fn entity_source_name<'a>(game: &'a Game, entity: &'a Entity) -> Option<&'a str>
 }
 
 pub(super) fn rebuild_resources(game: &mut Game) {
-    // Activation has already restored storage and applied this call's flags.
-    // Index that exact state locally; never retain an index across callbacks,
-    // storage partitioning, births, or later activation calls.
+    // Activation rebuilds from the last stored record for each ID.
     let entity_resources: FxHashMap<_, _> = game
         .world
         .entities
@@ -57,19 +56,19 @@ pub(super) fn rebuild_resources(game: &mut Game) {
             (e.id, catalog::class_resource_id(object).unwrap_or(i32::MAX))
         })
         .collect();
-    let mut map: BTreeMap<i32, Vec<Instance>> = BTreeMap::new();
+    let mut resources = std::mem::take(&mut game.dispatcher.resource_order);
+    resources.values_mut().for_each(Vec::clear);
     for &instance in &game.dispatcher.active_order {
-        let key = match instance {
-            Instance::Entity(id) => entity_resources
-                .get(&id)
-                .copied()
-                .unwrap_or_else(|| resource(game, instance)),
-            _ => resource(game, instance),
-        };
-        map.entry(key).or_default().push(instance);
+        let key = instance
+            .entity_id()
+            .and_then(|id| entity_resources.get(&id).copied())
+            .unwrap_or_else(|| resource(game, instance));
+        resources.entry(key).or_default().push(instance);
     }
-    game.dispatcher.resource_order = map;
-    game.dispatcher.registration_order = game.dispatcher.active_order.clone();
+    resources.retain(|_, entries| !entries.is_empty());
+    let state = &mut game.dispatcher;
+    state.resource_order = resources;
+    state.registration_order.clone_from(&state.active_order);
 }
 fn retain_registrations(state: &mut State, mut keep: impl FnMut(&Instance) -> bool) {
     state.active_order.retain(&mut keep);
@@ -129,8 +128,7 @@ fn unregister_replaced_terrain(game: &mut Game) {
         |entry| !matches!(entry, Instance::Terrain(index) if changes.contains(index)),
     );
     Arc::make_mut(&mut state.known_terrain).retain(|index, _| !changes.contains(index));
-    let changed_keys: std::collections::HashSet<_> =
-        changes.into_iter().map(|index| index.to_string()).collect();
+    let changed_keys: FxHashSet<_> = changes.into_iter().map(|index| index.to_string()).collect();
     game.data.retain(|key, _| {
         let index = key.strip_prefix("traps_create_terrain:").or_else(|| {
             let (index, _) = key.strip_prefix("hazard:")?.split_once(':')?;
@@ -179,16 +177,13 @@ fn register_births(game: &mut Game) {
             continue;
         }
         let key = resource(game, instance);
-        game.dispatcher.active_order.push(instance);
-        game.dispatcher.registration_order.push(instance);
-        game.dispatcher
-            .resource_order
-            .entry(key)
-            .or_default()
-            .push(instance);
+        let state = &mut game.dispatcher;
+        state.active_order.push(instance);
+        state.registration_order.push(instance);
+        state.resource_order.entry(key).or_default().push(instance);
         if let Instance::Terrain(i) = instance {
             let t = &game.world.tiles[i];
-            Arc::make_mut(&mut game.dispatcher.known_terrain)
+            Arc::make_mut(&mut state.known_terrain)
                 .insert(i, (t.creation_serial, t.object.clone()));
             // Terrain Create initializes local source fields and alarms.
             crate::traps::create(game, instance);
@@ -263,15 +258,12 @@ fn move_changed_instances(game: &mut Game) {
             (new != old).then_some((old, new, instance))
         })
         .collect();
+    let resources = &mut game.dispatcher.resource_order;
     for (old, new, instance) in migrations {
-        if let Some(list) = game.dispatcher.resource_order.get_mut(&old) {
+        if let Some(list) = resources.get_mut(&old) {
             list.retain(|entry| *entry != instance);
         }
-        game.dispatcher
-            .resource_order
-            .entry(new)
-            .or_default()
-            .push(instance);
+        resources.entry(new).or_default().push(instance);
     }
 }
 /// Notify the dispatcher of an explicit instance_change without a birth.

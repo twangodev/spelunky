@@ -45,22 +45,7 @@ impl Real {
         }
     }
     pub(super) fn from_f64(value: f64) -> Option<Self> {
-        if !value.is_finite() {
-            return None;
-        }
-        let bits = value.to_bits();
-        let negative = bits >> 63 != 0;
-        let field = ((bits >> 52) & 0x7ff) as i32;
-        let fraction = bits & ((1u64 << 52) - 1);
-        Some(if field == 0 {
-            Self::normalized(negative, u128::from(fraction), -1074)
-        } else {
-            Self::normalized(
-                negative,
-                u128::from(fraction | (1u64 << 52)),
-                field - 1023 - 52,
-            )
-        })
+        crate::finite_pc64::decode_binary64(value, Self::normalized)
     }
     pub(super) fn from_i32(value: i32) -> Self {
         Self::normalized(value < 0, u128::from(value.unsigned_abs()), 0)

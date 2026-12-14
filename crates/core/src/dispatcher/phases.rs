@@ -1,6 +1,6 @@
 //! Resource-ordered phase runners. Births are reconciled between resource lists.
 use super::{
-    EntityHandler, Instance, Phase, advance_alarm, level_step,
+    EntityHandler, Instance, Phase, ResourceSnapshot, advance_alarm, level_step,
     membership::{ActorSlots, actor_slots, can_receive_events},
     normal_instance,
     registry::registration_revision,
@@ -33,9 +33,10 @@ fn next_resource<const N: usize>(
 }
 
 pub(super) fn visit_resources(game: &mut Game, mut callback: impl FnMut(&mut Game, Instance)) {
+    let mut receivers = ResourceSnapshot::default();
     let mut last = i32::MIN;
     while let Some(resource) = next_resource(game, last, []) {
-        for instance in game.dispatcher.resource_instances(resource).to_vec() {
+        for &instance in receivers.capture(game, resource) {
             if can_receive_events(game, instance) {
                 callback(game, instance);
             }
@@ -65,6 +66,7 @@ fn alarm_slots<'a>(
 
 pub(super) fn alarms(game: &mut Game) {
     // Timer writes preserve storage. Any callback or pending Create ends that guarantee.
+    let mut receivers = ResourceSnapshot::default();
     let mut indices = None;
     for index in 0..12u8 {
         game.dispatcher.phase = Phase::Alarm(index);
@@ -81,9 +83,9 @@ pub(super) fn alarms(game: &mut Game) {
                 crate::hub::challenge_alarm(game, index);
             }
 
-            let instances = game.dispatcher.resource_instances(resource).to_vec();
+            let instances = receivers.capture(game, resource);
             let linear = instances.len() == 1 && indices.is_none();
-            for instance in instances {
+            for &instance in instances {
                 let due = alarm_slots(game, instance, linear, &mut indices)
                     .is_some_and(|slots| advance_alarm(&mut slots[index as usize]));
                 if due {
@@ -140,6 +142,7 @@ pub(super) fn normal_step(game: &mut Game, input: &InputFrame) -> ControlFlow<()
     game.dispatcher.phase = Phase::NormalStep;
     // Controllers participate in resource order alongside actual instances.
     let mut last = i32::MIN;
+    let mut receivers = ResourceSnapshot::default();
     let level = game.is_level().then_some(LEVEL_CONTROLLER);
     let controllers = [Some(GAME_CONTROLLER), level];
     while let Some(resource) = next_resource(game, last, controllers) {
@@ -149,7 +152,7 @@ pub(super) fn normal_step(game: &mut Game, input: &InputFrame) -> ControlFlow<()
         if level == Some(resource) {
             level_step(game);
         }
-        for instance in game.dispatcher.resource_instances(resource).to_vec() {
+        for &instance in receivers.capture(game, resource) {
             if can_receive_events(game, instance) {
                 normal_instance(game, instance, input);
                 if matches!(game.state, RunState::Transition | RunState::Won) {

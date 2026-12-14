@@ -93,8 +93,7 @@ fn source_ending_spawn_runs_only_declared_drawn_sprite_inheritance() {
         "oDesertScroll",
         "oDesertScroll2",
     ] {
-        let id = spawn(&mut game, &mut ending, object, Vec2::new(80.0, 80.0));
-        let born = game.world.entity(id).unwrap();
+        let born = spawn(&mut game, &mut ending, object, Vec2::new(80.0, 80.0));
         assert_eq!(
             born.text.get("type").map(String::as_str),
             Some(""),
@@ -103,23 +102,20 @@ fn source_ending_spawn_runs_only_declared_drawn_sprite_inheritance() {
         assert_eq!(born.value("blinkToggle"), 0.0, "{object}");
     }
 
-    let id = spawn(
+    let not_inherited = spawn(
         &mut game,
         &mut ending,
         "oShrubScroll",
         Vec2::new(80.0, 80.0),
     );
-    let not_inherited = game.world.entity(id).unwrap();
     assert!(!not_inherited.text.contains_key("type"));
     assert!(!not_inherited.data.contains_key("blinkToggle"));
 
-    let id = spawn(&mut game, &mut ending, "oBall2", Vec2::new(80.0, 80.0));
-    let ball = game.world.entity(id).unwrap();
+    let ball = spawn(&mut game, &mut ending, "oBall2", Vec2::new(80.0, 80.0));
     assert_eq!(ball.text.get("type").map(String::as_str), Some("Ball"));
     assert_eq!(ball.value("blinkToggle"), 0.0);
 
-    let id = spawn(&mut game, &mut ending, "oChain2", Vec2::new(80.0, 80.0));
-    let chain = game.world.entity(id).unwrap();
+    let chain = spawn(&mut game, &mut ending, "oChain2", Vec2::new(80.0, 80.0));
     assert_eq!(chain.text.get("type").map(String::as_str), Some("Chain"));
     assert_eq!(chain.value("linkVal"), 2.0);
 }
@@ -264,8 +260,7 @@ fn source_ending_silhouettes_step_from_their_create_motion_fields() {
     let mut ending = EndingState::new(&game, EndingKind::Campaign, EndingStage::Volcano);
 
     for object in ["oPlayerSil", "oTreasureSil"] {
-        let id = spawn(&mut game, &mut ending, object, Vec2::new(240.0, 132.0));
-        let mut silhouette = game.world.entity(id).unwrap().clone();
+        let mut silhouette = spawn(&mut game, &mut ending, object, Vec2::new(240.0, 132.0)).clone();
         assert_eq!(silhouette.value("xVel"), -6.0);
         assert_eq!(silhouette.value("yVel"), -8.0);
         assert_eq!(silhouette.value("myGrav"), 0.6);
@@ -523,7 +518,8 @@ fn exit_uses_existing_selected_animation_phase_not_fixed_delay() {
     ] {
         let mut g = game();
         crate::characters::apply(&mut g, character);
-        g.player.sprite = selected_sprite(&g, "sRunLeft", "sDamselRunL", "sTunnelRunL").into();
+        g.player.sprite =
+            character_sprite(character, ["sRunLeft", "sDamselRunL", "sTunnelRunL"]).into();
         g.player.animation = 3.5;
         begin_exit(&mut g, EndingKind::Campaign);
         let frames = crate::catalog::sprite_frame_count(&g.player.sprite);
@@ -655,7 +651,7 @@ fn credits_controller_interleaves_with_scroll_and_camel_resources() {
         );
         s.fade_in = false;
         s.alarms = [-1; 12];
-        let camel = spawn(&mut g, &mut s, "oCamel", Vec2::new(161., 144.));
+        let camel = spawn(&mut g, &mut s, "oCamel", Vec2::new(161., 144.)).id;
         let desert = g.world.first_stored("oDesertScroll").unwrap().id;
         let x = g.world.entity(desert).unwrap().pos.x;
         let upper_layers: Vec<_> = ["oDesertScroll2", "oDesertTopScroll"]
@@ -820,7 +816,8 @@ fn credits_alarm_eight_freezes_existing_scrollers_before_their_step() {
             &mut s,
             object,
             Vec2::new(80.0, 64.0 + index as f64 * 16.0),
-        );
+        )
+        .id;
         let actor = g.world.entity_mut(id).unwrap();
         actor.pos.x = 80.0;
         actor.data.insert("scroll".into(), 1.0);
@@ -923,7 +920,7 @@ fn higher_resource_newborn_steps_and_animation_follow_the_source_phases() {
     let mut g = game();
     begin_custom(&mut g);
     let mut s = g.ending.take().unwrap();
-    let kiss = spawn(&mut g, &mut s, "oDamselKiss", Vec2::new(184., 184.));
+    let kiss = spawn(&mut g, &mut s, "oDamselKiss", Vec2::new(184., 184.)).id;
     let actor = g.world.entity_mut(kiss).unwrap();
     actor.sprite = "sDamselKissL".into();
     actor.animation = 7.;
@@ -964,7 +961,7 @@ fn damsel_kiss_animation_end_restores_the_source_role_sprite() {
         let mut g = game();
         begin_custom(&mut g);
         let mut s = g.ending.take().unwrap();
-        let kiss = spawn(&mut g, &mut s, "oDamselKiss", Vec2::new(184., 184.));
+        let kiss = spawn(&mut g, &mut s, "oDamselKiss", Vec2::new(184., 184.)).id;
         let actor = g.world.entity_mut(kiss).unwrap();
         actor.sprite = sprite.into();
         actor.animation = crate::catalog::sprite_frame_count(sprite) as f64 - 0.5;
@@ -1060,9 +1057,9 @@ fn cinematic_particles_use_source_motion_and_event_lifetimes() {
     let mut g = game();
     begin_custom(&mut g);
     let mut s = g.ending.take().unwrap();
-    let heart = spawn(&mut g, &mut s, "oHeart", Vec2::new(200., 80.));
-    let poof = spawn(&mut g, &mut s, "oPoof", Vec2::new(220., 80.));
-    let flame = spawn(&mut g, &mut s, "oVolcanoFlame", Vec2::new(240., 100.));
+    let heart = spawn(&mut g, &mut s, "oHeart", Vec2::new(200., 80.)).id;
+    let poof = spawn(&mut g, &mut s, "oPoof", Vec2::new(220., 80.)).id;
+    let flame = spawn(&mut g, &mut s, "oVolcanoFlame", Vec2::new(240., 100.)).id;
     let initial = g.world.entity(flame).unwrap().clone();
     assert!((-4.0..=4.0).contains(&initial.vel.x));
     assert!((-3.0..=-1.0).contains(&initial.vel.y));
@@ -1808,7 +1805,7 @@ fn real_exit_lava_death_enters_a_running_tally_without_reviving_player() {
                         assert!(!g.player.is_exiting());
                         assert_eq!(
                             g.player.sprite,
-                            selected_sprite(&g, "sDieL", "sDamselDieL", "sTunnelDieL")
+                            character_sprite(selected(&g), ["sDieL", "sDamselDieL", "sTunnelDieL"])
                         );
                         assert_eq!(g.ending.as_ref().unwrap().stage, EndingStage::Exit);
                         assert!(g.game_over.destination.is_none());

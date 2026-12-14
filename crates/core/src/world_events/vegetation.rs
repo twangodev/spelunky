@@ -35,19 +35,20 @@ pub(super) fn canopy_tick(game: &mut Game, count: usize) {
             if !e.alive || (e.object != object && !(object == "oTree" && stored_tree)) {
                 continue;
             }
-            if object == "oLeaves" && e.value("leaves_initialized") == 0.0 {
-                let id = e.id;
-                create_runtime_leaves(game, id);
-            }
-            let mut e = game.world.entities[index].clone();
-            if object == "oTree" {
-                tree(game, &mut e);
-            } else {
-                canopy(game, &mut e);
-            }
-            game.world.entities[index] = e;
+            step(game, index);
         }
     }
+}
+
+pub(super) fn step(game: &mut Game, index: usize) {
+    let e = &game.world.entities[index];
+    if matches!(e.object.as_str(), "oTree" | "oTerrainMetadata") {
+        return tree(game, index);
+    }
+    if e.object == "oLeaves" && e.value("leaves_initialized") == 0.0 {
+        create_runtime_leaves(game, e.id);
+    }
+    super::step_snapshot(game, index, canopy);
 }
 
 /// Keep a stored Tree's Step at its source creation position among the room's
@@ -70,7 +71,9 @@ pub(crate) fn initialize_tree(world: &mut crate::World, x: usize, y: usize) -> u
     entity.id
 }
 
-pub(super) fn tree(game: &mut Game, e: &mut Entity) {
+fn tree(game: &mut Game, index: usize) {
+    let e = &game.world.entities[index];
+    let id = e.id;
     let view = game.simulation_view_rect();
     let pos = super::terrain_origin(e);
     if pos.x <= view.x - 16.0
@@ -88,15 +91,15 @@ pub(super) fn tree(game: &mut Game, e: &mut Entity) {
             (pos.y / 16.0).floor() as usize,
         )
     } else {
-        crate::items::explosives::destroy_unsupported_tree_instance(game, e.id)
+        crate::items::explosives::destroy_unsupported_tree_instance(game, id)
     };
     if destroyed {
-        // Preserve the canonical callback's bookkeeping when the dispatcher
-        // writes its local clone back to storage.
-        if let Some(updated) = game.world.stored_entity(e.id) {
-            *e = updated.clone();
+        if let Some(stored) = game.world.stored_entity_index(id)
+            && stored != index
+        {
+            game.world.entities[index] = game.world.entities[stored].clone();
         }
-        e.alive = false;
+        game.world.entities[index].alive = false;
     }
 }
 
@@ -127,8 +130,7 @@ pub(crate) fn initialize_leaves(world: &mut crate::World, id: u64, cemetery: boo
     e.set_value("leaves_initialized", 1.0);
 }
 
-pub(super) fn canopy(game: &mut Game, e: &mut Entity) {
-    let view = game.simulation_view_rect();
+fn canopy(game: &mut Game, e: &mut Entity) {
     let branch = e.object == "oTreeBranch";
     let support = |x| {
         let point = Vec2::new(x, e.pos.y);
@@ -140,11 +142,7 @@ pub(super) fn canopy(game: &mut Game, e: &mut Entity) {
     if !branch && e.value("sprite_set") == 0.0 && left && right {
         e.set_sprite("sLeavesTop");
     }
-    let inside_view = e.pos.x > view.x - 16.0
-        && e.pos.x < view.x + view.w + 16.0
-        && e.pos.y > view.y - 16.0
-        && e.pos.y < view.y + view.h + 16.0;
-    if !inside_view {
+    if !super::in_view(game, e.pos, 16.0, 16.0) {
         return;
     }
     let unsupported = if branch {

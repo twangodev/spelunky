@@ -52,17 +52,12 @@ pub(super) fn effect(game: &mut Game, e: &mut Entity) {
     }
 }
 
-pub(super) fn collect_effect(e: &mut Entity) {
-    let items = e.object == "oItemsGet";
-    if items {
-        e.pos.y = (e.pos.y - 0.1).ceil();
+pub(super) fn popup(e: &mut Entity) {
+    let slow = matches!(e.object.as_str(), "oYellHelp" | "oItemsGet");
+    e.pos.y -= if slow { 0.1 } else { 1.0 };
+    if matches!(e.object.as_str(), "oSmallCollect" | "oItemsGet") {
         e.pos.x = e.pos.x.ceil();
-    } else {
-        e.pos.y -= 1.0;
-        if e.object == "oSmallCollect" {
-            e.pos.x = e.pos.x.ceil();
-            e.pos.y = e.pos.y.ceil();
-        }
+        e.pos.y = e.pos.y.ceil();
     }
 }
 
@@ -203,8 +198,7 @@ pub(crate) fn initialize_detritus(game: &mut Game, e: &mut Entity) {
     e.set_value("world_effect_initialized", 1.0);
     // oDrawnSprite Create, then oDetritus Create, before the child's
     // image_speed/random/alarms action.
-    e.text.insert("type".into(), String::new());
-    e.set_value("blinkToggle", 0.0);
+    super::source_create::reset_drawn_sprite(e);
     e.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
     for (key, value) in [
         ("life", 60.0),
@@ -297,13 +291,7 @@ pub(crate) fn detritus(game: &mut Game, e: &mut Entity) {
 }
 
 pub(super) fn fallen_decoration(game: &mut Game, e: &mut Entity) {
-    let view = game.simulation_view_rect();
-    if e.object == "oFakeBones"
-        && !(e.pos.x > view.x - 16.0
-            && e.pos.x < view.x + view.w
-            && e.pos.y > view.y - 16.0
-            && e.pos.y < view.y + view.h)
-    {
+    if e.object == "oFakeBones" && !super::in_view(game, e.pos, 16.0, 0.0) {
         return;
     }
     if !point_family(game, e.pos.offset(8.0, 16.0), "oSolid") {

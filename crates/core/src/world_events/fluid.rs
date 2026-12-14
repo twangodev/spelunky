@@ -26,42 +26,30 @@ impl FluidCell {
         })
     }
 
-    fn tile_coordinates(self) -> (i32, i32) {
-        ((self.origin.x / 16.0) as i32, (self.origin.y / 16.0) as i32)
-    }
-
-    fn bounds(self, game: &Game) -> Rect {
-        self.entity_id
-            .and_then(|id| game.world.entity(id).map(Entity::sprite_bounds))
+    fn touches_surface(self, game: &Game) -> bool {
+        if is_fluid_gap(game, Vec2::new(self.origin.x, self.origin.y - 16.0)) {
+            return true;
+        }
+        let world = &game.world;
+        let mask = self
+            .entity_id
+            .and_then(|id| world.entity(id))
+            .map(Entity::sprite_bounds)
             .unwrap_or_else(|| {
-                let (x, y) = self.tile_coordinates();
-                game.world.tile_bounds(x, y)
-            })
-    }
-
-    fn overlapping_surface(self, game: &Game, probe: Rect) -> Option<bool> {
-        if let Some(id) = self.entity_id {
-            let neighbor = game.world.entity(id)?;
-            return neighbor
-                .sprite_bounds()
-                .intersects(probe)
-                .then(|| is_surface_sprite(&neighbor.sprite));
-        }
-
-        let (x, y) = self.tile_coordinates();
-        if !game
-            .world
-            .tile(x, y)
-            .is_some_and(|tile| catalog::is_a(&tile.object, "oWater"))
-            || !game.world.tile_bounds(x, y).intersects(probe)
-        {
-            return None;
-        }
-        let sprite = game
-            .world
-            .terrain_metadata_in_cell(f64::from(x), f64::from(y))
-            .and_then(|entity| entity.text.get("terrain_sprite"));
-        Some(sprite.is_some_and(|sprite| is_surface_sprite(sprite)))
+                world.tile_bounds((self.origin.x / 16.0) as i32, (self.origin.y / 16.0) as i32)
+            });
+        let neighbors = dispatcher::descendant_instances(game, "oWater");
+        [-16.0, 16.0].into_iter().any(|dx| {
+            let probe = Rect {
+                x: mask.x + dx,
+                ..mask
+            };
+            // instance_place stops at the first overlap, including submerged neighbors.
+            neighbors
+                .iter()
+                .find_map(|&instance| overlapping_surface(game, instance, probe))
+                .unwrap_or(false)
+        })
     }
 
     fn show_surface(self, game: &mut Game, lava: bool) {
@@ -111,6 +99,35 @@ impl FluidCell {
     }
 }
 
+fn overlapping_surface(game: &Game, instance: dispatcher::Instance, probe: Rect) -> Option<bool> {
+    if !dispatcher::is_active(game, instance) {
+        return None;
+    }
+    let world = &game.world;
+    match instance {
+        dispatcher::Instance::Entity(id) => {
+            let actor = world.entity(id)?;
+            actor
+                .sprite_bounds()
+                .intersects(probe)
+                .then(|| is_surface_sprite(&actor.sprite))
+        }
+        dispatcher::Instance::Terrain(index) => {
+            if !catalog::is_a(&world.tiles[index].object, "oWater")
+                || !world.tile_bounds_at_index(index).intersects(probe)
+            {
+                return None;
+            }
+            let origin = world.tile_origin(index);
+            let sprite = world
+                .terrain_metadata_in_cell(origin.x / 16.0, origin.y / 16.0)
+                .and_then(|entity| entity.text.get("terrain_sprite"));
+            Some(sprite.is_some_and(|sprite| is_surface_sprite(sprite)))
+        }
+        dispatcher::Instance::Player => None,
+    }
+}
+
 fn is_surface_sprite(sprite: &str) -> bool {
     matches!(sprite, "sWaterTop" | "sLavaTop")
 }
@@ -125,34 +142,12 @@ fn surface_and_drain(game: &mut Game, cell: FluidCell, lava: bool) -> bool {
         game,
         Rect::new(origin.x - 16.0, origin.y - 16.0, 48.0, 48.0),
     );
-    let neighbors: Vec<_> = dispatcher::descendant_instances(game, "oWater")
-        .into_iter()
-        .filter_map(|instance| FluidCell::active(game, instance))
-        .collect();
-    if is_fluid_gap(game, Vec2::new(origin.x, origin.y - 16.0)) {
+    if cell.touches_surface(game) {
         cell.show_surface(game, lava);
     }
-    for dx in [-16.0, 16.0] {
-        let mask = cell.bounds(game);
-        let probe = Rect::new(mask.x + dx, mask.y, mask.w, mask.h);
-        // instance_place returns the first overlap, even when a later cell
-        // has a surface sprite and the first one does not.
-        let has_surface = neighbors
-            .iter()
-            .find_map(|neighbor| neighbor.overlapping_surface(game, probe))
-            .unwrap_or(false);
-        if has_surface {
-            cell.show_surface(game, lava);
-        }
-    }
-
-    let drains = [
-        Vec2::new(origin.x - 16.0, origin.y),
-        Vec2::new(origin.x + 16.0, origin.y),
-        Vec2::new(origin.x, origin.y + 16.0),
-    ]
-    .into_iter()
-    .any(|point| is_fluid_gap(game, point));
+    let drains = is_fluid_gap(game, Vec2::new(origin.x - 16.0, origin.y))
+        || is_fluid_gap(game, Vec2::new(origin.x + 16.0, origin.y))
+        || is_fluid_gap(game, Vec2::new(origin.x, origin.y + 16.0));
     if drains {
         cell.drain(game, lava);
     }
@@ -236,17 +231,12 @@ pub(crate) fn initialize_source_lava_create(game: &mut Game, id: u64) {
 pub(super) fn lava(game: &mut Game, e: &mut Entity) {
     initialize_lava(e, &mut game.rng, game.generation_revision);
     let origin = super::terrain_origin(e);
-    let dist = if game.is_level() {
-        origin.distance(game.player.pos)
-    } else {
-        0.0
-    };
-    if e.value("spurt") == 0.0 || dist >= 240.0 {
+    if e.value("spurt") == 0.0 || (game.is_level() && origin.distance(game.player.pos) >= 240.0) {
         return;
     }
-    if e.value("spurt_counter") > 0.0 {
-        let counter = e.value("spurt_counter") - 1.0;
-        e.set_value("spurt_counter", counter);
+    let remaining = e.value("spurt_counter");
+    if remaining > 0.0 {
+        e.set_value("spurt_counter", remaining - 1.0);
         return;
     }
     e.set_value("spurt_counter", e.value("spurt_time"));

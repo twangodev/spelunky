@@ -1,5 +1,5 @@
 use super::authored::{
-    ShortcutUnlocks, authored_room, initialize_authored_entity_create,
+    authored_room, furthest_shortcut, initialize_authored_entity_create,
     initialize_authored_tile_create,
 };
 use super::challenges::{basketball, record, spawn_horizontal_poofs, step_moon as moon};
@@ -384,7 +384,7 @@ fn source_title_controller_bricks_run_before_setup_walls() {
             {
                 initialize_authored_entity_create(&mut expected, id);
                 if instance.object == "oTitle" {
-                    let ladder_unlocked = ShortcutUnlocks::from_flags(&flags).ladder;
+                    let ladder_unlocked = flags.contains("shortcut_5");
                     let mut origins: Vec<(f64, f64)> = Vec::new();
                     if !ladder_unlocked {
                         origins.extend([(320.0, 96.0), (336.0, 96.0)]);
@@ -446,7 +446,7 @@ fn source_title_controller_bricks_run_before_setup_walls() {
         );
 
         let mut dynamic_bricks = Vec::new();
-        if !ShortcutUnlocks::from_flags(&flags).ladder {
+        if !flags.contains("shortcut_5") {
             dynamic_bricks.extend([(320.0, 96.0), (336.0, 96.0)]);
         }
         if flags.contains("first_time") {
@@ -1347,6 +1347,9 @@ fn title_shortcut_geometry_matches_all_donation_stages() {
         (1, Some("shortcut_5")),
         (2, Some("shortcut_9")),
         (3, Some("shortcut_13")),
+        (1, Some("tunnel1_complete")),
+        (2, Some("tunnel2_complete")),
+        (3, Some("tunnel3_complete")),
     ] {
         let mut flags = BTreeSet::new();
         if let Some(flag) = flag {
@@ -1398,6 +1401,7 @@ fn later_shortcut_portals_require_their_completed_stage() {
     for (object, destination, flag) in [
         ("oXShortcut9", "shortcut9", "shortcut_9"),
         ("oXShortcut13", "shortcut13", "shortcut_13"),
+        ("oXShortcut9", "shortcut9", "tunnel3_complete"),
     ] {
         for unlocked in [false, true] {
             let mut g = challenge(HubKind::Title);
@@ -1425,7 +1429,7 @@ fn authored_level_five_shortcut_works_without_a_tunnel_unlock() {
     // Seed zero makes the source Lake lottery win. Reset after hub Create
     // callbacks so this portal regression exercises that exact draw.
     let mut g = challenge_with_seed(HubKind::Title, 0);
-    assert!(!ShortcutUnlocks::from_flags(&g.flags).ladder);
+    assert!(furthest_shortcut(&g.flags).is_none());
     assert!(g.world.has_stored("oXShortcut5"));
 
     // The source room's fixed level-five door is at (80,128), above the

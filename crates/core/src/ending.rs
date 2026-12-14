@@ -1,5 +1,6 @@
 //! Source ending and inter-level cinematic controllers.
 use crate::{
+    characters::{Character, selected},
     items::collectibles::pay_pending_collection,
     model::{Game, InputFrame, RunState, Vec2},
 };
@@ -182,7 +183,7 @@ fn source_time(counters: &BTreeMap<String, f64>, counter: &str) -> u64 {
 
 pub fn begin_exit(game: &mut Game, kind: EndingKind) {
     let ending = EndingState::new(game, kind, EndingStage::Exit);
-    let sprite = selected_sprite(game, "sPExit", "sDamselExit", "sTunnelExit");
+    let sprite = character_sprite(selected(game), EXIT_SPRITES);
     game.player.set_sprite(sprite);
     game.player.set_image_speed(0.5);
     game.player.set_value("active", 0.);
@@ -220,17 +221,16 @@ pub fn begin_title_credits(game: &mut Game) {
     let mut ending = EndingState::new(game, EndingKind::TitleCredits, EndingStage::Exit);
     // Classic creates this actor during Player Step; the later resource-order
     // oPDummy5 Step moves it up immediately. Start at that end-of-tick position.
-    let id = spawn(
+    let tunnel = selected(game) == Character::TunnelMan;
+    let actor = spawn(
         game,
         &mut ending,
         "oPDummy5",
         Vec2::new(game.player.pos.x, game.player.pos.y - 1.0),
     );
-    let tunnel = crate::characters::selected(game) == crate::characters::Character::TunnelMan;
-    let actor = game.world.entity_mut(id).unwrap();
     // The original has two independent ifs; the second else overwrites the
     // Damsel sprite. Preserve that source behavior in this title-only dummy.
-    actor.sprite = if tunnel { "sTunnelClimb2" } else { "sClimbUp2" }.into();
+    actor.set_sprite(if tunnel { "sTunnelClimb2" } else { "sClimbUp2" });
     actor.vel.y = -1.;
     actor.set_image_speed(0.6);
     game.player.set_value("hidden", 1.);
@@ -239,16 +239,14 @@ pub fn begin_title_credits(game: &mut Game) {
     game.ending = Some(ending);
     game.state = RunState::Ending;
 }
-fn selected_sprite<'a>(
-    game: &Game,
-    explorer: &'a str,
-    damsel: &'a str,
-    tunnel: &'a str,
-) -> &'a str {
-    match crate::characters::selected(game) {
-        crate::characters::Character::Explorer => explorer,
-        crate::characters::Character::Damsel => damsel,
-        crate::characters::Character::TunnelMan => tunnel,
+
+const EXIT_SPRITES: [&str; 3] = ["sPExit", "sDamselExit", "sTunnelExit"];
+
+fn character_sprite(character: Character, [explorer, damsel, tunnel]: [&str; 3]) -> &str {
+    match character {
+        Character::Explorer => explorer,
+        Character::Damsel => damsel,
+        Character::TunnelMan => tunnel,
     }
 }
 

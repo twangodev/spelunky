@@ -6,7 +6,7 @@ const KEY: &str = "source_platform_state";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, strum::FromRepr)]
 #[repr(u8)]
-pub(crate) enum State {
+enum State {
     Standing = 10,
     Running = 11,
     Ducking = 12,
@@ -66,20 +66,21 @@ pub(super) fn canonical(game: &Game) -> bool {
     game.generation_revision == GenerationRevision::SourceClassicV2
 }
 
-pub(super) fn read(player: &Player, canonical: bool) -> Option<State> {
+fn read(player: &Player, canonical: bool) -> Option<State> {
     if canonical && player.value("duck_to_hang") != 0.0 {
         return Some(State::DuckToHang);
     }
-    State::from_host(player.state).or_else(|| {
-        // Legacy class bits cannot distinguish exact platform states.
-        if !canonical {
-            return None;
-        }
-        State::decode(*player.data.get(KEY)?)
-    })
+    match State::from_host(player.state) {
+        None if canonical => State::decode(*player.data.get(KEY)?),
+        state => state,
+    }
 }
 
-pub(super) fn remember(player: &mut Player, state: State) {
+fn current(game: &Game) -> Option<State> {
+    read(&game.player, canonical(game))
+}
+
+fn remember(player: &mut Player, state: State) {
     player.set_value(KEY, state.code());
     cache_traits(player, state.grounded(), state == State::Climbing);
 }
@@ -93,7 +94,7 @@ pub(super) fn settle_after_injury(player: &mut Player, canonical: bool) {
     if !canonical {
         cache_traits(player, player.value("duck_to_hang") == 0.0, false);
     } else if !matches!(read(player, true), Some(State::Ducking | State::DuckToHang)) {
-        assign(player, State::Standing, true);
+        assign(player, PlayerState::Standing, true);
     }
 }
 
@@ -103,27 +104,26 @@ pub(super) fn capture(player: &mut Player, canonical: bool) {
     }
 }
 
-pub(super) fn assign(player: &mut Player, state: State, canonical: bool) {
-    debug_assert!(state != State::Dying, "no ordinary Player DYING writer");
+/// Assign an ordinary platform state. The independent death and stun flags
+/// can hide the assignment until recovery, even with a zero stun timer.
+pub(super) fn assign(player: &mut Player, state: PlayerState, canonical: bool) {
+    let Some(platform) = State::from_host(state) else {
+        debug_assert!(false, "use independent stun/dead adapters for host flags");
+        return;
+    };
     if canonical {
-        // A literal state=DUCKING (12) replaces DUCKTOHANG (24); callers
-        // assigning the DTH state must request it explicitly.
-        if state == State::DuckToHang {
-            player.set_value("duck_to_hang", 1.0);
-        } else if player.value("duck_to_hang") != 0.0 {
+        if player.value("duck_to_hang") != 0.0 {
             player.set_value("duck_to_hang", 0.0);
         }
-        if matches!(player.state, PlayerState::Stunned | PlayerState::Dead) {
-            remember(player, state);
+        let hidden = matches!(player.state, PlayerState::Stunned | PlayerState::Dead);
+        if hidden || player.data.contains_key(KEY) {
+            remember(player, platform);
+        }
+        if hidden {
             return;
         }
     }
-    if let Some(host) = state.host() {
-        player.state = host;
-    }
-    if canonical && player.data.contains_key(KEY) {
-        remember(player, state);
-    }
+    player.state = state;
 }
 
 pub(super) fn recovered(player: &mut Player, canonical: bool) {
@@ -138,34 +138,25 @@ pub(super) fn recovered(player: &mut Player, canonical: bool) {
     }
 }
 
-pub(super) fn grounded(player: &Player, canonical: bool) -> bool {
-    if canonical && let Some(state) = read(player, true) {
-        return state.grounded();
-    }
-    // Compatibility fallback: only the known class, never an invented subtype.
-    super::source_grounded(player)
-}
-
-// These two historical Player preludes used the raw enum/class cache,
-// unlike their source_grounded item/character callers (which exclude DTH).
+/// The legacy prelude includes a duck-to-hang transition in its ground class.
+/// Neither revision infers an exact state from a class-only save.
 pub(super) fn prelude_grounded(player: &Player, canonical: bool) -> bool {
-    if canonical {
-        grounded(player, true)
-    } else {
-        super::grounded_state(player.state)
-            || (matches!(player.state, PlayerState::Stunned | PlayerState::Dead)
-                && player.value("source_platform_grounded") != 0.0)
+    match read(player, canonical) {
+        Some(state) => state.grounded(),
+        None => player.value("source_platform_grounded") != 0.0,
     }
 }
 
 pub(crate) fn source_grounded(game: &Game) -> bool {
-    grounded(&game.player, canonical(game))
+    if canonical(game) {
+        prelude_grounded(&game.player, true)
+    } else {
+        super::source_grounded(&game.player)
+    }
 }
+
 pub(crate) fn source_airborne(game: &Game) -> bool {
-    matches!(
-        read(&game.player, canonical(game)),
-        Some(State::Jumping | State::Falling)
-    )
+    matches!(current(game), Some(State::Jumping | State::Falling))
 }
 /// Fall timing and held-item depth both honor the legacy climbing bit
 /// when the stunned/dead presentation hides the platform state.
@@ -186,13 +177,13 @@ pub fn source_climbing(game: &Game) -> bool {
 }
 
 pub(crate) fn source_ducking(game: &Game) -> bool {
-    matches!(read(&game.player, canonical(game)), Some(State::Ducking))
+    current(game) == Some(State::Ducking)
 }
 pub(crate) fn source_hanging(game: &Game) -> bool {
-    matches!(read(&game.player, canonical(game)), Some(State::Hanging))
+    current(game) == Some(State::Hanging)
 }
 pub(crate) fn source_falling(game: &Game) -> bool {
-    matches!(read(&game.player, canonical(game)), Some(State::Falling))
+    current(game) == Some(State::Falling)
 }
 
 pub(crate) fn enter_stunned(game: &mut Game) {
@@ -213,11 +204,7 @@ pub(crate) fn enter_dead(game: &mut Game) {
 }
 pub(crate) fn assign_platform(game: &mut Game, state: PlayerState) {
     let canonical = canonical(game);
-    if let Some(state) = State::from_host(state) {
-        assign(&mut game.player, state, canonical);
-    } else {
-        debug_assert!(false, "use independent stun/dead adapters for host flags");
-    }
+    assign(&mut game.player, state, canonical);
 }
 pub(crate) fn revive(game: &mut Game) {
     if game.player.state != PlayerState::Dead {

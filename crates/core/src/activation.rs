@@ -41,12 +41,8 @@ pub(crate) fn actor_region(game: &Game, object: &str, area: Rect) -> Option<Rect
         .entities
         .iter()
         .find(|e| e.alive && catalog::is_a(&e.object, object))?;
-    Some(Rect::new(
-        actor.pos.x + area.x,
-        actor.pos.y + area.y,
-        area.w,
-        area.h,
-    ))
+    let Vec2 { x, y } = actor.pos.offset(area.x, area.y);
+    Some(Rect { x, y, ..area })
 }
 
 /// Activation regions for the current source room controller. Authored hub
@@ -66,35 +62,26 @@ impl Regions {
                 .into_iter()
                 .filter_map(|(object, area)| actor_region(game, object, area)),
         );
+        let stash_id = game.player.value("stash_id");
         Self {
             enabled: !game.flags.contains("hub"),
             rectangles,
-            stash_id: game
-                .player
-                .data
-                .get("stash_id")
-                .copied()
-                .filter(|id| id.is_finite() && *id > 0.0)
-                .map(|id| id as u64),
+            stash_id: (stash_id.is_finite() && stash_id > 0.0).then_some(stash_id as u64),
         }
     }
 
+    fn active_if(&self, overlaps: impl Fn(Rect) -> bool) -> bool {
+        !self.enabled || self.rectangles.iter().copied().any(overlaps)
+    }
+
     pub fn bounds_active(&self, bounds: Rect) -> bool {
-        !self.enabled
-            || self
-                .rectangles
-                .iter()
-                .any(|region| source_region_overlaps_bbox(*region, bounds))
+        self.active_if(|region| source_region_overlaps_bbox(region, bounds))
     }
 
     /// Sprite-less instances use their origin as a point bbox. The GM8 region
     /// functions include both endpoints of the region rectangle.
     pub fn point_active(&self, point: Vec2) -> bool {
-        !self.enabled
-            || self
-                .rectangles
-                .iter()
-                .any(|&region| region.is_valid() && region_contains_point(region, point))
+        self.active_if(|region| region.is_valid() && region_contains_point(region, point))
     }
 
     fn instance_active(&self, bounds: Rect, origin: Vec2) -> bool {

@@ -39,10 +39,10 @@ fn literal_groups(source: &str) -> Vec<Vec<Clause>> {
     }
     groups
 }
-fn sources() -> [(TileDialect, Area, &'static str, &'static str); 7] {
+fn sources() -> [(Generator, Area, &'static str, &'static str); 7] {
     [
         (
-            TileDialect::Mines,
+            Generator::Mines,
             Area::Mines,
             "Mines",
             include_str!(
@@ -50,7 +50,7 @@ fn sources() -> [(TileDialect, Area, &'static str, &'static str); 7] {
             ),
         ),
         (
-            TileDialect::Jungle,
+            Generator::Jungle,
             Area::Jungle,
             "Jungle",
             include_str!(
@@ -58,7 +58,7 @@ fn sources() -> [(TileDialect, Area, &'static str, &'static str); 7] {
             ),
         ),
         (
-            TileDialect::Ice,
+            Generator::Ice,
             Area::Ice,
             "Ice Caves",
             include_str!(
@@ -66,7 +66,7 @@ fn sources() -> [(TileDialect, Area, &'static str, &'static str); 7] {
             ),
         ),
         (
-            TileDialect::Temple,
+            Generator::Temple,
             Area::Temple,
             "Temple",
             include_str!(
@@ -74,7 +74,7 @@ fn sources() -> [(TileDialect, Area, &'static str, &'static str); 7] {
             ),
         ),
         (
-            TileDialect::Boss,
+            Generator::Boss,
             Area::Boss,
             "Olmec's Lair",
             include_str!(
@@ -82,7 +82,7 @@ fn sources() -> [(TileDialect, Area, &'static str, &'static str); 7] {
             ),
         ),
         (
-            TileDialect::Market,
+            Generator::Market,
             Area::Jungle,
             "Black Market",
             include_str!(
@@ -90,7 +90,7 @@ fn sources() -> [(TileDialect, Area, &'static str, &'static str); 7] {
             ),
         ),
         (
-            TileDialect::Yeti,
+            Generator::Yeti,
             Area::Ice,
             "Yeti Lair",
             include_str!(
@@ -129,8 +129,8 @@ fn wrong_symbol_zero_reaches_every_random_predicate_without_births() {
             assert_eq!(
                 count,
                 match dialect {
-                    TileDialect::Jungle | TileDialect::Market => 2,
-                    TileDialect::Yeti => 4,
+                    Generator::Jungle | Generator::Market => 2,
+                    Generator::Yeti => 4,
                     _ => 3,
                 }
             );
@@ -167,8 +167,8 @@ fn reached_predicates_preserve_body_order_clearance_failures_and_independent_cha
                     context: GenerationContext::default(),
                 }),
             },
-            yeti: dialect == TileDialect::Yeti,
-            market: dialect == TileDialect::Market,
+            yeti: dialect == Generator::Yeti,
+            market: dialect == Generator::Market,
             dialect,
         };
         let mut alphabet = groups
@@ -201,7 +201,6 @@ fn reached_predicates_preserve_body_order_clearance_failures_and_independent_cha
                                     &mut body_rng,
                                     &room,
                                     TemplateTile { symbol, x: 3, y: 3 },
-                                    blocked,
                                 );
                                 state = body_rng.state_bits() as u32;
                                 break;

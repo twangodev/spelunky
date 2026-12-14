@@ -90,81 +90,36 @@ struct Reduced {
 /// Return the standalone x87 `FSIN`/`FCOS` pair for an exact binary80 angle,
 /// then model the source's separate stores to IEEE binary64 QWORDs.
 pub(crate) fn qword_sin_cos(radians: F128) -> Result<(f64, f64), ArithmeticError> {
-    let cosine_input = f::to_ext80_nearest(radians)?;
-    let mut sine_input = cosine_input;
-    sine_input.sign_exp ^= 0x8000;
-
-    // The source invokes FSIN with the negated degree-to-radian result. FCOS
-    // is evaluated independently and is even, so its sign is immaterial to
-    // this profile (the native oracle uses the positive argument).
-    let sine_ext = standalone(sine_input, false)?;
-    let cosine_ext = standalone(cosine_input, true)?;
-    let sine = f::to_f64_nearest(f::from_ext80(sine_ext)?)?;
-    let cosine = f::to_f64_nearest(f::from_ext80(cosine_ext)?)?;
-    Ok((sine, cosine))
-}
-
-fn standalone(mut input: Ext80, cosine: bool) -> Result<Ext80, ArithmeticError> {
-    let negative = input.sign_exp >> 15 != 0;
-    input.sign_exp &= 0x7fff;
+    let mut input = f::to_ext80_nearest(radians)?;
     let exponent = i32::from(input.sign_exp & 0x7fff);
-    let mut significand = input.significand;
-    if exponent == 0x7fff || significand == 0 && exponent != 0 {
-        return Err(ArithmeticError::UnsupportedEncoding);
-    }
-    if significand == 0 {
-        return Ok(if cosine {
-            Ext80 {
-                sign_exp: 0x3fff,
-                significand: 1_u64 << 63,
-            }
-        } else {
-            Ext80 {
-                sign_exp: u16::from(negative) << 15,
-                significand: 0,
-            }
-        });
-    }
-    // The sampler's finite angle range cannot produce x87 subnormal inputs,
-    // but normalizing here keeps the helper's finite domain explicit.
-    let exponent = if exponent == 0 {
-        if significand >> 63 != 0 {
-            1
-        } else {
-            let shift = significand.leading_zeros();
-            significand <<= shift;
-            1 - shift as i32
+    // The source negates the angle for FSIN. FCOS is even.
+    input.sign_exp ^= 0x8000;
+    if exponent < 16_383 - 68 {
+        // Retain the standalone profile's normalization for extended subnormals.
+        if exponent == 0 && input.significand != 0 {
+            let shift = input.significand.leading_zeros();
+            input.significand <<= shift;
+            input.sign_exp |= (1 - shift as i32) as u16;
         }
-    } else {
-        exponent
-    };
-    let exponent_delta = exponent - 16_383;
-    if exponent_delta >= 63 {
-        return Err(ArithmeticError::ExponentDomain);
-    }
-    if exponent_delta < -68 {
-        return Ok(if cosine {
-            Ext80 {
-                sign_exp: 0x3fff,
-                significand: 1_u64 << 63,
-            }
-        } else {
-            Ext80 {
-                sign_exp: (u16::from(negative) << 15) | exponent as u16,
-                significand,
-            }
-        });
+        return Ok((f::to_f64_nearest(f::from_ext80(input)?)?, 1.0));
     }
 
-    let reduced = reduce(significand, exponent)?;
-    let result = standalone_core(
-        reduced.absolute,
-        reduced.negative,
-        reduced.quadrant,
-        u8::from(cosine),
-        u8::from(negative && !cosine),
-    )?;
-    Ok(result)
+    let reduced = reduce(input.significand, exponent)?;
+    let (sine, cosine) = reduced_sin_cos(reduced.absolute)?;
+    // Both rounding modes are symmetric, so signs can follow the two stores.
+    let sine = if reduced.negative { -sine } else { sine };
+    let (sine, cosine) = match reduced.quadrant {
+        0 => (sine, cosine),
+        1 => (cosine, -sine),
+        2 => (-sine, -cosine),
+        _ => (-cosine, sine),
+    };
+    let sine = if input.sign_exp >> 15 != 0 {
+        -sine
+    } else {
+        sine
+    };
+    Ok((sine, cosine))
 }
 
 fn reduce(significand: u64, exponent: i32) -> Result<Reduced, ArithmeticError> {
@@ -205,117 +160,68 @@ fn reduce(significand: u64, exponent: i32) -> Result<Reduced, ArithmeticError> {
     })
 }
 
-fn standalone_core(
-    rabs: F128,
-    r_negative: bool,
-    quadrant: u8,
-    function_offset: u8,
-    input_negative: u8,
-) -> Result<Ext80, ArithmeticError> {
-    let n = (quadrant + function_offset) & 3;
-    let sine_lane = n & 1 == 0;
-    let quadrant_sign = (n >> 1) & 1;
-    let sign = input_negative ^ quadrant_sign;
-    let sign_with_fold = sign ^ u8::from(r_negative);
-
-    let exponent = ((rabs.hi >> 48) & 0x7fff) as i32;
-    if exponent >= 16_383 - 2 {
-        let (c, index) = get_c(rabs);
-        let mut sigma = SIN_C[index];
-        let mut gamma = COS_C[index];
-        let d = f::add67_chop(rabs, c.neg())?;
-        let (mut p, q) = sincos_d(d)?;
-        if sine_lane {
-            sigma = set_sign(sigma, sign_with_fold != 0);
-            gamma = set_sign(gamma, sign_with_fold != 0);
-            let f = f::mul67_chop(sigma, q)?;
-            let g = f::mul67_chop(gamma, p)?;
-            finish(sigma, f, g)
-        } else {
-            sigma = set_sign(sigma, sign != 0);
-            gamma = set_sign(gamma, sign != 0);
-            p = p.neg();
-            let f = f::mul67_chop(sigma, p)?;
-            let g = f::mul67_chop(gamma, q)?;
-            finish(gamma, f, g)
-        }
+fn reduced_sin_cos(angle: F128) -> Result<(f64, f64), ArithmeticError> {
+    let exponent = (angle.hi >> 48) & 0x7fff;
+    let (sine, cosine) = if exponent >= 16_383 - 2 {
+        interpolate(angle)?
     } else {
-        let s = f::mul_e67(rabs, rabs)?;
-        let t = f::mul_e67(s, s)?;
-        if sine_lane {
-            let rr = set_sign(rabs, sign_with_fold != 0);
-            let mut p = f::mul67_chop(t, A[4])?;
-            p = f::add64_ne(p, A[2])?;
-            p = f::mul67_chop(t, p)?;
-            p = f::add64_ne(p, A[0])?;
-            p = f::mul67_chop(s, p)?;
-            let mut q = f::mul67_chop(t, A[5])?;
-            q = f::add64_ne(q, A[3])?;
-            q = f::mul67_chop(t, q)?;
-            q = f::add64_ne(q, A[1])?;
-            q = f::mul67_chop(t, q)?;
-            let correction = f::add64_ne(p, q)?;
-            let correction = f::mul67_chop(rr, correction)?;
-            f::to_ext80_nearest(f::add113_nearest(rr, correction)?)
-        } else {
-            let mut p = f::mul67_chop(t, B[4])?;
-            p = f::add64_ne(p, B[2])?;
-            p = f::mul67_chop(t, p)?;
-            p = f::add64_ne(p, B[0])?;
-            p = f::mul67_chop(s, p)?;
-            let mut q = f::mul67_chop(t, B[5])?;
-            q = f::add64_ne(q, B[3])?;
-            q = f::mul67_chop(t, q)?;
-            q = f::add64_ne(q, B[1])?;
-            q = f::mul67_chop(t, q)?;
-            let correction = f::add67_chop(p, q)?;
-            let one = set_sign(ONE, sign != 0);
-            let correction = if sign != 0 {
-                correction.neg()
-            } else {
-                correction
-            };
-            f::to_ext80_nearest(f::add113_nearest(one, correction)?)
-        }
-    }
+        small_angle(angle)?
+    };
+    let store = |value| f::to_f64_nearest(f::from_ext80(f::to_ext80_nearest(value)?)?);
+    Ok((store(sine)?, store(cosine)?))
 }
 
-fn get_c(rabs: F128) -> (F128, usize) {
-    let exponent = (rabs.hi >> 48) & 0x7fff;
-    let b1 = (rabs.hi >> 47) & 1;
-    let b2 = (rabs.hi >> 46) & 1;
-    let index = (((exponent & 1) << 2) | (b1 << 1) | b2) as usize;
-    let c = F128::from_words((rabs.hi & !((1_u64 << 45) - 1)) | (1_u64 << 45), 0);
-    (c, index)
+fn horner<const N: usize>(
+    x: F128,
+    leading: F128,
+    lower: [F128; N],
+) -> Result<F128, ArithmeticError> {
+    lower.into_iter().try_fold(leading, |sum, coefficient| {
+        f::add64_ne(f::mul67_chop(x, sum)?, coefficient)
+    })
 }
 
-fn sincos_d(d: F128) -> Result<(F128, F128), ArithmeticError> {
-    let e = f::mul67_chop(d, d)?;
-    let mut p1 = U[3];
-    p1 = f::add64_ne(f::mul67_chop(e, p1)?, U[2])?;
-    p1 = f::add64_ne(f::mul67_chop(e, p1)?, U[1])?;
-    p1 = f::add64_ne(f::mul67_chop(e, p1)?, U[0])?;
-    p1 = f::mul67_chop(e, p1)?;
-    let p = f::add64_ne(d, f::mul67_chop(p1, d)?)?;
-
-    let mut q1 = V[3];
-    q1 = f::add64_ne(f::mul67_chop(e, q1)?, V[2])?;
-    q1 = f::add64_ne(f::mul67_chop(e, q1)?, V[1])?;
-    q1 = f::add64_ne(f::mul67_chop(e, q1)?, V[0])?;
-    let q = f::mul64_ne(e, q1)?;
-    Ok((p, q))
+fn small_angle(x: F128) -> Result<(F128, F128), ArithmeticError> {
+    let square = f::mul_e67(x, x)?;
+    let fourth = f::mul_e67(square, square)?;
+    let split = |[c0, c1, c2, c3, c4, c5]: [F128; 6]| -> Result<_, ArithmeticError> {
+        let odd = horner(fourth, c4, [c2, c0])?;
+        let even = horner(fourth, c5, [c3, c1])?;
+        Ok((f::mul67_chop(square, odd)?, f::mul67_chop(fourth, even)?))
+    };
+    let (p, q) = split(A)?;
+    let sine_tail = f::mul67_chop(x, f::add64_ne(p, q)?)?;
+    let (p, q) = split(B)?;
+    let cosine_tail = f::add67_chop(p, q)?;
+    Ok((
+        f::add113_nearest(x, sine_tail)?,
+        f::add113_nearest(ONE, cosine_tail)?,
+    ))
 }
 
-fn finish(head: F128, f_term: F128, g_term: F128) -> Result<Ext80, ArithmeticError> {
-    let tail = f::add67_chop(f_term, g_term)?;
-    f::to_ext80_nearest(f::add113_nearest(head, tail)?)
-}
+fn interpolate(angle: F128) -> Result<(F128, F128), ArithmeticError> {
+    // The low exponent bit and top two fraction bits select the interval.
+    let interval = angle.hi >> 46;
+    let index = (interval & 7) as usize;
+    let center = F128::from_words((interval << 46) | (1 << 45), 0);
+    let sine = SIN_C[index];
+    let cosine = COS_C[index];
+    let delta = f::add67_chop(angle, center.neg())?;
+    let square = f::mul67_chop(delta, delta)?;
+    let p = horner(square, U[3], [U[2], U[1], U[0]])?;
+    let p = f::mul67_chop(square, p)?;
+    let sin_delta = f::add64_ne(delta, f::mul67_chop(p, delta)?)?;
+    let q = horner(square, V[3], [V[2], V[1], V[0]])?;
+    let cos_delta_minus_one = f::mul64_ne(square, q)?;
 
-fn set_sign(value: F128, negative: bool) -> F128 {
-    F128::from_words(
-        (value.hi & !(1_u64 << 63)) | (u64::from(negative) << 63),
-        value.lo,
-    )
+    let finish = |head, s, c| {
+        let tail = f::add67_chop(f::mul67_chop(sine, s)?, f::mul67_chop(cosine, c)?)?;
+        f::add113_nearest(head, tail)
+    };
+    Ok((
+        finish(sine, cos_delta_minus_one, sin_delta)?,
+        finish(cosine, sin_delta.neg(), cos_delta_minus_one)?,
+    ))
 }
 
 #[cfg(test)]
