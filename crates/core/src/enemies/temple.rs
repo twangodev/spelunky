@@ -9,7 +9,10 @@ mod olmec;
 #[path = "temple_boss_with_order_tests.rs"]
 mod boss_with_order_tests;
 
-use super::{center, damage_living_player, move_body, move_body_preserving_velocity};
+use super::motion::{self, solid_below};
+use super::{
+    center, contact, countdown, damage_living_player, move_body, move_body_preserving_velocity,
+};
 use crate::dispatcher::Instance;
 use crate::model::{CollisionPrecision, Entity, Game, Rect, Vec2, World};
 
@@ -191,9 +194,7 @@ fn character_collision(game: &mut Game, e: &mut Entity) {
     }
     let stomp = game.player.state != crate::PlayerState::Dead
         && (!hawk || !game.player.is_stunned())
-        && crate::player::source_airborne(game)
-        && game.player.pos.y < e.pos.y + top
-        && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0;
+        && contact::airborne_above(game, e.pos.y + top);
     if stomp {
         game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
         let fall = game.player.data.get("fall_timer").copied().unwrap_or(0.0);
@@ -211,53 +212,22 @@ fn character_collision(game: &mut Game, e: &mut Entity) {
                     Vec2::new(game.player.pos.x, game.player.pos.y + 8.0),
                 );
             }
-            e.state = 98;
-            e.timer = e.value("stun_time") as u32;
-            e.vel.y = -6.0;
-            e.vel.x += if game.player.pos.x < e.pos.x + 8.0 {
-                1.0
-            } else {
-                -1.0
-            };
-            e.set_image_speed(0.5);
+            contact::stun_from_stomp(game, e);
         } else {
             crate::world_events::spawn_detritus(game, "oBone", Vec2::new(e.pos.x + 16.0, e.pos.y));
         }
         game.sound("sndHit", e.pos);
     } else if game.player.invincible == 0 {
-        if hawk
-            && !game.world.solid_point_active(
-                Vec2::new(e.pos.x + 8.0, e.pos.y - 4.0),
-                CollisionPrecision::BoundingBox,
-                None,
-            )
-        {
+        if hawk && !contact::throw_blocked(game, e) {
             if e.state == 3 {
                 return;
             }
-            e.facing = if game.player.pos.x > e.pos.x + 8.0 {
-                1
-            } else {
-                -1
-            };
-            e.state = 3;
-            e.vel.x = 0.0;
             e.set_sprite("sHawkThrowL");
-            game.player.pos = Vec2::new(e.pos.x + if e.facing > 0 { 0.0 } else { 16.0 }, e.pos.y);
-            game.player.previous_pos = game.player.pos;
-            game.player.vel = Vec2::new(6.0 * e.facing as f64, -6.0);
-            crate::player::enter_stunned(game);
-            game.player.data.insert("bounced".into(), 0.0);
+            contact::throw_player(game, e);
             super::drop_from_throw(game);
             game.player.data.insert("wall_hurt".into(), 1.0);
         } else {
-            game.player.invincible = 30;
-            game.player.data.insert("blink".into(), 30.0);
-            game.player.vel.x = if game.player.pos.x < e.pos.x {
-                -6.0
-            } else {
-                6.0
-            };
+            contact::push_sideways(game, e);
             if hawk {
                 crate::world_events::spawn_detritus(game, "oBlood", game.player.pos);
             } else if game.player.pos.y < e.pos.y {
@@ -427,16 +397,6 @@ fn fly_hits_damsel(game: &mut Game, e: &mut Entity, id: u64) {
     e.alive = false;
 }
 
-fn ground(world: &World, e: &Entity) -> bool {
-    let b = e.bounds();
-    super::solid_mask(world, Rect::new(b.x, b.y + b.h, b.w, 1.0), e.id)
-}
-fn countdown(e: &mut Entity, key: &str) {
-    let v = e.value(key);
-    if v > 0.0 {
-        e.data.insert(key.into(), v - 1.0);
-    }
-}
 fn side(e: &Entity) -> &'static str {
     if e.facing < 0 { "L" } else { "R" }
 }
@@ -483,28 +443,13 @@ fn hawk_idle_wall(world: &World, e: &Entity) -> bool {
 }
 
 fn hawk(game: &mut Game, e: &mut Entity) {
-    let gravity = if e.held {
-        0.0
-    } else {
-        super::inherited::gravity(e, 0.6)
-    };
-    let mut impact_y = (e.vel.y + gravity).min(10.0);
-    let landed = move_body(&game.world, e, gravity).grounded;
-    let contacts = super::body_contacts(&game.world, e);
+    let (motion, contacts) = motion::move_walker(&game.world, e, 10.0);
+    let mut impact_y = e.vel.y;
     let wall = contacts.left || contacts.right;
-    // The source moveTo resolves displacement without clearing stored yVel.
-    e.vel.y = impact_y;
-    let grounded = landed || ground(&game.world, e);
+    let grounded = motion.grounded || solid_below(&game.world, e);
     // oHawkman Step checks the lower corpse origin after moveTo, and the
     // center for a live, unheld actor. This must not run before movement.
-    let crush_y = if e.state >= 98 { 12.0 } else { 8.0 };
-    if (e.state >= 98 || !e.held)
-        && game.world.solid_point_active(
-            Vec2::new(e.pos.x + 8.0, e.pos.y + crush_y),
-            CollisionPrecision::BoundingBox,
-            None,
-        )
-    {
+    if motion::walker_crushed(&game.world, e) {
         super::create_blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 3);
         e.alive = false;
         game.sound("sndCavemanDie", e.pos);
@@ -549,18 +494,7 @@ fn hawk(game: &mut Game, e: &mut Entity) {
             e.data.insert("bounced".into(), 1.0);
             super::create_blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 1);
         }
-        if e.held || grounded {
-            if e.timer > 0 {
-                e.timer -= 1;
-            } else if e.health > 0 {
-                e.state = 0;
-                if e.held {
-                    e.held = false;
-                    game.player.held = None;
-                    game.player.pickup_item_type.clear();
-                }
-            }
-        }
+        motion::wake_when_supported(game, e, grounded);
     }
     if body_step {
         if e.state >= 98 {
@@ -655,32 +589,10 @@ fn hawk(game: &mut Game, e: &mut Entity) {
         _ => {}
     }
     if casts_sight {
-        let timer = e.value("sight_timer");
-        if timer <= 0.0 {
-            let id = game.spawn("oEnemySight", e.pos);
-            let owner = super::caves::continuation_sight_owner(game, e);
-            if let Some(sight) = game.world.entity_mut(id) {
-                // Source direction/speed are engine motion, not xVel/yVel.
-                sight
-                    .data
-                    .insert("hspeed".into(), f64::from(e.facing) * 10.0);
-                sight.data.insert("vspeed".into(), 0.0);
-                sight.data.insert("owner".into(), owner);
-            }
-            e.data.insert("sight_timer".into(), 5.0);
-        } else {
-            e.data.insert("sight_timer".into(), timer - 1.0);
-        }
+        super::caves::cast_sight(game, e);
     }
     // oHawkman Step applies friction after choosing state velocity.
-    if e.vel.x > 0.0 {
-        e.vel.x -= 0.1;
-    } else if e.vel.x < 0.0 {
-        e.vel.x += 0.1;
-    }
-    if e.vel.x.abs() < 0.5 {
-        e.vel.x = 0.0;
-    }
+    motion::apply_walking_friction(e);
     if e.state != 3 {
         e.set_sprite(if e.vel.x.abs() > 0.0 {
             "sHawkRunLeft"
@@ -861,7 +773,7 @@ fn magma_man(game: &mut Game, e: &mut Entity) {
         e.vel = Vec2::default();
         e.set_sprite("sMagmaManDie");
     }
-    let grounded = ground(&game.world, e);
+    let grounded = solid_below(&game.world, e);
     if !grounded {
         // Unlike the voluntary IDLE transformation below, the source falling
         // branch creates a fresh 200-hp magma projectile without copying hp.
@@ -1313,7 +1225,7 @@ mod tests {
             // oTombLord Create sets bloodless=true. The bullet's inherited
             // enemy collision still deals damage, but scrCreateBlood returns
             // before creating a drop or consuming its four random draws.
-            assert!(!game.world.stored_named("oBlood").next().is_some());
+            assert!(!game.world.has_stored("oBlood"));
             assert_eq!(target.value("bloodless"), 1.0);
             assert_eq!(target.value("blood_left"), 4.0);
             assert_eq!(target.vel, Vec2::new(0.0, -2.0));
@@ -1572,7 +1484,7 @@ mod tests {
             let hawk = game.world.entity(id).unwrap();
             assert_eq!(hawk.vel, Vec2::default(), "held bodies receive no gravity");
             assert!(
-                !game.world.stored_named("oEnemySight").next().is_some(),
+                !game.world.has_stored("oEnemySight"),
                 "STUNNED recovery cannot also execute IDLE in the same source Step"
             );
             if health == 0 {
@@ -1627,7 +1539,7 @@ mod tests {
                 game.lifetime_stats.enemy_kills[EnemyKill::TombLord as usize],
                 u64::from(counts && !custom)
             );
-            assert!(game.world.stored_named("oSceptre").next().is_some());
+            assert!(game.world.has_stored("oSceptre"));
         }
         let mut game = room();
         game.flags.insert("custom_level".into());
@@ -1702,7 +1614,7 @@ mod tests {
                 }
                 189 => {
                     assert_eq!(boss.sprite, "sOlmecStart2");
-                    assert!(!game.world.live_named("oHawkmanWorship").next().is_some());
+                    assert!(!game.world.has_live("oHawkmanWorship"));
                     let cavemen: Vec<_> = game.world.live_named("oCavemanWorship").collect();
                     assert_eq!(cavemen.len(), 3);
                     assert!(
@@ -1751,7 +1663,7 @@ mod tests {
                 scheduled_at = Some(tick);
             }
             if tick == 355 {
-                assert!(!game.world.live_named("oCavemanWorship").next().is_some());
+                assert!(!game.world.has_live("oCavemanWorship"));
                 assert_eq!(game.world.live_named("oCaveman").count(), 3);
                 assert!(game.world.live_named("oCaveman").all(|e| {
                     e.text.get("type").map(String::as_str) == Some("Caveman")
@@ -1818,7 +1730,7 @@ mod tests {
         assert_eq!(game.player.data.get("active"), Some(&0.0));
         game.load_hub(crate::hub::HubKind::Title);
         assert_ne!(game.player.data.get("active"), Some(&0.0));
-        assert!(!game.world.stored_named("oOlmec").next().is_some());
+        assert!(!game.world.has_stored("oOlmec"));
         let before = game.player.pos;
         for _ in 0..20 {
             game.step(&crate::InputFrame {
@@ -2661,7 +2573,7 @@ mod tests {
                 "exit collision must not hurt the character or consume the fly: {character:?}"
             );
             assert!(
-                !exiting.world.stored_named("oBlood").next().is_some(),
+                !exiting.world.has_stored("oBlood"),
                 "exit collision must not spawn blood: {character:?}"
             );
         }

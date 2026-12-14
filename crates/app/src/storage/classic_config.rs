@@ -3,13 +3,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use winit::keyboard::KeyCode;
-
 use super::{
     Settings, classic_volume,
     native::{legacy_profile_path, profile_path, read_optional_file},
 };
-use crate::input::classic_key_binding_value;
+use crate::input::classic_key_binding;
 
 pub(super) fn read_classic_stats_file() -> Result<Option<String>, String> {
     read_optional_file(Path::new("stats.txt"))
@@ -127,61 +125,6 @@ fn import_classic_settings_cfg(settings: &mut Settings, contents: &str) -> bool 
         }
     }
     imported
-}
-
-fn classic_key_binding(code: i32) -> Option<String> {
-    let binding = match code {
-        0 => return Some(String::new()),
-        8 => "Backspace".to_owned(),
-        9 => "Tab".to_owned(),
-        13 => "Enter".to_owned(),
-        16 => classic_key_binding_value(KeyCode::ShiftLeft),
-        17 => classic_key_binding_value(KeyCode::ControlLeft),
-        18 => classic_key_binding_value(KeyCode::AltLeft),
-        19 => "Pause".to_owned(),
-        20 => "CapsLock".to_owned(),
-        27 => "Escape".to_owned(),
-        32 => "Space".to_owned(),
-        33 => "PageUp".to_owned(),
-        34 => "PageDown".to_owned(),
-        35 => "End".to_owned(),
-        36 => "Home".to_owned(),
-        37 => "ArrowLeft".to_owned(),
-        38 => "ArrowUp".to_owned(),
-        39 => "ArrowRight".to_owned(),
-        40 => "ArrowDown".to_owned(),
-        44 => "PrintScreen".to_owned(),
-        45 => "Insert".to_owned(),
-        46 => "Delete".to_owned(),
-        91 => "SuperLeft".to_owned(),
-        92 => "SuperRight".to_owned(),
-        93 => "ContextMenu".to_owned(),
-        106 => "NumpadMultiply".to_owned(),
-        107 => "NumpadAdd".to_owned(),
-        109 => "NumpadSubtract".to_owned(),
-        110 => "NumpadDecimal".to_owned(),
-        111 => "NumpadDivide".to_owned(),
-        144 => "NumLock".to_owned(),
-        145 => "ScrollLock".to_owned(),
-        186 => "Semicolon".to_owned(),
-        187 => "Equal".to_owned(),
-        188 => "Comma".to_owned(),
-        189 => "Minus".to_owned(),
-        190 => "Period".to_owned(),
-        191 => "Slash".to_owned(),
-        192 => "Backquote".to_owned(),
-        219 => "BracketLeft".to_owned(),
-        220 => "Backslash".to_owned(),
-        221 => "BracketRight".to_owned(),
-        222 => "Quote".to_owned(),
-        226 => "IntlBackslash".to_owned(),
-        48..=57 => format!("Digit{}", code - 48),
-        65..=90 => format!("Key{}", char::from_u32(code as u32)?.to_ascii_uppercase()),
-        96..=105 => format!("Numpad{}", code - 96),
-        112..=135 => format!("F{}", code - 111),
-        _ => return None,
-    };
-    Some(binding)
 }
 
 fn import_classic_keys_cfg(settings: &mut Settings, contents: &str) -> bool {

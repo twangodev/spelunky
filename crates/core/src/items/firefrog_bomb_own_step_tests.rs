@@ -45,7 +45,7 @@ fn frog_bomb_fresh_create_is_unarmed_with_an_independent_running_fuse() {
         let bomb = game.world.entity(id).unwrap();
         assert_eq!(bomb.value("armed"), 0.0);
         assert_eq!(bomb.alarms[1], 119, "Alarm advances independently of armed");
-        assert!(!game.world.stored_named("oExplosion").next().is_some());
+        assert!(!game.world.has_stored("oExplosion"));
     }
 }
 
@@ -169,7 +169,7 @@ fn frog_bomb_own_water_tail_uses_post_item_motion_and_continues_after_lava_destr
         assert_eq!(splashes(&game)[0].pos, bomb.pos);
         assert_eq!(splash_sounds(&game), vec![bomb.pos]);
         assert!(
-            !game.world.stored_named("oExplosion").next().is_some(),
+            !game.world.has_stored("oExplosion"),
             "inherited lava explosion belongs to type Bomb only"
         );
         assert_eq!(game.rng.clone().next_u64(), expected.next_u64());

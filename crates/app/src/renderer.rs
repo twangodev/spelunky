@@ -10,6 +10,8 @@ use crate::{
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
+use image::RgbaImage;
+use wgpu::util::DeviceExt;
 use winit::window::Window;
 
 #[cfg(test)]
@@ -71,10 +73,8 @@ pub struct Renderer {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     present_modes: Vec<wgpu::PresentMode>,
-    pipeline: wgpu::RenderPipeline,
-    multiply_pipeline: wgpu::RenderPipeline,
+    sprites: SpritePass,
     render_format: wgpu::TextureFormat,
-    atlas_bind_group: wgpu::BindGroup,
     vertex_buffer: wgpu::Buffer,
     vertex_capacity: usize,
     vertices: Vec<Vertex>,
@@ -82,19 +82,7 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub async fn new(
-        window: Arc<Window>,
-        atlas_rgba: &[u8],
-        atlas_width: u32,
-        atlas_height: u32,
-    ) -> Result<Self, String> {
-        let expected_bytes = (atlas_width as usize)
-            .checked_mul(atlas_height as usize)
-            .and_then(|pixels| pixels.checked_mul(4));
-        if atlas_width == 0 || atlas_height == 0 || expected_bytes != Some(atlas_rgba.len()) {
-            return Err("Atlas dimensions must match a nonempty RGBA image".into());
-        }
-
+    pub async fn new(window: Arc<Window>, atlas: &crate::atlas::Atlas) -> Result<Self, String> {
         let size = window.inner_size();
         // Browser builds deliberately request WebGL 2 rather than relying on
         // WebGPU availability. Native builds use wgpu's available backends.
@@ -116,8 +104,8 @@ impl Renderer {
             .await
             .ok_or("No compatible graphics adapter; WebGL 2 is required in browsers")?;
         let adapter_limits = adapter.limits();
-        if atlas_width > adapter_limits.max_texture_dimension_2d
-            || atlas_height > adapter_limits.max_texture_dimension_2d
+        if atlas.width > adapter_limits.max_texture_dimension_2d
+            || atlas.height > adapter_limits.max_texture_dimension_2d
         {
             return Err("Sprite atlas exceeds the adapter's texture size limit".into());
         }
@@ -172,103 +160,7 @@ impl Renderer {
         };
         surface.configure(&device, &config);
 
-        let atlas = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Classic sprite atlas"),
-            size: wgpu::Extent3d {
-                width: atlas_width,
-                height: atlas_height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &atlas,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            atlas_rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(atlas_width * 4),
-                rows_per_image: Some(atlas_height),
-            },
-            atlas.size(),
-        );
-        let atlas_view = atlas.create_view(&wgpu::TextureViewDescriptor::default());
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("Nearest sprite sampling"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
-        });
-        let atlas_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("Sprite atlas layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
-        let atlas_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Sprite atlas"),
-            layout: &atlas_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&atlas_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Sprite pipeline layout"),
-            bind_group_layouts: &[&atlas_layout],
-            push_constant_ranges: &[],
-        });
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Sprite shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
-        });
-        let pipeline = create_pipeline(
-            &device,
-            &pipeline_layout,
-            &shader,
-            render_format,
-            QuadBlend::Alpha,
-        );
-        let multiply_pipeline = create_pipeline(
-            &device,
-            &pipeline_layout,
-            &shader,
-            render_format,
-            QuadBlend::Multiply,
-        );
+        let sprites = SpritePass::new(&device, &queue, render_format, &atlas.decode_pixels()?);
         let vertex_buffer = create_vertex_buffer(&device, INITIAL_VERTEX_CAPACITY);
         Ok(Self {
             surface,
@@ -276,10 +168,8 @@ impl Renderer {
             queue,
             config,
             present_modes: capabilities.present_modes,
-            pipeline,
-            multiply_pipeline,
+            sprites,
             render_format,
-            atlas_bind_group,
             vertex_buffer,
             vertex_capacity: INITIAL_VERTEX_CAPACITY,
             vertices: Vec::with_capacity(INITIAL_VERTEX_CAPACITY),
@@ -344,7 +234,6 @@ impl Renderer {
         }
         let prepare_upload_ms = Stamp::elapsed_ms(&timer);
         let timer = Stamp::start(profile);
-        let mut draw_calls = 0;
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
             format: Some(self.render_format),
             ..Default::default()
@@ -354,47 +243,9 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("Sprite frame"),
             });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Sprite pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: clear[0],
-                            g: clear[1],
-                            b: clear[2],
-                            a: clear[3],
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            let [x, y, width, height] = viewport(self.config.width, self.config.height);
-            pass.set_viewport(x, y, width, height, 0.0, 1.0);
-            // Rasterize every physical pixel; the logical view expands uniformly.
-            let left = x.ceil() as u32;
-            let top = y.ceil() as u32;
-            let right = (x + width).floor() as u32;
-            let bottom = (y + height).floor() as u32;
-            if right > left && bottom > top {
-                pass.set_scissor_rect(left, top, right - left, bottom - top);
-                pass.set_bind_group(0, &self.atlas_bind_group, &[]);
-                pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
-                for (blend, range) in draw_batches(quads) {
-                    draw_calls += 1;
-                    pass.set_pipeline(match blend {
-                        QuadBlend::Alpha => &self.pipeline,
-                        QuadBlend::Multiply => &self.multiply_pipeline,
-                    });
-                    pass.draw(range, 0..1);
-                }
-            }
-        }
+        let draw_calls =
+            self.sprites
+                .encode(&mut encoder, &view, &self.vertex_buffer, quads, clear);
         self.queue.submit(Some(encoder.finish()));
         frame.present();
         Ok(RenderSample {
@@ -404,6 +255,126 @@ impl Renderer {
             draw_calls,
             upload_bytes: self.vertices.len() * std::mem::size_of::<Vertex>(),
         })
+    }
+}
+
+struct SpritePass {
+    alpha: wgpu::RenderPipeline,
+    multiply: wgpu::RenderPipeline,
+    atlas_bind_group: wgpu::BindGroup,
+}
+
+impl SpritePass {
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        pixels: &RgbaImage,
+    ) -> Self {
+        let atlas = device.create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("Classic sprite atlas"),
+                size: wgpu::Extent3d {
+                    width: pixels.width(),
+                    height: pixels.height(),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::default(),
+            pixels.as_raw(),
+        );
+        let atlas_view = atlas.create_view(&Default::default());
+        // The default sampler clamps to the edge and uses nearest-neighbor filtering.
+        let sampler = device.create_sampler(&Default::default());
+        let atlas_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Sprite atlas layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let atlas_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Sprite atlas"),
+            layout: &atlas_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&atlas_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Sprite pipeline layout"),
+            bind_group_layouts: &[&atlas_layout],
+            push_constant_ranges: &[],
+        });
+        let shader = device.create_shader_module(wgpu::include_wgsl!("shader.wgsl"));
+        let pipeline = |blend| create_pipeline(device, &pipeline_layout, &shader, format, blend);
+        Self {
+            alpha: pipeline(QuadBlend::Alpha),
+            multiply: pipeline(QuadBlend::Multiply),
+            atlas_bind_group,
+        }
+    }
+
+    fn encode(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        vertices: &wgpu::Buffer,
+        quads: &[DrawQuad],
+        [r, g, b, a]: [f64; 4],
+    ) -> usize {
+        // Logical expansion happens in vertex assembly. Use the full attachment.
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Sprite pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_bind_group(0, &self.atlas_bind_group, &[]);
+        pass.set_vertex_buffer(0, vertices.slice(..));
+        let mut draw_calls = 0;
+        for (blend, range) in draw_batches(quads) {
+            pass.set_pipeline(match blend {
+                QuadBlend::Alpha => &self.alpha,
+                QuadBlend::Multiply => &self.multiply,
+            });
+            pass.draw(range, 0..1);
+            draw_calls += 1;
+        }
+        draw_calls
     }
 }
 
@@ -460,15 +431,11 @@ fn draw_batches(
     quads: &[DrawQuad],
 ) -> impl Iterator<Item = (QuadBlend, std::ops::Range<u32>)> + '_ {
     let mut start = 0;
-    std::iter::from_fn(move || {
-        let blend = quads.get(start)?.blend;
-        let mut end = start + 1;
-        while end < quads.len() && quads[end].blend == blend {
-            end += 1;
-        }
-        let range = start as u32 * 6..end as u32 * 6;
+    quads.chunk_by(|a, b| a.blend == b.blend).map(move |batch| {
+        let end = start + batch.len() as u32 * 6;
+        let range = start..end;
         start = end;
-        Some((blend, range))
+        (batch[0].blend, range)
     })
 }
 
@@ -479,10 +446,6 @@ fn create_vertex_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer 
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
-}
-
-fn viewport(width: u32, height: u32) -> [f32; 4] {
-    [0.0, 0.0, width as f32, height as f32]
 }
 
 fn webgl2_device_limits(adapter_limits: &wgpu::Limits) -> wgpu::Limits {
@@ -548,7 +511,8 @@ pub(crate) mod tests {
         srgb_texture: bool,
         viewport: Viewport,
     ) -> Vec<u8> {
-        gpu_pixels_with_atlas(quads, srgb_texture, viewport, &[255; 4], [1, 1])
+        let white = RgbaImage::from_pixel(1, 1, image::Rgba([255; 4]));
+        gpu_pixels_with_atlas(quads, srgb_texture, viewport, &white)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -556,18 +520,13 @@ pub(crate) mod tests {
         quads: &[DrawQuad],
         srgb_texture: bool,
         viewport: Viewport,
-        atlas_rgba: &[u8],
-        atlas_size: [u32; 2],
+        pixels: &RgbaImage,
     ) -> Vec<u8> {
         // Keep software GPU setup and teardown from overlapping across tests.
         static GPU_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _gpu_guard = GPU_TEST_LOCK
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        assert_eq!(
-            atlas_rgba.len(),
-            atlas_size[0] as usize * atlas_size[1] as usize * 4
-        );
         let width = viewport.surface_width;
         let height = viewport.surface_height;
         let stride = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
@@ -594,79 +553,8 @@ pub(crate) mod tests {
                 )
                 .await
                 .unwrap();
-            let atlas = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("test sprite atlas"),
-                size: wgpu::Extent3d {
-                    width: atlas_size[0],
-                    height: atlas_size[1],
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            queue.write_texture(
-                atlas.as_image_copy(),
-                atlas_rgba,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(atlas_size[0] * 4),
-                    rows_per_image: Some(atlas_size[1]),
-                },
-                atlas.size(),
-            );
-            let atlas_view = atlas.create_view(&Default::default());
-            let sampler = device.create_sampler(&Default::default());
-            let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: None,
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
-                ],
-            });
-            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: None,
-                layout: &bind_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&atlas_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
-                    },
-                ],
-            });
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: None,
-                bind_group_layouts: &[&bind_layout],
-                push_constant_ranges: &[],
-            });
-            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: None,
-                source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
-            });
             let format = wgpu::TextureFormat::Rgba8Unorm;
-            let alpha = create_pipeline(&device, &layout, &shader, format, QuadBlend::Alpha);
-            let multiply = create_pipeline(&device, &layout, &shader, format, QuadBlend::Multiply);
+            let sprites = SpritePass::new(&device, &queue, format, pixels);
             let target = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("mask readback"),
                 size: wgpu::Extent3d {
@@ -696,32 +584,7 @@ pub(crate) mod tests {
             let buffer = create_vertex_buffer(&device, vertices.len().max(1));
             queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&vertices));
             let mut encoder = device.create_command_encoder(&Default::default());
-            {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: None,
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                pass.set_bind_group(0, &bind_group, &[]);
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                for (blend, range) in draw_batches(quads) {
-                    pass.set_pipeline(if blend == QuadBlend::Multiply {
-                        &multiply
-                    } else {
-                        &alpha
-                    });
-                    pass.draw(range, 0..1);
-                }
-            }
+            sprites.encode(&mut encoder, &view, &buffer, quads, [0.0, 0.0, 0.0, 1.0]);
             let readback = device.create_buffer(&wgpu::BufferDescriptor {
                 label: None,
                 size: u64::from(stride) * u64::from(height),
@@ -882,13 +745,8 @@ pub(crate) mod tests {
             color: [1.0, 1.0, 0.5, 1.0],
             ..DrawQuad::default()
         };
-        let pixels = gpu_pixels_with_atlas(
-            &[quad],
-            false,
-            Viewport::canonical(),
-            &[255, 0, 0, 255, 0, 0, 255, 255],
-            [2, 1],
-        );
+        let atlas = RgbaImage::from_raw(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
+        let pixels = gpu_pixels_with_atlas(&[quad], false, Viewport::canonical(), &atlas);
         assert_eq!(pixels[0..4], [0, 0, 128, 255]);
     }
 }

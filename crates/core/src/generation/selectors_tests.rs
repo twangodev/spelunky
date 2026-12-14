@@ -50,6 +50,7 @@ impl<'a> Input<'a> {
         'a: 'b,
     {
         Context {
+            revision: crate::GenerationRevision::SourceClassicV2,
             script_name: self.script,
             path: self.path,
             above: self.above,
@@ -82,7 +83,7 @@ impl Program {
 }
 fn room(kind: &str, number: u32) -> Selection {
     Selection {
-        kind: kind.into(),
+        kind: kind.to_owned().into(),
         number,
         shop: "General",
     }
@@ -503,7 +504,7 @@ fn check(
     let wanted = oracle(&mut expected, i, &mut expected_features, flags);
     let actual = selectors::select(
         &mut actual_rng,
-        i.context(flags, world),
+        &i.context(flags, world),
         &mut actual_features,
     );
     assert_eq!(actual, wanted, "seed {seed}, input {i:?}");
@@ -516,6 +517,35 @@ fn check(
     let mut continuation = expected.rng.clone();
     assert_eq!(actual_rng.range(251), continuation.range(251));
     (wanted, expected, expected_features)
+}
+
+#[test]
+fn historical_rooms_keep_their_draw_order_even_with_canonical_rng() {
+    let world = World::new(42, 34, Area::Ice, 9);
+    let flags = BTreeSet::new();
+    let mut features = Features::default();
+    let mut rng = Rng::new_canonical(42);
+    let mut expected = rng.clone();
+
+    let mut ice = Input::new("scrRoomGen3", 2).context(&flags, &world);
+    ice.revision = crate::GenerationRevision::HistoricalV1;
+    ice.start = true;
+    assert_eq!(
+        selectors::select(&mut rng, &ice, &mut features),
+        room("start", 2)
+    );
+    same_rng(&rng, &expected);
+
+    let mut market = Input::new("scrRoomGenMarket", 4).context(&flags, &world);
+    market.revision = crate::GenerationRevision::HistoricalV1;
+    market.col = 3;
+    let shop = selectors::select(&mut rng, &market, &mut features);
+    assert_eq!(shop.shop, "Ankh");
+    assert_eq!(
+        features.market_shops,
+        BTreeSet::from([1 + expected.range(5)])
+    );
+    same_rng(&rng, &expected);
 }
 
 #[test]
@@ -621,7 +651,7 @@ fn source_damsel_latch_limits_temple_only_and_survives_later_shops() {
             for path in [4, 5, 4, 5, 4, 5, 4, 5] {
                 let i = Input::new(script, path);
                 let wanted = oracle(&mut p, i, &mut expected, &flags);
-                let actual = selectors::select(&mut rng, i.context(&flags, &world), &mut f);
+                let actual = selectors::select(&mut rng, &i.context(&flags, &world), &mut f);
                 assert_eq!(actual, wanted);
                 assert_eq!(f, expected);
                 same_rng(&rng, &p.rng);

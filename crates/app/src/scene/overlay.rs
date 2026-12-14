@@ -9,7 +9,7 @@ use crate::{atlas::Atlas, renderer::DrawQuad, viewport::Viewport};
 
 use super::{
     hud::{self, hub_value},
-    primitives::{WHITE, YELLOW, centered_text_x, font, rect, text, translate_quads},
+    primitives::{Panel, WHITE, YELLOW, centered_text_x, rect, translate_quads},
 };
 
 pub(super) struct Overlay<'a> {
@@ -117,19 +117,12 @@ pub fn source_message(
     second: &str,
     tutorial: bool,
 ) {
+    let mut ui = Panel::new(quads, atlas);
     for (value, y, color) in [
         (first, 216.0, WHITE),
         (second, 224.0, if tutorial { WHITE } else { YELLOW }),
     ] {
-        text(
-            quads,
-            atlas,
-            value,
-            centered_text_x(value.chars().count()),
-            y,
-            1.0,
-            color,
-        );
+        ui.centered(value, y, color);
     }
 }
 
@@ -144,17 +137,10 @@ pub(super) fn intro_narrative(
     // the authored desert and travelling actor are still completely black.
     overlay.fade(fade_level);
     overlay.authored(|quads| {
+        let mut ui = Panel::new(quads, atlas);
         for (index, value) in lines.iter().enumerate() {
             if draw_status > index as i8 {
-                text(
-                    quads,
-                    atlas,
-                    value,
-                    centered_text_x(value.chars().count()),
-                    100.0 + index as f32 * 16.0,
-                    1.0,
-                    WHITE,
-                );
+                ui.centered(value, 100.0 + index as f32 * 16.0, WHITE);
             }
         }
     });
@@ -173,13 +159,10 @@ pub(super) fn title_opening_overlay(
     }
     if stage == 1 {
         overlay.authored(|quads| {
-            text(
-                quads,
-                atlas,
+            let mut ui = Panel::new(quads, atlas);
+            ui.label(
                 "DEREK YU PRESENTS",
-                88.0,
-                48.0,
-                1.0,
+                [88.0, 48.0],
                 [1.0, 1.0, 1.0, alpha as f32],
             );
         });
@@ -224,16 +207,12 @@ pub(super) fn game_over_text(
     highscore: bool,
     hint: &str,
 ) {
+    let mut ui = Panel::new(quads, atlas);
     if status > 0 {
-        font(
-            quads,
-            atlas,
+        ui.heading(
             if challenge { "FINISHED!" } else { "GAME OVER" },
-            88.0,
-            48.0,
-            1.0,
+            [88.0, 48.0],
             YELLOW,
-            "sFont",
         );
     }
     if challenge {
@@ -243,40 +222,15 @@ pub(super) fn game_over_text(
             } else {
                 "BETTER LUCK NEXT TIME..."
             };
-            text(
-                quads,
-                atlas,
-                message,
-                centered_text_x(message.len()),
-                80.0,
-                1.0,
-                YELLOW,
-            );
+            ui.centered(message, 80.0, YELLOW);
         }
     } else {
         if status > 1 {
-            text(quads, atlas, "FINAL SCORE:", 88.0, 80.0, 1.0, YELLOW);
+            ui.label("FINAL SCORE:", [88.0, 80.0], YELLOW);
         }
         if status > 2 {
-            font(
-                quads,
-                atlas,
-                &format!("${money_count}"),
-                88.0,
-                88.0,
-                1.0,
-                WHITE,
-                "sFont",
-            );
-            text(
-                quads,
-                atlas,
-                hint,
-                centered_text_x(hint.chars().count()),
-                120.0,
-                1.0,
-                YELLOW,
-            );
+            ui.heading(&format!("${money_count}"), [88.0, 88.0], WHITE);
+            ui.centered(hint, 120.0, YELLOW);
         }
     }
 }
@@ -294,53 +248,32 @@ pub(super) fn ending_summary(
     fade: f64,
 ) {
     overlay.authored(|quads| {
+        let mut ui = Panel::new(quads, atlas);
         if status > 0 {
-            font(
-                quads,
-                atlas,
-                "YOU MADE IT!",
-                64.0,
-                32.0,
-                1.0,
-                YELLOW,
-                "sFont",
-            );
+            ui.heading("YOU MADE IT!", [64.0, 32.0], YELLOW);
         }
         if status > 1 {
-            text(quads, atlas, "FINAL SCORE:", 64.0, 64.0, 1.0, YELLOW);
+            ui.label("FINAL SCORE:", [64.0, 64.0], YELLOW);
         }
         if status > 2 {
-            font(
-                quads,
-                atlas,
-                &format!("${money}"),
-                64.0,
-                72.0,
-                1.0,
-                WHITE,
-                "sFont",
-            );
+            ui.heading(&format!("${money}"), [64.0, 72.0], WHITE);
         }
         if status > 4 {
             let seconds = source_time_ms / 1000;
-            text(quads, atlas, "TIME: ", 64.0, 96.0, 1.0, YELLOW);
-            text(
-                quads,
-                atlas,
+            ui.label("TIME: ", [64.0, 96.0], YELLOW);
+            ui.label(
                 &format!("{}:{:02}", seconds / 60, seconds % 60),
-                120.0,
-                96.0,
-                1.0,
+                [120.0, 96.0],
                 WHITE,
             );
         }
         if status > 5 {
-            text(quads, atlas, "KILLS: ", 64.0, 104.0, 1.0, YELLOW);
-            text(quads, atlas, &kills.to_string(), 120.0, 104.0, 1.0, WHITE);
+            ui.label("KILLS: ", [64.0, 104.0], YELLOW);
+            ui.label(&kills.to_string(), [120.0, 104.0], WHITE);
         }
         if status > 6 {
-            text(quads, atlas, "SAVES: ", 64.0, 112.0, 1.0, YELLOW);
-            text(quads, atlas, &saves.to_string(), 120.0, 112.0, 1.0, WHITE);
+            ui.label("SAVES: ", [64.0, 112.0], YELLOW);
+            ui.label(&saves.to_string(), [120.0, 112.0], WHITE);
         }
     });
     if fade_out {
@@ -350,15 +283,8 @@ pub(super) fn ending_summary(
     if status == 8 {
         let message = "YOU SHALL BE REMEMBERED AS A HERO.";
         overlay.authored(|quads| {
-            text(
-                quads,
-                atlas,
-                message,
-                centered_text_x(message.len()),
-                116.0,
-                1.0,
-                WHITE,
-            );
+            let mut ui = Panel::new(quads, atlas);
+            ui.centered(message, 116.0, WHITE);
         });
     }
 }
@@ -371,38 +297,28 @@ fn interpolate_fade(previous: f64, current: f64, alpha: f64) -> f64 {
 
 /// Both source credits controllers use identical text, coordinates and fonts.
 pub(super) fn ending_credits(quads: &mut Vec<DrawQuad>, atlas: &Atlas, page: u8) {
-    let mut line = |value: &str, x: f32, y: f32, yellow: bool| {
-        text(
-            quads,
-            atlas,
-            value,
-            x,
-            y,
-            1.0,
-            if yellow { YELLOW } else { WHITE },
-        );
-    };
+    let mut ui = Panel::new(quads, atlas);
     match page {
-        1 => font(quads, atlas, "SPELUNKY", 16.0, 16.0, 1.0, YELLOW, "sFont"),
+        1 => ui.heading("SPELUNKY", [16.0, 16.0], YELLOW),
         2 => {
-            line("A GAME BY", 16.0, 16.0, true);
-            line("DEREK YU", 64.0, 32.0, false);
+            ui.label("A GAME BY", [16.0, 16.0], YELLOW);
+            ui.label("DEREK YU", [64.0, 32.0], WHITE);
         }
         3 => {
-            line("PLATFORM ENGINE", 16.0, 16.0, true);
-            line("MARTIN PIECYK", 16.0, 24.0, false);
-            line("SOUND EFFECTS MADE USING", 16.0, 40.0, true);
-            line("DR PETTER'S SFXR", 16.0, 48.0, false);
-            line("SCREEN SCALING CODE", 16.0, 64.0, true);
-            line("CHEVYRAY", 16.0, 72.0, false);
+            ui.label("PLATFORM ENGINE", [16.0, 16.0], YELLOW);
+            ui.label("MARTIN PIECYK", [16.0, 24.0], WHITE);
+            ui.label("SOUND EFFECTS MADE USING", [16.0, 40.0], YELLOW);
+            ui.label("DR PETTER'S SFXR", [16.0, 48.0], WHITE);
+            ui.label("SCREEN SCALING CODE", [16.0, 64.0], YELLOW);
+            ui.label("CHEVYRAY", [16.0, 72.0], WHITE);
         }
         4 => {
-            line("MUSIC BY", 16.0, 16.0, true);
-            line("GEORGE BUZINKAI", 32.0, 32.0, false);
-            line("JONATHAN PERRY", 32.0, 48.0, false);
+            ui.label("MUSIC BY", [16.0, 16.0], YELLOW);
+            ui.label("GEORGE BUZINKAI", [32.0, 32.0], WHITE);
+            ui.label("JONATHAN PERRY", [32.0, 48.0], WHITE);
         }
         5 => {
-            line("BETA TESTING BY", 16.0, 16.0, true);
+            ui.label("BETA TESTING BY", [16.0, 16.0], YELLOW);
             for (i, value) in [
                 "ANNABELLE K.",
                 "BENZIDO",
@@ -418,7 +334,7 @@ pub(super) fn ending_credits(quads: &mut Vec<DrawQuad>, atlas: &Atlas, page: u8)
             .iter()
             .enumerate()
             {
-                line(value, 16.0, 24.0 + i as f32 * 8.0, false);
+                ui.label(value, [16.0, 24.0 + i as f32 * 8.0], WHITE);
             }
             for (i, value) in [
                 "INCREPARE",
@@ -436,29 +352,19 @@ pub(super) fn ending_credits(quads: &mut Vec<DrawQuad>, atlas: &Atlas, page: u8)
             .iter()
             .enumerate()
             {
-                line(value, 128.0, 24.0 + i as f32 * 8.0, false);
+                ui.label(value, [128.0, 24.0 + i as f32 * 8.0], WHITE);
             }
         }
         6 => {
-            line("THANKS FOR PLAYING!", 16.0, 16.0, true);
-            line("SEE YOU NEXT ADVENTURE!", 32.0, 32.0, false);
+            ui.label("THANKS FOR PLAYING!", [16.0, 16.0], YELLOW);
+            ui.label("SEE YOU NEXT ADVENTURE!", [32.0, 32.0], WHITE);
         }
         _ => {}
     }
 }
 
 fn transition_text(quads: &mut Vec<DrawQuad>, atlas: &Atlas, game: &Game, ending: &EndingState) {
-    let mut centered = |value: &str, y: f32, color| {
-        text(
-            quads,
-            atlas,
-            value,
-            centered_text_x(value.len()),
-            y,
-            1.0,
-            color,
-        );
-    };
+    let mut ui = Panel::new(quads, atlas);
     if let Some(tunnel) = game
         .world
         .entities
@@ -467,11 +373,11 @@ fn transition_text(quads: &mut Vec<DrawQuad>, atlas: &Atlas, game: &Game, ending
     {
         match tunnel.value("talk") as u8 {
             1 => {
-                centered("HEY THERE! I'M THE TUNNEL MAN!", 208.0, WHITE);
-                centered("I DIG SHORTCUTS.", 216.0, WHITE);
+                ui.centered("HEY THERE! I'M THE TUNNEL MAN!", 208.0, WHITE);
+                ui.centered("I DIG SHORTCUTS.", 216.0, WHITE);
             }
             2 => {
-                centered("CAN YOU LEND ME A LITTLE MONEY?", 208.0, WHITE);
+                ui.centered("CAN YOU LEND ME A LITTLE MONEY?", 208.0, WHITE);
                 let key = if matches!(game.world.name.as_str(), "rTransition1x" | "rTransition3x") {
                     "tunnel1"
                 } else {
@@ -479,22 +385,18 @@ fn transition_text(quads: &mut Vec<DrawQuad>, atlas: &Atlas, game: &Game, ending
                 };
                 let remaining = game.data.get(key).copied().unwrap_or(0.0).max(0.0) as u32;
                 let request = format!("I NEED ${remaining} FOR A NEW SHORTCUT.");
-                centered(&request, 216.0, WHITE);
+                ui.centered(&request, 216.0, WHITE);
                 // Source aligns the donation amount with the request, rather
                 // than centering the shorter amount independently.
-                text(
-                    quads,
-                    atlas,
+                ui.label(
                     &format!("DONATE: {}", tunnel.value("donate") as u32),
-                    centered_text_x(request.len()),
-                    224.0,
-                    1.0,
+                    [centered_text_x(request.len()), 224.0],
                     YELLOW,
                 );
             }
-            3 => centered("THANKS! YOU WON'T REGRET IT!", 216.0, WHITE),
-            4 => centered("I'LL NEVER GET THIS SHORTCUT BUILT!", 216.0, WHITE),
-            5 => centered("ONE SHORTCUT, COMING UP!", 216.0, WHITE),
+            3 => ui.centered("THANKS! YOU WON'T REGRET IT!", 216.0, WHITE),
+            4 => ui.centered("I'LL NEVER GET THIS SHORTCUT BUILT!", 216.0, WHITE),
+            5 => ui.centered("ONE SHORTCUT, COMING UP!", 216.0, WHITE),
             _ => {}
         }
     } else if game.world.entities.iter().any(|entity| {
@@ -503,7 +405,7 @@ fn transition_text(quads: &mut Vec<DrawQuad>, atlas: &Atlas, game: &Game, ending
             && entity.object == "oDamselKiss"
             && entity.value("kissed") != 0.0
     }) {
-        centered("MY HERO!", 216.0, WHITE);
+        ui.centered("MY HERO!", 216.0, WHITE);
     }
     let heading = if !ending.completed_name.is_empty() {
         format!("{} COMPLETED!", ending.completed_name)
@@ -512,24 +414,22 @@ fn transition_text(quads: &mut Vec<DrawQuad>, atlas: &Atlas, game: &Game, ending
     } else {
         format!("LEVEL {} COMPLETED!", ending.completed_level)
     };
-    text(quads, atlas, &heading, 32.0, 48.0, 1.0, YELLOW);
+    ui.label(&heading, [32.0, 48.0], YELLOW);
     for (label, y) in [
         ("TIME  = ", 64.0),
         ("LOOT  = ", 80.0),
         ("KILLS = ", 96.0),
         ("MONEY = ", 112.0),
     ] {
-        text(quads, atlas, label, 32.0, y, 1.0, WHITE);
+        ui.label(label, [32.0, y], WHITE);
     }
     if ending.draw_loot >= 1 && !ending.is_loot {
-        text(quads, atlas, "NONE", 96.0, 80.0, 1.0, WHITE);
+        ui.label("NONE", [96.0, 80.0], WHITE);
     }
     if ending.draw_loot > -2 {
         let level = ending.level_time_ms / 1000;
         let total = ending.source_time_ms / 1000;
-        text(
-            quads,
-            atlas,
+        ui.label(
             &format!(
                 "{}:{:02} / {}:{:02}",
                 level / 60,
@@ -537,23 +437,17 @@ fn transition_text(quads: &mut Vec<DrawQuad>, atlas: &Atlas, game: &Game, ending
                 total / 60,
                 total % 60
             ),
-            96.0,
-            64.0,
-            1.0,
+            [96.0, 64.0],
             WHITE,
         );
     }
     if ending.draw_loot == 2 {
         if !ending.is_kills {
-            text(quads, atlas, "NONE", 96.0, 96.0, 1.0, WHITE);
+            ui.label("NONE", [96.0, 96.0], WHITE);
         }
-        text(
-            quads,
-            atlas,
+        ui.label(
             &format!("${} / ${}", ending.money_count, game.player.money),
-            96.0,
-            112.0,
-            1.0,
+            [96.0, 112.0],
             WHITE,
         );
     }

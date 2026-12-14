@@ -9,6 +9,7 @@ pub mod collectibles;
 #[path = "items/explosives.rs"]
 pub mod explosives;
 mod inventory;
+pub use inventory::{carried_object, inventory_object};
 #[path = "items/utility.rs"]
 pub mod utility;
 #[path = "items/weapons.rs"]
@@ -405,73 +406,40 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         break_item(game, id);
     }
     weapons::step_instance(game, id);
-    if game
-        .world
-        .entities
-        .iter()
-        .any(|entity| entity.id == id && entity.object == "oRopeThrow")
-    {
-        explosives::rope_throw_step_after_attachment(game, id, held_branch);
-    } else {
+    if !run_stored_step(game, id, "oRopeThrow", |game, rope| {
+        explosives::rope_throw_step_after_attachment(game, rope, held_branch)
+    }) {
         explosives::step_instance(game, id);
     }
     if game
         .world
-        .entities
-        .iter()
-        .find(|e| e.id == id)
+        .stored_entity(id)
         .is_some_and(|e| e.object == "oBasketball" && inherited_item_body_entered)
     {
         crate::enemies::inherited_item_step_impacts(game, id);
     }
-    let flare_crate = game
-        .world
-        .entities
-        .iter()
-        .any(|entity| entity.id == id && entity.object == "oFlareCrate");
+    let flare_crate = game.world.stored_object(id, "oFlareCrate").is_some();
     if !flare_crate {
         utility::step_instance(game, id);
     }
     collectibles::step_instance(game, id);
-    if game
-        .world
-        .entities
-        .iter()
-        .find(|e| e.id == id)
-        .is_some_and(|e| {
-            crate::catalog::is_a(&e.object, "oItem")
-                && !matches!(
-                    e.object.as_str(),
-                    "oArrow" | "oFlare" | "oBasketball" | "oRopeThrow"
-                )
-                && (inherited_item_body_entered
-                    || matches!(
-                        e.object.as_str(),
-                        "oJar" | "oSkull" | "oRope" | "oRopeThrow"
-                    ))
-        })
-    {
+    if game.world.stored_entity(id).is_some_and(|e| {
+        crate::catalog::is_a(&e.object, "oItem")
+            && !matches!(
+                e.object.as_str(),
+                "oArrow" | "oFlare" | "oBasketball" | "oRopeThrow"
+            )
+            && (inherited_item_body_entered
+                || matches!(e.object.as_str(), "oJar" | "oSkull" | "oRope"))
+    }) {
         crate::enemies::inherited_item_step_impacts(game, id);
     }
-    // oFlareCrate's Step begins with action_inherited(). Its water splash
-    // therefore follows the complete Item collision response, even when that
-    // response already ran the crate's inherited Destroy callback.
+    // A child Step continues even if the inherited collision retired the receiver.
     if flare_crate {
         utility::step_instance(game, id);
     }
-    // oBomb Step calls action_inherited() first; its own shopkeeper warning
-    // therefore follows the complete inherited item impact block.
-    if game
-        .world
-        .entities
-        .iter()
-        .any(|entity| entity.id == id && entity.object == "oBomb")
-    {
-        explosives::bomb_step_after_inherited(game, id);
-    }
-    // Fish Bone's own angle action follows the complete inherited Item
-    // event, even when that event has already retired the receiver.
-    if let Some(e) = game.world.entities.iter_mut().find(|e| e.id == id) {
+    run_stored_step(game, id, "oBomb", explosives::warn_shopkeeper);
+    if let Some(e) = game.world.stored_entity_mut(id) {
         if e.object == "oFishBone" {
             let (rotation, source_image_angle) = weapons::item_orientation_with_revision(
                 e.vel,
@@ -484,46 +452,18 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
                 e.data.insert("image_angle".into(), source_image_angle);
             }
         }
+        // Preserve the held-facing sprite for a newly dropped weapon.
+        weapons::held_weapon_step(e, game.player.facing);
     }
-    // These child Step bodies follow inherited oItem motion, collisions, and
-    // Player hurt handling in source resource order. They leave a newly
-    // dropped weapon's last held-facing sprite untouched.
-    if let Some(mut weapon) = game
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.id == id)
-        .filter(|entity| {
-            matches!(
-                entity.object.as_str(),
-                "oPistol" | "oShotgun" | "oSceptre" | "oMachete" | "oMattock" | "oWebCannon"
-            )
-        })
-        .cloned()
-    {
-        weapons::held_weapon_step(&mut weapon, game.player.facing);
-        game.world.replace_stored_entity(id, weapon);
-    }
-    explosives::fire_frog_bomb_own_step(game, id);
+    run_stored_step(game, id, "oFireFrogBomb", explosives::fire_frog_bomb_tail);
     if game
         .world
-        .entities
-        .iter()
-        .find(|e| e.id == id)
+        .stored_entity(id)
         .is_some_and(|e| e.object == "oGoldIdol" || e.object == "oCrystalSkull")
     {
         crate::traps::altar::idol_step(game, id);
     }
-    if let Some(mut bow) = game
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.id == id && entity.object == "oBow")
-        .cloned()
-    {
-        weapons::bow_step(game, &mut bow);
-        game.world.replace_stored_entity(id, bow);
-    }
+    run_stored_step(game, id, "oBow", |game, bow| weapons::bow_step(game, bow));
     let Some(mut entity) = game.world.entity(id).cloned() else {
         return;
     };
@@ -536,6 +476,21 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         entity.data.insert("depth".into(), 1.0);
     }
     game.world.replace_stored_entity(id, entity);
+}
+
+/// Reacquire the receiver by ID after callbacks that can retire it or reorder storage.
+fn run_stored_step(
+    game: &mut Game,
+    id: u64,
+    object: &str,
+    step: impl FnOnce(&mut Game, &mut Entity),
+) -> bool {
+    let Some(mut receiver) = game.world.stored_object(id, object).cloned() else {
+        return false;
+    };
+    step(game, &mut receiver);
+    game.world.replace_stored_entity(id, receiver);
+    true
 }
 
 fn step_dice(game: &mut Game, id: u64, mut dice: Entity) {
@@ -736,13 +691,9 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
         ..*input
     };
     player_step(game, &action_input);
-    let ids: Vec<_> = game
+    let ids = game
         .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && handles(&e.object))
-        .map(|e| e.id)
-        .collect();
+        .snapshot_entity_ids(|e| e.alive && handles(&e.object));
     for id in ids {
         step_instance(game, id);
     }
@@ -1583,14 +1534,14 @@ pub(crate) fn tick_inherited_ball_body(game: &mut Game, entity: &mut Entity) {
         entity.alive = false;
     }
     let id = entity.id;
-    let existing = game.world.entities.iter().position(|e| e.id == id);
+    let existing = game.world.stored_entity_index(id);
     if let Some(index) = existing {
         game.world.entities[index] = entity.clone();
     } else {
         game.world.entities.push(entity.clone());
     }
     crate::enemies::inherited_item_step_impacts(game, id);
-    if let Some(index) = game.world.entities.iter().position(|e| e.id == id) {
+    if let Some(index) = game.world.stored_entity_index(id) {
         *entity = game.world.entities[index].clone();
         if existing.is_none() {
             game.world.entities.remove(index);
@@ -1952,7 +1903,7 @@ fn destroy_fragile_item(game: &mut Game, id: u64) {
 }
 
 fn break_item_callback(game: &mut Game, id: u64, repeat: bool) {
-    let Some(entity) = game.world.entities.iter_mut().find(|e| e.id == id) else {
+    let Some(entity) = game.world.stored_entity_mut(id) else {
         return;
     };
     if !repeat && entity.value("break_done") != 0.0 {
@@ -1986,13 +1937,7 @@ fn break_item_callback(game: &mut Game, id: u64, repeat: bool) {
             let id = game.spawn(object, Vec2::new(pos.x - 2.0, pos.y - 2.0));
             // Create may mark a capped detritus instance dead before returning;
             // the source caller still assigns its explicit launch fields.
-            let mut piece = game
-                .world
-                .entities
-                .iter()
-                .find(|e| e.id == id)
-                .unwrap()
-                .clone();
+            let piece = game.world.stored_entity_mut(id).unwrap();
             piece.vel.x = if left {
                 f64::from(1 + game.rng.range(3))
             } else if right {
@@ -2001,8 +1946,6 @@ fn break_item_callback(game: &mut Game, id: u64, repeat: bool) {
                 f64::from(1 + game.rng.range(3)) - f64::from(1 + game.rng.range(3))
             };
             piece.vel.y = f64::from(game.rng.range(4)) * if top { 1.0 } else { -1.0 };
-            let slot = game.world.entities.iter_mut().find(|e| e.id == id).unwrap();
-            *slot = piece;
             index += 1;
         }
     }
@@ -3029,7 +2972,7 @@ mod tests {
         for _ in 0..12 {
             game.step(&InputFrame::default());
         }
-        assert!(!game.world.stored_named("oWhip").next().is_some());
+        assert!(!game.world.has_stored("oWhip"));
     }
     #[test]
     fn whip_has_rear_windup_and_delayed_forward_hit() {
@@ -3039,7 +2982,7 @@ mod tests {
         game.step(&frame!(attack_pressed));
         assert_eq!(game.player.sprite, "sAttackLeft");
         assert_eq!(game.player.animation, 0.6);
-        assert!(!game.world.live_named("oWhipPre").next().is_some());
+        assert!(!game.world.has_live("oWhipPre"));
         game.step(&InputFrame::default());
         let pre = game.world.live_named("oWhipPre").next().unwrap();
         assert_eq!(pre.pos.x, 24.0);
@@ -3047,7 +2990,7 @@ mod tests {
         for _ in 0..3 {
             game.step(&InputFrame::default());
         }
-        assert!(!game.world.live_named("oWhip").next().is_some());
+        assert!(!game.world.has_live("oWhip"));
         game.step(&InputFrame::default());
         assert!(
             game.world
@@ -3131,7 +3074,7 @@ mod tests {
                         "{target_type}, frame {frame}"
                     );
                     assert!(
-                        !game.world.live_named("oWhip").next().is_some(),
+                        !game.world.has_live("oWhip"),
                         "forward hit spawned early: {target_type}, frame {frame}"
                     );
                 }
@@ -4168,5 +4111,41 @@ mod viewport_edge_impact_tests {
             game.world.entity(enemy).unwrap().health < health_before,
             "source oItem Step still resolves impacts after movement leaves its entry viewport"
         );
+    }
+}
+
+#[cfg(test)]
+mod stored_step_tests {
+    use super::*;
+
+    #[test]
+    fn child_step_keeps_the_old_record_visible_then_finds_the_new_slot() {
+        let mut game = Game::shell(1, RulesPreset::Classic);
+        let mut retired = Entity::new(5, "oBow", Vec2::default());
+        retired.alive = false;
+        retired.state = 3;
+        game.world.entities = vec![retired];
+
+        assert!(run_stored_step(&mut game, 5, "oBow", |game, bow| {
+            bow.state = 8;
+            assert_eq!(game.world.stored_entity(5).unwrap().state, 3);
+            game.world
+                .entities
+                .insert(0, Entity::new(2, "oRock", Vec2::default()));
+        }));
+        assert_eq!(game.world.entities[0].id, 2);
+        assert_eq!(game.world.entities[1].state, 8);
+        assert!(game.world.entity(5).is_none());
+
+        assert!(run_stored_step(&mut game, 5, "oBow", |game, _| {
+            game.world.entities.retain(|e| e.id != 5);
+        }));
+        assert!(game.world.stored_entity(5).is_none());
+        assert!(!run_stored_step(
+            &mut game,
+            5,
+            "oBow",
+            |_, _| unreachable!()
+        ));
     }
 }

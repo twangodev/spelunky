@@ -20,7 +20,7 @@ fn fixture(rules: RulesPreset, legacy: bool, gap: f64, timer: u32) -> (Game, Ent
     e.animation = 3.0;
     e.vel.x = 1.0;
     e.timer = timer;
-    assert!(bottom(&g.world, &e));
+    assert!(solid_below(&g.world, &e));
     assert!(!solid_at(&g.world, &e, e.pos.x + 8.0, e.pos.y + 8.0));
     (g, e)
 }

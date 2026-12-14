@@ -2,7 +2,7 @@
 #[cfg(test)]
 use spelunky_core::PlayerState;
 use spelunky_core::items::collectibles::embedded_treasure_object;
-use spelunky_core::{Area, Entity, Game, Player, Vec2, catalog};
+use spelunky_core::{Area, Entity, Game, Player, Vec2, catalog, items};
 use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
@@ -13,14 +13,12 @@ use crate::{
     viewport::Viewport,
 };
 
-mod carried_item;
 mod hud;
 mod layers;
 mod lighting;
 mod overlay;
 mod primitives;
 
-use carried_item::CarriedItemArt;
 use layers::{InstanceDrawOrder, SceneLayers};
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use lighting::lighting_diagnostics;
@@ -30,7 +28,7 @@ use lighting::{darkness_enabled, darkness_in_view, source_mask_rgb};
 pub use overlay::{game_over_overlay, source_message};
 #[cfg(test)]
 use primitives::sprite;
-pub(crate) use primitives::translate_quads;
+pub(crate) use primitives::{Panel, translate_quads};
 use primitives::{WHITE, sprite_frame_in_view, sprite_in_view};
 pub use primitives::{rect, text};
 
@@ -239,14 +237,16 @@ fn entity_draw_extras(
         if !exiting {
             // The gameplay world has been replaced. Its old held ID must not
             // resolve to an unrelated authored cinematic instance.
-            let held_item = entity.text.get("pickup_item").and_then(|name| {
-                CarriedItemArt::by_type(name).or_else(|| CarriedItemArt::by_object(name))
-            });
-            if let Some(item) = held_item {
+            let held_sprite = entity
+                .text
+                .get("pickup_item")
+                .and_then(|name| items::carried_object(name))
+                .and_then(catalog::sprite);
+            if let Some(held_sprite) = held_sprite {
                 sprite(
                     layer,
                     atlas,
-                    item.held_sprite,
+                    held_sprite,
                     subimage,
                     x + 4.0,
                     y + 2.0,

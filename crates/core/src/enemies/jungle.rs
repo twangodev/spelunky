@@ -4,7 +4,10 @@ mod aquatic;
 mod mantrap;
 #[cfg(test)]
 use super::event_bounds;
-use super::{center, create_blood, move_body, move_body_preserving_velocity};
+use super::{
+    center, contact, countdown, create_blood, distance_to_player, move_body,
+    move_body_preserving_velocity,
+};
 #[cfg(test)]
 use crate::model::{Area, PlayerState};
 use crate::model::{CollisionPrecision, Entity, Game, Vec2, World};
@@ -78,14 +81,7 @@ pub(super) fn create_local(ctx: &mut crate::creation::EntityCreateContext<'_>, e
             e.facing = if ctx.rng.range(2) == 0 { -1 } else { 1 };
             // Own Create probes the exact active instance bbox at (x,y).
             // Keep the separate Step water helper and its caller probes intact.
-            if ctx.world.tiles_point_active(e.pos, "oWater")
-                || ctx.world.entities.iter().any(|water| {
-                    water.alive
-                        && water.engine_active
-                        && crate::catalog::is_a(&water.object, "oWater")
-                        && water.mask_contains(e.pos, CollisionPrecision::BoundingBox)
-                })
-            {
+            if ctx.world.point_family_active(e.pos, "oWater") {
                 e.data.insert("swimming".into(), 1.0);
             }
         }
@@ -100,13 +96,6 @@ fn water(world: &World, p: Vec2) -> bool {
 
 fn vine(world: &World, p: Vec2) -> bool {
     world.point_family_active(p, "oVine")
-}
-
-fn countdown(e: &mut Entity, key: &str) {
-    let count = e.value(key);
-    if count > 0.0 {
-        e.data.insert(key.into(), count - 1.0);
-    }
 }
 
 fn collision_offset(world: &World, e: &Entity, dx: f64, dy: f64) -> bool {
@@ -138,14 +127,6 @@ fn collision_offset(world: &World, e: &Entity, dx: f64, dy: f64) -> bool {
         Vec2::new(first.x.round_ties_even(), first.y.round_ties_even()),
         Vec2::new(second.x.round_ties_even(), second.y.round_ties_even()),
         e.id,
-    )
-}
-
-fn distance_to_player(game: &Game, e: &Entity) -> f64 {
-    // Native distance_to_object reads inclusive cached aggregate integer bounds.
-    crate::world_events::mask_distance(
-        e.collision_mask().point_bounds(),
-        game.player.collision_mask().point_bounds(),
     )
 }
 
@@ -500,11 +481,7 @@ fn monkey_collision(game: &mut Game, e: &mut Entity, other: crate::dispatcher::I
         if !e.alive || e.state == 7 || (game.player.pos.x - (e.pos.x + 8.0)).abs() > 4.0 {
             return true;
         }
-        if super::player_alive(game)
-            && crate::player::source_airborne(game)
-            && game.player.pos.y < e.pos.y + 2.0
-            && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0
-        {
+        if contact::jumping_on(game, e.pos.y + 2.0) {
             game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
             game.player.data.insert("fall_timer".into(), 0.0);
             e.health -= 1;
@@ -648,7 +625,7 @@ mod tests {
         let mut e = entity("oPiranha", Vec2::new(50.0, 50.0));
         tick(&mut game, &mut e);
         assert!(!e.alive);
-        assert!(game.world.stored_named("oFishBone").next().is_some());
+        assert!(game.world.has_stored("oFishBone"));
     }
     #[test]
     fn fire_frog_death_spawns_its_delayed_bomb() {
@@ -1235,7 +1212,7 @@ mod tests {
         assert_eq!(trap.state, 97);
         assert_eq!(trap.health, 3);
         assert_eq!(trap.sprite, "sManTrapEatShopkeeperL");
-        assert!(game.world.stored_named("oShotgun").next().is_some());
+        assert!(game.world.has_stored("oShotgun"));
     }
 
     #[test]
@@ -1572,7 +1549,7 @@ mod tests {
         game.step(&crate::InputFrame::default());
         assert!(game.world.entity(id).unwrap().alive);
         assert_eq!(game.lifetime_stats.enemy_kills[8], 0);
-        assert!(!game.world.stored_named("oBlood").next().is_some());
+        assert!(!game.world.has_stored("oBlood"));
         game.world.entity_mut(id).unwrap().pos.x = 100.0;
         game.step(&crate::InputFrame::default());
         assert!(game.world.entity(id).is_none());
@@ -2229,7 +2206,7 @@ mod tests {
         let keeper = game.spawn("oShopkeeper", Vec2::new(140.0, 144.0));
         assert!(game.world.entity(keeper).unwrap().health > 0);
         assert_eq!(game.world.entity(keeper).unwrap().value("has_gun"), 1.0);
-        assert!(!game.world.live_named("oShotgun").next().is_some());
+        assert!(!game.world.has_live("oShotgun"));
         let mut ate = false;
         let mut slept = false;
         let mut stunned = false;

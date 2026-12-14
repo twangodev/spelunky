@@ -452,22 +452,7 @@ pub(crate) fn player_lava(game: &mut Game) {
     }
     let pos = game.player.pos;
     let foot = Vec2::new(pos.x, pos.y + 6.0);
-    let in_lava = crate::dispatcher::descendant_instances(game, "oLava")
-        .into_iter()
-        .filter(|instance| crate::dispatcher::is_active(game, *instance))
-        .any(|instance| match instance {
-            Instance::Entity(id) => game.world.entity(id).is_some_and(|entity| {
-                entity.mask_contains(foot, crate::CollisionPrecision::BoundingBox)
-            }),
-            Instance::Terrain(index) => game
-                .world
-                .tile_collision_mask(
-                    (index % game.world.width) as i32,
-                    (index / game.world.width) as i32,
-                )
-                .contains(foot, crate::CollisionPrecision::BoundingBox),
-            Instance::Player => false,
-        });
+    let in_lava = crate::collision_queries::first_registered_point(game, "oLava", foot).is_some();
     if in_lava {
         if game.state != crate::RunState::Dead {
             if crate::statistics::is_real_level(game) {
@@ -523,27 +508,9 @@ pub(crate) fn player_spikes(game: &mut Game) {
         }
         crate::dispatcher::register_instances(game);
         let player_mask = game.player.collision_mask();
-        let selected = crate::dispatcher::descendant_instances(game, "oSpikes")
-            .into_iter()
-            .find(|instance| {
-                if !crate::dispatcher::is_active(game, *instance) {
-                    return false;
-                }
-                let mask = match *instance {
-                    Instance::Entity(id) => {
-                        let Some(entity) = game.world.entity(id) else {
-                            return false;
-                        };
-                        entity.collision_mask()
-                    }
-                    Instance::Terrain(index) => game.world.tile_collision_mask(
-                        (index % game.world.width) as i32,
-                        (index / game.world.width) as i32,
-                    ),
-                    Instance::Player => return false,
-                };
-                player_mask.intersects_mask(&mask)
-            });
+        let selected = crate::collision_queries::registered_family_masks(game, "oSpikes")
+            .find(|target| player_mask.intersects_mask(&target.mask))
+            .map(|target| target.instance);
         match selected {
             Some(Instance::Entity(id)) => {
                 game.world
@@ -979,7 +946,7 @@ mod tests {
         let mut g = room();
         g.world.spawn("oArrowTrapLeft", Vec2::new(80.0, 32.0));
         tick(&mut g);
-        assert!(!g.world.stored_named("oArrow").next().is_some());
+        assert!(!g.world.has_stored("oArrow"));
         g.player.vel.x = 1.0;
         tick(&mut g);
         let arrows: Vec<_> = g.world.stored_named("oArrow").collect();
@@ -995,7 +962,7 @@ mod tests {
         g.world.spawn("oArrowTrapLeft", Vec2::new(80.0, 32.0));
         g.player.vel.x = 1.0;
         tick(&mut g);
-        assert!(!g.world.stored_named("oArrow").next().is_some());
+        assert!(!g.world.has_stored("oArrow"));
     }
     #[test]
     fn scaled_arrow_detector_uses_source_opaque_rows_and_actor_pixels() {
@@ -1043,7 +1010,7 @@ mod tests {
                 let rock = game.world.entity(rock).unwrap();
                 assert_eq!(rock.pos, Vec2::new(rock_x + 1.0, rock_y));
                 assert_eq!(
-                    game.world.stored_named("oArrow").next().is_some(),
+                    game.world.has_stored("oArrow"),
                     should_fire,
                     "{trap}, rock at y={rock_y}",
                 );
@@ -1080,7 +1047,7 @@ mod tests {
                 "{object} must actually move"
             );
             assert_eq!(
-                game.world.stored_named("oArrow").next().is_some(),
+                game.world.has_stored("oArrow"),
                 should_fire,
                 "source collision family: {object}",
             );
@@ -1517,7 +1484,7 @@ mod tests {
         game.spawn("oSpearTrapTop", Vec2::new(80.0, 80.0));
         game.spawn("oGoldNugget", Vec2::new(110.0, 88.0));
         game.step(&crate::InputFrame::default());
-        assert!(!game.world.stored_named("oSpearsLeft").next().is_some());
+        assert!(!game.world.has_stored("oSpearsLeft"));
     }
 }
 

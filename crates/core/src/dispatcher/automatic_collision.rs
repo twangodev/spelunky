@@ -109,7 +109,7 @@ impl CollisionEntityIndex {
     fn entity<'a>(&mut self, world: &'a crate::World, id: u64) -> Option<&'a Entity> {
         match self.locate(world, id) {
             CachedEntityIndex::Unique(index) => world.entities.get(index),
-            CachedEntityIndex::Duplicate => world.entities.iter().find(|entity| entity.id == id),
+            CachedEntityIndex::Duplicate => world.stored_entity(id),
             CachedEntityIndex::Missing => None,
         }
     }
@@ -357,7 +357,7 @@ fn restore_previous(game: &mut Game, i: Instance) {
     match i {
         Instance::Player => game.player.pos = game.player.previous_pos,
         Instance::Entity(id) => {
-            if let Some(e) = game.world.entities.iter_mut().find(|e| e.id == id) {
+            if let Some(e) = game.world.stored_entity_mut(id) {
                 e.pos = e.previous_pos;
             }
         }
@@ -371,7 +371,7 @@ fn replay_motion(game: &mut Game, i: Instance) {
             game.player.pos.y += game.player.data.get("vspeed").copied().unwrap_or(0.0);
         }
         Instance::Entity(id) => {
-            if let Some(e) = game.world.entities.iter_mut().find(|e| e.id == id) {
+            if let Some(e) = game.world.stored_entity_mut(id) {
                 e.pos.x += e.value("hspeed");
                 e.pos.y += e.value("vspeed");
             }

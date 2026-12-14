@@ -15,6 +15,16 @@ pub struct ObjectDef {
     pub mask: String,
 }
 
+#[derive(Debug, Default, Clone, Copy, Deserialize)]
+pub(crate) struct CreateDefaults<T = &'static str> {
+    pub(crate) active: bool,
+    pub(crate) drawn_sprite: bool,
+    pub(crate) solid: bool,
+    pub(crate) item_type: Option<T>,
+    pub(crate) price: u32,
+    pub(crate) description: Option<T>,
+}
+
 /// The source walk follows lookup keys and caps visits at the size of the catalog,
 /// even when a malformed parent chain cycles.
 pub(super) fn object_lineage<'a>(

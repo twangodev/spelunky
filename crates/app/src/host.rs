@@ -10,7 +10,7 @@ use crate::{
     input::{InputState, UiButton},
     performance::Profiler,
     renderer::{DrawQuad, Renderer},
-    scene::{self, rect, text},
+    scene::{self, Panel, rect, text},
     settings_ui::{SettingsAudioAction, SettingsCommand, SettingsRuntime, SettingsUi},
     storage::{Record, SourceHighscores, Store},
     viewport::Viewport,
@@ -160,15 +160,10 @@ enum UserEvent {
     #[cfg(target_arch = "wasm32")]
     BrowserWindowFocusChanged(bool),
     #[cfg(target_arch = "wasm32")]
-    Imported(String, String),
-    #[cfg(target_arch = "wasm32")]
-    ImportedDirectory(Vec<(String, String)>),
-    #[cfg(target_arch = "wasm32")]
-    ImportError(String),
-    #[cfg(target_arch = "wasm32")]
-    StatsImported(String),
-    #[cfg(target_arch = "wasm32")]
-    StatsImportError(String),
+    Import(
+        crate::editor_io::Picker,
+        Result<crate::editor_io::Import, String>,
+    ),
 }
 
 fn lifetime_stats_summary_lines(stats: &spelunky_core::statistics::LifetimeStats) -> Vec<String> {
@@ -735,6 +730,8 @@ impl App {
         // explicit pause state. Focus return resumes the same screen.
         if focus_changed {
             self.reset_timing_for_suspension();
+            #[cfg(target_arch = "wasm32")]
+            self.publish_lifecycle_diagnostics();
         }
         self.apply_audio_policy();
     }
@@ -1407,20 +1404,7 @@ impl App {
             return;
         }
         #[cfg(target_arch = "wasm32")]
-        {
-            let Some(proxy) = self.proxy.clone() else {
-                return;
-            };
-            if let Err(error) = crate::editor_io::choose_stats(move |result| {
-                let event = match result {
-                    Ok((_name, text)) => UserEvent::StatsImported(text),
-                    Err(error) => UserEvent::StatsImportError(error),
-                };
-                let _ = proxy.send_event(event);
-            }) {
-                self.toast(error);
-            }
-        }
+        self.open_picker(crate::editor_io::Picker::Stats);
         #[cfg(not(target_arch = "wasm32"))]
         self.toast("DROP stats.txt ON THIS WINDOW TO IMPORT");
     }
@@ -1490,20 +1474,7 @@ impl App {
     }
     fn import_dialog(&mut self) {
         #[cfg(target_arch = "wasm32")]
-        {
-            let Some(proxy) = self.proxy.clone() else {
-                return;
-            };
-            if let Err(error) = crate::editor_io::choose_level(move |result| {
-                let event = match result {
-                    Ok((name, text)) => UserEvent::Imported(name, text),
-                    Err(error) => UserEvent::ImportError(error),
-                };
-                let _ = proxy.send_event(event);
-            }) {
-                self.toast(error);
-            }
-        }
+        self.open_picker(crate::editor_io::Picker::Level);
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.toast("DROP A .LVL FILE ON THIS WINDOW TO IMPORT");
@@ -1512,18 +1483,16 @@ impl App {
     }
     #[cfg(target_arch = "wasm32")]
     fn import_level_directory_dialog(&mut self) {
+        self.open_picker(crate::editor_io::Picker::Folder);
+    }
+    #[cfg(target_arch = "wasm32")]
+    fn open_picker(&mut self, picker: crate::editor_io::Picker) {
         let Some(proxy) = self.proxy.clone() else {
             return;
         };
-        if let Err(error) = crate::editor_io::choose_level_directory(move |result| {
-            let event = match result {
-                Ok(files) => UserEvent::ImportedDirectory(files),
-                Err(error) => UserEvent::ImportError(error),
-            };
-            let _ = proxy.send_event(event);
-        }) {
-            self.toast(error);
-        }
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = proxy.send_event(UserEvent::Import(picker, picker.read().await));
+        });
     }
     fn editor_command(&mut self, command: EditorCommand) {
         if self.screen == Screen::Editor {
@@ -2133,9 +2102,10 @@ impl App {
             );
         }
         let quads = &mut buffers.quads;
+        let mut ui = Panel::new(quads, atlas);
         // Scene owns the expanded world and its HUD. Host menus, editor and
         // overlays retain their authored coordinates within the centered UI.
-        let ui_start = quads.len();
+        let ui_start = ui.quads.len();
         match self.screen {
             Screen::Playing => {
                 let game = &self.game;
@@ -2144,92 +2114,60 @@ impl App {
                         && game.data.get("timer").copied().unwrap_or(0.0) < 0.0)
                 {
                     let hint = source_game_over_hint_for_input(game, self.editor_play, &self.input);
-                    scene::game_over_overlay(quads, atlas, game, &hint);
+                    scene::game_over_overlay(ui.quads, atlas, game, &hint);
                 }
             }
             Screen::Donation => {
-                rect(quads, [22., 25., 276., 190.], [0.035, 0.02, 0.015, 0.97]);
-                text(quads, atlas, "TUNNEL MAN", 99., 38., 1.5, GOLD);
+                ui.rect([22., 25., 276., 190.], [0.035, 0.02, 0.015, 0.97]);
+                ui.scaled("TUNNEL MAN", [99., 38.], 1.5, GOLD);
                 if let Some(frame) = atlas.sprite("sTunnelManLeft", 0.) {
-                    quads.push(DrawQuad {
+                    ui.quads.push(DrawQuad {
                         rect: [38., 76., frame.size[0] * 2., frame.size[1] * 2.],
                         uv: frame.uv,
                         color: WHITE,
                         ..Default::default()
                     });
                 }
-                if let Some(ui) = &self.donation {
+                if let Some(donation) = &self.donation {
                     let game = &self.game;
-                    text(
-                        quads,
-                        atlas,
-                        &format!("SHORTCUT TO LEVEL {}", ui.destination),
-                        91.,
-                        75.,
-                        1.,
+                    ui.label(
+                        &format!("SHORTCUT TO LEVEL {}", donation.destination),
+                        [91., 75.],
                         WHITE,
                     );
-                    text(
-                        quads,
-                        atlas,
-                        &format!("STILL NEEDED: ${}", ui.remaining(game)),
-                        91.,
-                        94.,
+                    ui.scaled(
+                        &format!("STILL NEEDED: ${}", donation.remaining(game)),
+                        [91., 94.],
                         0.9,
                         WHITE,
                     );
-                    text(
-                        quads,
-                        atlas,
+                    ui.scaled(
                         &format!("YOUR GOLD: ${}", game.player.money),
-                        91.,
-                        111.,
+                        [91., 111.],
                         0.9,
                         WHITE,
                     );
-                    if ui.complete(game) {
-                        text(quads, atlas, "THE SHORTCUT IS OPEN!", 60., 141., 1., GOLD);
+                    if donation.complete(game) {
+                        ui.label("THE SHORTCUT IS OPEN!", [60., 141.], GOLD);
                     } else {
-                        text(
-                            quads,
-                            atlas,
-                            &format!("DONATE: ${}", ui.amount),
-                            83.,
-                            141.,
+                        ui.scaled(
+                            &format!("DONATE: ${}", donation.amount),
+                            [83., 141.],
                             1.4,
                             GOLD,
                         );
                     }
                 }
-                text(
-                    quads,
-                    atlas,
+                ui.scaled(
                     "UP/DOWN SELECT (HOLD TO SPEED UP)",
-                    35.,
-                    173.,
+                    [35., 173.],
                     0.85,
                     WHITE,
                 );
-                text(
-                    quads,
-                    atlas,
-                    "ATTACK / PAY / A: DONATE",
-                    56.,
-                    188.,
-                    0.85,
-                    WHITE,
-                );
-                text(
-                    quads,
-                    atlas,
-                    "ENTER / ESC / B: CONTINUE",
-                    54.,
-                    201.,
-                    0.85,
-                    WHITE,
-                );
+                ui.scaled("ATTACK / PAY / A: DONATE", [56., 188.], 0.85, WHITE);
+                ui.scaled("ENTER / ESC / B: CONTINUE", [54., 201.], 0.85, WHITE);
             }
-            Screen::Editor => self.editor.draw(atlas, quads),
+            Screen::Editor => self.editor.draw(atlas, ui.quads),
             Screen::Settings(_) => {
                 #[cfg(target_arch = "wasm32")]
                 let fullscreen_active = browser_fullscreen_active();
@@ -2240,7 +2178,7 @@ impl App {
                     .is_some_and(|window| window.fullscreen().is_some());
                 self.settings_ui.draw(
                     atlas,
-                    quads,
+                    ui.quads,
                     &self.store.data.settings,
                     SettingsRuntime {
                         fullscreen: fullscreen_active,
@@ -2250,48 +2188,34 @@ impl App {
                 );
             }
             Screen::Title => {
-                text(quads, atlas, "SPELUNKY", 64., 18., 2.8, GOLD);
-                text(quads, atlas, "CLASSIC / RUST", 88., 45., 1., WHITE);
+                ui.scaled("SPELUNKY", [64., 18.], 2.8, GOLD);
+                ui.label("CLASSIC / RUST", [88., 45.], WHITE);
                 self.menu(
-                    quads,
+                    ui.quads,
                     atlas,
                     TITLE_MENU.map(|(label, _)| label),
                     72.,
                     60.,
                     14.,
                 );
-                text(
-                    quads,
-                    atlas,
-                    "ARROWS + ENTER / CONTROLLER",
-                    54.,
-                    213.,
-                    0.8,
-                    WHITE,
-                );
-                text(
-                    quads,
-                    atlas,
+                ui.scaled("ARROWS + ENTER / CONTROLLER", [54., 213.], 0.8, WHITE);
+                ui.scaled(
                     "F2 EDITOR  F3 LEVELS  F4 FULLSCREEN",
-                    65.,
-                    224.,
+                    [65., 224.],
                     0.8,
                     WHITE,
                 );
-                text(
-                    quads,
-                    atlas,
+                ui.scaled(
                     "UNOFFICIAL MOD - (C) 2008,2009 DEREK YU/MOSSMOUTH",
-                    12.,
-                    234.,
+                    [12., 234.],
                     0.55,
                     WHITE,
                 );
             }
-            Screen::Cheats(_) => self.cheat_ui.draw(atlas, quads),
+            Screen::Cheats(_) => self.cheat_ui.draw(atlas, ui.quads),
             Screen::Pause => {
-                self.panel(quads);
-                text(quads, atlas, "PAUSED", 123., 53., 1.5, GOLD);
+                self.panel(ui.quads);
+                ui.scaled("PAUSED", [123., 53.], 1.5, GOLD);
                 let controls_index = self.pause_summary.len().saturating_sub(1);
                 for (index, line) in self.pause_summary.iter().enumerate() {
                     let is_controls = index == controls_index;
@@ -2300,10 +2224,10 @@ impl App {
                     } else {
                         70. + index as f32 * 11.
                     };
-                    text(quads, atlas, line, 48., y, 0.68, WHITE);
+                    ui.scaled(line, [48., y], 0.68, WHITE);
                 }
                 self.menu(
-                    quads,
+                    ui.quads,
                     atlas,
                     pause_menu_actions(self.editor_play)
                         .iter()
@@ -2314,35 +2238,30 @@ impl App {
                 );
             }
             Screen::Shortcuts => {
-                text(quads, atlas, "TUNNEL SHORTCUTS", 68., 20., 1.5, GOLD);
+                ui.scaled("TUNNEL SHORTCUTS", [68., 20.], 1.5, GOLD);
                 let entries: Vec<String> = self
                     .shortcuts()
                     .iter()
                     .map(|level| format!("START AT LEVEL {level}"))
                     .collect();
                 if entries.is_empty() {
-                    text(
-                        quads,
-                        atlas,
+                    ui.scaled(
                         "DONATE TO TUNNEL MAN TO OPEN SHORTCUTS",
-                        16.,
-                        70.,
+                        [16., 70.],
                         0.85,
                         WHITE,
                     );
                 }
                 let choices = entries.iter().map(String::as_str).chain(["BACK"]);
-                self.menu(quads, atlas, choices, 73., 103., 23.);
+                self.menu(ui.quads, atlas, choices, 73., 103., 23.);
             }
-            Screen::Custom => self.draw_custom_levels(quads, atlas),
+            Screen::Custom => self.draw_custom_levels(ui.quads, atlas),
             Screen::Records => {
-                text(quads, atlas, "RUN RECORDS", 88., 14., 1.5, GOLD);
+                ui.scaled("RUN RECORDS", [88., 14.], 1.5, GOLD);
                 let mut records: Vec<_> = self.store.data.records.iter().collect();
                 records.sort_by_key(|r| std::cmp::Reverse(r.score));
                 for (index, record) in records.iter().take(11).enumerate() {
-                    text(
-                        quads,
-                        atlas,
+                    ui.scaled(
                         &format!(
                             "${:<7} L{:02} {:>5.1}S K{:03} R{:02} {} {}",
                             record.score,
@@ -2357,57 +2276,24 @@ impl App {
                             },
                             if record.won { "WIN" } else { "" }
                         ),
-                        10.,
-                        49. + index as f32 * 14.,
+                        [10., 49. + index as f32 * 14.],
                         0.9,
                         WHITE,
                     );
                 }
                 if records.is_empty() {
-                    text(
-                        quads,
-                        atlas,
-                        "YOUR ADVENTURES WILL APPEAR HERE",
-                        24.,
-                        90.,
-                        1.,
-                        WHITE,
-                    );
+                    ui.label("YOUR ADVENTURES WILL APPEAR HERE", [24., 90.], WHITE);
                 }
-                text(
-                    quads,
-                    atlas,
-                    "ESC / ENTER BACK TO STATS",
-                    77.,
-                    220.,
-                    0.8,
-                    WHITE,
-                );
+                ui.scaled("ESC / ENTER BACK TO STATS", [77., 220.], 0.8, WHITE);
             }
             Screen::Stats => {
                 let stats = &self.store.data.lifetime_stats;
-                text(
-                    quads,
-                    atlas,
-                    "EXTENDED LIFETIME STATS",
-                    57.,
-                    12.,
-                    1.35,
-                    GOLD,
-                );
+                ui.scaled("EXTENDED LIFETIME STATS", [57., 12.], 1.35, GOLD);
                 for (index, line) in lifetime_stats_summary_lines(stats).iter().enumerate() {
-                    text(
-                        quads,
-                        atlas,
-                        line,
-                        8.,
-                        30. + index as f32 * 8.5,
-                        0.66,
-                        WHITE,
-                    );
+                    ui.scaled(line, [8., 30. + index as f32 * 8.5], 0.66, WHITE);
                 }
                 self.menu(
-                    quads,
+                    ui.quads,
                     atlas,
                     STATS_MENU.map(|(label, action)| {
                         if self.store.data.classic_stats_imported
@@ -2427,11 +2313,11 @@ impl App {
                 } else {
                     "NATIVE: DROP stats.txt TO IMPORT / WRITES ON EXIT"
                 };
-                text(quads, atlas, io_help, 17., 211., 0.62, WHITE);
-                text(quads, atlas, "ESC BACK", 132., 223., 0.75, WHITE);
+                ui.scaled(io_help, [17., 211.], 0.62, WHITE);
+                ui.scaled("ESC BACK", [132., 223.], 0.75, WHITE);
             }
             Screen::About => {
-                text(quads, atlas, "SPELUNKY CLASSIC", 50., 20., 1.6, GOLD);
+                ui.scaled("SPELUNKY CLASSIC", [50., 20.], 1.6, GOLD);
                 for (index, line) in [
                     "(C) 2008,2009 DEREK YU / MOSSMOUTH",
                     "UNOFFICIAL MODIFIED RUST PORT",
@@ -2450,27 +2336,16 @@ impl App {
                 .iter()
                 .enumerate()
                 {
-                    text(
-                        quads,
-                        atlas,
-                        line,
-                        13.,
-                        53. + index as f32 * 11.,
-                        0.85,
-                        WHITE,
-                    );
+                    ui.scaled(line, [13., 53. + index as f32 * 11.], 0.85, WHITE);
                 }
-                text(quads, atlas, "ESC / ENTER BACK", 98., 220., 0.8, WHITE);
+                ui.scaled("ESC / ENTER BACK", [98., 220.], 0.8, WHITE);
             }
         }
         if self.store.warning().is_some() {
-            rect(quads, [0., 0., 320., 10.], [0.4, 0.08, 0.03, 0.95]);
-            text(
-                quads,
-                atlas,
+            ui.rect([0., 0., 320., 10.], [0.4, 0.08, 0.03, 0.95]);
+            ui.scaled(
                 "SAVE UNAVAILABLE - SESSION DATA IS IN MEMORY",
-                4.,
-                1.,
+                [4., 1.],
                 0.7,
                 WHITE,
             );
@@ -2480,7 +2355,7 @@ impl App {
         {
             let pay = self.input.source_action_label("pay");
             scene::source_message(
-                quads,
+                ui.quads,
                 atlas,
                 &message.first.replace("{PAY}", &pay),
                 &message.second.replace("{PAY}", &pay),
@@ -2490,46 +2365,22 @@ impl App {
             let lines = wrap_message(message, 54);
             let height = lines.len() as f32 * 9. + 8.;
             let top = 240. - height;
-            rect(quads, [0., top, 320., height], [0., 0., 0., 0.92]);
+            ui.rect([0., top, 320., height], [0., 0., 0., 0.92]);
             for (index, line) in lines.iter().enumerate() {
-                text(
-                    quads,
-                    atlas,
-                    line,
-                    5.,
-                    top + 4. + index as f32 * 9.,
-                    0.85,
-                    GOLD,
-                );
+                ui.scaled(line, [5., top + 4. + index as f32 * 9.], 0.85, GOLD);
             }
         }
         #[cfg(target_arch = "wasm32")]
         if self.audio_activation_prompt && !self.audio.is_unlocked() {
-            rect(quads, [47., 210., 226., 18.], [0., 0., 0., 0.9]);
-            text(
-                quads,
-                atlas,
-                "CLICK OR PRESS A KEY FOR SOUND",
-                77.,
-                216.,
-                0.7,
-                GOLD,
-            );
+            ui.rect([47., 210., 226., 18.], [0., 0., 0., 0.9]);
+            ui.scaled("CLICK OR PRESS A KEY FOR SOUND", [77., 216.], 0.7, GOLD);
         }
-        scene::translate_quads(&mut quads[ui_start..], viewport.ui_origin());
+        scene::translate_quads(&mut ui.quads[ui_start..], viewport.ui_origin());
         if self.profiler.enabled {
             let x = (viewport.width - 298.0).max(0.0);
-            rect(quads, [x, 0.0, 298.0, 79.0], [0.0, 0.0, 0.0, 0.88]);
+            ui.rect([x, 0.0, 298.0, 79.0], [0.0, 0.0, 0.0, 0.88]);
             for (row, line) in self.profiler.overlay.lines().enumerate() {
-                text(
-                    quads,
-                    atlas,
-                    line,
-                    x + 3.0,
-                    3.0 + row as f32 * 9.0,
-                    0.72,
-                    WHITE,
-                );
+                ui.scaled(line, [x + 3.0, 3.0 + row as f32 * 9.0], 0.72, WHITE);
             }
         }
     }

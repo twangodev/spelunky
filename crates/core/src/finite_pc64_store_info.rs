@@ -134,8 +134,7 @@ fn store_integer(
         };
         remainder.cmp(&half)
     };
-    let incremented =
-        arithmetic_info_increment(mode, negative, inexact, half_order, magnitude & 1 != 0);
+    let incremented = inexact && mode.round_inexact(negative, half_order, magnitude & 1 != 0);
     Ok(StoreInteger {
         magnitude: magnitude + u128::from(incremented),
         inexact,

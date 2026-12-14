@@ -41,23 +41,7 @@ fn keeper_shop_room(keeper: &Entity) -> (i32, i32) {
 
 /// Base cost assigned on pickup Create, before shop inflation and producer overrides.
 pub(crate) fn classic_pickup_price(object: &str) -> f64 {
-    match object {
-        "oBow" => 1000.0,
-        "oParaPickup" | "oWebCannon" => 2000.0,
-        "oBombBag" | "oRopePile" => 2500.0,
-        "oCompass" | "oPaste" => 3000.0,
-        "oMitt" | "oSpikeShoes" => 4000.0,
-        "oPistol" | "oSpringShoes" => 5000.0,
-        "oMachete" => 7000.0,
-        "oGloves" | "oMattock" | "oSpectacles" => 8000.0,
-        "oBombBox" | "oTeleporter" => 10000.0,
-        "oCapePickup" => 12000.0,
-        "oShotgun" => 15000.0,
-        "oJetpack" => 20000.0,
-        "oAnkh" | "oJordans" => 50000.0,
-        "oCrown" | "oKapala" => 999999.0,
-        _ => 0.0,
-    }
+    f64::from(crate::catalog::create_defaults(object).price)
 }
 
 /// Source scrShopItemsGen scales sale prices by adding ten percent of the

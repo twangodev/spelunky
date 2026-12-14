@@ -24,12 +24,7 @@ pub(crate) fn stored_entity_mut(game: &mut Game, id: u64) -> Option<&mut Entity>
 }
 
 pub(crate) fn take_stored_entity(game: &mut Game, id: u64) -> Option<Entity> {
-    if let Some(index) = game
-        .world
-        .entities
-        .iter()
-        .position(|entity| entity.id == id)
-    {
+    if let Some(index) = game.world.stored_entity_index(id) {
         return Some(game.world.entities.remove(index));
     }
     let index = game

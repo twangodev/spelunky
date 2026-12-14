@@ -235,7 +235,7 @@ fn actual_top_canopy_requires_both_sides_and_dead_leaves_emit_no_debris() {
     g.world.set_tile(5, 5, "");
     g.step(&InputFrame::default());
     assert!(g.world.entity(dead).is_none());
-    assert!(!g.world.stored_named("oLeaf").next().is_some());
+    assert!(!g.world.has_stored("oLeaf"));
 }
 #[test]
 fn actual_blast_removes_unsupported_branch_but_preserves_tile_variants() {
@@ -265,7 +265,7 @@ fn actual_canopy_collapse_preserves_strict_view_boundary_and_dead_branches() {
     g.step(&InputFrame::default());
     assert!(g.world.entity(edge).is_some());
     assert!(g.world.entity(dead).is_none());
-    assert!(!g.world.stored_named("oLeaf").next().is_some());
+    assert!(!g.world.has_stored("oLeaf"));
     g.world.entity_mut(edge).unwrap().pos.x -= 1.0;
     g.step(&InputFrame::default());
     assert!(g.world.entity(edge).is_none());
@@ -458,7 +458,7 @@ fn actual_dynamic_tree_order_uses_full_destroy_and_preserves_tree_tile() {
     g.step(&InputFrame::default());
     assert!(trees.iter().all(|&id| g.world.entity(id).is_none()));
     assert!(g.world.entity(tile).is_some());
-    assert!(g.world.stored_named("oRubbleSmall").next().is_some());
+    assert!(g.world.has_stored("oRubbleSmall"));
 }
 #[test]
 fn tree_create_reuses_metadata_and_keeps_the_creation_slot_idempotently() {
@@ -1130,7 +1130,7 @@ fn altar_flames_bounce_emit_bounded_trails_and_finish_as_smoke() {
     g.step(&InputFrame::default());
     assert_eq!(g.world.entity(id).unwrap().sprite, "sFlame");
     g.step(&InputFrame::default());
-    assert!(g.world.stored_named("oFlameTrail").next().is_some());
+    assert!(g.world.has_stored("oFlameTrail"));
     for _ in 0..60 {
         g.step(&InputFrame::default());
         assert!(g.world.stored_named("oFlameTrail").count() <= 12);
@@ -1352,8 +1352,8 @@ fn parachute_visual_follows_opens_and_becomes_used() {
     assert_eq!(e.pos, Vec2::new(32.0, 24.0));
     g.player.data.insert("parachute_open".into(), 0.0);
     advance(&mut g);
-    assert!(!g.world.live_named("oParachute").next().is_some());
-    assert!(g.world.live_named("oParaUsed").next().is_some());
+    assert!(!g.world.has_live("oParachute"));
+    assert!(g.world.has_live("oParaUsed"));
     let used = g.world.live_named("oParaUsed").next().unwrap();
     assert_eq!(used.text.get("type").map(String::as_str), Some(""));
     assert_eq!(used.value("blinkToggle"), 0.0);
@@ -1388,20 +1388,20 @@ fn naturally_deployed_parachute_is_interrupted_by_yeti_zero_timer_and_timed_stun
     assert!(g.player.has("Parachute"));
     for _ in 0..100 {
         g.step(&InputFrame::default());
-        if g.world.live_named("oParachute").next().is_some() {
+        if g.world.has_live("oParachute") {
             break;
         }
     }
     assert!(!g.player.has("Parachute"));
     assert_eq!(g.player.data["parachute_open"], 1.0);
-    assert!(g.world.live_named("oParachute").next().is_some());
+    assert!(g.world.has_live("oParachute"));
 
     let mut timed = g.clone();
     timed.player.stun = 20;
     timed.step(&InputFrame::default());
     assert!(timed.player.is_stunned());
     assert_eq!(timed.player.data["parachute_open"], 0.0);
-    assert!(!timed.world.live_named("oParachute").next().is_some());
+    assert!(!timed.world.has_live("oParachute"));
 
     let p = g.player.pos;
     g.world.spawn("oYeti", Vec2::new(p.x - 8.0, p.y - 14.0));
@@ -1410,7 +1410,7 @@ fn naturally_deployed_parachute_is_interrupted_by_yeti_zero_timer_and_timed_stun
     assert_eq!(g.player.stun, 0, "source Yeti throw supplies no timer");
     g.step(&InputFrame::default());
     assert_eq!(g.player.data["parachute_open"], 0.0);
-    assert!(!g.world.live_named("oParachute").next().is_some());
+    assert!(!g.world.has_live("oParachute"));
     assert_eq!(g.world.live_named("oParaUsed").count(), 1);
     let mut long_fall = false;
     for _ in 0..60 {
@@ -1435,15 +1435,15 @@ fn moving_item_cuts_parachute_with_source_direction_condition() {
     // The rock touches the canopy's engine rectangle but is above the
     // opening frame's actual sprite mask, so it must not cut it.
     advance(&mut g);
-    assert!(g.world.live_named("oParachute").next().is_some());
+    assert!(g.world.has_live("oParachute"));
     let item = g.world.entity_mut(rock).unwrap();
     item.pos.y = 36.0;
     item.vel.x = -1.0;
     advance(&mut g);
-    assert!(g.world.live_named("oParachute").next().is_some());
+    assert!(g.world.has_live("oParachute"));
     g.world.entity_mut(rock).unwrap().vel.x = 1.0;
     advance(&mut g);
-    assert!(!g.world.live_named("oParachute").next().is_some());
+    assert!(!g.world.has_live("oParachute"));
     assert_eq!(g.player.data["parachute_open"], 0.0);
 }
 #[test]
@@ -1677,7 +1677,7 @@ fn blood_alarm_flags_replace_age_approximations() {
     g.world.entity_mut(id).unwrap().alarms[0] = 0;
     alarm(&mut g, id, 0);
     assert_eq!(g.world.entity(id).unwrap().alarms[0], 0);
-    assert!(!g.world.stored_named("oBloodTrail").next().is_some());
+    assert!(!g.world.has_stored("oBloodTrail"));
 }
 
 #[test]

@@ -1,8 +1,12 @@
 //! Classic 1.1 Skeleton, Zombie and Vampire Create/Step event translations.
 //! Source instance origins and the separate movement/collision masks are retained.
 //! Automatic animation and paired Collision events belong to the engine dispatcher.
+use super::contact::{self, Stomp};
+use super::motion::{self, solid_above, solid_below};
 use super::{bounds, move_body};
-use crate::{CollisionPrecision, Entity, Game, PlayerState, Rect, Vec2, World};
+#[cfg(test)]
+use crate::PlayerState;
+use crate::{CollisionPrecision, Entity, Game, Rect, Vec2, World};
 
 pub fn matches(object: &str) -> bool {
     matches!(object, "oSkeleton" | "oZombie" | "oVampire")
@@ -43,14 +47,7 @@ pub(super) fn create_local(ctx: &mut crate::creation::EntityCreateContext<'_>, e
     if e.object == "oZombie" && e.value("source_facing_pending") > 0.0 {
         e.facing = if ctx.rng.range(2) == 0 { -1 } else { 1 };
         // Create uses collision_point(x, y, oWater, 0, 0), including descendants.
-        if ctx.world.tiles_point_active(e.pos, "oWater")
-            || ctx.world.entities.iter().any(|water| {
-                water.alive
-                    && water.engine_active
-                    && crate::catalog::is_a(&water.object, "oWater")
-                    && water.mask_contains(e.pos, CollisionPrecision::BoundingBox)
-            })
-        {
+        if ctx.world.point_family_active(e.pos, "oWater") {
             e.data.insert("swimming".into(), 1.0);
         }
         e.data.insert("source_facing_pending".into(), 0.0);
@@ -132,9 +129,6 @@ pub(super) fn tick_held(game: &mut Game, e: &mut Entity) {
     }
 }
 
-fn random_facing(game: &mut Game) -> i8 {
-    if game.rng.range(2) == 0 { -1 } else { 1 }
-}
 // Source collision helpers probe boundary lines, not the translated full body.
 fn side(world: &World, e: &Entity, direction: i8, distance: f64) -> bool {
     let r = bounds(e);
@@ -145,25 +139,9 @@ fn side(world: &World, e: &Entity, direction: i8, distance: f64) -> bool {
     };
     super::solid_mask(world, Rect::new(x, r.y, 1.0, r.h), e.id)
 }
-fn bottom(world: &World, e: &Entity) -> bool {
-    let r = bounds(e);
-    super::solid_mask(world, Rect::new(r.x, r.y + r.h, r.w, 1.0), e.id)
-}
-fn top(world: &World, e: &Entity) -> bool {
-    let r = bounds(e);
-    super::solid_mask(world, Rect::new(r.x, r.y - 1.0, r.w, 1.0), e.id)
-}
 #[cfg(test)]
 fn solid_at(world: &World, e: &Entity, x: f64, y: f64) -> bool {
     world.solid_point_except(Vec2::new(x, y), e.id)
-}
-fn source_solid_at(
-    world: &World,
-    pos: Vec2,
-    precision: CollisionPrecision,
-    excluded_caller: Option<u64>,
-) -> bool {
-    world.solid_point_active(pos, precision, excluded_caller)
 }
 fn source_move(world: &World, e: &mut Entity, gravity: f64) {
     // moveTo only moves; unlike move_body it does not zero vertical velocity.
@@ -183,39 +161,7 @@ fn source_move(world: &World, e: &mut Entity, gravity: f64) {
 }
 fn water(world: &World, p: Vec2) -> bool {
     // Vampire's six own Step probes select the oWater family, including Lava.
-    world.tiles_point_active(p, "oWater")
-        || world.entities.iter().any(|e| {
-            e.alive
-                && e.engine_active
-                && crate::catalog::is_a(&e.object, "oWater")
-                && e.mask_contains(p, CollisionPrecision::BoundingBox)
-        })
-}
-fn distance_to_player(game: &Game, e: &Entity) -> f64 {
-    // Zombie's literal target is oPlayer1, not the wider Character family.
-    // Native queries read cached integer envelopes and retain the million
-    // sentinel when no active target exists, even for a destroyed receiver.
-    let receiver = e.collision_mask().point_bounds();
-    let mut distance = 1_000_000.0_f64;
-    if game.player.engine_active {
-        distance = distance.min(crate::world_events::mask_distance(
-            receiver,
-            game.player.collision_mask().point_bounds(),
-        ));
-    }
-    for target in &game.world.entities {
-        if target.id != e.id
-            && target.alive
-            && target.engine_active
-            && crate::catalog::is_a(&target.object, "oPlayer1")
-        {
-            distance = distance.min(crate::world_events::mask_distance(
-                receiver,
-                target.collision_mask().point_bounds(),
-            ));
-        }
-    }
-    distance
+    world.point_family_active(p, "oWater")
 }
 fn distance_to_point(e: &Entity, point: Vec2) -> f64 {
     // Canonical55B380 reads the receiver's cached integer envelope. The
@@ -226,11 +172,7 @@ fn distance_to_point(e: &Entity, point: Vec2) -> f64 {
     let dy = (r.y - point.y).max(point.y - (r.y + r.h - 1.0)).max(0.0);
     dx.hypot(dy)
 }
-fn player_available(game: &Game) -> bool {
-    super::player_alive(game)
-        && game.player.state != PlayerState::Dead
-        && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0
-}
+
 fn debris(game: &mut Game, e: &mut Entity) {
     if e.value("undead_debris") != 0.0 {
         return;
@@ -269,8 +211,7 @@ fn skeleton(game: &mut Game, e: &mut Entity) {
                     .contains(Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0))
         });
     source_move(&game.world, e, if swimming { 0.2 } else { 0.6 });
-    if source_solid_at(
-        &game.world,
+    if game.world.solid_point_active(
         Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0),
         CollisionPrecision::BoundingBox,
         None,
@@ -284,7 +225,7 @@ fn skeleton(game: &mut Game, e: &mut Entity) {
         // Own instance_destroy finishes Enemy Destroy before this Step resumes.
         super::destroyed(game, e);
     }
-    if bottom(&game.world, e) && e.state != 98 {
+    if solid_below(&game.world, e) && e.state != 98 {
         e.vel.y = 0.0;
     }
     if e.state == 0 {
@@ -313,8 +254,7 @@ fn skeleton(game: &mut Game, e: &mut Entity) {
 }
 fn zombie(game: &mut Game, e: &mut Entity) {
     source_move(&game.world, e, 0.2);
-    if source_solid_at(
-        &game.world,
+    if game.world.solid_point_active(
         Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0),
         CollisionPrecision::BoundingBox,
         None,
@@ -335,8 +275,9 @@ fn zombie(game: &mut Game, e: &mut Entity) {
     if side(&game.world, e, -1, 1.0) {
         e.vel.x = 1.0;
     }
-    let grounded = bottom(&game.world, e);
-    let distance = distance_to_player(game, e);
+    let grounded = solid_below(&game.world, e);
+    // Zombie targets oPlayer1 specifically, including active entity descendants.
+    let distance = super::distance_to_object(game, e, "oPlayer1");
     match e.state {
         0 => {
             e.vel.x = 0.0;
@@ -380,7 +321,7 @@ fn zombie(game: &mut Game, e: &mut Entity) {
             e.vel.x = 0.0;
         }
     }
-    if top(&game.world, e) {
+    if solid_above(&game.world, e) {
         e.vel.y = 1.0;
     }
     e.set_sprite(if grounded {
@@ -401,12 +342,11 @@ fn vampire(game: &mut Game, e: &mut Entity) {
         my_grav
     };
     source_move(&game.world, e, gravity);
-    let grounded = bottom(&game.world, e);
-    let ceiling = top(&game.world, e);
+    let grounded = solid_below(&game.world, e);
+    let ceiling = solid_above(&game.world, e);
     let left = side(&game.world, e, -1, 1.0);
     let right = side(&game.world, e, 1, 1.0);
-    let crushed = source_solid_at(
-        &game.world,
+    let crushed = game.world.solid_point_active(
         Vec2::new(
             e.pos.x + 8.0,
             e.pos.y + if e.state >= 98 { 12.0 } else { 8.0 },
@@ -444,13 +384,11 @@ fn vampire(game: &mut Game, e: &mut Entity) {
         0 => {
             e.data.insert("bounced".into(), 0.0);
             if grounded
-                && (source_solid_at(
-                    &game.world,
+                && (game.world.solid_point_active(
                     Vec2::new(e.pos.x - 1.0, e.pos.y),
                     CollisionPrecision::BoundingBox,
                     None,
-                ) || source_solid_at(
-                    &game.world,
+                ) || game.world.solid_point_active(
                     Vec2::new(e.pos.x + 16.0, e.pos.y),
                     CollisionPrecision::BoundingBox,
                     None,
@@ -466,7 +404,7 @@ fn vampire(game: &mut Game, e: &mut Entity) {
                 e.timer = e.timer.saturating_sub(1);
             }
             if e.timer == 0 {
-                e.facing = random_facing(game);
+                e.facing = super::random_facing(game);
                 e.state = 1;
             }
             if distance < 96.0 {
@@ -486,8 +424,7 @@ fn vampire(game: &mut Game, e: &mut Entity) {
                 let stop = game.rng.chance(1, 100);
                 let ahead_x = e.pos.x + if e.facing < 0 { -1.0 } else { 16.0 };
                 if stop
-                    || !source_solid_at(
-                        &game.world,
+                    || !game.world.solid_point_active(
                         Vec2::new(ahead_x, e.pos.y + 16.0),
                         CollisionPrecision::BoundingBox,
                         None,
@@ -515,8 +452,7 @@ fn vampire(game: &mut Game, e: &mut Entity) {
                 } else {
                     e.state = 5;
                 }
-            } else if !source_solid_at(
-                &game.world,
+            } else if !game.world.solid_point_active(
                 Vec2::new(e.pos.x + f64::from(e.facing) * 8.0, e.pos.y + 16.0),
                 CollisionPrecision::BoundingBox,
                 None,
@@ -555,10 +491,9 @@ fn vampire(game: &mut Game, e: &mut Entity) {
         }
         6 => {
             e.vel = Vec2::default();
-            if player_available(game)
+            if super::player_available(game)
                 && ((distance < 90.0 && target.y > e.pos.y + 16.0)
-                    || !source_solid_at(
-                        &game.world,
+                    || !game.world.solid_point_active(
                         Vec2::new(e.pos.x + 8.0, e.pos.y - 1.0),
                         CollisionPrecision::BoundingBox,
                         None,
@@ -570,13 +505,12 @@ fn vampire(game: &mut Game, e: &mut Entity) {
         }
         7 => {
             e.vel = Vec2::default();
-            let at_ceiling = source_solid_at(
-                &game.world,
+            let at_ceiling = game.world.solid_point_active(
                 Vec2::new(e.pos.x + 8.0, e.pos.y - 1.0),
                 CollisionPrecision::BoundingBox,
                 None,
             );
-            if player_available(game) {
+            if super::player_available(game) {
                 if distance < 160.0 {
                     let delta = Vec2::new(target.x - (e.pos.x + 8.0), target.y - (e.pos.y + 8.0));
                     let length = delta.x.hypot(delta.y);
@@ -695,15 +629,7 @@ fn vampire(game: &mut Game, e: &mut Entity) {
         e.state = 99;
     }
     // Source applies friction even in bat form.
-    if e.vel.x > 0.0 {
-        e.vel.x -= 0.1;
-    }
-    if e.vel.x < 0.0 {
-        e.vel.x += 0.1;
-    }
-    if e.vel.x.abs() < 0.5 {
-        e.vel.x = 0.0;
-    }
+    motion::apply_walking_friction(e);
     if e.state == 6 {
         e.set_sprite("sVampireBatHang");
     } else if e.state < 98 && e.state != 3 {
@@ -767,26 +693,11 @@ pub(super) fn collision(
 /// Vampire's front and rear events have the same literal body. The Machete
 /// type allows another hit while stunned; puncture and invincibility are absent.
 fn vampire_melee_collision(game: &mut Game, e: &mut Entity, weapon: &Entity) {
-    let machete = weapon.text.get("type").map_or_else(
-        || {
-            crate::catalog::is_a(&weapon.object, "oSlash")
-                || crate::catalog::is_a(&weapon.object, "oMachetePre")
-        },
-        |kind| kind == "Machete",
-    );
+    let machete = contact::is_machete(weapon);
     if e.state >= 98 && !machete {
         return;
     }
-    let default_damage = if crate::catalog::is_a(&weapon.object, "oSlash")
-        || crate::catalog::is_a(&weapon.object, "oMachetePre")
-        || crate::catalog::is_a(&weapon.object, "oMattockHit")
-        || crate::catalog::is_a(&weapon.object, "oMattockPre")
-    {
-        2.0
-    } else {
-        1.0
-    };
-    e.health -= weapon.data.get("damage").copied().unwrap_or(default_damage) as i32;
+    e.health -= contact::melee_damage(weapon);
     // This script call is unconditional: source bloodless/cap guards belong to
     // scrCreateBlood, and neither event reads or decrements bloodLeft.
     super::create_blood(game, e, super::sprite_blood_center(e), 1);
@@ -809,47 +720,16 @@ fn vampire_character_collision(game: &mut Game, e: &mut Entity) {
     if (game.player.pos.x - (e.pos.x + 8.0)).abs() > 8.0 {
         return;
     }
-    let jumped_on = game.player.state != PlayerState::Dead
-        && game.state != crate::RunState::Dead
-        && crate::player::source_airborne(game)
-        && game.player.pos.y < e.pos.y + 5.0
-        && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0;
+    let jumped_on = contact::jumping_on(game, e.pos.y + 5.0);
     if jumped_on {
         if e.state < 98 {
-            game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-            let fall = game.player.data.get("fall_timer").copied().unwrap_or(0.0);
-            let multiplier = if game.player.has("SpikeShoes") { 3 } else { 1 };
-            e.health -= multiplier * ((fall / 16.0).floor() as i32 + 1);
-            if multiplier == 3 && e.value("bloodless") == 0.0 {
-                game.spawn(
-                    "oBlood",
-                    Vec2::new(game.player.pos.x, game.player.pos.y + 8.0),
-                );
-            }
-            game.player.data.insert("fall_timer".into(), 0.0);
+            contact::stomp(game, e, Stomp::FloorGuarded);
             super::set_counts_as_kill(e, true);
-            e.state = 98;
-            e.timer = e.value("stun_time") as u32;
-            e.vel.y = -6.0;
-            e.vel.x += if game.player.pos.x < e.pos.x + 8.0 {
-                1.0
-            } else {
-                -1.0
-            };
-            e.set_image_speed(0.5);
+            contact::stun_from_stomp(game, e);
             game.sound("sndHit", e.pos);
         }
     } else if game.player.invincible == 0 && e.state < 98 {
-        game.player.data.insert("blink".into(), 30.0);
-        game.player.invincible = 30;
-        if game.player.pos.y < e.pos.y {
-            game.player.vel.y = -6.0;
-        }
-        game.player.vel.x = if game.player.pos.x < e.pos.x {
-            -6.0
-        } else {
-            6.0
-        };
+        contact::knock_back(game, e);
         game.spawn("oBlood", game.player.pos);
         if game.player.health > 0.0 {
             game.player.lose_health(1);
@@ -1174,7 +1054,7 @@ mod tests {
         assert_eq!(game.world.entity(id).unwrap().state, 98);
         assert_eq!(game.data.get("kills").copied().unwrap_or(0.0), 0.0);
         assert_eq!(game.lifetime_stats.enemy_kills[7], 0);
-        assert!(!game.world.stored_named("oCapePickup").next().is_some());
+        assert!(!game.world.has_stored("oCapePickup"));
 
         game.world.entity_mut(id).unwrap().state = 99;
         game.step(&crate::InputFrame::default());
@@ -1201,7 +1081,7 @@ mod tests {
         assert!(game.world.entity(id).is_none());
         assert_eq!(game.data.get("kills").copied().unwrap_or(0.0), 0.0);
         assert_eq!(game.lifetime_stats.enemy_kills[7], 0);
-        assert!(!game.world.stored_named("oCapePickup").next().is_some());
+        assert!(!game.world.has_stored("oCapePickup"));
     }
     #[test]
     fn zombie_does_not_chase_swimming_player() {
@@ -1373,7 +1253,7 @@ mod tests {
         assert!((e.vel.y + 4.3).abs() < 1e-9);
         assert!((e.vel.x - 0.5).abs() < 1e-9);
         assert_eq!(e.value("collision_top"), 6.0);
-        assert!(!game.world.stored_named("oCapePickup").next().is_some());
+        assert!(!game.world.has_stored("oCapePickup"));
         for time in 1..150 {
             game.tick = time;
             game.level_tick = time;
@@ -1571,7 +1451,7 @@ mod vampire_own_destroy_tail_tests {
             actor.vel = Vec2::new(2.0, 0.0);
             game.player.held = Some(actor.id);
             game.player.pickup_item_type = "Vampire".into();
-            assert!(bottom(&game.world, &actor));
+            assert!(solid_below(&game.world, &actor));
             assert!(side(&game.world, &actor, 1, 1.0));
             assert!(!side(&game.world, &actor, -1, 1.0));
             vampire(&mut game, &mut actor);
@@ -1652,7 +1532,7 @@ mod vampire_own_destroy_tail_tests {
                     expected.next_u64(),
                     "OWN_BURN_SOURCE_DRAW_ORDER"
                 );
-                assert!(!game.world.stored_named("oCapePickup").next().is_some());
+                assert!(!game.world.has_stored("oCapePickup"));
                 saw_burn |= burn;
                 saw_skip |= !burn;
             }
@@ -1740,7 +1620,7 @@ mod undead_own_destroy_tail_tests {
             );
             assert_eq!(game.world.live_named("oBone").count(), 3);
             assert_eq!(game.world.live_named("oSkull").count(), 1);
-            assert!(!game.world.stored_named("oBlood").next().is_some());
+            assert!(!game.world.has_stored("oBlood"));
             assert_eq!(game.data.get("skeletons"), Some(&1.0));
             assert_eq!(game.data.get("kills"), Some(&1.0));
         }

@@ -1,12 +1,9 @@
 //! Campaign inventory and status, challenge counters, and the records room.
-use spelunky_core::{Game, PlayerState, Vec2, catalog};
+use spelunky_core::{Game, PlayerState, Vec2, catalog, items};
 
 use crate::{atlas::Atlas, renderer::DrawQuad, viewport::Viewport};
 
-use super::{
-    carried_item::CarriedItemArt,
-    primitives::{WHITE, YELLOW, centered_text_x, font, sprite, sprite_in_view, text},
-};
+use super::primitives::{WHITE, YELLOW, centered_text_x, font, sprite, sprite_in_view, text};
 
 pub(super) fn hub_value(game: &Game, key: &str) -> f64 {
     game.data
@@ -251,20 +248,6 @@ pub(super) fn hud(quads: &mut Vec<DrawQuad>, game: &Game, camera: Vec2, atlas: &
     hud_in_view(quads, game, camera, atlas, Viewport::canonical());
 }
 
-// Old saves can be drawn before their first migration Step. This is the same
-// read-only, whitelist-only inference as the pre-dispatch migration; reserved
-// Bomb/Rope and unsupported actor types never imply a remembered weapon.
-fn inventory_art(game: &Game) -> Option<&'static CarriedItemArt> {
-    if !game.player.pickup_item_type.is_empty() {
-        return CarriedItemArt::by_type(&game.player.pickup_item_type);
-    }
-    let held = game.player.held.and_then(|id| game.world.entity(id))?;
-    if !held.held || held.value("stashed") != 0.0 {
-        return None;
-    }
-    CarriedItemArt::by_object(&held.object)
-}
-
 pub(super) fn hud_in_view(
     quads: &mut Vec<DrawQuad>,
     game: &Game,
@@ -397,18 +380,13 @@ fn draw_inventory(quads: &mut Vec<DrawQuad>, game: &Game, atlas: &Atlas, view: V
     sprite(quads, atlas, "sHoldItemIcon", 0.0, 8.0, 24.0, false, WHITE);
     // Canonical scrDrawHUD reads the remembered type, including while a
     // Bomb/Rope reservation occupies the hand. Actor frames/facing do not apply.
-    let item = inventory_art(game);
-    if let Some(item) = item {
-        sprite(
-            quads,
-            atlas,
-            item.hud_sprite(),
-            0.0,
-            16.0,
-            32.0,
-            false,
-            WHITE,
-        );
+    let item = items::inventory_object(game);
+    let icon = match item {
+        Some("oBow") => Some("sBowDisp"),
+        _ => item.and_then(catalog::sprite),
+    };
+    if let Some(icon) = icon {
+        sprite(quads, atlas, icon, 0.0, 16.0, 32.0, false, WHITE);
     }
     let mut x = 28.0;
     for name in [
@@ -473,7 +451,7 @@ fn draw_inventory(quads: &mut Vec<DrawQuad>, game: &Game, atlas: &Atlas, view: V
         }
     }
     // Source bow HUD displays ammunition, not the animated world bow's charge.
-    if item.is_some_and(|item| item.item_type == "Bow") {
+    if item == Some("oBow") {
         let mut arrows = game.data.get("arrows").copied().unwrap_or(0.0);
         while arrows > 0.0 {
             sprite(quads, atlas, "sArrowIcon", 0.0, x, 24.0, false, WHITE);

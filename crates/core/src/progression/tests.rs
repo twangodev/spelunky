@@ -490,7 +490,7 @@ fn actual_step_does_not_warn_or_spawn_ghost_in_load_room() {
 
     assert!(!g.flags.contains("ghost_warning"));
     assert!(!g.flags.contains("ghost_exists"));
-    assert!(!g.world.stored_named("oGhost").next().is_some());
+    assert!(!g.world.has_stored("oGhost"));
 }
 
 #[test]
@@ -533,7 +533,7 @@ fn golden_door_consumes_sceptre_only_with_crown() {
     g.player.equipment.insert("Crown".into());
     tick(&mut g, &InputFrame::default());
     assert!(g.world.entity(id).is_none());
-    assert!(g.world.stored_named("oXGold").next().is_some());
+    assert!(g.world.has_stored("oXGold"));
 }
 #[test]
 fn donation_unlocks_first_shortcut() {
@@ -581,7 +581,7 @@ fn generated_olmec_lava_death_opens_protected_exit_and_begins_ending() {
             .iter()
             .any(|e| e.object == "oEntrance" && e.value("boss_exit") > 0.)
     );
-    assert!(!g.world.stored_named("oXEnd").next().is_some());
+    assert!(!g.world.has_stored("oXEnd"));
     // Standing at the closed, generated door cannot finish the campaign.
     g.step(&frame!(up));
     assert_eq!(g.state, RunState::Playing);
@@ -674,8 +674,8 @@ fn generated_olmec_lava_death_opens_protected_exit_and_begins_ending() {
         crate::ending::EndingStage::Chamber
     );
     assert_eq!((g.world.width, g.world.height), (40, 16));
-    assert!(g.world.stored_named("oEnd").next().is_some());
-    assert!(g.world.stored_named("oPDummy").next().is_some());
+    assert!(g.world.has_stored("oEnd"));
+    assert!(g.world.has_stored("oPDummy"));
 }
 
 #[test]
@@ -1321,7 +1321,7 @@ fn actual_market_exits_consume_the_forced_market_once() {
     assert_eq!(game.data["next_level"], 7.);
     // World-local entity IDs may be reused after next_level replaces the
     // World, so assert the consumed Market entrance by its source type.
-    assert!(!game.world.live_named("oXMarket").next().is_some());
+    assert!(!game.world.has_live("oXMarket"));
 
     game.next_level();
     assert_eq!(game.world.level, 7);
@@ -1395,7 +1395,7 @@ fn actual_step_gold_door_requires_held_sceptre_sprite_overlap() {
     g.step(&InputFrame::default());
     assert!(g.world.entity(door).is_none());
     assert!(g.world.entity(sceptre).is_none());
-    assert!(g.world.stored_named("oXGold").next().is_some());
+    assert!(g.world.has_stored("oXGold"));
 }
 
 #[test]

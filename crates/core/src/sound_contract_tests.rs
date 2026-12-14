@@ -30,7 +30,7 @@ fn actual_input_bow_release_stops_only_bow_pull_after_arrow_sound() {
     }
     g.step(&frame!(attack_released));
     assert_eq!(g.data["arrows"], 5.0);
-    assert!(g.world.stored_named("oArrow").next().is_some());
+    assert!(g.world.has_stored("oArrow"));
     let fire = g
         .events
         .iter()

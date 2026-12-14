@@ -54,7 +54,7 @@ fn game_step_parachute_probe_matches_literal_active_solid_family_query() {
         game.step(&InputFrame::default());
 
         assert_eq!(
-            game.world.live_named("oParachute").next().is_some(),
+            game.world.has_live("oParachute"),
             deploys,
             "target={object}, held={held}"
         );
@@ -734,7 +734,7 @@ fn natural_bow_pickup_charge_embedding_and_walk_fall_arrow_grab_has_no_snap() {
             embedded,
             "fully charged Arrow never naturally embedded in the wall"
         );
-        assert!(!held.world.live_named("oArrow").next().is_some());
+        assert!(!held.world.has_live("oArrow"));
         assert_eq!(fired.data.get("arrows"), Some(&5.0));
         let mut saw_fall = false;
         let mut grabbed = false;

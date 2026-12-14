@@ -1,8 +1,10 @@
 //! Immutable class families and Collision selections from the Classic exports.
+use super::objects::CreateDefaults;
 use std::sync::OnceLock;
 
 pub(super) struct Class {
     pub(super) ancestors: &'static [&'static str],
+    create: CreateDefaults,
     id: i32,
     receiver: usize,
     target: usize,
@@ -16,6 +18,10 @@ pub(super) fn class(name: &str) -> Option<&'static Class> {
 
 pub(crate) fn class_resource_id(name: &str) -> Option<i32> {
     Some(class(name)?.id)
+}
+
+pub(crate) fn create_defaults(name: &str) -> CreateDefaults {
+    class(name).map(|c| c.create).unwrap_or_default()
 }
 
 fn event(receiver: &Class, target: &Class) -> u8 {

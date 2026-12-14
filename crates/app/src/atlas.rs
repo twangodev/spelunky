@@ -13,7 +13,6 @@ pub struct AtlasFrame {
 pub struct Atlas {
     pub width: u32,
     pub height: u32,
-    pixels: Vec<u8>,
     resources: BTreeMap<&'static str, Vec<AtlasFrame>>,
 }
 
@@ -22,13 +21,6 @@ impl Atlas {
         let manifest = AtlasMetadata::bundled().map_err(|error| error.to_string())?;
         if manifest.version != 1 || manifest.width == 0 || manifest.height == 0 {
             return Err("Unsupported or empty sprite atlas".into());
-        }
-        let png = include_bytes!("../../../assets/atlas.png");
-        let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-            .map_err(|error| error.to_string())?
-            .into_rgba8();
-        if image.dimensions() != (manifest.width, manifest.height) {
-            return Err("Sprite atlas image and manifest dimensions differ".into());
         }
         let mut resources = BTreeMap::new();
         for (name, resource) in manifest.resources() {
@@ -66,13 +58,19 @@ impl Atlas {
         Ok(Self {
             width: manifest.width,
             height: manifest.height,
-            pixels: image.into_raw(),
             resources,
         })
     }
 
-    pub fn rgba(&self) -> &[u8] {
-        &self.pixels
+    pub fn decode_pixels(&self) -> Result<image::RgbaImage, String> {
+        let png = include_bytes!("../../../assets/atlas.png");
+        let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+            .map_err(|error| error.to_string())?
+            .into_rgba8();
+        if image.dimensions() != (self.width, self.height) {
+            return Err("Sprite atlas image and manifest dimensions differ".into());
+        }
+        Ok(image)
     }
 
     pub fn frames(&self, name: &str) -> Option<&[AtlasFrame]> {
@@ -140,13 +138,14 @@ mod tests {
     #[test]
     fn original_atlas_loads_and_retains_origins() {
         let atlas = Atlas::load().unwrap();
+        let pixels = atlas.decode_pixels().unwrap();
         assert_eq!(
-            atlas.rgba().len(),
+            pixels.as_raw().len(),
             atlas.width as usize * atlas.height as usize * 4
         );
         assert_eq!(atlas.sprite("sStandLeft", 0.0).unwrap().origin, [8.0, 8.0]);
         assert_eq!(atlas.sprite("bgCave", 0.0).unwrap().size, [64.0, 64.0]);
-        assert_eq!(&atlas.rgba()[..4], &[255; 4]);
+        assert_eq!(&pixels.as_raw()[..4], &[255; 4]);
         assert!(atlas.sprite("missing", 0.0).is_none());
     }
 

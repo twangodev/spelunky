@@ -55,13 +55,13 @@ pub(super) struct ControllerContacts {
 impl ControllerContacts {
     pub(super) fn sample(world: &World, player: &mut Player) -> Self {
         let solid_below = edge(world, player, Side::Bottom, 1.0);
-        let supported = solid_below || platform(world, player, player.pos, 1.0);
         let platform_below = precise_line(
             world,
             edge_rect(player, Side::Bottom, 1.0, false),
             "oPlatform",
         );
         let overlapping_platform = precise_rect(world, bounds_at(player, player.pos), "oPlatform");
+        let supported = solid_below || (!overlapping_platform && platform_below);
         let left = edge(world, player, Side::Left, 1.0);
         let right = edge(world, player, Side::Right, 1.0);
         let ceiling = edge(world, player, Side::Top, 1.0);
@@ -124,17 +124,7 @@ pub(super) fn precise_rect(w: &World, r: Rect, group: &str) -> bool {
 pub(super) fn precise_line(w: &World, r: Rect, group: &str) -> bool {
     let first = Vec2::new(r.x, r.y);
     let second = Vec2::new(r.x + r.w - 1.0, r.y + r.h - 1.0);
-    w.tiles_line_active_precision(first, second, group, CollisionPrecision::Precise)
-        || w.entities.iter().any(|e| {
-            e.alive
-                && e.engine_active
-                && crate::catalog::is_a(&e.object, group)
-                && e.collision_mask().intersects_axis_line(
-                    first,
-                    second,
-                    CollisionPrecision::Precise,
-                )
-        })
+    w.line_family_except(first, second, group, None)
 }
 
 pub(super) fn first_solid_line(
@@ -179,12 +169,8 @@ pub(super) fn collision_rect_precision(
     // GameMaker has no implicit room-edge collider. In particular, the Ice
     // Caves abyss must let the player leave the room and trigger falling death.
     w.tiles_collide_active_precision(r, group, precision)
-        || w.entities.iter().any(|e| {
-            e.alive
-                && e.engine_active
-                && crate::catalog::is_a(&e.object, group)
-                && e.mask_intersects(r, precision)
-        })
+        || w.active_family_entities(group, None)
+            .any(|e| e.mask_intersects(r, precision))
 }
 
 #[derive(Clone, Copy)]
@@ -239,17 +225,7 @@ pub(super) fn object_at(w: &World, pos: Vec2, names: &[&str]) -> bool {
 /// Literal ledge collision_point(..., family, 0, 0): active instances,
 /// source family membership, and each instance's cached bounding box.
 pub(super) fn ledge_point(w: &World, point: Vec2, family: &str) -> bool {
-    w.tiles.iter().enumerate().any(|(index, tile)| {
-        tile.engine_active
-            && crate::catalog::is_a(&tile.object, family)
-            && w.tile_collision_mask((index % w.width) as i32, (index / w.width) as i32)
-                .contains(point, CollisionPrecision::BoundingBox)
-    }) || w.entities.iter().any(|entity| {
-        entity.alive
-            && entity.engine_active
-            && crate::catalog::is_a(&entity.object, family)
-            && entity.mask_contains(point, CollisionPrecision::BoundingBox)
-    })
+    w.point_family_active(point, family)
 }
 
 pub(super) fn water(w: &World, pos: Vec2) -> bool {

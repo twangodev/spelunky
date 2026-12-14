@@ -242,7 +242,7 @@ mod tests {
         };
         cheats.apply(&mut game);
         game.step(&frame!(bomb_pressed));
-        assert!(game.world.stored_named("oBomb").next().is_some());
+        assert!(game.world.has_stored("oBomb"));
         cheats.apply(&mut game);
         assert_eq!(game.player.bombs, 99.0);
         game.step(&frame!(rope_pressed));

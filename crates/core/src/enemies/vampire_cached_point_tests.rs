@@ -89,7 +89,7 @@ fn vampire_idle_hang_and_fly_strict_gates_query_cache_after_own_movement() {
                     let literal_gap = (left - (g.player.pos.x - 8.0)).max(0.0);
                     assert_eq!(literal_gap, gap);
                     assert!(!solid_at(&g.world, &e, e.pos.x + 8.0, e.pos.y + 8.0));
-                    assert_eq!(bottom(&g.world, &e), status == 0);
+                    assert_eq!(solid_below(&g.world, &e), status == 0);
                     let rng = g.rng.state_bits();
                     vampire(&mut g, &mut e);
                     assert_eq!(

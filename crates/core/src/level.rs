@@ -376,59 +376,75 @@ impl TileSpawn {
     }
 }
 
-static TILE_SPAWN_SPECS: [&[TileSpawn]; 128] = {
-    const WATER: TileSpawn = TileSpawn::new("oWaterSwim");
-    const ENTRIES: &[(u8, &[TileSpawn])] = &[
-        (b'@', &[TileSpawn::new(RecordTile::Entrance.receiver())]),
-        (b'X', &[TileSpawn::new(RecordTile::Exit.receiver())]),
-        (b'I', &[TileSpawn::new(RecordTile::Sign.receiver())]),
-        (b'1', &[TileSpawn::new("oBrick").with_sprite("sBrick")]),
-        (b'2', &[TileSpawn::new("oLush").with_sprite("sLush")]),
-        (b'w', &[WATER]),
-        (b'3', &[TileSpawn::new("oDark").with_sprite("sDark")]),
-        (b'i', &[TileSpawn::new("oIce")]),
-        (b'd', &[TileSpawn::new("oDarkFall")]),
-        (b'4', &[TileSpawn::new("oTemple").with_sprite("sTemple")]),
-        (b'l', &[TileSpawn::new("oLava")]),
-        (b'L', &[TileSpawn::new("oLadderOrange")]),
-        (b'P', &[TileSpawn::new("oLadderTop")]),
-        (b'v', &[TileSpawn::new("oVine")]),
-        (b't', &[TileSpawn::new("oVineTop")]),
-        (b'|', &[TileSpawn::new("oTree")]),
-        (b'x', &[TileSpawn::new("oTree").with_sprite("sTreeTop")]),
-        (b')', &[TileSpawn::new("oLeaves")]),
-        (b'q', &[TileSpawn::new("oTreeBranch")]),
-        (b'B', &[TileSpawn::new("oPushBlock")]),
-        (b'&', &[TileSpawn::new("oWeb")]),
-        (b'r', &[TileSpawn::new("oRock").at(8.0, 12.0)]),
-        (b'j', &[TileSpawn::new("oJar").at(8.0, 10.0)]),
+#[derive(Clone, Copy)]
+pub(crate) struct TileSpec {
+    pub preview: &'static str,
+    pub spawns: &'static [TileSpawn],
+}
+
+static TILE_SPECS: [Option<TileSpec>; 128] = {
+    const fn spawn(object: &'static str) -> TileSpawn {
+        TileSpawn::new(object)
+    }
+    const fn pickup(object: &'static str, x: f64, y: f64) -> TileSpawn {
+        TileSpawn::free_pickup(object, x, y)
+    }
+    const WATER: TileSpawn = spawn("oWaterSwim");
+    const ENTRIES: &[(u8, &str, &[TileSpawn])] = &[
+        (b'@', "oEntrance", &[spawn(RecordTile::Entrance.receiver())]),
+        (b'X', "oExit", &[spawn(RecordTile::Exit.receiver())]),
+        (b'I', "oMsgSign", &[spawn(RecordTile::Sign.receiver())]),
+        (b'1', "oBrick", &[spawn("oBrick").with_sprite("sBrick")]),
+        (b'2', "oLush", &[spawn("oLush").with_sprite("sLush")]),
+        (b'w', "oWaterTile", &[WATER]),
+        (b'3', "oDark", &[spawn("oDark").with_sprite("sDark")]),
+        (b'i', "oIceTile", &[spawn("oIce")]),
+        (b'd', "oDarkFall", &[spawn("oDarkFall")]),
+        (b'4', "oTemple", &[spawn("oTemple").with_sprite("sTemple")]),
+        (b'l', "oLavaTile", &[spawn("oLava")]),
+        (b'L', "oLadderOrange", &[spawn("oLadderOrange")]),
+        (b'P', "oLadderTop", &[spawn("oLadderTop")]),
+        (b'v', "oVine", &[spawn("oVine")]),
+        (b't', "oVineTop", &[spawn("oVineTop")]),
+        (b'|', "oTreeTile", &[spawn("oTree")]),
+        (b'x', "oTreeTile", &[spawn("oTree").with_sprite("sTreeTop")]),
+        (b')', "oLeavesTile", &[spawn("oLeaves")]),
+        (b'q', "oTreeBranchTile", &[spawn("oTreeBranch")]),
+        (b'B', "oBlock", &[spawn("oPushBlock")]),
+        (b'&', "oWebTile", &[spawn("oWeb")]),
+        (b'r', "oRockTile", &[spawn("oRock").at(8.0, 12.0)]),
+        (b'j', "oJarTile", &[spawn("oJar").at(8.0, 10.0)]),
         (
             b'k',
-            &[
-                TileSpawn::new("oBones"),
-                TileSpawn::new("oSkull").at(12.0, 12.0),
-            ],
+            "oBonesTile",
+            &[spawn("oBones"), spawn("oSkull").at(12.0, 12.0)],
         ),
-        (b'b', &[TileSpawn::new("oBat")]),
-        (b'n', &[TileSpawn::new("oSnake")]),
-        (b's', &[TileSpawn::new("oSpiderHang")]),
-        (b'S', &[TileSpawn::new("oGiantSpiderHang")]),
-        (b'K', &[TileSpawn::new("oSkeleton")]),
-        (b'h', &[TileSpawn::new("oCaveman")]),
+        (b'b', "oBatTile", &[spawn("oBat")]),
+        (b'n', "oSnakeTile", &[spawn("oSnake")]),
+        (b's', "oSpiderTile", &[spawn("oSpiderHang")]),
+        (b'S', "oGiantSpiderTile", &[spawn("oGiantSpiderHang")]),
+        (b'K', "oSkeletonTile", &[spawn("oSkeleton")]),
+        (b'h', "oCavemanTile", &[spawn("oCaveman")]),
         (
             b'!',
+            "oShopkeeperTile",
             &[TileSpawn {
                 state: 4,
-                ..TileSpawn::new("oShopkeeper")
+                ..spawn("oShopkeeper")
             }],
         ),
-        (b'f', &[TileSpawn::new("oFrog")]),
-        (b'F', &[TileSpawn::new("oFireFrog")]),
-        (b'z', &[TileSpawn::new("oZombie")]),
-        (b'A', &[TileSpawn::new("oVampire")]),
-        (b'p', &[WATER, TileSpawn::new("oPiranha").at(4.0, 4.0)]),
+        (b'f', "oFrogTile", &[spawn("oFrog")]),
+        (b'F', "oFireFrogTile", &[spawn("oFireFrog")]),
+        (b'z', "oZombieTile", &[spawn("oZombie")]),
+        (b'A', "oVampireTile", &[spawn("oVampire")]),
+        (
+            b'p',
+            "oPiranhaTile",
+            &[WATER, spawn("oPiranha").at(4.0, 4.0)],
+        ),
         (
             b'{',
+            "oMegaMouthTile",
             &[
                 WATER,
                 WATER.at(16.0, 0.0),
@@ -438,74 +454,92 @@ static TILE_SPAWN_SPECS: [&[TileSpawn]; 128] = {
                 WATER.at(16.0, 16.0),
                 WATER.at(32.0, 16.0),
                 WATER.at(48.0, 16.0),
-                TileSpawn::new("oJaws"),
+                spawn("oJaws"),
             ],
         ),
-        (b'M', &[TileSpawn::new("oManTrap")]),
-        (b'm', &[TileSpawn::new("oMonkey")]),
-        (b'y', &[TileSpawn::new("oYeti")]),
-        (b'Y', &[TileSpawn::new("oYetiKing")]),
-        (b'a', &[TileSpawn::new("oAlien")]),
-        (b'U', &[TileSpawn::new("oUFO")]),
-        (b'E', &[TileSpawn::new("oAlienBoss")]),
-        (b'H', &[TileSpawn::new("oHawkman")]),
-        (b'T', &[TileSpawn::new("oTombLord")]),
-        (b'^', &[TileSpawn::new("oSpikes")]),
-        (b'<', &[TileSpawn::new("oArrowTrapLeft")]),
-        (b'>', &[TileSpawn::new("oArrowTrapRight")]),
-        (b']', &[TileSpawn::new("oSpearTrapTop")]),
-        (b'[', &[TileSpawn::new("oSpearTrapBottom")]),
-        (b'_', &[TileSpawn::new("oSpringTrap")]),
-        (b'+', &[TileSpawn::new("oSmashTrap")]),
-        (b'$', &[TileSpawn::new("oGoldBar").at(8.0, 12.0)]),
-        (b'*', &[TileSpawn::new("oGoldBars").at(8.0, 8.0)]),
-        (b'#', &[TileSpawn::new("oGoldIdol").at(8.0, 12.0)]),
-        (b'O', &[TileSpawn::new("oCrystalSkull").at(8.0, 12.0)]),
-        (b'5', &[TileSpawn::new("oEmeraldBig").at(8.0, 12.0)]),
-        (b'6', &[TileSpawn::new("oSapphireBig").at(8.0, 12.0)]),
-        (b'7', &[TileSpawn::new("oRubyBig").at(8.0, 12.0)]),
-        (b'8', &[TileSpawn::new("oDiamond").at(8.0, 12.0)]),
-        (b'c', &[TileSpawn::new("oChest").at(8.0, 8.0)]),
-        (b'C', &[TileSpawn::new("oCrate").at(8.0, 8.0)]),
-        (b'D', &[TileSpawn::new("oDamsel").at(8.0, 8.0)]),
-        (b'.', &[TileSpawn::free_pickup("oBombBag", 8.0, 10.0)]),
-        (b':', &[TileSpawn::free_pickup("oBombBox", 8.0, 8.0)]),
-        (b'u', &[TileSpawn::free_pickup("oPaste", 8.0, 10.0)]),
-        (b'R', &[TileSpawn::free_pickup("oRopePile", 8.0, 11.0)]),
-        (b'`', &[TileSpawn::free_pickup("oParaPickup", 8.0, 10.0)]),
-        (b'o', &[TileSpawn::free_pickup("oCompass", 8.0, 10.0)]),
-        (b'/', &[TileSpawn::free_pickup("oMachete", 8.0, 12.0)]),
-        (b'~', &[TileSpawn::free_pickup("oSpringShoes", 8.0, 10.0)]),
-        (b'V', &[TileSpawn::free_pickup("oSpikeShoes", 8.0, 10.0)]),
-        (b'}', &[TileSpawn::free_pickup("oBow", 8.0, 12.0)]),
-        (b'-', &[TileSpawn::free_pickup("oPistol", 8.0, 12.0)]),
-        (b'=', &[TileSpawn::free_pickup("oShotgun", 8.0, 12.0)]),
-        (b'W', &[TileSpawn::free_pickup("oWebCannon", 8.0, 12.0)]),
-        (b'%', &[TileSpawn::free_pickup("oSpectacles", 8.0, 10.0)]),
-        (b'G', &[TileSpawn::free_pickup("oGloves", 8.0, 8.0)]),
-        (b'g', &[TileSpawn::free_pickup("oMitt", 8.0, 8.0)]),
-        (b'?', &[TileSpawn::free_pickup("oTeleporter", 8.0, 12.0)]),
-        (b'(', &[TileSpawn::free_pickup("oMattock", 8.0, 10.0)]),
-        (b'\\', &[TileSpawn::free_pickup("oCapePickup", 8.0, 10.0)]),
-        (b'J', &[TileSpawn::free_pickup("oJetpack", 8.0, 8.0)]),
+        (b'M', "oManTrapTile", &[spawn("oManTrap")]),
+        (b'm', "oMonkeyTile", &[spawn("oMonkey")]),
+        (b'y', "oYetiTile", &[spawn("oYeti")]),
+        (b'Y', "oYetiKingTile", &[spawn("oYetiKing")]),
+        (b'a', "oAlienTile", &[spawn("oAlien")]),
+        (b'U', "oUFOTile", &[spawn("oUFO")]),
+        (b'E', "oAlienBossTile", &[spawn("oAlienBoss")]),
+        (b'H', "oHawkmanTile", &[spawn("oHawkman")]),
+        (b'T', "oTombLordTile", &[spawn("oTombLord")]),
+        (b'^', "oSpikes", &[spawn("oSpikes")]),
+        (b'<', "oArrowTrapLeft", &[spawn("oArrowTrapLeft")]),
+        (b'>', "oArrowTrapRight", &[spawn("oArrowTrapRight")]),
+        (b']', "oSpearTrapTileTop", &[spawn("oSpearTrapTop")]),
+        (b'[', "oSpearTrapTileBot", &[spawn("oSpearTrapBottom")]),
+        (b'_', "oSpringTrapTile", &[spawn("oSpringTrap")]),
+        (b'+', "oSmashTrapTile", &[spawn("oSmashTrap")]),
+        (b'$', "oGoldBarTile", &[spawn("oGoldBar").at(8.0, 12.0)]),
+        (b'*', "oGoldBarsTile", &[spawn("oGoldBars").at(8.0, 8.0)]),
+        (b'#', "oGoldIdolTile", &[spawn("oGoldIdol").at(8.0, 12.0)]),
+        (
+            b'O',
+            "oCrystalSkullTile",
+            &[spawn("oCrystalSkull").at(8.0, 12.0)],
+        ),
+        (
+            b'5',
+            "oEmeraldBigTile",
+            &[spawn("oEmeraldBig").at(8.0, 12.0)],
+        ),
+        (
+            b'6',
+            "oSapphireBigTile",
+            &[spawn("oSapphireBig").at(8.0, 12.0)],
+        ),
+        (b'7', "oRubyBigTile", &[spawn("oRubyBig").at(8.0, 12.0)]),
+        (b'8', "oDiamondTile", &[spawn("oDiamond").at(8.0, 12.0)]),
+        (b'c', "oChestTile", &[spawn("oChest").at(8.0, 8.0)]),
+        (b'C', "oCrateTile", &[spawn("oCrate").at(8.0, 8.0)]),
+        (b'D', "oDamselTile", &[spawn("oDamsel").at(8.0, 8.0)]),
+        (b'.', "oBombBagTile", &[pickup("oBombBag", 8.0, 10.0)]),
+        (b':', "oBombBoxTile", &[pickup("oBombBox", 8.0, 8.0)]),
+        (b'u', "oBombPasteTile", &[pickup("oPaste", 8.0, 10.0)]),
+        (b'R', "oRopePileTile", &[pickup("oRopePile", 8.0, 11.0)]),
+        (b'`', "oParachuteTile", &[pickup("oParaPickup", 8.0, 10.0)]),
+        (b'o', "oCompassTile", &[pickup("oCompass", 8.0, 10.0)]),
+        (b'/', "oMacheteTile", &[pickup("oMachete", 8.0, 12.0)]),
+        (
+            b'~',
+            "oSpringShoesTile",
+            &[pickup("oSpringShoes", 8.0, 10.0)],
+        ),
+        (b'V', "oSpikeShoesTile", &[pickup("oSpikeShoes", 8.0, 10.0)]),
+        (b'}', "oBowTile", &[pickup("oBow", 8.0, 12.0)]),
+        (b'-', "oPistolTile", &[pickup("oPistol", 8.0, 12.0)]),
+        (b'=', "oShotgunTile", &[pickup("oShotgun", 8.0, 12.0)]),
+        (b'W', "oWebCannonTile", &[pickup("oWebCannon", 8.0, 12.0)]),
+        (b'%', "oSpectaclesTile", &[pickup("oSpectacles", 8.0, 10.0)]),
+        (b'G', "oGlovesTile", &[pickup("oGloves", 8.0, 8.0)]),
+        (b'g', "oMittTile", &[pickup("oMitt", 8.0, 8.0)]),
+        (b'?', "oTeleporterTile", &[pickup("oTeleporter", 8.0, 12.0)]),
+        (b'(', "oMattockTile", &[pickup("oMattock", 8.0, 10.0)]),
+        (b'\\', "oCapeTile", &[pickup("oCapePickup", 8.0, 10.0)]),
+        (b'J', "oJetpackTile", &[pickup("oJetpack", 8.0, 8.0)]),
     ];
 
-    let mut specs = [&[] as &[TileSpawn]; 128];
+    let mut specs = [None; 128];
     let mut index = 0;
     while index < ENTRIES.len() {
-        let (tile, spawns) = ENTRIES[index];
-        specs[tile as usize] = spawns;
+        let (tile, preview, spawns) = ENTRIES[index];
+        assert!(specs[tile as usize].is_none(), "duplicate tile symbol");
+        specs[tile as usize] = Some(TileSpec { preview, spawns });
         index += 1;
     }
     specs
 };
 
+pub(crate) fn tile_spec(tile: char) -> Option<TileSpec> {
+    TILE_SPECS.get(tile as usize).copied().flatten()
+}
+
 /// Direct instance creation and overrides in Classic 1.1 scrCreateTileObj, in spawn order.
 pub fn tile_spawn_specs(tile: char) -> &'static [TileSpawn] {
-    TILE_SPAWN_SPECS
-        .get(tile as usize)
-        .copied()
-        .unwrap_or_default()
+    tile_spec(tile).map(|spec| spec.spawns).unwrap_or_default()
 }
 
 /// Owned copy of the authored spawns for a tile.

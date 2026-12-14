@@ -237,7 +237,7 @@ fn actual_ufo_laser_runs_solid_own_destroy_and_unconditional_layer_three_continu
                     continue;
                 }
                 reached = true;
-                assert!(!game.world.stored_named("oLaser").next().is_some());
+                assert!(!game.world.has_stored("oLaser"));
                 assert_eq!(game.world.stored_named("oLaserExplode").count(), 1);
                 assert_eq!(
                     game.world
@@ -440,7 +440,7 @@ fn actual_bomb_alarm_emitter_destroy_removes_barrier_before_same_frame_fired_bul
             game.world.entity(bullet).is_some(),
             "Explosion391/Emitter762 Destroy removes Barrier before Bullet669/Barrier763"
         );
-        assert!(!game.world.stored_named("oBarrier").next().is_some());
+        assert!(!game.world.has_stored("oBarrier"));
         let sparks: Vec<_> = game.world.stored_named("oFlareSpark").collect();
         assert_eq!(sparks.len(), 6);
         for spark in sparks {

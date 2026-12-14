@@ -46,13 +46,7 @@ fn selected_target(game: &mut Game, item: &Entity, family: &str) -> Option<u64> 
 /// Return the own Step's destruction latch; the caller runs final Destroy only
 /// after both queries. A lava-destroyed receiver still finishes its event.
 pub(crate) fn step_impacts(game: &mut Game, item_id: u64) -> bool {
-    let Some(item) = game
-        .world
-        .entities
-        .iter()
-        .find(|e| e.id == item_id)
-        .cloned()
-    else {
+    let Some(item) = game.world.stored_entity(item_id).cloned() else {
         return false;
     };
     if !matches!(item.object.as_str(), "oJar" | "oSkull")

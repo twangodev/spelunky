@@ -12,7 +12,11 @@
 //! group alerts; `oBat.events/Step.xml` defines water steering; spider
 //! `Alarm 0.xml`/`Alarm 1.xml` and `Step.xml` define recovery and drowning.
 
-use super::{bounds, center, move_body, move_body_preserving_velocity, steer_toward};
+use super::contact::{self, Stomp};
+use super::motion::{self, solid_above, solid_below};
+use super::{
+    bounds, center, distance_to_object, move_body, move_body_preserving_velocity, steer_toward,
+};
 use crate::{CollisionPrecision, Entity, Game, PlayerState, Rect, Vec2, World};
 
 pub fn matches(object: &str) -> bool {
@@ -153,14 +157,14 @@ pub(super) fn alarm(game: &mut Game, e: &mut Entity, alarm: u8) {
     match (e.object.as_str(), alarm) {
         ("oSpider", 0) => {
             e.state = 1;
-            if bottom(&game.world, e) {
+            if solid_below(&game.world, e) {
                 launch_spider(game, e, 2, true);
             }
         }
         ("oGiantSpider", 0) if e.sprite != "sGiantSpiderSquirt" => {
             e.state = 1;
             set_sprite(e, "sGiantSpiderJump");
-            if bottom(&game.world, e) {
+            if solid_below(&game.world, e) {
                 set_sprite(e, "sGiantSpider");
                 launch_spider(game, e, 2, true);
             }
@@ -195,32 +199,6 @@ fn crushed(game: &Game, e: &Entity, offset: Vec2) -> bool {
         CollisionPrecision::BoundingBox,
         None,
     )
-}
-
-// Native distance_to_object reads inclusive cached integer envelopes from
-// active target-family members. A destroyed receiver can continue its Step.
-fn distance_to_object(game: &Game, e: &Entity, family: &str) -> f64 {
-    let receiver = e.collision_mask().point_bounds();
-    let mut distance = 1_000_000.0_f64;
-    if game.player.engine_active && crate::catalog::is_a("oPlayer1", family) {
-        distance = distance.min(crate::world_events::mask_distance(
-            receiver,
-            game.player.collision_mask().point_bounds(),
-        ));
-    }
-    for target in &game.world.entities {
-        if target.id != e.id
-            && target.alive
-            && target.engine_active
-            && crate::catalog::is_a(&target.object, family)
-        {
-            distance = distance.min(crate::world_events::mask_distance(
-                receiver,
-                target.collision_mask().point_bounds(),
-            ));
-        }
-    }
-    distance
 }
 
 pub(super) fn collision(
@@ -296,36 +274,15 @@ fn jumping_player(game: &Game, ceiling: f64) -> bool {
         && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0
 }
 
-fn stomp_damage(game: &Game) -> i32 {
-    let fall = game.player.data.get("fall_timer").copied().unwrap_or(0.0);
-    ((fall / 16.0).floor() as i32 + 1) * if game.player.has("SpikeShoes") { 3 } else { 1 }
-}
-
 fn caveman_character_collision(game: &mut Game, e: &mut Entity) {
     if (game.player.pos.x - (e.pos.x + 8.0)).abs() > 8.0 {
         return;
     }
     if jumping_player(game, e.pos.y + 5.0) {
         if e.state < 98 {
-            game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-            e.health -= stomp_damage(game);
-            if game.player.has("SpikeShoes") && e.value("bloodless") == 0.0 {
-                game.spawn(
-                    "oBlood",
-                    Vec2::new(game.player.pos.x, game.player.pos.y + 8.0),
-                );
-            }
-            game.player.data.insert("fall_timer".into(), 0.0);
+            contact::stomp(game, e, Stomp::FloorGuarded);
             super::set_counts_as_kill(e, true);
-            e.state = 98;
-            e.timer = e.value("stun_time") as u32;
-            e.vel.y = -6.0;
-            e.vel.x += if game.player.pos.x < e.pos.x + 8.0 {
-                1.0
-            } else {
-                -1.0
-            };
-            e.data.insert("animation_speed".into(), 0.5);
+            contact::stun_from_stomp(game, e);
             game.sound("sndHit", e.pos);
         }
     } else if game.player.invincible == 0 && e.state < 98 {
@@ -339,15 +296,7 @@ fn giant_spider_character_collision(game: &mut Game, e: &mut Entity) {
         return;
     }
     if jumping_player(game, e.pos.y + 16.0) {
-        game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-        e.health -= stomp_damage(game);
-        if game.player.has("SpikeShoes") && e.value("bloodless") == 0.0 {
-            game.spawn(
-                "oBlood",
-                Vec2::new(game.player.pos.x, game.player.pos.y + 8.0),
-            );
-        }
-        game.player.data.insert("fall_timer".into(), 0.0);
+        contact::stomp(game, e, Stomp::FloorGuarded);
         // This child event deliberately does not restore countsAsKill.
         game.spawn("oBlood", Vec2::new(e.pos.x + 16.0, e.pos.y + 24.0));
         game.sound("sndHit", e.pos);
@@ -362,16 +311,7 @@ fn cave_contact_damage(
     amount: i32,
     cause: crate::statistics::EnemyDeath,
 ) {
-    game.player.invincible = 30;
-    game.player.data.insert("blink".into(), 30.0);
-    if game.player.pos.y < e.pos.y {
-        game.player.vel.y = -6.0;
-    }
-    game.player.vel.x = if game.player.pos.x < e.pos.x {
-        -6.0
-    } else {
-        6.0
-    };
+    contact::knock_back(game, e);
     super::damage_living_player(game, amount, Some(cause));
     game.sound("sndHurt", game.player.pos);
 }
@@ -447,16 +387,6 @@ fn hanging_spider(game: &mut Game, e: &mut Entity, giant: bool) {
     }
 }
 
-fn bottom(world: &World, e: &Entity) -> bool {
-    let r = bounds(e);
-    super::solid_mask(world, Rect::new(r.x, r.y + r.h, r.w, 1.0), e.id)
-}
-
-fn top(world: &World, e: &Entity) -> bool {
-    let r = bounds(e);
-    super::solid_mask(world, Rect::new(r.x, r.y - 1.0, r.w, 1.0), e.id)
-}
-
 fn side(world: &World, e: &Entity, direction: i8) -> bool {
     let r = bounds(e);
     super::solid_mask(
@@ -483,10 +413,6 @@ fn floor_ahead(world: &World, e: &Entity, direction: i8) -> bool {
         CollisionPrecision::BoundingBox,
         None,
     )
-}
-
-fn random_facing(game: &mut Game) -> i8 {
-    if game.rng.range(2) == 0 { -1 } else { 1 }
 }
 
 fn snake(game: &mut Game, e: &mut Entity) {
@@ -518,7 +444,7 @@ fn snake(game: &mut Game, e: &mut Entity) {
         if e.timer > 0 {
             e.timer -= 1;
         } else {
-            e.facing = random_facing(game);
+            e.facing = super::random_facing(game);
             e.state = 1;
         }
     } else if e.state == 1 {
@@ -574,12 +500,6 @@ fn snake(game: &mut Game, e: &mut Entity) {
     }
 }
 
-fn player_available(game: &Game) -> bool {
-    super::player_alive(game)
-        && game.player.state != PlayerState::Dead
-        && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0
-}
-
 fn bat(game: &mut Game, e: &mut Entity) {
     // Source moveTo changes position only. In particular, its wet guard can
     // skip the later velocity assignments after a blocked vertical move.
@@ -607,7 +527,7 @@ fn bat(game: &mut Game, e: &mut Entity) {
     );
     if e.state == 0 {
         set_sprite(e, "sBatHang");
-        if player_available(game)
+        if super::player_available(game)
             && ((distance < 90.0 && game.player.pos.y > e.pos.y + 16.0) || !ceiling)
         {
             e.state = 1;
@@ -615,7 +535,7 @@ fn bat(game: &mut Game, e: &mut Entity) {
         }
         return;
     }
-    let target_available = player_available(game);
+    let target_available = super::player_available(game);
     if target_available && distance < 160.0 {
         let previous_velocity = e.vel;
         let target = game.player.pos;
@@ -636,8 +556,8 @@ fn bat(game: &mut Game, e: &mut Entity) {
         if target_side != 0 && side(&game.world, e, target_side) {
             e.vel = Vec2::new(0.0, if target.y < body_center.y { -1.0 } else { 1.0 });
         }
-        if ((top(&game.world, e) && target.y < body_center.y)
-            || (bottom(&game.world, e) && target.y > body_center.y))
+        if ((solid_above(&game.world, e) && target.y < body_center.y)
+            || (solid_below(&game.world, e) && target.y > body_center.y))
             && (target.x - e.pos.x).abs() > 8.0
         {
             e.vel = Vec2::new(f64::from(target_side), 0.0);
@@ -676,13 +596,7 @@ fn bat(game: &mut Game, e: &mut Entity) {
 
 fn in_water(game: &Game, pos: Vec2) -> bool {
     // Bat/Spider own events explicitly request collision_point prec0.
-    game.world.tiles_point_active(pos, "oWater")
-        || game.world.entities.iter().any(|other| {
-            other.alive
-                && other.engine_active
-                && crate::catalog::is_a(&other.object, "oWater")
-                && other.mask_contains(pos, crate::CollisionPrecision::BoundingBox)
-        })
+    game.world.point_family_active(pos, "oWater")
 }
 
 fn launch_spider(game: &mut Game, e: &mut Entity, low: u32, alarm: bool) {
@@ -724,8 +638,8 @@ fn spider(game: &mut Game, e: &mut Entity, giant: bool) {
         super::destroyed(game, e);
         // Both source Spider events continue after instance_destroy.
     }
-    let grounded = grounded || bottom(&game.world, e);
-    let ceiling = top(&game.world, e);
+    let grounded = grounded || solid_below(&game.world, e);
+    let ceiling = solid_above(&game.world, e);
     if side(&game.world, e, 1) {
         e.vel.x = 1.0;
     }
@@ -829,6 +743,25 @@ pub(super) fn continuation_sight_owner(game: &mut Game, e: &Entity) -> f64 {
         .unwrap_or(-4.0) // GameMaker noone
 }
 
+pub(super) fn cast_sight(game: &mut Game, e: &mut Entity) {
+    let sight_timer = e.value("sight_timer");
+    if sight_timer <= 0.0 {
+        let id = game.spawn("oEnemySight", e.pos);
+        let owner = continuation_sight_owner(game, e);
+        if let Some(sight) = game.world.entity_mut(id) {
+            // Source direction/speed are engine motion, distinct from xVel/yVel.
+            sight
+                .data
+                .insert("hspeed".into(), f64::from(e.facing) * 10.0);
+            sight.data.insert("vspeed".into(), 0.0);
+            sight.data.insert("owner".into(), owner);
+        }
+        e.data.insert("sight_timer".into(), 5.0);
+    } else {
+        e.data.insert("sight_timer".into(), sight_timer - 1.0);
+    }
+}
+
 // Source IDLE uses raw top collision_point(..., -1, -1), while WALK/ATTACK
 // consume the earlier captured full-height side flags. The native GM8
 // collision_point handler compares each flag to 0.5, so -1 selects bbox
@@ -845,19 +778,9 @@ fn caveman_idle_wall(game: &Game, e: &Entity) -> bool {
 }
 
 fn caveman(game: &mut Game, e: &mut Entity) {
-    let mut impact_y = (e.vel.y
-        + if e.held {
-            0.0
-        } else {
-            super::inherited::gravity(e, 0.6)
-        })
-    .min(10.0);
-    move_body(&game.world, e, if e.held { 0.0 } else { 0.6 });
-    let contacts = super::body_contacts(&game.world, e);
-    // The source moveTo resolves displacement without clearing stored yVel.
-    e.vel.y = impact_y;
-    let crush_y = if e.state >= 98 { 12.0 } else { 8.0 };
-    if (!e.held || e.state >= 98) && crushed(game, e, Vec2::new(8.0, crush_y)) {
+    let (_, contacts) = motion::move_walker(&game.world, e, 10.0);
+    let mut impact_y = e.vel.y;
+    if motion::walker_crushed(&game.world, e) {
         blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 3);
         e.alive = false;
         game.sound("sndCavemanDie", e.pos);
@@ -889,7 +812,7 @@ fn caveman(game: &mut Game, e: &mut Entity) {
                 e.timer = e.timer.saturating_sub(1);
             }
             if e.timer == 0 {
-                e.facing = random_facing(game);
+                e.facing = super::random_facing(game);
                 e.state = 1;
             }
         }
@@ -937,20 +860,8 @@ fn caveman(game: &mut Game, e: &mut Entity) {
                 e.data.insert("bounced".into(), 1.0);
                 blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 1);
             }
-            if grounded || e.held {
-                if e.timer > 0 {
-                    e.timer -= 1;
-                } else if e.health > 0 {
-                    e.state = 0;
-                    // Destroy already cleared Player holdItem, but left this
-                    // receiver's held flag intact for the remaining Step.
-                    if e.held {
-                        e.held = false;
-                        game.player.held = None;
-                        game.player.pickup_item_type.clear();
-                    }
-                }
-            }
+            // Destroy may have already released the player while leaving this actor held.
+            motion::wake_when_supported(game, e, grounded);
         }
         99 => {
             super::record_death(game, e);
@@ -966,21 +877,7 @@ fn caveman(game: &mut Game, e: &mut Entity) {
         _ => {}
     }
     if casts_sight {
-        let sight_timer = e.value("sight_timer");
-        if sight_timer <= 0.0 {
-            let id = game.spawn("oEnemySight", e.pos);
-            let owner = continuation_sight_owner(game, e);
-            if let Some(sight) = game.world.entity_mut(id) {
-                sight
-                    .data
-                    .insert("hspeed".into(), f64::from(e.facing) * 10.0);
-                sight.data.insert("vspeed".into(), 0.0);
-                sight.data.insert("owner".into(), owner);
-            }
-            e.data.insert("sight_timer".into(), 5.0);
-        } else {
-            e.data.insert("sight_timer".into(), sight_timer - 1.0);
-        }
+        cast_sight(game, e);
     }
     if e.state >= 98 {
         super::settle_body(e, contacts, impact_y);
@@ -1599,7 +1496,7 @@ mod tests {
         let id = game.world.spawn("oSpiderHang", Vec2::new(64.0, 64.0));
         super::super::tick(&mut game);
         assert!(game.world.entity(id).is_none());
-        assert!(game.world.live_named("oSpider").next().is_some());
+        assert!(game.world.has_live("oSpider"));
     }
 
     #[test]

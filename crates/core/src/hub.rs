@@ -18,7 +18,7 @@ use crate::{GameEvent, PlayerState, RngAlgorithm, RulesPreset, RunState};
 
 pub use authored::world;
 pub(crate) use authored::{
-    AuthoredInstance, add_instance, authored_instance_objects, authored_world,
+    AuthoredInstance, add_instance, authored_instance_objects, authored_world, cinematic_room,
     initialize_brick_variants, setup_wall_sprites,
 };
 pub(crate) use challenges::{

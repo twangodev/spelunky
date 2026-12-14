@@ -48,78 +48,10 @@ pub(crate) fn source_type(entity: &Entity) -> String {
 /// Resolve the value assigned by an object's own Create, ignoring the
 /// inherited `oDrawnSprite` placeholder already stored on a fresh instance.
 pub(crate) fn source_type_for_object(name: &str) -> String {
-    let mut object = name;
-    while !object.is_empty() {
-        let item_type = match object {
-            "oAlien" => Some("Alien"),
-            "oAlienBoss" => Some("Alien Boss"),
-            "oAnkh" => Some("Ankh"),
-            "oBall" => Some("Ball"),
-            "oBall2" => Some("Ball"),
-            "oBasketball" => Some("Basketball"),
-            "oBomb" => Some("Bomb"),
-            "oBombBag" => Some("Bomb Bag"),
-            "oBombBox" => Some("Bomb Box"),
-            "oCapePickup" => Some("Cape"),
-            "oCaveman" => Some("Caveman"),
-            "oChest" => Some("Chest"),
-            "oCompass" => Some("Compass"),
-            "oCrate" => Some("Crate"),
-            "oCrown" => Some("Crown"),
-            "oCrystalSkull" => Some("Gold Idol"),
-            "oDamsel" => Some("Damsel"),
-            "oDice" => Some("Dice"),
-            "oEnemy" => Some("None"),
-            "oFireFrog" => Some("Fire Frog"),
-            "oFireFrogArmed" => Some("Fire Frog"),
-            "oFireFrogBomb" => Some("Fire Frog Bomb"),
-            "oFlareCrate" => Some("Flare Crate"),
-            "oFrog" => Some("Frog"),
-            "oGiantSpider" => Some("Giant Spider"),
-            "oGloves" => Some("Gloves"),
-            "oGoldIdol" => Some("Gold Idol"),
-            "oHawkman" => Some("Yeti"),
-            "oItem" => Some("None"),
-            "oJaws" => Some("Mega Mouth"),
-            "oJetpack" => Some("Jetpack"),
-            "oJordans" => Some("Jordans"),
-            "oKapala" => Some("Kapala"),
-            "oLampItem" => Some("Lamp"),
-            "oLampRedItem" => Some("Lamp"),
-            "oLockedChest" => Some("Locked Chest"),
-            "oMagmaMan" => Some("Magma Man"),
-            "oManTrap" => Some("ManTrap"),
-            "oMitt" => Some("Mitt"),
-            "oMonkey" => Some("Monkey"),
-            "oParaPickup" => Some("Parachute"),
-            "oPaste" => Some("Paste"),
-            "oPiranha" => Some("Piranha"),
-            "oRopeBag" => Some("Bomb Bag"),
-            "oRopePile" => Some("Rope Pile"),
-            "oRopeThrow" => Some("Rope"),
-            "oShopkeeper" => Some("Shopkeeper"),
-            "oSkeleton" => Some("Skeleton"),
-            "oSnake" => Some("Snake"),
-            "oSpectacles" => Some("Spectacles"),
-            "oSpider" => Some("Spider"),
-            "oSpikeShoes" => Some("Spike Shoes"),
-            "oSpringShoes" => Some("Spring Shoes"),
-            "oTombLord" => Some("Tomb Lord"),
-            "oUFO" => Some("UFO"),
-            "oUdjatEye" => Some("Udjat Eye"),
-            "oVampire" => Some("Vampire"),
-            "oYeti" => Some("Yeti"),
-            "oYetiKing" => Some("Yeti King"),
-            _ => object_type(object),
-        };
-        if let Some(item_type) = item_type {
-            return item_type.to_owned();
-        }
-        object = crate::catalog::object(object)
-            .map(|object| object.parent.as_str())
-            .unwrap_or("");
-    }
-    "None".into()
+    crate::catalog::create_defaults(name)
+        .item_type
+        .unwrap_or("None")
+        .into()
 }
 
 pub(super) fn reset_balance_timer(game: &mut Game) {
@@ -166,18 +98,33 @@ pub(super) fn finish_held_release(game: &mut Game, released_type: &str) {
     }
 }
 
+pub fn carried_object(name: &str) -> Option<&'static str> {
+    HOLD_TYPES
+        .iter()
+        .find_map(|&(item_type, object)| (name == item_type || name == object).then_some(object))
+}
+
+pub fn inventory_object(game: &Game) -> Option<&'static str> {
+    hold_object(match game.player.pickup_item_type.as_str() {
+        "" => legacy_held_type(game)?,
+        saved => saved,
+    })
+}
+
+fn legacy_held_type(game: &Game) -> Option<&'static str> {
+    let held = game.world.entity(game.player.held?)?;
+    if !held.held || held.value("stashed") != 0.0 {
+        return None;
+    }
+    object_type(&held.object)
+}
+
 /// Import the previous retained-ID save shape before any actor alarms run.
 /// Invalid references clear bookkeeping only; unrelated actors remain intact.
 pub(crate) fn migrate_legacy_stash(game: &mut Game) {
     let Some(reference) = game.player.data.remove("stash_id") else {
-        // Previous saves without a reservation have only the ordinary held
-        // actor. Its validated source type supplies the missing serde field.
-        // Reserved Bomb/Rope and unmarked references never become a weapon.
         if game.player.pickup_item_type.is_empty()
-            && let Some(entity) = game.player.held.and_then(|id| game.world.entity(id))
-            && entity.held
-            && entity.value("stashed") == 0.0
-            && let Some(item_type) = object_type(&entity.object)
+            && let Some(item_type) = legacy_held_type(game)
         {
             game.player.pickup_item_type = item_type.to_owned();
         }
@@ -203,12 +150,7 @@ pub(crate) fn migrate_legacy_stash(game: &mut Game) {
     if game.player.pickup_item_type.is_empty() {
         game.player.pickup_item_type = item_type.to_owned();
     }
-    let entity = game
-        .world
-        .entities
-        .iter_mut()
-        .find(|entity| entity.id == id)
-        .unwrap();
+    let entity = game.world.stored_entity_mut(id).unwrap();
     entity.data.insert("breakPieces".into(), 0.0);
     entity.held = false;
     entity.alive = false;

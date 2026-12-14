@@ -54,7 +54,7 @@ fn input_skipped_intro_captures_draw_before_animation_and_clears_old_room_view()
     assert!(game.draw_view.is_none());
     game.step(&frame!(attack_pressed));
     for _ in 0..20 {
-        if game.world.stored_named("oPDummy3").next().is_some() {
+        if game.world.has_stored("oPDummy3") {
             break;
         }
         game.step(&InputFrame::default());
@@ -83,7 +83,7 @@ fn intro_camera_uses_rintro_128px_deadzone_and_room_clamp() {
     begin_intro(&mut game);
     game.step(&frame!(attack_pressed));
     for _ in 0..30 {
-        if game.world.stored_named("oPDummy3").next().is_some() {
+        if game.world.has_stored("oPDummy3") {
             break;
         }
         game.step(&InputFrame::default());
@@ -182,7 +182,7 @@ fn title_source_alarms_precede_live_player_and_ignore_movement() {
     assert_eq!(game.player.facing, -1);
     assert_eq!(game.player.data.get("active"), Some(&1.));
     assert!(game.flags.contains("first_time"));
-    assert!(!game.world.stored_named("oHintHand").next().is_some());
+    assert!(!game.world.has_stored("oHintHand"));
     for _ in 0..4 {
         game.step(&frame!(left));
     }
@@ -231,7 +231,7 @@ fn each_title_skip_phase_restarts_completed_entry_without_action_leak() {
         assert_eq!(game.player.attack_timer, 0);
         assert_eq!(game.world.stored_named("oFlare").count(), 1);
         assert_eq!(game.world.stored_named("oHintHand").count(), 1);
-        assert!(!game.world.stored_named("oPDummy4").next().is_some());
+        assert!(!game.world.has_stored("oPDummy4"));
         assert!(game.flags.contains("first_time"));
     }
 }
@@ -311,7 +311,7 @@ fn intro_narrative_reveals_then_walks_and_climbs_into_title_without_teleport() {
     assert_eq!(title_opening.alarms[0], 50);
     assert!(!title_opening.player_present);
     assert!(
-        !game.world.stored_named("oFlare").next().is_some(),
+        !game.world.has_stored("oFlare"),
         "titleStart 0 begins with the authored alarm entrance"
     );
     assert_eq!(
@@ -343,12 +343,12 @@ fn intro_skip_first_reveals_scene_then_second_edge_fades_to_title() {
     game.step(&frame!(start_pressed));
     assert!(game.opening.as_ref().unwrap().fade_in);
     for _ in 0..20 {
-        if game.world.stored_named("oPDummy3").next().is_some() {
+        if game.world.has_stored("oPDummy3") {
             break;
         }
         game.step(&InputFrame::default());
     }
-    assert!(game.world.stored_named("oPDummy3").next().is_some());
+    assert!(game.world.has_stored("oPDummy3"));
     game.step(&frame!(start_pressed));
     assert!(game.opening.as_ref().unwrap().fade_out);
     for _ in 0..20 {

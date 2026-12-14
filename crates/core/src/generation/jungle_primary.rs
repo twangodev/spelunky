@@ -42,18 +42,7 @@ fn live_solid(world: &World) -> impl Iterator<Item = SolidReceiver> + '_ {
     )
 }
 fn point(world: &World, position: Vec2, family: &str) -> bool {
-    world.tiles.iter().enumerate().any(|(index, tile)| {
-        tile.engine_active
-            && crate::catalog::is_a(&tile.object, family)
-            && world
-                .tile_collision_mask((index % world.width) as i32, (index / world.width) as i32)
-                .contains(position, crate::CollisionPrecision::BoundingBox)
-    }) || world.entities.iter().any(|e| {
-        e.alive
-            && e.engine_active
-            && crate::catalog::is_a(&e.object, family)
-            && e.mask_contains(position, crate::CollisionPrecision::BoundingBox)
-    })
+    world.point_family_active(position, family)
 }
 fn place_solid(world: &World, source: &SolidReceiver, position: Vec2) -> Option<SolidReceiver> {
     let mut translated = source.source.clone();

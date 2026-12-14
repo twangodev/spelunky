@@ -259,7 +259,7 @@ mod tests {
             game.step(&InputFrame::default());
         }
         assert!((game.player.animation - 4.6).abs() < 1e-9);
-        assert!(!game.world.stored_named("oMattockHit").next().is_some());
+        assert!(!game.world.has_stored("oMattockHit"));
         game.step(&InputFrame::default());
         let hit = game.world.stored_named("oMattockHit").next().unwrap();
         assert_eq!(hit.sprite, "sMattockHitR");

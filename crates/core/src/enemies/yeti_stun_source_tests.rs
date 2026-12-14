@@ -121,7 +121,7 @@ fn yeti_zero_counter_recovers_on_following_supported_tick_then_walks_without_sta
         "source IDLE resets the next-stun latch"
     );
     assert_eq!(game.rng.clone().next_u64(), expected.next_u64());
-    assert!(!game.world.stored_named("oBlood").next().is_some());
+    assert!(!game.world.has_stored("oBlood"));
 }
 
 #[test]
@@ -148,6 +148,6 @@ fn yeti_carried_airborne_stun_counts_down_without_landing_blood_and_clears_hand(
     assert!(!actor.held);
     assert_eq!(game.player.held, None);
     assert!(game.player.pickup_item_type.is_empty());
-    assert!(!game.world.stored_named("oBlood").next().is_some());
+    assert!(!game.world.has_stored("oBlood"));
     assert_eq!(game.rng.clone().next_u64(), expected.next_u64());
 }

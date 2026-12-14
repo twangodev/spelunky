@@ -14,7 +14,7 @@ export function installBfcacheTrace() {
       persisted: event?.persisted ?? null,
       hidden: document.hidden,
       tick: state?.tick ?? null,
-      sequence: state?.sequence ?? null,
+      renderSequence: state?.renderSequence ?? null,
       hostOccluded: state?.hostOccluded ?? null,
     });
   };
@@ -50,9 +50,17 @@ async function runResumeFocusRegression({ page, result }) {
   assert.equal(focusBeforeResume.documentFocused, true);
   assert.equal(focusBeforeResume.activeElementIsLicense, true);
   await page.evaluate(() => {
-    // Winit's canvas focus handler updates its cached state even though a
-    // synthetic event leaves document.activeElement on the license link.
-    document.querySelector('#spelunky-canvas').dispatchEvent(new FocusEvent('focus'));
+    // Both Winit and the host observe focus. Simulate a stale canvas report
+    // for this single event, then restore the actual DOM state without a blur.
+    const canvas = document.querySelector('#spelunky-canvas');
+    const previous = Object.getOwnPropertyDescriptor(document, 'activeElement');
+    Object.defineProperty(document, 'activeElement', { configurable: true, value: canvas });
+    try {
+      canvas.dispatchEvent(new FocusEvent('focus'));
+    } finally {
+      if (previous) Object.defineProperty(document, 'activeElement', previous);
+      else delete document.activeElement;
+    }
   });
   await page.waitForFunction(() => window.__spelunkyTest?.hostFocused === true, null, { timeout: 5000 });
   assert.equal(await page.evaluate(() => document.activeElement?.matches('#attribution a') === true), true);
@@ -133,14 +141,14 @@ export async function runBfcacheAcceptance({ page, base, result }) {
   assert.ok(pagehide, 'The app document must enter the browser back-forward cache');
   assert.ok(pageshow, 'The app document must be restored from the browser back-forward cache');
   assert.ok(Number.isFinite(pagehide.tick), 'The app must be ticking before navigation');
+  assert.ok(Number.isFinite(pagehide.renderSequence), 'The app must be rendering before navigation');
 
-  await page.waitForFunction(
-    sequence => window.__movementTrace?.some(frame => frame.sequence > sequence),
-    pagehide.sequence,
+  const resumed = await page.waitForFunction(
+    sequence => window.__movementTrace?.find(frame => frame.renderSequence > sequence),
+    pagehide.renderSequence,
     { timeout: 10000 },
   );
-  const firstResumedFrame = await page.evaluate(sequence =>
-    window.__movementTrace.find(frame => frame.sequence > sequence), pagehide.sequence);
+  const firstResumedFrame = await resumed.jsonValue();
   assert.equal(firstResumedFrame.hostOccluded, false, 'A visible restored document must clear stale occlusion');
   assert.ok(
     firstResumedFrame.tick - pagehide.tick <= 2,

@@ -1,5 +1,6 @@
 use super::authored::{
-    ShortcutUnlocks, initialize_authored_entity_create, initialize_authored_tile_create, rooms,
+    ShortcutUnlocks, authored_room, initialize_authored_entity_create,
+    initialize_authored_tile_create,
 };
 use super::challenges::{basketball, record, spawn_horizontal_poofs, step_moon as moon};
 use super::portals::activate_portal;
@@ -123,10 +124,10 @@ fn source_sun_room_runs_authored_create_rng_before_the_first_step() {
     let seed = 19;
     let mut expected = Game::try_shell(seed, RulesPreset::Classic).unwrap();
     expected.world = world(HubKind::Sun, &expected.flags);
-    for instance in &rooms().rooms["rSun"].instances {
+    for instance in authored_room("rSun").instances {
         let center = Vec2::new(instance.x + 8.0, instance.y + 8.0);
         let origin = Vec2::new(instance.x, instance.y);
-        match instance.object.as_str() {
+        match instance.object {
             "oArrowRepeaterL" | "oArrowRepeaterR" | "oSmashTrap" => {
                 let x = (instance.x / 16.0) as usize;
                 let y = (instance.y / 16.0) as usize;
@@ -160,7 +161,7 @@ fn source_sun_room_runs_authored_create_rng_before_the_first_step() {
                     })
                     .unwrap_or_else(|| panic!("{} metadata", instance.object))
                     .id;
-                initialize_authored_tile_create(&mut expected, &instance.object, id);
+                initialize_authored_tile_create(&mut expected, instance.object, id);
             }
             "oLava" => {
                 let id = expected
@@ -195,10 +196,10 @@ fn source_sun_room_runs_authored_create_rng_before_the_first_step() {
     let mut actual = Game::try_shell(seed, RulesPreset::Classic).unwrap();
     actual.load_hub(HubKind::Sun);
 
-    for instance in &rooms().rooms["rSun"].instances {
+    for instance in authored_room("rSun").instances {
         let center = Vec2::new(instance.x + 8.0, instance.y + 8.0);
         let origin = Vec2::new(instance.x, instance.y);
-        match instance.object.as_str() {
+        match instance.object {
             "oArrowRepeaterL" | "oArrowRepeaterR" => {
                 let x = (instance.x / 16.0) as usize;
                 let y = (instance.y / 16.0) as usize;
@@ -368,12 +369,12 @@ fn source_title_controller_bricks_run_before_setup_walls() {
                 .push_back(entity.id);
         }
 
-        for instance in &rooms().rooms["rTitle"].instances {
+        for instance in authored_room("rTitle").instances {
             if instance.object == "oPlayer1" {
                 continue;
             }
             let entity_key = (
-                instance.object.clone(),
+                instance.object.to_owned(),
                 instance.x.to_bits(),
                 instance.y.to_bits(),
             );
@@ -417,7 +418,7 @@ fn source_title_controller_bricks_run_before_setup_walls() {
                 .get_mut(&metadata_key)
                 .and_then(VecDeque::pop_front)
             {
-                initialize_authored_tile_create(&mut expected, &instance.object, id);
+                initialize_authored_tile_create(&mut expected, instance.object, id);
                 continue;
             }
 
@@ -652,7 +653,7 @@ fn authored_scores_block_inputs_clear_only_after_nineteen_contact_ticks() {
     assert!(g.flags.contains("character_damsel"));
     assert!(g.flags.contains("first_time"));
     assert!(g.flags.contains("new_money"));
-    assert!(g.world.live_named("oNew").next().is_some());
+    assert!(g.world.has_live("oNew"));
     assert!(!g.flags.contains("shortcut_5"));
     g.step(&InputFrame::default());
     assert_eq!(g.data["shake"], 59.);
@@ -722,7 +723,7 @@ fn scores_new_markers_match_source_flags_and_title_clears_them() {
     g.load_hub(HubKind::Title);
     assert!(!g.flags.iter().any(|f| f.starts_with("new_")));
     g.load_hub(HubKind::Scores);
-    assert!(!g.world.stored_named("oNew").next().is_some());
+    assert!(!g.world.has_stored("oNew"));
 }
 
 #[test]
@@ -1270,8 +1271,8 @@ fn moon_death_stops_timer_without_timeout_door_replacement() {
     assert_eq!(g.state, RunState::Dead);
     assert_eq!(g.data["mini2"], 23.0);
     assert_eq!(g.data["timer"], -1.0);
-    assert!(g.world.stored_named("oEntrance").next().is_some());
-    assert!(!g.world.stored_named("oXScores").next().is_some());
+    assert!(g.world.has_stored("oEntrance"));
+    assert!(!g.world.has_stored("oXScores"));
     assert_eq!(g.world.stored_named("oBatTarget").count(), 3);
 }
 #[test]
@@ -1437,7 +1438,7 @@ fn authored_level_five_shortcut_works_without_a_tunnel_unlock() {
     // callbacks so this portal regression exercises that exact draw.
     let mut g = challenge_with_seed(HubKind::Title, 0);
     assert!(!ShortcutUnlocks::from_flags(&g.flags).ladder);
-    assert!(g.world.stored_named("oXShortcut5").next().is_some());
+    assert!(g.world.has_stored("oXShortcut5"));
 
     // The source room's fixed level-five door is at (80,128), above the
     // authored floor. Exercise the same hub input controller used by the
@@ -1734,7 +1735,7 @@ fn moon_targets_and_timeout_follow_source_alarms() {
     g.step(&InputFrame::default());
     assert_eq!(g.data["mini2"], 99.0);
     assert_eq!(g.data["timer"], -1.0);
-    assert!(g.world.live_named("oXScores").next().is_some());
+    assert!(g.world.has_live("oXScores"));
 }
 
 #[test]
@@ -1858,7 +1859,7 @@ fn actual_tutorial_return_door_preserves_unlocks_and_clears_run() {
     assert_eq!(g.data["kali_punish"], 0.);
     assert_eq!(g.data["kali_gift"], 0.);
     g.step(&InputFrame::default());
-    assert!(!g.world.live_named("oBall").next().is_some());
+    assert!(!g.world.has_live("oBall"));
 }
 
 #[test]
@@ -2049,7 +2050,7 @@ fn fresh_title_has_source_hint_and_barriers_then_walks_to_first_start_tutorial()
         (0, 0.0, 2.0)
     );
     g.load_hub(HubKind::Title);
-    assert!(!g.world.stored_named("oHintHand").next().is_some());
+    assert!(!g.world.has_stored("oHintHand"));
     assert_eq!(g.world.tile(21, 11).unwrap().object, "");
 }
 

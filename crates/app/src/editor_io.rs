@@ -516,9 +516,9 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::create_dir(root.join("unrelated")).unwrap();
-            std::fs::set_permissions(root.join("unrelated"), std::fs::Permissions::from_mode(0))
-                .unwrap();
+            let unrelated = root.join("unrelated");
+            std::fs::create_dir(&unrelated).unwrap();
+            std::fs::set_permissions(unrelated, std::fs::Permissions::from_mode(0o000)).unwrap();
         }
         let target = resolve_native_level_target(&root, "SUB/NEXT")
             .unwrap()
@@ -749,7 +749,7 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&unavailable, std::fs::Permissions::from_mode(0)).unwrap();
+            std::fs::set_permissions(&unavailable, std::fs::Permissions::from_mode(0o000)).unwrap();
         }
         let mut large_level = spelunky_core::level::Level::default().to_text();
         large_level.push('\n');
@@ -985,184 +985,91 @@ mod tests {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn choose_level(
-    callback: impl FnOnce(Result<(String, String), String>) + 'static,
-) -> Result<(), String> {
-    choose_text_file(".lvl,text/plain", "Level", None, callback)
+use wasm_bindgen::prelude::*;
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(module = "/src/browser.js")]
+extern "C" {
+    #[wasm_bindgen(catch, js_name = chooseFiles)]
+    async fn choose_files(accept: &str, folder: bool) -> Result<web_sys::FileList, JsValue>;
+    #[wasm_bindgen(catch, js_name = downloadFile)]
+    fn download_file(name: &str, bytes: &[u8], mime_type: &str) -> Result<(), JsValue>;
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn choose_level_directory(
-    callback: impl FnOnce(Result<Vec<(String, String)>, String>) + 'static,
-) -> Result<(), String> {
-    use wasm_bindgen::{JsCast, closure::Closure};
-    let document = web_sys::window()
-        .and_then(|window| window.document())
-        .ok_or("Browser document is unavailable")?;
-    let input: web_sys::HtmlInputElement = document
-        .create_element("input")
-        .map_err(|error| format!("{error:?}"))?
-        .dyn_into()
-        .map_err(|_| "Cannot create directory picker")?;
-    input.set_type("file");
-    input.set_accept(".lvl,text/plain");
-    input.set_multiple(true);
-    input.set_webkitdirectory(true);
-    let picker = input.clone();
-    let handler = Closure::once_into_js(move |_event: web_sys::Event| {
-        if let Some(handler) = picker.onchange() {
-            let _ = picker.remove_event_listener_with_callback("cancel", &handler);
-        }
-        picker.set_onchange(None);
-        let Some(file_list) = picker.files() else {
-            callback(Err("No folder selected".into()));
-            return;
+#[derive(Clone, Copy)]
+pub(crate) enum Picker {
+    Level,
+    Folder,
+    Stats,
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) enum Import {
+    Level(String, String),
+    Folder(Vec<(String, String)>),
+    Stats(String),
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Picker {
+    pub(crate) async fn read(self) -> Result<Import, String> {
+        let accept = match self {
+            Self::Stats => ".txt,text/plain",
+            Self::Level | Self::Folder => ".lvl,text/plain",
         };
-        if file_list.length() == 0 {
-            callback(Err("No folder selected".into()));
-            return;
+        let files = choose_files(accept, matches!(self, Self::Folder))
+            .await
+            .map_err(|error| error.as_string().unwrap_or_else(|| format!("{error:?}")))?;
+        if matches!(self, Self::Folder) {
+            return read_browser_directory(files).await.map(Import::Folder);
         }
-        wasm_bindgen_futures::spawn_local(async move {
-            let mut total_text_bytes = 0usize;
-            let mut imported = Vec::new();
-            for index in 0..file_list.length() {
-                let Some(file) = file_list.get(index) else {
-                    continue;
-                };
-                let relative_path = js_sys::Reflect::get(
-                    file.as_ref(),
-                    &wasm_bindgen::JsValue::from_str("webkitRelativePath"),
-                )
-                .ok()
-                .and_then(|value| value.as_string())
-                .filter(|path| !path.is_empty())
-                .ok_or_else(|| "Browser did not provide a folder-relative file path".to_owned());
-                let relative_path = match relative_path {
-                    Ok(path) => path,
-                    Err(error) => {
-                        callback(Err(error));
-                        return;
-                    }
-                };
-                // webkitRelativePath includes the selected directory itself
-                // as the first component (for example `levels/sub/next.lvl`).
-                // Classic links are relative to that directory, so retain only
-                // the path beneath it (`sub/next.lvl`).
-                let relative_path = match strip_selected_directory(&relative_path) {
-                    Ok(path) => path.to_owned(),
-                    Err(error) => {
-                        callback(Err(error));
-                        return;
-                    }
-                };
-                if level_stem(&relative_path).is_none() {
-                    continue;
-                }
-                let text = match read_browser_text_file(file.clone()).await {
-                    Ok(text) => text,
-                    Err(error) => {
-                        callback(Err(error));
-                        return;
-                    }
-                };
-                total_text_bytes =
-                    match add_folder_import_text_size(total_text_bytes, &text, imported.len()) {
-                        Ok(total) => total,
-                        Err(error) => {
-                            callback(Err(error));
-                            return;
-                        }
-                    };
-                imported.push((relative_path, text));
-            }
-            if imported.is_empty() {
-                callback(Err("No .lvl files found in the selected folder".into()));
-            } else {
-                callback(Ok(imported));
-            }
-        });
-    });
-    input.set_onchange(Some(handler.unchecked_ref()));
-    input
-        .add_event_listener_with_callback("cancel", handler.unchecked_ref())
-        .map_err(|error| format!("Cannot listen for folder selection: {error:?}"))?;
-    input.click();
-    Ok(())
+        let file = files.get(0).ok_or("No file selected")?;
+        if matches!(self, Self::Stats) && file.size() > (1024 * 1024) as f64 {
+            return Err("Stats report exceeds the 1024 KiB import limit".into());
+        }
+        let name = file.name();
+        let text = read_browser_text_file(file).await?;
+        Ok(if matches!(self, Self::Stats) {
+            Import::Stats(text)
+        } else {
+            Import::Level(name, text)
+        })
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn choose_stats(
-    callback: impl FnOnce(Result<(String, String), String>) + 'static,
-) -> Result<(), String> {
-    choose_text_file(
-        ".txt,text/plain",
-        "Stats report",
-        Some(1024 * 1024),
-        callback,
-    )
-}
-
-#[cfg(target_arch = "wasm32")]
-fn choose_text_file(
-    accept: &'static str,
-    description: &'static str,
-    max_bytes: Option<usize>,
-    callback: impl FnOnce(Result<(String, String), String>) + 'static,
-) -> Result<(), String> {
-    use wasm_bindgen::{JsCast, closure::Closure};
-    let document = web_sys::window()
-        .and_then(|window| window.document())
-        .ok_or("Browser document is unavailable")?;
-    let input: web_sys::HtmlInputElement = document
-        .create_element("input")
-        .map_err(|error| format!("{error:?}"))?
-        .dyn_into()
-        .map_err(|_| "Cannot create file picker")?;
-    input.set_type("file");
-    input.set_accept(accept);
-    let description = description.to_owned();
-    let picker = input.clone();
-    let handler = Closure::once_into_js(move |_event: web_sys::Event| {
-        // Break the DOM callback reference as soon as selection completes.
-        if let Some(handler) = picker.onchange() {
-            let _ = picker.remove_event_listener_with_callback("cancel", &handler);
-        }
-        picker.set_onchange(None);
-        let file = picker.files().and_then(|files| files.get(0));
-        let Some(file) = file else {
-            callback(Err("No file selected".into()));
-            return;
+async fn read_browser_directory(files: web_sys::FileList) -> Result<Vec<(String, String)>, String> {
+    let mut imported = Vec::new();
+    let mut total = 0;
+    for index in 0..files.length() {
+        let Some(file) = files.get(index) else {
+            continue;
         };
-        if let Some(max_bytes) = max_bytes {
-            if file.size() > max_bytes as f64 {
-                callback(Err(format!(
-                    "{description} exceeds the {} KiB import limit",
-                    max_bytes / 1024
-                )));
-                return;
-            }
+        let relative_path = js_sys::Reflect::get(file.as_ref(), &"webkitRelativePath".into())
+            .ok()
+            .and_then(|value| value.as_string())
+            .filter(|path| !path.is_empty())
+            .ok_or("Browser did not provide a folder-relative file path")?;
+        let name = strip_selected_directory(&relative_path)?;
+        if level_stem(name).is_none() {
+            continue;
         }
-        wasm_bindgen_futures::spawn_local(async move {
-            let result = read_browser_text_file(file.clone())
-                .await
-                .map(|text| (file.name(), text));
-            callback(result);
-        });
-    });
-    input.set_onchange(Some(handler.unchecked_ref()));
-    input
-        .add_event_listener_with_callback("cancel", handler.unchecked_ref())
-        .map_err(|error| format!("Cannot listen for file selection: {error:?}"))?;
-    input.click();
-    Ok(())
+        let text = read_browser_text_file(file).await?;
+        total = add_folder_import_text_size(total, &text, imported.len())?;
+        imported.push((name.to_owned(), text));
+    }
+    if imported.is_empty() {
+        return Err("No .lvl files found in the selected folder".into());
+    }
+    Ok(imported)
 }
 
 #[cfg(target_arch = "wasm32")]
 async fn read_browser_text_file(file: web_sys::File) -> Result<String, String> {
-    let name = file.name();
     let buffer = wasm_bindgen_futures::JsFuture::from(file.array_buffer())
         .await
-        .map_err(|error| format!("Cannot read {name}: {error:?}"))?;
+        .map_err(|error| format!("Cannot read {}: {error:?}", file.name()))?;
     let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
     Ok(spelunky_core::level::decode_classic_level_file_bytes(&bytes).into_owned())
 }
@@ -1174,42 +1081,6 @@ pub fn download(name: &str, text: &str) -> Result<(), String> {
 
 #[cfg(target_arch = "wasm32")]
 fn download_bytes(name: &str, bytes: &[u8], mime_type: &str) -> Result<(), String> {
-    use wasm_bindgen::JsCast;
-    let document = web_sys::window()
-        .and_then(|window| window.document())
-        .ok_or("Browser document is unavailable")?;
-    let parts = js_sys::Array::new();
-    let data = js_sys::Uint8Array::from(bytes);
-    parts.push(data.as_ref());
-    let options = web_sys::BlobPropertyBag::new();
-    options.set_type(mime_type);
-    let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options)
-        .map_err(|error| format!("Cannot create download: {error:?}"))?;
-    let url = web_sys::Url::create_object_url_with_blob(&blob)
-        .map_err(|error| format!("Cannot create download URL: {error:?}"))?;
-    let result = (|| {
-        let anchor: web_sys::HtmlAnchorElement = document
-            .create_element("a")
-            .map_err(|error| format!("{error:?}"))?
-            .dyn_into()
-            .map_err(|_| "Cannot create download link")?;
-        anchor.set_href(&url);
-        anchor.set_download(name);
-        // Attaching the link also supports Firefox's download handling.
-        let body = document.body().ok_or("Browser body is unavailable")?;
-        body.append_child(&anchor)
-            .map_err(|error| format!("{error:?}"))?;
-        anchor.click();
-        anchor.remove();
-        Ok(())
-    })();
-    // Defer revocation until the click's download task has consumed the URL.
-    let revoke = wasm_bindgen::closure::Closure::once_into_js(move || {
-        let _ = web_sys::Url::revoke_object_url(&url);
-    });
-    if let Some(window) = web_sys::window() {
-        let _ = window
-            .set_timeout_with_callback_and_timeout_and_arguments_0(revoke.unchecked_ref(), 1000);
-    }
-    result
+    download_file(name, bytes, mime_type)
+        .map_err(|error| format!("Cannot create download: {error:?}"))
 }

@@ -131,7 +131,7 @@ mod arrow_player_blood_source_tests {
                 assert_eq!(game.player.health, 4.0);
                 assert_eq!(game.player.stun, 0);
                 assert!(game.events.is_empty());
-                assert!(!game.world.stored_named("oBlood").next().is_some());
+                assert!(!game.world.has_stored("oBlood"));
                 assert_eq!(game.rng.next_u64(), rng);
             }
             for health in [-100, -99, 0, 4] {

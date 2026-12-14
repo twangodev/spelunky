@@ -37,24 +37,7 @@ pub(crate) fn final_boss_step(game: &mut Game, id: Option<u64>) {
     }
     let (x, y) = (40, 35);
     let point = Vec2::new(640.0, 560.0);
-    let solid = crate::dispatcher::descendant_instances(game, "oSolid")
-        .into_iter()
-        .filter(|instance| crate::dispatcher::is_active(game, *instance))
-        .find(|instance| match *instance {
-            crate::dispatcher::Instance::Entity(id) => {
-                game.world.entity(id).is_some_and(|entity| {
-                    entity.mask_contains(point, crate::CollisionPrecision::BoundingBox)
-                })
-            }
-            crate::dispatcher::Instance::Terrain(index) => game
-                .world
-                .tile_collision_mask(
-                    (index % game.world.width) as i32,
-                    (index / game.world.width) as i32,
-                )
-                .contains(point, crate::CollisionPrecision::BoundingBox),
-            crate::dispatcher::Instance::Player => false,
-        });
+    let solid = crate::collision_queries::first_registered_point(game, "oSolid", point);
     if let Some(instance) = solid {
         match instance {
             crate::dispatcher::Instance::Entity(id) => {

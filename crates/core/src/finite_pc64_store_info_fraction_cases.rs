@@ -1,6 +1,5 @@
-// Exact Fraction oracle. Each column contains the stored bits and status flags in
-// nearest-even, down, up, and toward-zero order.
-const CASES: &[(&str, F128, [(u64, u16); 4])] = &[
+// Exact Fraction oracle with stored bits and status flags in ROUNDING_MODES order.
+const CASES: &[StoreCase<u64>] = &[
     ("zero_positive", F128::from_words(0x0000000000000000, 0x0000000000000000), [(0x0000000000000000, 0), (0x0000000000000000, 0), (0x0000000000000000, 0), (0x0000000000000000, 0)]),
     ("zero_negative", F128::from_words(0x8000000000000000, 0x0000000000000000), [(0x8000000000000000, 0), (0x8000000000000000, 0), (0x8000000000000000, 0), (0x8000000000000000, 0)]),
     ("one_positive", F128::from_words(0x3fff000000000000, 0x0000000000000000), [(0x3ff0000000000000, 0), (0x3ff0000000000000, 0), (0x3ff0000000000000, 0), (0x3ff0000000000000, 0)]),

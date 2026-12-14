@@ -71,6 +71,72 @@ impl BuriedTreasure {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GroundSurface {
+    Plain,
+    Chipped,
+    Gold,
+    BigGold,
+    City,
+}
+
+impl GroundSurface {
+    fn from_roll(roll: u32, chipped: bool, city_temple: bool) -> Self {
+        match roll {
+            _ if city_temple => Self::City,
+            0..=19 => Self::Gold,
+            20..=29 => Self::BigGold,
+            _ if chipped => Self::Chipped,
+            _ => Self::Plain,
+        }
+    }
+
+    pub(crate) fn roll(rng: &mut Rng, object: &str, city: bool) -> (u32, Self) {
+        let chipped = object == "oBrick" && rng.range(10) == 0;
+        // Even City of Gold Temple Create consumes this draw.
+        let roll = 1 + rng.range(100);
+        (
+            roll,
+            Self::from_roll(roll, chipped, city && object == "oTemple"),
+        )
+    }
+
+    fn has_gold(self) -> bool {
+        matches!(self, Self::Gold | Self::BigGold | Self::City)
+    }
+
+    fn sprite(self, object: &str) -> String {
+        match self {
+            Self::Plain => format!("s{}", &object[1..]),
+            Self::Chipped => "sBrick2".into(),
+            Self::Gold => format!("s{}Gold", &object[1..]),
+            Self::BigGold => format!("s{}GoldBig", &object[1..]),
+            Self::City => "sGTemple".into(),
+        }
+    }
+
+    fn record_gold(self, e: &mut Entity) {
+        if self.has_gold() {
+            e.data.insert("gold_chunks".into(), 3.0);
+            e.data
+                .insert("gold_nuggets".into(), f64::from(self != Self::Gold));
+        }
+    }
+
+    pub(crate) fn apply(self, e: &mut Entity, object: &str) {
+        e.text.insert("terrain_sprite".into(), self.sprite(object));
+        self.record_gold(e);
+    }
+}
+
+fn initialize_solid(entity: &mut Entity) {
+    for name in ["blinkToggle", "invincible", "shopWall", "cleanDeath"] {
+        entity.data.insert(name.into(), 0.);
+    }
+    entity.text.insert("type".into(), "None".into());
+    entity.text.insert("treasure".into(), String::new());
+}
+
 pub(super) fn metadata(world: &mut World, x: usize, y: usize) -> u64 {
     let p = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
     if let Some(index) = world.terrain_metadata_index_in_cell(x, y) {
@@ -97,25 +163,10 @@ pub(super) fn create_authored_boss_temple(
 ) {
     world.set_tile(x, y, "oTemple");
     let id = metadata(world, x, y);
-    let (sprite, gold) = if city_of_gold {
-        ("sGTemple", 2)
-    } else if create.roll < 20 {
-        ("sTempleGold", 1)
-    } else if create.roll < 30 {
-        ("sTempleGoldBig", 2)
-    } else {
-        ("sTemple", 0)
-    };
     let entity = world.entity_mut(id).unwrap();
     entity.data.insert("terrain_initialized".into(), 1.0);
     entity.data.insert("n".into(), f64::from(create.roll));
-    entity.text.insert("terrain_sprite".into(), sprite.into());
-    if gold > 0 {
-        entity.data.insert("gold_chunks".into(), 3.0);
-        entity
-            .data
-            .insert("gold_nuggets".into(), f64::from(gold == 2));
-    }
+    GroundSurface::from_roll(u32::from(create.roll), false, city_of_gold).apply(entity, "oTemple");
 
     let Some(treasure) = create.treasure else {
         return;
@@ -201,40 +252,23 @@ fn create_source_boundary_with_storage(
     };
     let entity = world.entity_mut(id).unwrap();
     // oDrawnSprite Create, then oSolid Create, before own Create.
-    entity.data.insert("blinkToggle".into(), 0.0);
-    entity.data.insert("invincible".into(), 0.0);
-    entity.data.insert("shopWall".into(), 0.0);
-    entity.data.insert("cleanDeath".into(), 0.0);
-    entity.text.insert("type".into(), "None".into());
-    entity.text.insert("treasure".into(), String::new());
+    initialize_solid(entity);
     #[cfg(test)]
     let rng_before = rng.state_bits();
-    let mut sprite = format!("s{}", &object[1..]);
-    if object == "oBrick" && rng.range(10) == 0 {
-        sprite = "sBrick2".into();
-    }
-    // Even City of Gold Temple Create draws before selecting sGTemple.
-    let roll = 1 + rng.range(100);
-    if object == "oTemple" && city {
-        sprite = "sGTemple".into();
-    } else if roll < 20 {
-        sprite = format!("s{}Gold", &object[1..]);
-    } else if roll < 30 {
-        sprite = format!("s{}GoldBig", &object[1..]);
-    }
+    let (roll, mut surface) = GroundSurface::roll(rng, object, city);
     #[cfg(test)]
     super::source_boundary_tests::observe_create(
         id,
         origin,
         object,
-        &sprite,
+        &surface.sprite(object),
         rng_before,
         rng.state_bits(),
     );
     // Caller assignments occur after own Create. The ordinary Ice floor has
     // neither assignment and retains its real constructor variant.
-    if invincible_override && !(object == "oTemple" && city) {
-        sprite = format!("s{}", &object[1..]);
+    if invincible_override && surface != GroundSurface::City {
+        surface = GroundSurface::Plain;
     }
     let entity = world.entity_mut(id).unwrap();
     entity.data.insert("n".into(), f64::from(roll));
@@ -247,22 +281,12 @@ fn create_source_boundary_with_storage(
     // Destroy reads the final sprite, not the overwritten Create variant.
     entity.data.remove("gold_chunks");
     entity.data.remove("gold_nuggets");
-    if sprite.ends_with("Gold") || sprite.ends_with("GoldBig") || sprite == "sGTemple" {
-        entity.data.insert("gold_chunks".into(), 3.0);
-        entity.data.insert(
-            "gold_nuggets".into(),
-            if sprite.ends_with("GoldBig") || sprite == "sGTemple" {
-                1.0
-            } else {
-                0.0
-            },
-        );
-    }
     if stored {
         entity.sprite.clear();
-        entity.text.insert("terrain_sprite".into(), sprite);
+        surface.apply(entity, object);
     } else {
-        entity.sprite = sprite;
+        entity.sprite = surface.sprite(object);
+        surface.record_gold(entity);
     }
 }
 
@@ -335,12 +359,7 @@ pub(super) fn create_source_room_terrain_for_object(
         }
     }
     let id = metadata(world, x, y);
-    let parent = world.entity_mut(id).unwrap();
-    for name in ["blinkToggle", "invincible", "shopWall", "cleanDeath"] {
-        parent.data.insert(name.into(), 0.);
-    }
-    parent.text.insert("type".into(), "None".into());
-    parent.text.insert("treasure".into(), String::new());
+    initialize_solid(world.entity_mut(id).unwrap());
     let is_lush = object == "oLush";
     #[cfg(test)]
     let trace = if is_lush {
@@ -351,37 +370,22 @@ pub(super) fn create_source_room_terrain_for_object(
     #[cfg(test)]
     let contents_trace = create_contents_tests::observe_before(world, rng, x, y, id, false);
     let city = world.name == "City of Gold" || context.has_city_of_gold;
-    let mut sprite_override = None;
-    let mut gold = 0;
+    let mut surface = GroundSurface::Plain;
     let mut selected = None;
     let mut frozen = false;
-    if object == "oBlock" {
-        if city {
-            sprite_override = Some("sGoldBlock".into());
-        }
-    } else if object == "oIce" {
+    if object == "oIce" {
         frozen = rng.range(80) == 0;
-    } else {
-        if object == "oBrick" && rng.range(10) == 0 {
-            sprite_override = Some("sBrick2".into());
-        }
-        let n = 1 + rng.range(100);
+    } else if object != "oBlock" {
+        let (n, rolled) = GroundSurface::roll(rng, object, city);
         world
             .entity_mut(id)
             .unwrap()
             .data
             .insert("n".into(), f64::from(n));
-        if object == "oTemple" && city {
-            sprite_override = Some("sGTemple".into());
-            gold = 2;
-        } else if object != "oDark" || world.name != "rIntro" {
-            if n < 20 {
-                sprite_override = Some(format!("s{}Gold", &object[1..]));
-                gold = 1;
-            } else if n < 30 {
-                sprite_override = Some(format!("s{}GoldBig", &object[1..]));
-                gold = 2;
-            } else if source_is_level(world)
+        if object != "oDark" || world.name != "rIntro" {
+            surface = rolled;
+            if !surface.has_gold()
+                && source_is_level(world)
                 && x > 0
                 && y > 0
                 && x + 1 < world.width
@@ -399,13 +403,12 @@ pub(super) fn create_source_room_terrain_for_object(
         "source_room_terrain_created"
     };
     parent.data.insert(created_flag.into(), 1.);
-    let sprite = sprite_override.unwrap_or_else(|| format!("s{}", &object[1..]));
-    parent.text.insert("terrain_sprite".into(), sprite);
-    if gold != 0 {
-        parent.data.insert("gold_chunks".into(), 3.);
+    if object == "oBlock" && city {
         parent
-            .data
-            .insert("gold_nuggets".into(), if gold == 2 { 1. } else { 0. });
+            .text
+            .insert("terrain_sprite".into(), "sGoldBlock".into());
+    } else {
+        surface.apply(parent, object);
     }
     if let Some(treasure) = selected {
         let (object, dx, dy) = treasure.spawn_spec();
@@ -751,12 +754,7 @@ pub(super) fn create_generated_with_context(
             }
         }
     }
-    let lava: Vec<_> = world
-        .entities
-        .iter()
-        .filter(|entity| entity.alive && entity.object == "oLava")
-        .map(|entity| entity.id)
-        .collect();
+    let lava = world.snapshot_entity_ids(|entity| entity.alive && entity.object == "oLava");
     for id in lava {
         create_lava(world.entity_mut(id).unwrap(), rng);
     }
@@ -783,19 +781,14 @@ fn create_terrain_tile(
     }
     #[cfg(test)]
     let create_trace = create_contents_tests::observe_before(world, rng, x, y, id, custom);
-    let explicit_sprite = world
+    let mut explicit_sprite = world
         .entity(id)
         .unwrap()
         .text
         .get("terrain_sprite")
         .cloned();
     let source_boundary = world.entity(id).unwrap().value("source_boundary") != 0.0;
-    let mut sprite = if object == "oBrick" && !source_boundary && rng.chance(1, 10) {
-        "sBrick2".into()
-    } else {
-        format!("s{}", &object[1..])
-    };
-    let mut gold = 0;
+    let mut surface = GroundSurface::Plain;
     let mut treasure = None;
     let mut frozen = false;
     if source_boundary {
@@ -804,7 +797,7 @@ fn create_terrain_tile(
         // draws. This fallback is for legacy/preinitialized boundary metadata;
         // preserve its historical sprite behavior without replaying Create.
         if object == "oTemple" && city {
-            sprite = "sGTemple".into();
+            explicit_sprite.get_or_insert_with(|| "sGTemple".into());
         }
     } else if object == "oIce" {
         if rng.chance(1, 80) {
@@ -822,41 +815,28 @@ fn create_terrain_tile(
             }
         }
     } else {
-        let roll = rng.range(100) + 1;
-        if object == "oTemple" && city {
-            sprite = "sGTemple".into();
-            gold = 2;
-        } else if roll < 20 {
-            sprite = format!("s{}Gold", &object[1..]);
-            gold = 1;
-        } else if roll < 30 {
-            sprite = format!("s{}GoldBig", &object[1..]);
-            gold = 2;
-        } else if x > 0 && y > 0 && x + 1 < world.width && y + 1 < world.height {
+        (_, surface) = GroundSurface::roll(rng, &object, city);
+        if !surface.has_gold() && x > 0 && y > 0 && x + 1 < world.width && y + 1 < world.height {
             treasure = BuriedTreasure::roll(rng, &object).map(BuriedTreasure::spawn_spec);
         }
     }
-    if let Some(explicit) = explicit_sprite {
-        sprite = explicit;
-        if !(object == "oTemple" && city) {
-            gold = 0;
-        }
+    if explicit_sprite.is_some() && surface != GroundSurface::City {
+        surface = GroundSurface::Plain;
     }
     if custom {
-        sprite = format!("s{}", &object[1..]);
-        gold = 0;
+        surface = GroundSurface::Plain;
+        explicit_sprite = None;
     }
     let has_existing_destroy_treasure = world.entity(id).unwrap().text.contains_key("treasure");
     {
         let e = world.entity_mut(id).unwrap();
         e.sprite.clear();
         e.data.insert("terrain_initialized".into(), 1.0);
-        e.text.insert("terrain_sprite".into(), sprite);
-        if gold > 0 {
-            e.data.insert("gold_chunks".into(), 3.0);
-            e.data
-                .insert("gold_nuggets".into(), if gold == 2 { 1.0 } else { 0.0 });
-        }
+        e.text.insert(
+            "terrain_sprite".into(),
+            explicit_sprite.unwrap_or_else(|| surface.sprite(&object)),
+        );
+        surface.record_gold(e);
         if frozen {
             e.data.insert("frozen_caveman".into(), 1.0);
         }
@@ -1157,12 +1137,7 @@ fn setup_wall_remainder(
                 setup_lava(world.entity_mut(id).unwrap(), rng, exposed, true);
             }
         }
-        let lava: Vec<_> = world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && entity.object == "oLava")
-            .map(|entity| entity.id)
-            .collect();
+        let lava = world.snapshot_entity_ids(|entity| entity.alive && entity.object == "oLava");
         for id in lava {
             let origin = world.entity(id).unwrap().pos;
             let exposed = lava_exposed(world, origin, revision);
@@ -1291,17 +1266,12 @@ fn setup_fake_temple(
     revision: crate::GenerationRevision,
 ) {
     let source = revision == crate::GenerationRevision::SourceClassicV2;
-    let ids: Vec<_> = world
-        .entities
-        .iter()
-        .filter(|entity| {
-            entity.alive
-                && entity.object == "oTempleFake"
-                && (!source || entity.engine_active)
-                && entity.value("fake_setup_initialized") == 0.0
-        })
-        .map(|entity| entity.id)
-        .collect();
+    let ids = world.snapshot_entity_ids(|entity| {
+        entity.alive
+            && entity.object == "oTempleFake"
+            && (!source || entity.engine_active)
+            && entity.value("fake_setup_initialized") == 0.0
+    });
     for id in ids {
         let origin = world.entity(id).unwrap().pos;
         let connected = |point: Vec2| {

@@ -87,65 +87,6 @@ struct Reduced {
     quadrant: u8,
 }
 
-#[derive(Clone, Copy, Default)]
-struct U192 {
-    hi: u64,
-    mid: u64,
-    lo: u64,
-}
-
-impl U192 {
-    fn shifted(value: u64, shift: u32) -> Self {
-        let word = (shift / 64) as usize;
-        let bits = shift % 64;
-        let mut result = Self::default();
-        if bits == 0 {
-            match word {
-                0 => result.lo = value,
-                1 => result.mid = value,
-                _ => result.hi = value,
-            }
-        } else {
-            let low = value << bits;
-            let high = value >> (64 - bits);
-            match word {
-                0 => {
-                    result.lo = low;
-                    result.mid = high;
-                }
-                1 => {
-                    result.mid = low;
-                    result.hi = high;
-                }
-                _ => unreachable!("supported angle range bounds the fixed shift"),
-            }
-        }
-        result
-    }
-
-    fn ge_u128(self, other: u128) -> bool {
-        self.hi != 0
-            || self.mid > (other >> 64) as u64
-            || (self.mid == (other >> 64) as u64 && self.lo >= other as u64)
-    }
-
-    fn sub_u128(self, other: u128) -> Self {
-        let (lo, borrow_lo) = self.lo.overflowing_sub(other as u64);
-        let (mid, borrow_mid_1) = self.mid.overflowing_sub((other >> 64) as u64);
-        let (mid, borrow_mid_2) = mid.overflowing_sub(u64::from(borrow_lo));
-        let (hi, borrow_hi) = self
-            .hi
-            .overflowing_sub(u64::from(borrow_mid_1 || borrow_mid_2));
-        debug_assert!(!borrow_hi);
-        Self { hi, mid, lo }
-    }
-
-    fn low_u128(self) -> u128 {
-        debug_assert_eq!(self.hi, 0);
-        (u128::from(self.mid) << 64) | u128::from(self.lo)
-    }
-}
-
 /// Return the standalone x87 `FSIN`/`FCOS` pair for an exact binary80 angle,
 /// then model the source's separate stores to IEEE binary64 QWORDs.
 pub(crate) fn qword_sin_cos(radians: F128) -> Result<(f64, f64), ArithmeticError> {
@@ -240,23 +181,15 @@ fn reduce(significand: u64, exponent: i32) -> Result<Reduced, ArithmeticError> {
         });
     }
 
-    // The supported source range ends at 2*pi, so the largest exponent delta
-    // is two. The quotient is at most four; repeated exact fixed-point
-    // subtraction is equivalent to Bochs' bit-serial remainder here.
     if exponent_delta > 2 {
         return Err(ArithmeticError::ExponentDomain);
     }
-    let shift = (exponent_delta + 64) as u32;
-    let mut remainder = U192::shifted(significand, shift);
-    let mut quadrant = 0_u8;
-    while remainder.ge_u128(PI2_FIXED) {
-        remainder = remainder.sub_u128(PI2_FIXED);
-        quadrant = quadrant.wrapping_add(1);
-        if quadrant > 8 {
-            return Err(ArithmeticError::ExponentDomain);
-        }
-    }
-    let mut remainder = remainder.low_u128();
+    // Cancelling the shared zero bits bounds the numerator to 68 bits.
+    const SHARED_ZERO_BITS: u32 = PI2_FIXED.trailing_zeros();
+    const DIVISOR: u128 = PI2_FIXED >> SHARED_ZERO_BITS;
+    let numerator = u128::from(significand) << ((exponent_delta + 64) as u32 - SHARED_ZERO_BITS);
+    let mut quadrant = (numerator / DIVISOR) as u8;
+    let mut remainder = (numerator % DIVISOR) << SHARED_ZERO_BITS;
     let pi4_fixed = PI2_FIXED >> 1;
     let mut negative_remainder = false;
     if remainder > pi4_fixed {

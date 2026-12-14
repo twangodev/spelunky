@@ -1,3 +1,24 @@
+const SOURCE_CREATE_SKIPS_DRAWN_SPRITE: &[&str] = &[
+    "oChain",
+    "oChain2",
+    "oEndPlat",
+    "oEntrance",
+    "oExit",
+    "oKaliHead",
+    "oLava",
+    "oLeaves",
+    "oLeavesTile",
+    "oMsgSign",
+    "oOlmec",
+    "oPDummy6",
+    "oPalmTreeScroll",
+    "oPlayerSil",
+    "oShrubScroll",
+    "oTreasureSil",
+    "oXGold",
+    "oXMarket",
+];
+
 use crate::{Game, RulesPreset, Vec2};
 
 #[test]
@@ -289,7 +310,7 @@ fn source_create_assignments_cover_water_lava_and_rubble_families() {
 #[test]
 fn source_create_does_not_run_replaced_drawn_sprite_parent_events() {
     let mut game = Game::shell(31, RulesPreset::Classic);
-    for &object in super::SOURCE_CREATE_SKIPS_DRAWN_SPRITE {
+    for &object in SOURCE_CREATE_SKIPS_DRAWN_SPRITE {
         let id = game.spawn(object, Vec2::new(160.0, 96.0));
         let entity = game
             .world
@@ -301,7 +322,7 @@ fn source_create_does_not_run_replaced_drawn_sprite_parent_events() {
         );
     }
 
-    for (index, &object) in super::SOURCE_CREATE_SKIPS_DRAWN_SPRITE.iter().enumerate() {
+    for (index, &object) in SOURCE_CREATE_SKIPS_DRAWN_SPRITE.iter().enumerate() {
         let mut generated =
             crate::Entity::new(10_000 + index as u64, object, Vec2::new(160.0, 96.0));
         super::initialize_source_generated_create(&mut generated);

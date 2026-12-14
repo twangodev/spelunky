@@ -29,6 +29,38 @@ pub fn rect(quads: &mut Vec<DrawQuad>, rect: [f32; 4], color: [f32; 4]) {
     });
 }
 
+/// Draw the shared bitmap UI in the caller's coordinate system.
+pub(crate) struct Panel<'a> {
+    pub(crate) quads: &'a mut Vec<DrawQuad>,
+    atlas: &'a Atlas,
+}
+
+impl<'a> Panel<'a> {
+    pub(crate) fn new(quads: &'a mut Vec<DrawQuad>, atlas: &'a Atlas) -> Self {
+        Self { quads, atlas }
+    }
+
+    pub(crate) fn rect(&mut self, bounds: [f32; 4], color: [f32; 4]) {
+        rect(self.quads, bounds, color);
+    }
+
+    pub(crate) fn scaled(&mut self, value: &str, [x, y]: [f32; 2], scale: f32, color: [f32; 4]) {
+        text(self.quads, self.atlas, value, x, y, scale, color);
+    }
+
+    pub(crate) fn label(&mut self, value: &str, pos: [f32; 2], color: [f32; 4]) {
+        self.scaled(value, pos, 1.0, color);
+    }
+
+    pub(super) fn heading(&mut self, value: &str, [x, y]: [f32; 2], color: [f32; 4]) {
+        font(self.quads, self.atlas, value, x, y, 1.0, color, "sFont");
+    }
+
+    pub(super) fn centered(&mut self, value: &str, y: f32, color: [f32; 4]) {
+        self.label(value, [centered_text_x(value.chars().count()), y], color);
+    }
+}
+
 /// The source bitmap font starts at ASCII space and ends at uppercase Z.
 pub fn text(
     quads: &mut Vec<DrawQuad>,

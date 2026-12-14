@@ -233,7 +233,7 @@ fn literal_burst_birth_order_all_launch_rng_and_born_solid_retirement() {
                         e.sprite, "sShopLeft",
                         "post-recoil zero selects source idle art"
                     );
-                    assert!(!g.world.stored_named("oSmokePuff").next().is_some());
+                    assert!(!g.world.has_stored("oSmokePuff"));
                     assert!(!g.events.iter().any(
                         |event| matches!(event,crate::GameEvent::Sound{name,..} if name=="sndHit")
                     ));

@@ -1,17 +1,12 @@
 //! Geometry and Create callbacks for exported Classic rooms.
 
 use super::{HubKind, scores, start_flag};
+use crate::generation::GroundSurface;
+pub(crate) use crate::room_data::AuthoredInstance;
+use crate::room_data::RoomTile;
 use crate::{Area, Entity, Game, GeneratedGraphicTileSpec, GenerationRevision, Vec2, World};
-use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use std::{hash::Hash, sync::OnceLock};
-
-#[derive(Deserialize)]
-pub(crate) struct AuthoredInstance {
-    pub(crate) object: String,
-    pub(super) x: f64,
-    pub(super) y: f64,
-}
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::hash::Hash;
 
 impl AuthoredInstance {
     pub(crate) fn position(&self) -> Vec2 {
@@ -19,46 +14,24 @@ impl AuthoredInstance {
     }
 }
 
-#[derive(Deserialize)]
-struct RoomTile {
-    background: String,
-    background_x: f64,
-    background_y: f64,
-    depth: f64,
-    height: f64,
-    width: f64,
-    x: f64,
-    y: f64,
-}
-#[derive(Deserialize)]
-pub(super) struct Room {
-    width: usize,
-    height: usize,
-    pub(super) instances: Vec<AuthoredInstance>,
-    #[serde(default)]
-    tiles: Vec<RoomTile>,
-}
-#[derive(Deserialize)]
-pub(super) struct Rooms {
-    pub(super) rooms: BTreeMap<String, Room>,
-}
-pub(super) fn rooms() -> &'static Rooms {
-    static ROOMS: OnceLock<Rooms> = OnceLock::new();
-    ROOMS.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../../assets/hub.json"))
-            .expect("authored hub room data")
-    })
+pub(crate) struct Room {
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) instances: &'static [AuthoredInstance],
+    tiles: &'static [RoomTile],
 }
 
+include!(concat!(env!("OUT_DIR"), "/rooms.rs"));
+
 pub(crate) fn authored_instance_objects(name: &str) -> impl Iterator<Item = &'static str> {
-    rooms().rooms[name]
+    authored_room(name)
         .instances
         .iter()
-        .map(|instance| instance.object.as_str())
+        .map(|instance| instance.object)
 }
 
 pub(crate) fn authored_world(name: &str) -> World {
-    let room = &rooms().rooms[name];
+    let room = authored_room(name);
     let mut world = World::new(
         room.width.div_ceil(16),
         room.height.div_ceil(16),
@@ -67,7 +40,7 @@ pub(crate) fn authored_world(name: &str) -> World {
     );
     world.name = name.into();
     world.entrance = Vec2::new(600., 184.);
-    for instance in &room.instances {
+    for instance in room.instances {
         let pos = instance.position();
         if instance.object == "oPlayer1" {
             world.entrance = pos;
@@ -75,15 +48,15 @@ pub(crate) fn authored_world(name: &str) -> World {
         }
         add_instance(
             &mut world,
-            &instance.object,
+            instance.object,
             pos,
             matches!(name, "rSun" | "rMoon" | "rStars"),
         );
     }
-    for tile in &room.tiles {
+    for tile in room.tiles {
         world
             .add_generated_graphic_tile(GeneratedGraphicTileSpec {
-                background: tile.background.clone(),
+                background: tile.background.into(),
                 source: [
                     tile.background_x,
                     tile.background_y,
@@ -258,22 +231,15 @@ pub(crate) fn setup_wall_sprites(world: &mut World) {
 }
 
 pub(crate) fn initialize_brick_variants(game: &mut Game) {
-    let ids: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|e| {
-            e.object == "oTerrainMetadata"
-                && game
-                    .world
-                    .tile((e.pos.x / 16.0) as i32, (e.pos.y / 16.0) as i32)
-                    .is_some_and(|t| t.object == "oBrick")
-        })
-        .map(|e| e.id)
-        .collect();
+    let ids = game.world.snapshot_entity_ids(|e| {
+        e.object == "oTerrainMetadata"
+            && game
+                .world
+                .tile((e.pos.x / 16.0) as i32, (e.pos.y / 16.0) as i32)
+                .is_some_and(|t| t.object == "oBrick")
+    });
     for id in ids {
-        let chipped = game.rng.range(10) == 0;
-        let gold = game.rng.range(100) + 1;
+        let (_, surface) = GroundSurface::roll(&mut game.rng, "oBrick", false);
         let metadata = game.world.entity_mut(id).unwrap();
         // scrSetupWalls overwrites the sprite of exposed edges, removing gold.
         if metadata
@@ -283,22 +249,7 @@ pub(crate) fn initialize_brick_variants(game: &mut Game) {
         {
             continue;
         }
-        let (sprite, grade) = if gold < 20 {
-            ("sBrickGold", 1)
-        } else if gold < 30 {
-            ("sBrickGoldBig", 2)
-        } else if chipped {
-            ("sBrick2", 0)
-        } else {
-            ("sBrick", 0)
-        };
-        metadata.text.insert("terrain_sprite".into(), sprite.into());
-        if grade > 0 {
-            metadata.data.insert("gold_chunks".into(), 3.0);
-            metadata
-                .data
-                .insert("gold_nuggets".into(), if grade == 2 { 1.0 } else { 0.0 });
-        }
+        surface.apply(metadata, "oBrick");
         // isLevel() is false in every hub and challenge room; no embedded gems
         // or underground items are generated by these original Create events.
     }
@@ -361,7 +312,7 @@ impl<Key: Eq + Hash> CreationQueue<Key> {
 /// static instances with terrain tiles plus metadata entities, so the source
 /// room list pairs those proxies back to each original room instance.
 pub(super) fn initialize_authored_room_creates(game: &mut Game, kind: HubKind) -> bool {
-    let room = &rooms().rooms[kind.room()];
+    let room = authored_room(kind.room());
     let live_entities = || game.world.entities.iter().filter(|entity| entity.alive);
     let mut entities = CreationQueue::new(
         live_entities().filter(|entity| entity.object != "oTerrainMetadata"),
@@ -378,13 +329,13 @@ pub(super) fn initialize_authored_room_creates(game: &mut Game, kind: HubKind) -
     );
 
     let mut authored_walls = false;
-    for instance in &room.instances {
+    for instance in room.instances {
         if instance.object == "oPlayer1" {
             continue;
         }
         let Vec2 { x, y } = instance.position();
         let origin = origin_key(x, y);
-        if let Some(id) = entities.take(&(instance.object.clone(), origin)) {
+        if let Some(id) = entities.take(&(instance.object.to_owned(), origin)) {
             initialize_authored_entity_create(game, id);
             entities.mark_initialized(id);
             if instance.object == "oTitle"
@@ -415,7 +366,7 @@ pub(super) fn initialize_authored_room_creates(game: &mut Game, kind: HubKind) -
         }
 
         if let Some(metadata_id) = metadata.take(&origin) {
-            initialize_authored_tile_create(game, &instance.object, metadata_id);
+            initialize_authored_tile_create(game, instance.object, metadata_id);
             metadata.mark_initialized(metadata_id);
         }
         let x = (x / 16.0) as usize;
@@ -489,61 +440,20 @@ pub(super) fn initialize_authored_entity_create(game: &mut Game, id: u64) {
 
 pub(super) fn initialize_authored_tile_create(game: &mut Game, object: &str, metadata_id: u64) {
     match object {
-        "oBrick" => {
-            let chipped = game.rng.range(10) == 0;
-            let roll = 1 + game.rng.range(100);
-            if let Some(metadata) = game.world.entity_mut(metadata_id) {
-                metadata.data.insert("n".into(), f64::from(roll));
-                if metadata
-                    .text
-                    .get("terrain_sprite")
-                    .is_some_and(|sprite| sprite != "sBrick")
-                {
-                    return;
-                }
-                let (sprite, grade) = if roll < 20 {
-                    (Some("sBrickGold"), 1)
-                } else if roll < 30 {
-                    (Some("sBrickGoldBig"), 2)
-                } else if chipped {
-                    (Some("sBrick2"), 0)
-                } else {
-                    (None, 0)
-                };
-                if let Some(sprite) = sprite {
-                    metadata.text.insert("terrain_sprite".into(), sprite.into());
-                }
-                if grade > 0 {
-                    metadata.data.insert("gold_chunks".into(), 3.0);
-                    metadata
-                        .data
-                        .insert("gold_nuggets".into(), if grade == 2 { 1.0 } else { 0.0 });
-                }
-            }
-        }
-        "oDark" => {
-            let roll = 1 + game.rng.range(100);
+        "oBrick" | "oDark" => {
+            let (roll, surface) = GroundSurface::roll(&mut game.rng, object, false);
             let in_intro = game.world.name == "rIntro";
             if let Some(metadata) = game.world.entity_mut(metadata_id) {
                 metadata.data.insert("n".into(), f64::from(roll));
-                if in_intro {
-                    return;
-                }
-                let (sprite, grade) = if roll < 20 {
-                    (Some("sDarkGold"), 1)
-                } else if roll < 30 {
-                    (Some("sDarkGoldBig"), 2)
-                } else {
-                    (None, 0)
+                let preserve = match object {
+                    "oBrick" => metadata
+                        .text
+                        .get("terrain_sprite")
+                        .is_some_and(|sprite| sprite != "sBrick"),
+                    _ => in_intro,
                 };
-                if let Some(sprite) = sprite {
-                    metadata.text.insert("terrain_sprite".into(), sprite.into());
-                }
-                if grade > 0 {
-                    metadata.data.insert("gold_chunks".into(), 3.0);
-                    metadata
-                        .data
-                        .insert("gold_nuggets".into(), if grade == 2 { 1.0 } else { 0.0 });
+                if !preserve && surface != GroundSurface::Plain {
+                    surface.apply(metadata, object);
                 }
             }
         }

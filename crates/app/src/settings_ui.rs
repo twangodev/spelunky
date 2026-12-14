@@ -322,32 +322,25 @@ impl SettingsUi {
         )
     }
 
-    pub fn key_with_runtime_controller(
-        &mut self,
-        key: KeyCode,
-        settings: &mut Settings,
-        controller_enabled: bool,
-    ) -> SettingsCommand {
-        if self.selected_row() == SettingsRow::ControllerInput
-            && matches!(
-                key,
-                KeyCode::ArrowLeft
-                    | KeyCode::ArrowRight
-                    | KeyCode::Enter
-                    | KeyCode::NumpadEnter
-                    | KeyCode::Space
-            )
-        {
-            // Classic changes the session global shown by the row. Preserve
-            // the saved preference until the user actually toggles it.
-            settings.controller_enabled = controller_enabled;
-        }
-        self.key(key, settings)
+    #[cfg(test)]
+    pub fn key(&mut self, key: KeyCode, settings: &mut Settings) -> SettingsCommand {
+        self.key_with_runtime_controller(key, settings, settings.controller_enabled)
+    }
+
+    #[cfg(test)]
+    fn pointer_press(&mut self, x: f32, y: f32, settings: &mut Settings) -> SettingsCommand {
+        self.pointer_press_with_runtime_controller(x, y, settings, settings.controller_enabled)
     }
 
     /// Activate a clicked row. Source checkboxes react to mouse press,
     /// setup buttons wait for an inside release, and sliders track while held.
-    pub fn pointer_press(&mut self, x: f32, y: f32, settings: &mut Settings) -> SettingsCommand {
+    pub fn pointer_press_with_runtime_controller(
+        &mut self,
+        x: f32,
+        y: f32,
+        settings: &mut Settings,
+        controller_enabled: bool,
+    ) -> SettingsCommand {
         if self.awaiting_binding() {
             return SettingsCommand::None;
         }
@@ -394,25 +387,7 @@ impl SettingsUi {
             }
             return slider.set_from_pointer(x, settings);
         }
-        self.adjust(settings, 1, true)
-    }
-
-    pub fn pointer_press_with_runtime_controller(
-        &mut self,
-        x: f32,
-        y: f32,
-        settings: &mut Settings,
-        controller_enabled: bool,
-    ) -> SettingsCommand {
-        if self.awaiting_binding() {
-            return SettingsCommand::None;
-        }
-        if settings_row_at(self.selected, x, y)
-            .is_some_and(|index| ROWS[index] == SettingsRow::ControllerInput)
-        {
-            settings.controller_enabled = controller_enabled;
-        }
-        self.pointer_press(x, y, settings)
+        self.adjust(settings, controller_enabled, 1, true)
     }
 
     /// Update a source-style volume slider while the left mouse button is held.
@@ -457,7 +432,7 @@ impl SettingsUi {
             return SettingsCommand::None;
         }
         self.selected = index;
-        self.adjust(settings, 1, true)
+        self.adjust(settings, settings.controller_enabled, 1, true)
     }
 
     /// Match the source Mouse Leave handlers for setup and OK buttons.
@@ -556,7 +531,12 @@ impl SettingsUi {
         self.pointer_activation = None;
     }
 
-    pub fn key(&mut self, key: KeyCode, settings: &mut Settings) -> SettingsCommand {
+    pub fn key_with_runtime_controller(
+        &mut self,
+        key: KeyCode,
+        settings: &mut Settings,
+        controller_enabled: bool,
+    ) -> SettingsCommand {
         match self.capture {
             BindingCapture::Inactive => {}
             BindingCapture::Keyboard { action, .. } => {
@@ -586,10 +566,10 @@ impl SettingsUi {
                 self.selected = (self.selected + 1) % ROWS.len();
                 SettingsCommand::None
             }
-            KeyCode::ArrowLeft => self.adjust(settings, -1, false),
-            KeyCode::ArrowRight => self.adjust(settings, 1, false),
+            KeyCode::ArrowLeft => self.adjust(settings, controller_enabled, -1, false),
+            KeyCode::ArrowRight => self.adjust(settings, controller_enabled, 1, false),
             KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
-                self.adjust(settings, 1, true)
+                self.adjust(settings, controller_enabled, 1, true)
             }
             _ => SettingsCommand::None,
         }
@@ -632,6 +612,7 @@ impl SettingsUi {
     fn adjust(
         &mut self,
         settings: &mut Settings,
+        runtime_controller_enabled: bool,
         direction: i32,
         confirm: bool,
     ) -> SettingsCommand {
@@ -666,7 +647,7 @@ impl SettingsUi {
             SettingsRow::Fullscreen => return SettingsCommand::Fullscreen,
             SettingsRow::DownToRun => settings.down_to_run = !settings.down_to_run,
             SettingsRow::ControllerInput => {
-                settings.controller_enabled = !settings.controller_enabled
+                settings.controller_enabled = !runtime_controller_enabled
             }
             SettingsRow::GraphicsDetail => settings.graphics_high = !settings.graphics_high,
             SettingsRow::KeyBinding(action, _) => {
@@ -695,15 +676,13 @@ impl SettingsUi {
         settings: &Settings,
         runtime: SettingsRuntime,
     ) {
-        scene::rect(quads, [0.0, 0.0, 320.0, 240.0], [0.01, 0.02, 0.04, 0.95]);
-        scene::rect(quads, [8.0, 8.0, 304.0, 224.0], [0.05, 0.07, 0.11, 1.0]);
-        scene::text(quads, atlas, "SETTINGS", 18.0, 18.0, 1.0, GOLD);
-        scene::text(
-            quads,
-            atlas,
+        let mut ui = scene::Panel::new(quads, atlas);
+        ui.rect([0.0, 0.0, 320.0, 240.0], [0.01, 0.02, 0.04, 0.95]);
+        ui.rect([8.0, 8.0, 304.0, 224.0], [0.05, 0.07, 0.11, 1.0]);
+        ui.label("SETTINGS", [18.0, 18.0], GOLD);
+        ui.scaled(
             &format!("{} / {}", self.selected + 1, ROWS.len()),
-            242.0,
-            20.0,
+            [242.0, 20.0],
             0.75,
             MUTED,
         );
@@ -712,7 +691,7 @@ impl SettingsUi {
             let y = 42.0 + slot as f32 * ROW_STEP;
             let selected = start + slot == self.selected;
             if selected {
-                scene::rect(quads, [14.0, y - 3.0, 292.0, 12.0], [0.2, 0.22, 0.29, 1.0]);
+                ui.rect([14.0, y - 3.0, 292.0, 12.0], [0.2, 0.22, 0.29, 1.0]);
             }
             let (label, value) = row.display(settings, runtime);
             let value = if selected && matches!(self.capture, BindingCapture::Keyboard { .. }) {
@@ -721,16 +700,14 @@ impl SettingsUi {
                 value
             };
             let color = if selected { GOLD } else { WHITE };
-            scene::text(quads, atlas, label, 20.0, y, 0.75, color);
-            scene::text(quads, atlas, &short(&value, 25), 150.0, y, 0.75, color);
+            ui.scaled(label, [20.0, y], 0.75, color);
+            ui.scaled(&short(&value, 25), [150.0, y], 0.75, color);
             if let SettingsRow::Volume(slider) = row {
-                scene::rect(
-                    quads,
+                ui.rect(
                     [VOLUME_TRACK_X, y + 6.0, VOLUME_TRACK_WIDTH, 2.0],
                     [0.20, 0.24, 0.31, 1.0],
                 );
-                scene::rect(
-                    quads,
+                ui.rect(
                     [
                         VOLUME_TRACK_X,
                         y + 6.0,
@@ -741,15 +718,7 @@ impl SettingsUi {
                 );
             }
         }
-        scene::text(
-            quads,
-            atlas,
-            self.selected_row().hint(),
-            18.0,
-            199.0,
-            0.75,
-            MUTED,
-        );
+        ui.scaled(self.selected_row().hint(), [18.0, 199.0], 0.75, MUTED);
         let (primary_hint, secondary_hint, primary_color) = match self.capture {
             BindingCapture::Keyboard {
                 unsupported_key, ..
@@ -768,8 +737,8 @@ impl SettingsUi {
                 MUTED,
             ),
         };
-        scene::text(quads, atlas, primary_hint, 18.0, 211.0, 0.75, primary_color);
-        scene::text(quads, atlas, secondary_hint, 18.0, 223.0, 0.75, MUTED);
+        ui.scaled(primary_hint, [18.0, 211.0], 0.75, primary_color);
+        ui.scaled(secondary_hint, [18.0, 223.0], 0.75, MUTED);
 
         let prompt = match self.capture {
             BindingCapture::Controller(index) => {
@@ -805,31 +774,25 @@ impl SettingsUi {
             },
             _ => return,
         };
-        scene::rect(quads, [20.0, 66.0, 280.0, 112.0], [0.02, 0.03, 0.06, 1.0]);
-        scene::text(quads, atlas, prompt.title, 32.0, 78.0, 1.0, GOLD);
-        scene::text(quads, atlas, prompt.control, 32.0, 96.0, 1.0, WHITE);
-        scene::text(
-            quads,
-            atlas,
+        ui.rect([20.0, 66.0, 280.0, 112.0], [0.02, 0.03, 0.06, 1.0]);
+        ui.label(prompt.title, [32.0, 78.0], GOLD);
+        ui.label(prompt.control, [32.0, 96.0], WHITE);
+        ui.scaled(
             &format!(
                 "{} / {}   CURRENT: {}",
                 prompt.step, prompt.total_steps, prompt.current
             ),
-            32.0,
-            116.0,
+            [32.0, 116.0],
             0.75,
             MUTED,
         );
-        scene::text(quads, atlas, prompt.input_hint, 32.0, 138.0, 0.75, WHITE);
-        scene::text(quads, atlas, prompt.release_hint, 32.0, 158.0, 0.75, MUTED);
+        ui.scaled(prompt.input_hint, [32.0, 138.0], 0.75, WHITE);
+        ui.scaled(prompt.release_hint, [32.0, 158.0], 0.75, MUTED);
         if !runtime.controller_connected {
             // Classic oJoyConfig checks joystick_exists(1) for this warning.
-            scene::text(
-                quads,
-                atlas,
+            ui.scaled(
                 "NO GAMEPAD FOUND!",
-                32.0,
-                171.0,
+                [32.0, 171.0],
                 0.75,
                 [1.0, 0.0, 0.0, 1.0],
             );

@@ -258,13 +258,9 @@ fn clear_highscores(game: &mut Game) {
     game.data.insert("shake".into(), 60.);
 }
 pub(super) fn scores_step(game: &mut Game) {
-    let ids: Vec<_> = game
+    let ids = game
         .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.object == "oButtonHighscore")
-        .map(|e| e.id)
-        .collect();
+        .snapshot_entity_ids(|e| e.alive && e.object == "oButtonHighscore");
     for id in ids {
         let mut button = game.world.entity(id).unwrap().clone();
         // Source collision_rectangle(x+2,y+11,x+13,y+15,oSolid,0,0)

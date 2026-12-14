@@ -36,6 +36,26 @@ fn test_mode_enabled(window: &web_sys::Window) -> bool {
 
 #[cfg(target_arch = "wasm32")]
 impl App {
+    pub(super) fn publish_lifecycle_diagnostics(&self) {
+        use wasm_bindgen::JsCast;
+        let Some(window) = web_sys::window().filter(test_mode_enabled) else {
+            return;
+        };
+        let key = "__spelunkyTest".into();
+        let Some(previous) = js_sys::Reflect::get(&window, &key)
+            .ok()
+            .and_then(|v| v.dyn_into::<js_sys::Object>().ok())
+        else {
+            return;
+        };
+        // Focus loss suppresses redraws. Keep the last frame and its sequence
+        // intact, and publish a separate sample with the current host flags.
+        let sample = js_sys::Object::assign(&js_sys::Object::new(), &previous);
+        let _ = js_sys::Reflect::set(&sample, &"hostFocused".into(), &self.focused.into());
+        let _ = js_sys::Reflect::set(&sample, &"hostOccluded".into(), &self.occluded.into());
+        let _ = js_sys::Reflect::set(&window, &key, &sample);
+    }
+
     #[cfg(target_arch = "wasm32")]
     pub(super) fn publish_frame_diagnostics(&mut self, alpha: f64) {
         self.browser_diagnostics.render_sequence =

@@ -54,12 +54,13 @@ const INPUTS: [(&str, F128, F128); 49] = [
     ("rational-29", F128::from_words(0x3fe52ef74185e00b, 0x37bd91ed0535bee7), F128::from_words(0xc08700a071d58a43, 0x6e540b594e598872)),
 ];
 
+#[track_caller]
 fn check(
     op: fn(F128, F128) -> Result<F128, ArithmeticError>,
     expected: [Result<F128, ArithmeticError>; INPUTS.len()],
 ) {
     for ((label, left, right), output) in INPUTS.into_iter().zip(expected) {
-        assert_eq!(op(left, right), output, "{label}");
+        assert_eq!(op(left, right), output, "{label} {left:?} {right:?}");
     }
 }
 

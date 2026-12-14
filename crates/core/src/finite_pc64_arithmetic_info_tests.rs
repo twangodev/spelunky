@@ -317,13 +317,21 @@ fn independent_fraction_matrix_pins_all_arithmetic_values_and_operation_metadata
     );
     for &(name, op, pc, a, b, expected) in ARITHMETIC_INFO_CASES {
         for (rc, result) in ROUNDING_MODES.into_iter().zip(expected) {
-            assert_eq!(op(a, b, pc, rc), Ok(result), "{name} {pc:?} {rc:?}");
+            assert_eq!(
+                op(a, b, pc, rc),
+                Ok(result),
+                "{name} {pc:?} {rc:?} {a:?} {b:?}"
+            );
         }
     }
     for &(name, op, a, b, error) in ARITHMETIC_INFO_ERROR_CASES {
         for (pc, _) in precisions() {
             for rc in ROUNDING_MODES {
-                assert_eq!(op(a, b, pc, rc), Err(error), "{name} {pc:?} {rc:?}");
+                assert_eq!(
+                    op(a, b, pc, rc),
+                    Err(error),
+                    "{name} {pc:?} {rc:?} {a:?} {b:?}"
+                );
             }
         }
     }

@@ -2456,7 +2456,7 @@ mod tests {
             }
         }
         assert!(game.world.entity(id).is_none());
-        assert!(game.world.stored_named("oSmokePuff").next().is_some());
+        assert!(game.world.has_stored("oSmokePuff"));
     }
     #[test]
     fn rising_source_thwomp_carries_before_jump_input() {

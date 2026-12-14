@@ -1,6 +1,8 @@
 //! NPC/ghost behavior from oGhost, oDamsel, oShopkeeper and oScarab events.
 //! Shop purchase UI/dice/kissing-parlor economics belong to the economy system.
-use super::{center, in_stars, move_body};
+use super::contact::{self, Stomp};
+use super::motion;
+use super::{center, create_blood, in_stars, move_body};
 use crate::statistics::LifetimeCounter;
 use crate::*;
 
@@ -270,26 +272,9 @@ pub(super) fn collision(
 }
 
 fn damsel_melee(game: &mut Game, damsel: &mut Entity, attack: &Entity) {
-    let machete = attack.text.get("type").map_or_else(
-        || {
-            crate::catalog::is_a(&attack.object, "oSlash")
-                || crate::catalog::is_a(&attack.object, "oMachetePre")
-        },
-        |kind| kind == "Machete",
-    );
+    let machete = contact::is_machete(attack);
     if machete && damsel.value("hit_cooldown") == 0.0 {
-        // Ordinary attack producers write damage. The fallback preserves the
-        // native Create value for directly authored hitboxes without that field.
-        let native_damage = if ["oSlash", "oMachetePre", "oMattockHit", "oMattockPre"]
-            .iter()
-            .any(|object| crate::catalog::is_a(&attack.object, object))
-        {
-            2.0
-        } else {
-            1.0
-        };
-        let damage = attack.data.get("damage").copied().unwrap_or(native_damage);
-        damsel.health -= damage as i32;
+        damsel.health -= contact::melee_damage(attack);
         damsel.data.insert("hit_cooldown".into(), 10.0);
         game.sound("sndHit", damsel.pos);
         game.sound("sndDamsel", damsel.pos);
@@ -385,33 +370,16 @@ pub(super) fn destroyed_with_other(game: &mut Game, e: &mut Entity, other_pos: O
 }
 
 pub(super) fn finish_destroy_events(game: &mut Game) {
-    let ids: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|e| {
-            !e.alive
-                && matches!(e.object.as_str(), "oBarrierEmitter" | "oScarab")
-                && e.value("npc_destroyed") == 0.0
-        })
-        .map(|e| e.id)
-        .collect();
+    let ids = game.world.snapshot_entity_ids(|e| {
+        !e.alive
+            && matches!(e.object.as_str(), "oBarrierEmitter" | "oScarab")
+            && e.value("npc_destroyed") == 0.0
+    });
     for id in ids {
-        let index = game.world.entities.iter().position(|e| e.id == id).unwrap();
+        let index = game.world.stored_entity_index(id).unwrap();
         let mut e = game.world.entities.remove(index);
         destroyed(game, &mut e);
         game.world.entities.insert(index, e);
-    }
-}
-
-fn create_blood(game: &mut Game, e: &Entity, pos: Vec2, count: u32) {
-    if e.value("bloodless") != 0.0 {
-        return;
-    }
-    for _ in 0..count {
-        if crate::world_events::detritus_instance_count(game) < 16 {
-            crate::world_events::spawn_detritus(game, "oBlood", pos);
-        }
     }
 }
 
@@ -531,39 +499,9 @@ fn damsel(game: &mut Game, e: &mut Entity) {
     // Source first gates on any origin-point hit, then instance_place selects
     // the first full native-mask overlap in the current active Exit array.
     crate::dispatcher::register_instances(game);
-    let exits: Vec<_> = crate::dispatcher::descendant_instances(game, "oExit")
-        .into_iter()
-        .filter(|instance| crate::dispatcher::is_active(game, *instance))
-        .filter_map(|instance| match instance {
-            crate::dispatcher::Instance::Entity(id) => game
-                .world
-                .entity(id)
-                .map(|door| (door.pos, door.collision_mask())),
-            crate::dispatcher::Instance::Terrain(index) => {
-                let pos = instance.position(game);
-                Some((
-                    pos,
-                    game.world.tile_collision_mask(
-                        (index % game.world.width) as i32,
-                        (index / game.world.width) as i32,
-                    ),
-                ))
-            }
-            crate::dispatcher::Instance::Player => None,
-        })
-        .collect();
-    let exit = if exits
-        .iter()
-        .any(|(_, mask)| mask.contains(e.pos, CollisionPrecision::BoundingBox))
-    {
-        let own_mask = e.collision_mask();
-        exits
-            .into_iter()
-            .find(|(_, mask)| own_mask.intersects_mask(mask))
-            .map(|(pos, _)| pos)
-    } else {
-        None
-    };
+    let exit =
+        crate::collision_queries::gated_registered_overlap(game, "oExit", e.pos, e, e.pos, None)
+            .map(|target| target.origin);
     if let Some(exit) = exit.filter(|_| e.health > 0 && e.state != 2 && !e.held) {
         e.state = 4;
         e.vel = Vec2::default();
@@ -857,32 +795,13 @@ fn damsel(game: &mut Game, e: &mut Entity) {
 }
 
 fn shopkeeper(game: &mut Game, e: &mut Entity) {
-    let mut impact_y = (e.vel.y
-        + if e.held {
-            0.0
-        } else {
-            super::inherited::gravity(e, 0.6)
-        })
-    .min(8.0);
-    let motion = move_body(&game.world, e, if e.held { 0.0 } else { 0.6 });
-    e.vel.y = e.vel.y.min(8.0);
-    let contacts = super::body_contacts(&game.world, e);
-    // The source moveTo resolves displacement without clearing stored yVel.
-    e.vel.y = impact_y;
+    let (motion, contacts) = motion::move_walker(&game.world, e, 8.0);
+    let mut impact_y = e.vel.y;
     if contacts.bottom && e.state != 98 {
         e.vel.y = 0.0;
         impact_y = 0.0;
     }
-    if (e.state >= 98 || !e.held)
-        && game.world.solid_point_active(
-            Vec2::new(
-                e.pos.x + 8.0,
-                e.pos.y + if e.state >= 98 { 12.0 } else { 8.0 },
-            ),
-            CollisionPrecision::BoundingBox,
-            None,
-        )
-    {
+    if motion::walker_crushed(&game.world, e) {
         super::record_keeper_crush(game, e);
         create_blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 3);
         game.sound("sndCavemanDie", e.pos);
@@ -974,7 +893,7 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
                 e.state = 99;
             }
         }
-        keeper_friction(e);
+        motion::apply_walking_friction(e);
         if e.state < 98 && e.state != 3 {
             e.set_sprite(if e.vel.x.abs() > 0.0 {
                 "sShopRunLeft"
@@ -1187,7 +1106,7 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
             e.state = 1;
         }
     }
-    keeper_friction(e);
+    motion::apply_walking_friction(e);
     // Final own-Step art also supplies the following Collision phase's mask.
     if e.state < 98 && e.state != 3 {
         e.set_sprite(if e.vel.x.abs() > 0.0 {
@@ -1239,18 +1158,6 @@ fn keeper_solid_point(game: &Game, point: Vec2, precision: CollisionPrecision) -
                 && crate::catalog::is_a(&solid.object, "oSolid")
                 && solid.mask_contains(point, precision)
         })
-}
-
-fn keeper_friction(e: &mut Entity) {
-    if e.vel.x > 0.0 {
-        e.vel.x -= 0.1;
-    }
-    if e.vel.x < 0.0 {
-        e.vel.x += 0.1;
-    }
-    if e.vel.x.abs() < 0.5 {
-        e.vel.x = 0.0;
-    }
 }
 
 fn keeper_drop_gun(game: &mut Game, e: &mut Entity) {
@@ -1445,26 +1352,9 @@ fn keeper_melee(game: &mut Game, e: &mut Entity, weapon: &Entity) {
     if e.value("whipped") != 0.0 {
         return;
     }
-    let machete = weapon.text.get("type").map_or_else(
-        || {
-            crate::catalog::is_a(&weapon.object, "oSlash")
-                || crate::catalog::is_a(&weapon.object, "oMachetePre")
-        },
-        |kind| kind == "Machete",
-    );
+    let machete = contact::is_machete(weapon);
     if machete {
-        let damage = weapon.data.get("damage").copied().unwrap_or_else(|| {
-            if crate::catalog::is_a(&weapon.object, "oSlash")
-                || crate::catalog::is_a(&weapon.object, "oMachetePre")
-                || crate::catalog::is_a(&weapon.object, "oMattockHit")
-                || crate::catalog::is_a(&weapon.object, "oMattockPre")
-            {
-                2.0
-            } else {
-                1.0
-            }
-        });
-        e.health -= damage as i32;
+        e.health -= contact::melee_damage(weapon);
         if e.value("blood_left") > 0.0 {
             super::create_blood(game, e, super::sprite_blood_center(e), 1);
             if e.health < 0 {
@@ -1495,34 +1385,10 @@ fn keeper_player_collision(game: &mut Game, e: &mut Entity) {
     {
         return;
     }
-    if crate::player::source_airborne(game)
-        && game.player.pos.y < e.pos.y + 5.0
-        && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0
-    {
+    if contact::airborne_above(game, e.pos.y + 5.0) {
         if e.state < 98 {
-            game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-            let damage =
-                (game.player.data.get("fall_timer").copied().unwrap_or(0.0) / 16.0).ceil() as i32;
-            if game.player.has("SpikeShoes") {
-                e.health -= 3 * damage;
-                // This own event bypasses scrCreateBlood's 16-detritus gate.
-                game.spawn(
-                    "oBlood",
-                    Vec2::new(game.player.pos.x, game.player.pos.y + 8.0),
-                );
-            } else {
-                e.health -= damage;
-            }
-            game.player.data.insert("fall_timer".into(), 0.0);
-            e.state = 98;
-            e.timer = e.value("stun_time") as u32;
-            e.vel.y = -6.0;
-            e.vel.x += if game.player.pos.x < e.pos.x + 8.0 {
-                1.0
-            } else {
-                -1.0
-            };
-            e.data.insert("animation_speed".into(), 0.5);
+            contact::stomp(game, e, Stomp::CeilDirect);
+            contact::stun_from_stomp(game, e);
             game.sound("sndHit", e.pos);
         }
         return;
@@ -1530,18 +1396,8 @@ fn keeper_player_collision(game: &mut Game, e: &mut Entity) {
     if game.player.invincible != 0 || e.state >= 98 {
         return;
     }
-    if game.world.solid_point_active(
-        Vec2::new(e.pos.x + 8.0, e.pos.y - 4.0),
-        CollisionPrecision::BoundingBox,
-        None,
-    ) {
-        game.player.invincible = 30;
-        game.player.data.insert("blink".into(), 30.0);
-        game.player.vel.x = if game.player.pos.x < e.pos.x {
-            -6.0
-        } else {
-            6.0
-        };
+    if contact::throw_blocked(game, e) {
+        contact::push_sideways(game, e);
         crate::world_events::spawn_detritus(game, "oBlood", game.player.pos);
         if game.player.health > 0.0 {
             game.player.lose_health(1);
@@ -1553,19 +1409,8 @@ fn keeper_player_collision(game: &mut Game, e: &mut Entity) {
         game.events.push(GameEvent::Damage { amount: 1 });
         game.sound("sndHurt", game.player.pos);
     } else if e.state != 3 {
-        e.state = 3;
         e.set_sprite("sShopThrowL");
-        e.facing = if game.player.pos.x > e.pos.x + 8.0 {
-            1
-        } else {
-            -1
-        };
-        e.vel.x = 0.0;
-        game.player.pos = Vec2::new(e.pos.x + if e.facing > 0 { 0.0 } else { 16.0 }, e.pos.y);
-        game.player.previous_pos = game.player.pos;
-        game.player.vel = Vec2::new(f64::from(e.facing) * 6.0, -6.0);
-        crate::player::enter_stunned(game);
-        game.player.data.insert("bounced".into(), 0.0);
+        contact::throw_player(game, e);
         game.player.data.insert("wall_hurt".into(), 1.0);
         super::drop_from_throw(game);
     }
@@ -1972,7 +1817,7 @@ mod tests {
             // oDeadFish Create sets bloodless=true. Its lethal bullet hit
             // consumes the bullet and bloodLeft, but the source blood script
             // creates no drop and consumes no random draws.
-            assert!(!game.world.stored_named("oBlood").next().is_some());
+            assert!(!game.world.has_stored("oBlood"));
             assert_eq!(target.value("bloodless"), 1.0);
             assert_eq!(target.value("blood_left"), 3.0);
             assert_eq!(target.vel, Vec2::new(0.0, -4.0));
@@ -2216,7 +2061,7 @@ mod tests {
         assert_eq!(g.lifetime_stats.enemy_kills[19], 0);
         assert!(!g.flags.contains("murderer"));
         assert!(!g.flags.contains("shopkeepers_angry"));
-        assert!(!g.world.stored_named("oGoldNugget").next().is_some());
+        assert!(!g.world.has_stored("oGoldNugget"));
     }
 
     #[test]
@@ -2619,7 +2464,7 @@ mod tests {
         assert_eq!(damsel.value("swimming"), 1.0);
         assert_eq!(damsel.value("gravity"), 0.2);
         assert_eq!(damsel.value("invincible"), 1.0);
-        assert!(g.world.stored_named("oSplash").next().is_some());
+        assert!(g.world.has_stored("oSplash"));
         assert_eq!(g.player.state, player_state);
         assert_eq!(g.player.health, player_health);
     }
@@ -2662,7 +2507,7 @@ mod tests {
             assert!((e.vel.y - vy).abs() < 1e-9, "{liquid} vy={}", e.vel.y);
             if liquid == "oWaterSwim" {
                 assert_eq!(e.value("gravity"), 0.2);
-                assert!(g.world.stored_named("oSplash").next().is_some());
+                assert!(g.world.has_stored("oSplash"));
                 g.step(&InputFrame::default());
                 assert!((g.world.entity(id).unwrap().vel.y - 0.8).abs() < 1e-9);
             }
@@ -2692,7 +2537,7 @@ mod tests {
             assert_eq!(damsel.value("swimming"), 1.0);
             assert_eq!(damsel.value("gravity"), 0.2);
             assert_eq!(
-                game.world.stored_named("oSplash").next().is_some(),
+                game.world.has_stored("oSplash"),
                 true,
                 "Damsel's bbox query includes active transparent WaterSwim pixels"
             );
@@ -2710,7 +2555,7 @@ mod tests {
         e.animation = 6.5;
         g.step(&InputFrame::default());
         assert_eq!(g.world.entity(id).unwrap().animation, 7.0);
-        assert!(!g.world.stored_named("oHeart").next().is_some());
+        assert!(!g.world.has_stored("oHeart"));
         g.step(&InputFrame::default());
         assert_eq!(g.world.stored_named("oHeart").count(), 1);
         for _ in 0..6 {
@@ -2735,11 +2580,11 @@ mod tests {
         let mut g = Game::shell(1, RulesPreset::Classic);
         g.world.set_tile(5, 4, "oBlock");
         let id = g.world.spawn("oBarrierEmitter", Vec2::new(80.0, 80.0));
-        assert!(g.world.live_named("oBarrier").next().is_some());
+        assert!(g.world.has_live("oBarrier"));
         g.world.spawn("oBullet", Vec2::new(88.0, 88.0));
         g.step(&InputFrame::default());
         assert!(g.world.entity(id).is_none());
-        assert!(!g.world.live_named("oBarrier").next().is_some());
+        assert!(!g.world.has_live("oBarrier"));
     }
     #[test]
     fn actual_step_destroying_active_emitter_leaves_its_inactive_barrier_alive() {
@@ -2836,7 +2681,7 @@ mod tests {
         for frame_tick in 1..=19 {
             g.step(&InputFrame::default());
             if frame_tick == 8 {
-                assert!(g.world.stored_named("oYellHelp").next().is_some());
+                assert!(g.world.has_stored("oYellHelp"));
             }
             assert_eq!(
                 g.world.entity(id).unwrap().state,
@@ -2894,7 +2739,7 @@ mod tests {
         g.world.entity_mut(bullet).unwrap().vel = Vec2::default();
         g.step(&InputFrame::default());
         assert!(g.world.entity(id).is_none());
-        assert!(!g.world.stored_named("oBarrier").next().is_some());
+        assert!(!g.world.has_stored("oBarrier"));
     }
     #[test]
     fn actual_step_emitter_destruction_callbacks_run_once_when_causes_overlap() {
@@ -2931,7 +2776,7 @@ mod tests {
         g.world.spawn("oExplosion", Vec2::new(160.0, 80.0));
         g.step(&InputFrame::default());
         assert!(g.world.entity(emitter).is_none());
-        assert!(!g.world.stored_named("oBarrier").next().is_some());
+        assert!(!g.world.has_stored("oBarrier"));
         assert_eq!(g.world.stored_named("oFlareSpark").count(), 6);
         assert_eq!(g.data["shake"], 10.0);
         g.step(&InputFrame::default());
@@ -3441,7 +3286,7 @@ mod deadfish_isolated_membership_tests {
 
             assert_eq!(fish.alive, active, "active={active}");
             assert_eq!(
-                game.world.stored_named("oFishBone").next().is_some(),
+                game.world.has_stored("oFishBone"),
                 !active,
                 "active={active}"
             );

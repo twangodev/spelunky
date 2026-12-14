@@ -379,114 +379,22 @@ pub fn preview_sprite(tile: char) -> Option<&'static str> {
 }
 
 fn tile_definition(tile: char) -> Option<(&'static str, &'static str)> {
-    static SPRITES: OnceLock<[Option<&'static str>; 128]> = OnceLock::new();
-
-    let object = preview_object(tile)?;
-    let sprites = SPRITES.get_or_init(|| {
-        std::array::from_fn(|index| {
-            let tile = char::from(index as u8);
-            // scrCreateTile overrides these sprites after the object's Create event.
-            match tile {
-                '1' => Some("sBrick"),
-                '2' => Some("sLush"),
-                '3' => Some("sDark"),
-                '4' => Some("sTemple"),
-                'x' => Some("sTreeTop"),
-                _ => preview_object(tile).and_then(catalog::sprite),
-            }
+    static PREVIEWS: OnceLock<[Option<(&str, &str)>; 128]> = OnceLock::new();
+    PREVIEWS
+        .get_or_init(|| {
+            std::array::from_fn(|index| {
+                let spec = crate::level::tile_spec(char::from(index as u8))?;
+                let sprite = spec
+                    .spawns
+                    .first()?
+                    .sprite
+                    .or_else(|| catalog::sprite(spec.preview))?;
+                Some((spec.preview, sprite))
+            })
         })
-    });
-    Some((object, sprites[tile as usize]?))
-}
-
-fn preview_object(tile: char) -> Option<&'static str> {
-    Some(match tile {
-        '@' => "oEntrance",
-        'X' => "oExit",
-        'I' => "oMsgSign",
-        '1' => "oBrick",
-        '2' => "oLush",
-        'w' => "oWaterTile",
-        '3' => "oDark",
-        'i' => "oIceTile",
-        'd' => "oDarkFall",
-        '4' => "oTemple",
-        'l' => "oLavaTile",
-        'L' => "oLadderOrange",
-        'P' => "oLadderTop",
-        'v' => "oVine",
-        't' => "oVineTop",
-        '|' => "oTreeTile",
-        'x' => "oTreeTile",
-        ')' => "oLeavesTile",
-        'q' => "oTreeBranchTile",
-        'B' => "oBlock",
-        '&' => "oWebTile",
-        'r' => "oRockTile",
-        'j' => "oJarTile",
-        'k' => "oBonesTile",
-        'b' => "oBatTile",
-        'n' => "oSnakeTile",
-        's' => "oSpiderTile",
-        'S' => "oGiantSpiderTile",
-        'K' => "oSkeletonTile",
-        'h' => "oCavemanTile",
-        '!' => "oShopkeeperTile",
-        'f' => "oFrogTile",
-        'F' => "oFireFrogTile",
-        'z' => "oZombieTile",
-        'A' => "oVampireTile",
-        'p' => "oPiranhaTile",
-        '{' => "oMegaMouthTile",
-        'M' => "oManTrapTile",
-        'm' => "oMonkeyTile",
-        'y' => "oYetiTile",
-        'Y' => "oYetiKingTile",
-        'a' => "oAlienTile",
-        'U' => "oUFOTile",
-        'E' => "oAlienBossTile",
-        'H' => "oHawkmanTile",
-        'T' => "oTombLordTile",
-        '^' => "oSpikes",
-        '<' => "oArrowTrapLeft",
-        '>' => "oArrowTrapRight",
-        ']' => "oSpearTrapTileTop",
-        '[' => "oSpearTrapTileBot",
-        '_' => "oSpringTrapTile",
-        '+' => "oSmashTrapTile",
-        '$' => "oGoldBarTile",
-        '*' => "oGoldBarsTile",
-        '#' => "oGoldIdolTile",
-        'O' => "oCrystalSkullTile",
-        '5' => "oEmeraldBigTile",
-        '6' => "oSapphireBigTile",
-        '7' => "oRubyBigTile",
-        '8' => "oDiamondTile",
-        'c' => "oChestTile",
-        'C' => "oCrateTile",
-        'D' => "oDamselTile",
-        '.' => "oBombBagTile",
-        ':' => "oBombBoxTile",
-        'u' => "oBombPasteTile",
-        'R' => "oRopePileTile",
-        '`' => "oParachuteTile",
-        'o' => "oCompassTile",
-        '/' => "oMacheteTile",
-        '~' => "oSpringShoesTile",
-        'V' => "oSpikeShoesTile",
-        '}' => "oBowTile",
-        '-' => "oPistolTile",
-        '=' => "oShotgunTile",
-        'W' => "oWebCannonTile",
-        '%' => "oSpectaclesTile",
-        'G' => "oGlovesTile",
-        'g' => "oMittTile",
-        '?' => "oTeleporterTile",
-        '(' => "oMattockTile",
-        '\\' => "oCapeTile",
-        'J' => "oJetpackTile",
-        _ => return None,
-    })
+        .get(tile as usize)
+        .copied()
+        .flatten()
 }
 
 /// `scrCreateTile` sets every preview to depth 100, then gives entrances,

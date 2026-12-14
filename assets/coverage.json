@@ -375,10 +375,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
@@ -1335,10 +1331,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/collectibles.rs"
         },
         {
@@ -1379,10 +1371,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/generation/tiles.rs"
@@ -1566,10 +1554,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -1646,6 +1630,10 @@
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/generation/terrain.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/hub/authored.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -1927,10 +1915,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/generation/tiles.rs"
@@ -2420,10 +2404,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/buried_create.rs"
         },
         {
@@ -2583,10 +2563,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/collectibles.rs"
@@ -4455,10 +4431,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -5315,10 +5287,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -5368,10 +5336,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/collectibles.rs"
@@ -5458,10 +5422,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/collectibles.rs"
@@ -6288,10 +6248,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -6631,10 +6587,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/generation/tiles.rs"
         },
         {
@@ -6957,10 +6909,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/generation/tiles.rs"
@@ -7745,10 +7693,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/buried_create.rs"
         },
         {
@@ -7858,10 +7802,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/buried_create.rs"
         },
         {
@@ -7950,10 +7890,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/generation/tiles.rs"
@@ -8601,10 +8537,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/generation/tiles.rs"
@@ -9317,10 +9249,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/generation/population.rs"
@@ -10104,10 +10032,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/buried_create.rs"
         },
         {
@@ -10251,10 +10175,6 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/buried_create.rs"
         },
         {
@@ -10340,10 +10260,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/buried_create.rs"
@@ -10554,10 +10470,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/generation/tiles.rs"
@@ -11703,10 +11615,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/economy.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/generation/tiles.rs"

@@ -625,7 +625,7 @@ fn natural_cape_open_then_jetpack_pickup_stops_cape_drag_on_following_tick() {
         g.step(&frame!(down, attack_pressed, jump));
         assert!(g.player.has("Cape"));
         assert!(
-            !g.world.live_named("oCape").next().is_some(),
+            !g.world.has_live("oCape"),
             "pickup occurs after Player Step, so source creates Cape next tick"
         );
         g.step(&frame!(jump_released));
@@ -844,7 +844,7 @@ fn lava_death_burns_after_leaving_lava_and_counter_eventually_expires() {
     let mut produced = false;
     for n in 1..=100 {
         g.step(&InputFrame::default());
-        produced |= g.world.stored_named("oBurn").next().is_some();
+        produced |= g.world.has_stored("oBurn");
         assert_eq!(value(&g.player, "burning", -1.0), f64::from(100 - n));
     }
     assert!(produced);
@@ -855,7 +855,7 @@ fn lava_death_burns_after_leaving_lava_and_counter_eventually_expires() {
     for _ in 0..30 {
         g.step(&InputFrame::default());
     }
-    assert!(!g.world.stored_named("oBurn").next().is_some());
+    assert!(!g.world.has_stored("oBurn"));
 }
 #[test]
 fn real_contact_blink_alternates_every_authoritative_tick_and_stops_at_expiry() {

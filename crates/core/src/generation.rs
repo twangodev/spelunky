@@ -1,9 +1,10 @@
 //! Classic room-path construction and the original 10×8 room/obstacle templates.
 //! The checked-in template archive is extracted from the licensed GML source.
 use crate::model::{Area, Rng, Vec2, World};
-use serde::Deserialize;
+mod templates;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
+use templates::{Archive, ObstacleRoll, Script};
 
 #[path = "generation/blocks.rs"]
 mod blocks;
@@ -32,143 +33,12 @@ mod traversal;
 #[path = "generation/water.rs"]
 mod water;
 
-pub(crate) use terrain::BuriedTreasure;
-
-#[derive(Deserialize)]
-struct Archive {
-    scripts: BTreeMap<String, Script>,
-}
-#[derive(Deserialize)]
-#[serde(from = "ScriptRecords")]
-struct Script {
-    rooms: BTreeMap<String, Vec<RoomTemplate>>,
-    obstacles: BTreeMap<char, Obstacle>,
-}
-
-struct RoomTemplate {
-    case: u32,
-    value: String,
-    rightmost_shop: bool,
-}
-
-const EMPTY_OBSTACLE_ROW: [u8; 5] = [b'0'; 5];
-
-struct Obstacle {
-    roll: ObstacleRoll,
-    width: usize,
-    height: usize,
-    rows_by_case: BTreeMap<u32, [Option<[u8; 5]>; 4]>,
-}
-
-enum ObstacleRoll {
-    SpecialGround,
-    Switch(u32),
-}
-
-#[derive(Deserialize)]
-struct ScriptRecords {
-    records: Vec<Record>,
-}
-
-#[derive(Deserialize)]
-struct Record {
-    variable: String,
-    value: String,
-    kind: String,
-    #[serde(default)]
-    case: Option<u32>,
-    #[serde(default)]
-    context: Vec<String>,
-}
-
-impl From<ScriptRecords> for Script {
-    fn from(source: ScriptRecords) -> Self {
-        let mut rooms: BTreeMap<String, Vec<RoomTemplate>> = BTreeMap::new();
-        let mut obstacle_records: BTreeMap<char, Vec<Record>> = BTreeMap::new();
-        for record in source.records {
-            if record.variable == "strTemp" {
-                rooms.entry(record.kind).or_default().push(RoomTemplate {
-                    case: record.case.unwrap_or(0),
-                    value: record.value,
-                    rightmost_shop: record.context.iter().any(|c| c.contains("x == 496")),
-                });
-            } else if let Some(marker) = record
-                .kind
-                .strip_prefix("obstacle_")
-                .and_then(|suffix| suffix.parse().ok())
-            {
-                obstacle_records.entry(marker).or_default().push(record);
-            }
-        }
-        let obstacles = obstacle_records
-            .into_iter()
-            .filter_map(|(marker, records)| {
-                Obstacle::from_records(marker, records).map(|obstacle| (marker, obstacle))
-            })
-            .collect();
-        Self { rooms, obstacles }
-    }
-}
-
-impl Obstacle {
-    fn from_records(marker: char, records: Vec<Record>) -> Option<Self> {
-        let first_rows = records.iter().filter(|record| record.variable == "strObs1");
-        let first = first_rows.clone().next()?;
-        let roll = if marker == '5' && first_rows.clone().any(|record| record.case == Some(100)) {
-            ObstacleRoll::SpecialGround
-        } else {
-            // The source switch bound includes Olmec's two empty air cases.
-            let bound = first
-                .context
-                .iter()
-                .find_map(|clause| clause.strip_prefix("switch(rand(1,"))
-                .and_then(|bound| bound.split(')').next())
-                .and_then(|bound| bound.parse().ok())
-                .unwrap_or_else(|| {
-                    first_rows
-                        .filter_map(|record| record.case)
-                        .max()
-                        .unwrap_or(1)
-                });
-            ObstacleRoll::Switch(bound)
-        };
-        let mut rows_by_case = BTreeMap::new();
-        for record in records {
-            let Some(case) = record.case else { continue };
-            let row = match record.variable.as_str() {
-                "strObs1" => 0,
-                "strObs2" => 1,
-                "strObs3" => 2,
-                "strObs4" => 3,
-                _ => continue,
-            };
-            rows_by_case.entry(case).or_insert([None; 4])[row].get_or_insert_with(|| {
-                let value = record.value.as_bytes();
-                let mut bytes = EMPTY_OBSTACLE_ROW;
-                let length = bytes.len().min(value.len());
-                bytes[..length].copy_from_slice(&value[..length]);
-                bytes
-            });
-        }
-        let width = match marker {
-            'F' => 3,
-            'r' => 4,
-            _ => 5,
-        };
-        let height = if marker == 'V' { 4 } else { 3 };
-        Some(Self {
-            roll,
-            width,
-            height,
-            rows_by_case,
-        })
-    }
-}
+pub(crate) use terrain::{BuriedTreasure, GroundSurface};
 
 fn archive() -> &'static Archive {
     static DATA: OnceLock<Archive> = OnceLock::new();
     DATA.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../assets/generation.json"))
+        serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/generation.json")))
             .expect("validated Classic template archive")
     })
 }
@@ -595,243 +465,23 @@ struct Features {
 
 fn choose_room<'a>(
     script: &'a Script,
-    script_name: &str,
     rng: &mut Rng,
-    path: u8,
-    above: u8,
-    start: bool,
-    end: bool,
-    col: usize,
-    row: usize,
-    level: u32,
-    flags: &BTreeSet<String>,
+    context: selectors::Context<'_>,
     features: &mut Features,
-    world: &World,
-    source_classic: bool,
 ) -> (&'a str, &'static str) {
-    let mines = script_name == "scrRoomGen";
-    let jungle = script_name == "scrRoomGen2";
-    let ice = script_name == "scrRoomGen3";
-    let temple = script_name == "scrRoomGen4";
-    let market = script_name == "scrRoomGenMarket";
-    let yeti = script_name == "scrRoomGenYeti";
-    let mut shop = "General";
-    let (kind, number) = if source_classic {
-        let selected = selectors::select(
-            rng,
-            selectors::Context {
-                script_name,
-                path,
-                above,
-                start,
-                end,
-                col,
-                row,
-                level,
-                flags,
-                world,
-            },
-            features,
-        );
-        shop = selected.shop;
-        (selected.kind, selected.number)
-    } else if script_name == "scrRoomGen5" {
-        (
-            if row < 3 { "boss_upper" } else { "boss_lower" }.to_string(),
-            rand(rng, 1, 6),
-        )
-    } else if start {
-        (
-            "start".into(),
-            if mines {
-                if path == 2 {
-                    rand(rng, 5, 8)
-                } else {
-                    rand(rng, 1, 4)
-                }
-            } else if ice || temple {
-                if path == 2 { 2 } else { 1 }
-            } else if path == 2 {
-                rand(rng, 3, 4)
-            } else {
-                rand(rng, 1, 2)
-            },
-        )
-    } else if end {
-        (
-            "end".into(),
-            if jungle && has(flags, "lake") {
-                5
-            } else if mines {
-                if above == 2 {
-                    rand(rng, 2, 4)
-                } else {
-                    rand(rng, 3, 6)
-                }
-            } else if ice || temple {
-                1
-            } else if jungle || market {
-                if above == 2 {
-                    rand(rng, 1, 2)
-                } else {
-                    rand(rng, 3, 4)
-                }
-            } else if above == 2 {
-                rand(rng, 1, 4)
-            } else {
-                rand(rng, 3, 6)
-            },
-        )
-    } else if path == 0
-        && (mines
-            || (jungle && rng.chance(2, 3))
-            || (ice && rng.chance(1, 2))
-            || (temple && rng.chance(3, 4))
-            || (yeti && rng.chance(3, 4)))
-    {
-        let n = if mines {
-            if level > 1 && !features.altar && rng.chance(1, 16) {
-                features.altar = true;
-                11
-            } else if features.idol || row == 3 {
-                rand(rng, 1, 9)
-            } else {
-                let n = rand(rng, 1, 10);
-                features.idol |= n == 10;
-                n
-            }
-        } else if yeti {
-            if features.idol || row == 3 {
-                rand(rng, 1, 2)
-            } else {
-                1
-            }
-        } else if temple && has(flags, "city_of_gold") {
-            let n = rand(rng, 1, 14);
-            if n == 12 { 15 } else { n }
-        } else if !features.altar && rng.chance(1, 12) {
-            features.altar = true;
-            if temple { 16 } else { 10 }
-        } else if features.idol {
-            rand(rng, 1, if temple { 11 } else { 8 })
-        } else {
-            let max = if temple { 12 } else { 9 };
-            let n = rand(rng, 1, max);
-            features.idol |= n == max;
-            n
-        };
-        ("side".into(), n)
-    } else if matches!(path, 4 | 5) {
-        let mut n = if market && path == 5 {
-            6
-        } else if market {
-            rand(rng, 1, 5)
-        } else {
-            rand(rng, 1, 7)
-        };
-        if market && path == 4 {
-            for _ in 0..5 {
-                if features.market_shops.insert(n) {
-                    break;
-                }
-                n = n % 5 + 1;
-            }
-        }
-        shop = if market && col == 3 && path == 4 {
-            "Ankh"
-        } else {
-            match n {
-                2 => "Bomb",
-                3 => "Weapon",
-                4 => "Rare",
-                5 => "Clothing",
-                6 => "Craps",
-                7 => "Kissing",
-                _ => "General",
-            }
-        };
-        (
-            if path == 4 { "shop_left" } else { "shop_right" }.into(),
-            if market {
-                0
-            } else if n >= 6 {
-                n
-            } else {
-                0
-            },
-        )
-    } else if path >= 6 && !(path == 7 && mines) {
-        let max = if path == 6 && ice {
-            2
-        } else if jungle && path == 7 {
-            8
-        } else if jungle && path == 8 {
-            if above == 2 { 5 } else { 8 }
-        } else {
-            1
-        };
-        (format!("special_{path}"), rand(rng, 1, max))
-    } else if ice {
-        if path <= 2 && rng.chance(9, 10) {
-            ("main".into(), rand(rng, 1, 9))
-        } else {
-            ("drop".into(), 1)
-        }
-    } else if matches!(path, 0 | 1) {
-        (
-            "main".into(),
-            rand(
-                rng,
-                1,
-                if mines || temple {
-                    12
-                } else if market {
-                    8
-                } else {
-                    10
-                },
-            ),
-        )
-    } else if path == 3 {
-        (
-            "landing".into(),
-            rand(
-                rng,
-                1,
-                if yeti {
-                    9
-                } else if mines {
-                    8
-                } else if temple {
-                    4
-                } else {
-                    7
-                },
-            ),
-        )
-    } else {
-        let (lo, hi) = if mines || yeti {
-            if path == 7 {
-                (4, 12)
-            } else if above != 2 {
-                (1, 12)
-            } else {
-                (1, 8)
-            }
-        } else if temple {
-            (1, 8)
-        } else if above != 2 {
-            (1, 6)
-        } else {
-            (1, 5)
-        };
-        ("drop".into(), rand(rng, lo, hi))
-    };
-    let templates = script.rooms.get(&kind).map(Vec::as_slice).unwrap_or(&[]);
+    let jungle = context.script_name == "scrRoomGen2";
+    let market = context.script_name == "scrRoomGenMarket";
+    let selectors::Selection { kind, number, shop } = selectors::select(rng, &context, features);
+    let templates = script
+        .rooms
+        .get(kind.as_ref())
+        .map(Vec::as_slice)
+        .unwrap_or(&[]);
     let has_case = templates.iter().any(|room| room.case == number);
     // The cemetery idol switches between the tomb and water trap in one case.
-    let cemetery = (jungle && kind == "side" && number == 9).then(|| has(flags, "cemetery"));
-    let rightmost_shop = (market && kind == "shop_left").then_some(col == 3);
+    let cemetery =
+        (jungle && kind == "side" && number == 9).then(|| has(context.flags, "cemetery"));
+    let rightmost_shop = (market && kind == "shop_left").then_some(context.col == 3);
     let mut choices = templates.iter().filter(|room| {
         (!has_case || room.case == number)
             && cemetery.is_none_or(|cemetery| room.value.contains('C') == cemetery)
@@ -864,15 +514,13 @@ fn expand(script: &Script, rng: &mut Rng, template: &str) -> String {
             ObstacleRoll::SpecialGround => rand(rng, 1, 2),
             ObstacleRoll::Switch(bound) => rand(rng, 1, bound),
         };
-        let rows = obstacle.rows_by_case.get(&case);
+        let rows = obstacle.rows.get(&case);
         for row in 0..obstacle.height {
             let start = index + row * ROOM_WIDTH;
             if start >= ROOM_TILES {
                 break;
             }
-            let values = rows
-                .and_then(|rows| rows[row])
-                .unwrap_or(EMPTY_OBSTACLE_ROW);
+            let values = rows.map_or(b"00000".as_slice(), |rows| rows[row].as_bytes());
             let length = obstacle.width.min(ROOM_TILES - start);
             bytes[start..start + length].copy_from_slice(&values[..length]);
         }
@@ -1310,24 +958,7 @@ pub(crate) fn generate_campaign_result_for_route(
         // its two interior top rooms are declared after rows 1 and 2. Since
         // each scrRoomGen5 callback draws and creates synchronously, dispatch
         // them in resource order before continuing the shared RNG stream.
-        vec![
-            (0, 0),
-            (0, 3),
-            (1, 0),
-            (1, 1),
-            (1, 2),
-            (1, 3),
-            (2, 0),
-            (2, 1),
-            (2, 2),
-            (2, 3),
-            (0, 1),
-            (0, 2),
-            (3, 0),
-            (3, 1),
-            (3, 2),
-            (3, 3),
-        ]
+        special::BOSS_ROOM_ORDER.to_vec()
     } else {
         (0..if has(&selected, "lake") { 5 } else { 4 })
             .flat_map(|row| (0..4).map(move |col| (row, col)))
@@ -1337,23 +968,20 @@ pub(crate) fn generate_campaign_result_for_route(
         #[cfg(test)]
         source_room_dispatch_tests::observe(row, col);
         let start = row == 0 && col == path.start;
-        let end = row == 3 && col == path.end;
-        let (template, shop) = choose_room(
-            script,
+        let room = selectors::Context {
+            revision: state.revision,
             script_name,
-            rng,
-            path.rooms[row][col],
-            if row > 0 { path.rooms[row - 1][col] } else { 0 },
+            path: path.rooms[row][col],
+            above: if row > 0 { path.rooms[row - 1][col] } else { 0 },
             start,
-            end,
+            end: row == 3 && col == path.end,
             col,
             row,
             level,
-            &selected,
-            &mut features,
-            &world,
-            source_classic,
-        );
+            flags: &selected,
+            world: &world,
+        };
+        let (template, shop) = choose_room(script, rng, room, &mut features);
         let expanded = expand(script, rng, template);
         let origin_y = if area == Area::Boss && row == 3 {
             37
@@ -2540,7 +2168,7 @@ mod tests {
         game.next_level();
 
         assert_eq!(game.world.level, 9);
-        assert!(game.world.stored_named("oMoai").next().is_some());
+        assert!(game.world.has_stored("oMoai"));
         let inside = game
             .world
             .stored_named("oMoaiInside")

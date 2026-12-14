@@ -340,7 +340,7 @@ fn actual_step_ordinary_stunned_invincible_and_ufo_controls_add_no_hit_blood() {
     aimed_item(&mut game, "oRock");
     game.step(&InputFrame::default());
     assert!(game.world.entity(target).is_none());
-    assert!(game.world.stored_named("oExplosion").next().is_some());
+    assert!(game.world.has_stored("oExplosion"));
     assert!(
         blood(&game).is_empty(),
         "ordinary UFO branch explodes, never calls scrCreateBlood"

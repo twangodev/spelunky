@@ -160,7 +160,7 @@ fn moving_body_mantrap_leaf_has_only_two_coordinate_draws_and_no_blood() {
             assert_eq!(g.world.entity(id).unwrap().health, hp - 1);
             assert_eq!(g.world.entity(id).unwrap().state, 98);
             assert_eq!(g.rng.state_bits(), tape.state);
-            assert!(!g.world.stored_named("oBlood").next().is_some());
+            assert!(!g.world.has_stored("oBlood"));
         }
     }
 }
@@ -257,7 +257,7 @@ fn source_newborn_giant_spider_is_protected_from_moving_body() {
             assert_eq!(g.world.entity(id).unwrap().value("hit_cooldown"), 10.0);
             assert_eq!(g.rng.state_bits(), rng);
             assert!(g.events.is_empty());
-            assert!(!g.world.stored_named("oBlood").next().is_some());
+            assert!(!g.world.has_stored("oBlood"));
         }
     }
 }

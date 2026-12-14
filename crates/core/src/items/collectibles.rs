@@ -897,7 +897,7 @@ mod tests {
         g.step(&frame!(down, attack, attack_pressed));
         assert!(g.player.has("Cape"));
         assert!(!g.player.has("Jetpack"));
-        assert!(g.world.live_named("oJetpack").next().is_some());
+        assert!(g.world.has_live("oJetpack"));
     }
 
     #[test]
@@ -1008,7 +1008,7 @@ mod tests {
 
         assert!(interact(&mut g, &frame!(up, attack_pressed)));
         assert_eq!(g.world.entity(chest).unwrap().sprite, "sChestOpen");
-        assert!(!g.world.live_named("oBomb").next().is_some());
+        assert!(!g.world.has_live("oBomb"));
         assert!(g.world.entities.iter().any(|entity| {
             entity.alive
                 && matches!(
@@ -1042,7 +1042,7 @@ mod tests {
         assert!(g.world.entity(large).is_none());
         assert!(g.world.entity(small).is_some());
         assert!(g.world.entity(outside).is_some());
-        assert!(g.world.live_named("oDiamond").next().is_some());
+        assert!(g.world.has_live("oDiamond"));
     }
 
     fn floor_game() -> Game {
@@ -1192,7 +1192,7 @@ mod tests {
         g.step(&InputFrame::default());
         assert!(g.world.entity(key).is_none());
         assert!(g.world.entity(chest).is_none());
-        assert!(g.world.live_named("oUdjatEye").next().is_some());
+        assert!(g.world.has_live("oUdjatEye"));
     }
 
     #[test]

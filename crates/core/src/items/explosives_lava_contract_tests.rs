@@ -97,7 +97,7 @@ fn configured_lava_bomb_direct_flame_creates_ignore_graphics_and_script_cap() {
                 expected_smoke.sort_by_key(|(id, _)| *id);
                 assert_eq!(actual_smoke, expected_smoke);
                 assert_eq!(game.world.next_id, first_birth + 7);
-                assert!(!game.world.stored_named("oFlame").next().is_some());
+                assert!(!game.world.has_stored("oFlame"));
                 assert_eq!(game.world.stored_named("oDetritus").count(), population);
                 assert_eq!(game.rng.next_u64(), expected_rng.next_u64());
                 let sound_positions: Vec<_> = game
@@ -187,7 +187,7 @@ fn configured_lava_blast_deletes_two_upper_and_one_lower_graphical_crops_before_
                 let remote = graphical_crop(&mut game, Vec2::new(160.0, 80.0), 3.0);
                 game.step(&InputFrame::default());
                 assert!(game.world.entity(bomb).is_none());
-                assert!(game.world.stored_named("oExplosion").next().is_some());
+                assert!(game.world.has_stored("oExplosion"));
                 if let Some(solid) = solid {
                     assert_eq!(game.world.entity(solid).is_some(), protected);
                 } else {
