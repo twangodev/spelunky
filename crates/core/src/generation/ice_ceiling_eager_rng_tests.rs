@@ -119,23 +119,13 @@ fn bright_ceiling_premises(first: &First) {
                 .unwrap_or_else(|| in_shop(world, support.x, support.y))
                 && !source_start_room(world, support.origin)
                 && support.origin.y < world.height as f64 * 16.0 - 64.0
-                && !source_point_family(
-                    world,
-                    Vec2::new(support.origin.x, support.origin.y + 16.0),
-                    "oSolid",
-                )
-                && !source_point_family(
-                    world,
-                    Vec2::new(support.origin.x, support.origin.y + 32.0),
-                    "oSolid",
-                )
-                && !source_point_family(
-                    world,
+                && !world.active_solid_at(Vec2::new(support.origin.x, support.origin.y + 16.0))
+                && !world.active_solid_at(Vec2::new(support.origin.x, support.origin.y + 32.0))
+                && !world.point_family_active(
                     Vec2::new(support.origin.x, support.origin.y + 16.0),
                     "oWater",
                 )
-                && !source_point_family(
-                    world,
+                && !world.point_family_active(
                     Vec2::new(support.origin.x, support.origin.y + 32.0),
                     "oWater",
                 )

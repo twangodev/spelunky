@@ -3,10 +3,13 @@
 mod aquatic;
 mod mantrap;
 use super::motion::Edge;
-use super::{center, contact, countdown, create_blood, distance_to_player, motion};
+use super::{center, contact, countdown, create_blood, motion};
+use crate::items::explosives;
 #[cfg(test)]
 use crate::model::{Area, CollisionPrecision, PlayerState};
 use crate::model::{Entity, Game, Vec2, World};
+pub(super) use aquatic::jaws_animation_end;
+pub(super) use mantrap::animation_end as mantrap_animation_end;
 
 const IDLE: i32 = 0;
 const BOUNCE: i32 = 1;
@@ -17,17 +20,9 @@ const HANG: i32 = 5;
 const CLIMB: i32 = 6;
 const GRAB: i32 = 7;
 
-pub fn matches(object: &str) -> bool {
-    matches!(
-        object,
-        "oFrog" | "oFireFrog" | "oMonkey" | "oPiranha" | "oJaws" | "oManTrap"
-    )
-}
-
 pub fn init(e: &mut Entity) {
     e.health = 1;
-    e.state = IDLE;
-    e.timer = 0;
+    e.enter_timed_state(IDLE, 0);
     e.set_image_speed(match e.object.as_str() {
         "oFrog" | "oFireFrog" | "oMonkey" => 0.4,
         _ => 0.5,
@@ -64,10 +59,9 @@ pub(super) fn create(game: &mut Game, e: &mut Entity) {
 }
 
 pub(super) fn create_local(ctx: &mut crate::creation::EntityCreateContext<'_>, e: &mut Entity) {
-    if !matches(&e.object) || e.value("jungle_context_created") != 0.0 {
+    if !e.begin_create("jungle_context_created") {
         return;
     }
-    e.set_value("jungle_context_created", 1.0);
     if matches!(
         e.object.as_str(),
         "oFrog" | "oFireFrog" | "oMonkey" | "oPiranha"
@@ -99,14 +93,6 @@ pub fn tick(game: &mut Game, e: &mut Entity) {
     }
 }
 
-pub(super) fn animation_end(_game: &mut Game, e: &mut Entity, sprite: &str) {
-    match e.object.as_str() {
-        "oJaws" => aquatic::jaws_animation_end(e, sprite),
-        "oManTrap" => mantrap::animation_end(e, sprite),
-        _ => {}
-    }
-}
-
 fn die(game: &mut Game, e: &mut Entity) {
     if matches!(e.object.as_str(), "oFrog" | "oMonkey") {
         create_blood(game, e, e.pos.offset(8.0, 8.0), 3);
@@ -115,7 +101,7 @@ fn die(game: &mut Game, e: &mut Entity) {
     if e.object == "oFireFrog" {
         let id = game.spawn("oFireFrogBomb", e.pos.offset(8.0, 8.0));
         if let Some(bomb) = game.world.entity_mut(id) {
-            bomb.timer = 120;
+            bomb.timer = explosives::BOMB_FUSE;
             bomb.set_value("heavy", 1.0);
         }
     }
@@ -159,9 +145,8 @@ fn leap_toward_player(game: &mut Game, e: &mut Entity) {
 }
 
 fn finish_jump(game: &mut Game, e: &mut Entity, state: i32) {
-    e.state = state;
+    e.enter_timed_state(state, 10 + game.rng.range(31));
     e.vel = Vec2::default();
-    e.timer = 10 + game.rng.range(31);
 }
 
 fn frog(game: &mut Game, e: &mut Entity) {
@@ -173,7 +158,7 @@ fn frog(game: &mut Game, e: &mut Entity) {
     match e.state {
         IDLE => {
             e.vel.x = 0.0;
-            if motion::tick_delay(&mut e.timer) && distance_to_player(game, e) < 64.0 {
+            if e.tick_delay() && e.mask_distance_to_player(&game.player) < 64.0 {
                 e.state = BOUNCE;
                 game.sound("sndFrog", e.pos);
             }
@@ -222,11 +207,11 @@ fn monkey(game: &mut Game, e: &mut Entity) {
     for key in ["grab_counter", "vine_counter", "throw_counter"] {
         countdown(e, key);
     }
-    let dist = distance_to_player(game, e);
+    let dist = e.mask_distance_to_player(&game.player);
     match e.state {
         IDLE => {
             e.vel.x = 0.0;
-            if motion::tick_delay(&mut e.timer) {
+            if e.tick_delay() {
                 e.state = WALK;
             }
             if dist < 64.0 {
@@ -259,7 +244,7 @@ fn monkey(game: &mut Game, e: &mut Entity) {
         }
         HANG => {
             e.vel = Vec2::default();
-            if motion::tick_delay(&mut e.timer) {
+            if e.tick_delay() {
                 e.state = CLIMB;
             }
         }
@@ -270,8 +255,7 @@ fn monkey(game: &mut Game, e: &mut Entity) {
             let next = e.pos.offset(8.0, if upward { 0.0 } else { 22.0 });
             if !vine(&game.world, next) {
                 e.set_value("dir", f64::from(upward));
-                e.state = HANG;
-                e.timer = 10 + game.rng.range(31);
+                e.enter_timed_state(HANG, 10 + game.rng.range(31));
             }
             if dist < 64.0 && game.player.pos.y > e.pos.y {
                 e.state = BOUNCE;
@@ -284,7 +268,7 @@ fn monkey(game: &mut Game, e: &mut Entity) {
             e.vel = Vec2::default();
             e.pos = game.player.pos.offset(e.value("grab_x"), e.value("grab_y"));
             e.facing = game.player.facing;
-            if motion::tick_delay(&mut e.timer) {
+            if e.tick_delay() {
                 monkey_steal(game, e);
                 release_monkey(game, e);
             }
@@ -356,10 +340,7 @@ fn monkey_steal(game: &mut Game, e: &Entity) {
         }
         if armed {
             item.set_value("armed", 1.0);
-            item.timer = 40;
-            item.alarms[1] = 40;
-            item.set_sprite("sBombArmed");
-            item.set_image_speed(1.0);
+            explosives::start_fast_fuse(item, explosives::BOMB_FAST_FUSE);
         }
     }
     game.sound("sndThrow", e.pos);
@@ -391,11 +372,10 @@ fn monkey_collision(game: &mut Game, e: &mut Entity, other: crate::dispatcher::I
             game.sound("sndHit", e.pos);
         } else if game.player.invincible == 0 && e.value("grab_counter") == 0.0 {
             e.pos.y = (e.pos.y + 8.0).clamp(game.player.pos.y - 2.0, game.player.pos.y + 2.0) - 8.0;
-            e.state = GRAB;
+            e.enter_timed_state(GRAB, 40 + game.rng.range(41));
             e.vel = Vec2::default();
             e.set_value("grab_x", e.pos.x - game.player.pos.x);
             e.set_value("grab_y", e.pos.y - game.player.pos.y);
-            e.timer = 40 + game.rng.range(41);
         }
         return true;
     }
@@ -432,8 +412,7 @@ fn monkey_collision(game: &mut Game, e: &mut Entity, other: crate::dispatcher::I
         }
     }
     e.set_value("throw_counter", 60.0);
-    e.state = IDLE;
-    e.timer = 20 + game.rng.range(41);
+    e.enter_timed_state(IDLE, 20 + game.rng.range(41));
     true
 }
 
@@ -724,8 +703,7 @@ mod tests {
         tick(&mut game, &mut e);
         tick(&mut game, &mut e);
         assert_eq!(e.state, 3);
-        let turn_sprite = e.sprite.clone();
-        animation_end(&mut game, &mut e, &turn_sprite);
+        super::super::finish_animation(&mut game, &mut e);
         assert_eq!(e.state, 2);
         assert_eq!(e.timer, 40);
     }
@@ -918,8 +896,7 @@ mod tests {
         tick(&mut game, &mut e);
         assert_eq!(e.state, 3);
         assert_eq!(e.pos.x, 48.0);
-        let turn_sprite = e.sprite.clone();
-        animation_end(&mut game, &mut e, &turn_sprite);
+        super::super::finish_animation(&mut game, &mut e);
         assert_eq!(e.state, 2);
         assert_eq!(e.pos.x, 96.0);
         // Animation End changes the sprite; the next Step updates the
@@ -1000,8 +977,7 @@ mod tests {
         tick(&mut game, &mut e);
         assert_eq!(e.pos.x, 19.0);
         assert_eq!(e.state, 1);
-        let turn_sprite = e.sprite.clone();
-        animation_end(&mut game, &mut e, &turn_sprite);
+        super::super::finish_animation(&mut game, &mut e);
         assert_eq!(e.state, 2);
         assert_eq!(e.sprite, "sJawsRight");
         assert_eq!(e.timer, 40);
@@ -1337,9 +1313,9 @@ mod tests {
         collision(&mut game, &mut trap, crate::dispatcher::Instance::Player);
         assert_eq!(trap.animation, 1.25);
         trap.data.insert("stun_time".into(), 17.0);
-        animation_end(&mut game, &mut trap, "sManTrapEatL");
+        super::super::finish_animation(&mut game, &mut trap);
         assert_eq!(trap.state, 96);
-        animation_end(&mut game, &mut trap, "sManTrapSleepL");
+        super::super::finish_animation(&mut game, &mut trap);
         assert_eq!(trap.state, 98);
         assert_eq!(trap.timer, 34);
     }
@@ -1605,12 +1581,10 @@ mod tests {
             game.world.set_tile(3, 3, "oWaterSwim");
             let mut expected = game.rng.clone();
             let facing = if expected.range(2) == 0 { -1 } else { 1 };
-            let id = crate::creation::spawn_generated_entity(
-                &mut game.world,
-                &mut game.rng,
-                object,
-                Vec2::new(48.0, 48.0),
-            );
+            let id = game
+                .world
+                .spawn_generated(&mut game.rng, object, Vec2::new(48.0, 48.0))
+                .id;
             let actor = game.world.entity_mut(id).unwrap();
             assert_eq!(actor.value("jungle_context_created"), 1.0);
             assert_eq!(actor.value("enemy_context_created"), 0.0);
@@ -1629,13 +1603,14 @@ mod tests {
 
     #[test]
     fn shortcut_game_api_generates_jungle_creates_before_runtime_bootstrap() {
+        use super::super::{ActorGroup::Jungle, actor_group};
         let mut game = Game::shell(45, RulesPreset::Classic);
         game.start_from_hub(false, 5);
         let actors: Vec<_> = game
             .world
             .entities
             .iter()
-            .filter(|e| matches(&e.object))
+            .filter(|e| actor_group(&e.object) == Some(Jungle))
             .map(|e| (e.id, e.facing, e.state))
             .collect();
         assert!(!actors.is_empty(), "fixture must generate a jungle family");

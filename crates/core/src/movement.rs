@@ -145,26 +145,38 @@ impl<'a> SolidLines<'a> {
         dy: i32,
         bounds: impl Fn(&Entity) -> Rect,
     ) -> BlockedAxes {
-        let mut blocked = BlockedAxes::default();
-        for _ in 0..dx.unsigned_abs() {
-            let b = bounds(entity);
-            let x = if dx < 0 { b.x - 1.0 } else { b.x + b.w };
-            // Horizontal movement skips the top five pixels. Side contacts use the full height.
-            if self.column(x, b.y + 5.0, b.y + b.h - 1.0) {
-                blocked.x = true;
-                break;
-            }
-            entity.pos.x += f64::from(dx.signum());
-        }
-        for _ in 0..dy.unsigned_abs() {
-            let b = bounds(entity);
-            let y = if dy < 0 { b.y - 1.0 } else { b.y + b.h };
-            if self.row(b, y) {
-                blocked.y = true;
-                break;
-            }
-            entity.pos.y += f64::from(dy.signum());
-        }
-        blocked
+        // Horizontal movement skips the top five pixels. Side contacts use the full height.
+        let column = |b: Rect, x| self.column(x, b.y + 5.0, b.y + b.h - 1.0);
+        move_pixels(entity, dx, dy, bounds, column, |b, y| self.row(b, y))
     }
+}
+
+pub(crate) fn move_pixels(
+    entity: &mut Entity,
+    dx: i32,
+    dy: i32,
+    bounds: impl Fn(&Entity) -> Rect,
+    column: impl Fn(Rect, f64) -> bool,
+    row: impl Fn(Rect, f64) -> bool,
+) -> BlockedAxes {
+    let mut blocked = BlockedAxes::default();
+    for _ in 0..dx.unsigned_abs() {
+        let b = bounds(entity);
+        let x = if dx < 0 { b.x - 1.0 } else { b.x + b.w };
+        if column(b, x) {
+            blocked.x = true;
+            break;
+        }
+        entity.pos.x += f64::from(dx.signum());
+    }
+    for _ in 0..dy.unsigned_abs() {
+        let b = bounds(entity);
+        let y = if dy < 0 { b.y - 1.0 } else { b.y + b.h };
+        if row(b, y) {
+            blocked.y = true;
+            break;
+        }
+        entity.pos.y += f64::from(dy.signum());
+    }
+    blocked
 }

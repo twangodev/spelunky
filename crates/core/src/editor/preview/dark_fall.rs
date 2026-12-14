@@ -4,7 +4,7 @@
 //! protected oversized previews can hide an existing solid from paint's first
 //! point query, allowing a newly painted DarkFall to overlap that solid.
 
-use super::{PreviewInstance, PreviewRoom, border_masks};
+use super::{BORDER_MASKS, PreviewInstance, PreviewRoom};
 use crate::{Entity, Vec2, catalog};
 use std::collections::BTreeMap;
 
@@ -69,7 +69,7 @@ pub(super) fn collisions(room: &mut PreviewRoom) {
     for (&resource, solids) in &resources {
         if resource == border {
             // The room border leads the HardBlock (388) list, before DarkFall (516).
-            for mask in border_masks() {
+            for mask in BORDER_MASKS.iter() {
                 for &id in falls {
                     if let Some(fall) = room.instance(id)
                         && fall.object == "oDarkFall"
@@ -119,14 +119,9 @@ fn break_receiver(room: &mut PreviewRoom, id: u64, origin: Vec2) {
     smoke.set_image_speed(0.4);
     smoke.set_value("yAcc", 0.1);
     room.append_body(smoke);
-    for _ in 0..3 {
-        let pos = Vec2::new(
-            origin.x + 2.0 + room.rng.range(13) as f64,
-            origin.y + 2.0 + room.rng.range(13) as f64,
-        );
+    for (pos, vel) in crate::traps::dark_fall_debris(&mut room.rng, origin) {
         let mut rubble = Entity::new(0, "oRubbleDark", pos);
-        rubble.vel.x = room.rng.scatter_axis(0.0, 3);
-        rubble.vel.y = -(room.rng.range(4) as f64);
+        rubble.vel = vel;
         rubble.set_value("yAcc", 0.6);
         room.append_body(rubble);
     }

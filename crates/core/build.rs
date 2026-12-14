@@ -10,7 +10,7 @@ mod room_data;
 #[path = "src/generation/templates.rs"]
 mod templates;
 
-use objects::{CreateDefaults, ObjectDef, ancestor_names, object_lineage};
+use objects::{CreateDefaults, ObjectDef, ancestor_names};
 use room_data::{AuthoredInstance, RoomTile};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::{BTreeMap, BTreeSet};
@@ -122,8 +122,8 @@ fn write_classes(
     let mut grid = Vec::new();
     for &receiver in &receivers {
         for &target in &targets {
-            let event = object_lineage(objects, target).find_map(|(other, _)| {
-                object_lineage(objects, receiver).find_map(|(this, _)| local.get(&(this, other)))
+            let event = ancestor_names(objects, target).find_map(|other| {
+                ancestor_names(objects, receiver).find_map(|this| local.get(&(this, other)))
             });
             grid.push(event.copied().unwrap_or(0));
         }
@@ -146,7 +146,7 @@ fn write_classes(
     out.push_str("const CLASSES: &[Class] = &[\n");
     for object in &by_id {
         let key = &object.name;
-        let ancestors = ancestor_names(objects, key);
+        let ancestors: Vec<_> = ancestor_names(objects, key).collect();
         let receiver = nearest_group(&receivers, &ancestors);
         let target = nearest_group(&targets, &ancestors);
         writeln!(out, "Class {{ id: {}, ancestors: &{ancestors:?}, receiver: {receiver}, target: {target}, create: {:?} }},", object.id, creates[key]).unwrap();
@@ -170,14 +170,8 @@ fn groups<'a>(names: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
         .collect()
 }
 
-#[derive(Deserialize)]
-struct Room {
-    width: usize,
-    height: usize,
-    instances: Vec<AuthoredInstance<String>>,
-    #[serde(default)]
-    tiles: Vec<RoomTile<String>>,
-}
+type Room = room_data::Room<Vec<AuthoredInstance<String>>, Vec<RoomTile<String>>>;
+
 #[derive(Deserialize)]
 struct Rooms {
     rooms: BTreeMap<String, Room>,

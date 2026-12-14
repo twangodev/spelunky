@@ -2,11 +2,11 @@
 //! sprite masks; collision events and unvalidated transforms retain their limits.
 use crate::items::explosives::source_type;
 use crate::model::*;
-use crate::statistics::{EnemyKill, LifetimeCounter};
+use crate::statistics::{EnemyDeath, EnemyKill, LifetimeCounter};
 
 mod caves;
 mod contact;
-pub(crate) use contact::jumping_on as player_jumping_on;
+pub(crate) use contact::{jumping_on as player_jumping_on, push_sideways as push_player_sideways};
 #[cfg(test)]
 mod destroy_lifecycle_tests;
 mod fragile_item;
@@ -64,49 +64,49 @@ pub(crate) fn create_skeleton_player_facing(entity: &mut Entity, target: Option<
 }
 
 /// Create events execute at instance creation, including outside AI viewports.
-pub(crate) fn on_spawn(world: &mut World, id: u64) {
-    caves::on_spawn(world, id);
-    let Some(emitter) = world.entity(id).filter(|e| e.object == "oBarrierEmitter") else {
-        return;
-    };
-    let pos = Vec2::new(emitter.pos.x, emitter.pos.y + 16.0);
-    if !world.has_active("oBarrier") {
-        world.spawn("oBarrier", pos);
+pub(crate) fn on_spawn(world: &mut World, slot: usize) {
+    let actor = &world.entities[slot];
+    let pos = actor.pos;
+    match actor.object.as_str() {
+        "oGiantSpiderHang" => {
+            if actor.value("hanging_webs_created") > 0.0 {
+                return;
+            }
+            world.entities[slot].set_value("hanging_webs_created", 1.0);
+            world.spawn("oWeb", Vec2::new(pos.x, pos.y + 16.0));
+            world.spawn("oWeb", pos.offset(16.0, 16.0));
+        }
+        "oBarrierEmitter" if !world.has_active("oBarrier") => {
+            world.spawn("oBarrier", Vec2::new(pos.x, pos.y + 16.0));
+        }
+        _ => {}
     }
 }
 
-struct ActorGroup {
-    init: fn(&mut Entity),
-    tick: fn(&mut Game, &mut Entity),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActorGroup {
+    Caves,
+    Jungle,
+    Ice,
+    Temple,
+    Undead,
+    Npcs,
 }
 
 fn actor_group(object: &str) -> Option<ActorGroup> {
-    let group = |init, tick| Some(ActorGroup { init, tick });
-    if caves::matches(object) {
-        group(caves::init, caves::tick)
-    } else if jungle::matches(object) {
-        group(jungle::init, jungle::tick)
-    } else if ice::matches(object) {
-        group(ice::init, ice::tick)
-    } else if temple::matches(object) {
-        group(temple::init, temple::tick)
-    } else if undead::matches(object) {
-        group(undead::init, undead::tick)
-    } else if matches!(
-        object,
-        "oGhost"
-            | "oShopkeeper"
-            | "oShopkeeper2"
-            | "oDamsel"
-            | "oScarab"
-            | "oDeadFish"
-            | "oBarrier"
-            | "oBarrierEmitter"
-    ) {
-        group(npcs::init, npcs::tick)
-    } else {
-        None
-    }
+    Some(match object {
+        "oSnake" | "oBat" | "oSpider" | "oSpiderHang" | "oGiantSpider" | "oGiantSpiderHang"
+        | "oCaveman" | "oEnemySight" => ActorGroup::Caves,
+        "oFrog" | "oFireFrog" | "oMonkey" | "oPiranha" | "oJaws" | "oManTrap" => ActorGroup::Jungle,
+        "oYeti" | "oYetiKing" | "oAlien" | "oUFO" | "oAlienBoss" | "oAlienEject" | "oUFOCrash"
+        | "oLaser" | "oPsychicWave" | "oPsychicCreate" => ActorGroup::Ice,
+        "oHawkman" | "oTombLord" | "oFly" | "oOlmec" | "oOlmecSlam" | "oOlmecDebris"
+        | "oYellowBall" | "oMagmaMan" | "oMagma" | "oMagmaTrail" => ActorGroup::Temple,
+        "oSkeleton" | "oZombie" | "oVampire" => ActorGroup::Undead,
+        "oGhost" | "oShopkeeper" | "oShopkeeper2" | "oDamsel" | "oScarab" | "oDeadFish"
+        | "oBarrier" | "oBarrierEmitter" => ActorGroup::Npcs,
+        _ => return None,
+    })
 }
 
 /// Initialize once, including enemies spawned during other systems' updates.
@@ -159,7 +159,14 @@ pub fn init_entity(e: &mut Entity) {
     e.set_value("stun_time", 200.0);
     e.set_default("counts_as_kill", 1.0);
     e.set_default("blood_left", 4.0);
-    (group.init)(e);
+    match group {
+        ActorGroup::Caves => caves::init(e),
+        ActorGroup::Jungle => jungle::init(e),
+        ActorGroup::Ice => ice::init(e),
+        ActorGroup::Temple => temple::init(e),
+        ActorGroup::Undead => undead::init(e),
+        ActorGroup::Npcs => npcs::init(e),
+    }
     let collision = match e.object.as_str() {
         "oSnake" | "oCaveman" | "oManTrap" | "oShopkeeper" | "oShopkeeper2" | "oYeti"
         | "oHawkman" | "oSkeleton" | "oVampire" | "oMagmaMan" => Some([2.0, 0.0, 14.0, 16.0]),
@@ -200,14 +207,12 @@ fn with_actor_inner(
     tombstone: bool,
     action: impl FnOnce(&mut Game, &mut Entity),
 ) {
-    let Some(index) = game
-        .world
-        .entities
-        .iter()
-        .position(|e| e.id == id && (tombstone || e.alive))
-    else {
-        return;
+    let receiver = if tombstone {
+        game.world.stored_entity_index(id)
+    } else {
+        game.world.live_entity_index(id)
     };
+    let Some(index) = receiver else { return };
     let mut actor = game.world.entities.remove(index);
     init_entity(&mut actor);
     game.dispatcher.detached_actor_slots.push((id, index));
@@ -228,7 +233,14 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         if (saved_damsel || source_active(game, e) && e.value("inactive") == 0.0)
             && let Some(group) = actor_group(&e.object)
         {
-            (group.tick)(game, e);
+            match group {
+                ActorGroup::Caves => caves::tick(game, e),
+                ActorGroup::Jungle => jungle::tick(game, e),
+                ActorGroup::Ice => ice::tick(game, e),
+                ActorGroup::Temple => temple::tick(game, e),
+                ActorGroup::Undead => undead::tick(game, e),
+                ActorGroup::Npcs => npcs::tick(game, e),
+            }
         }
         // These child actions run outside the parent viewport guard, even after Destroy.
         match e.object.as_str() {
@@ -244,11 +256,14 @@ pub(crate) fn create_local(
     context: &mut crate::creation::EntityCreateContext<'_>,
     entity: &mut Entity,
 ) {
-    jungle::create_local(context, entity);
-    ice::create_local(context, entity);
-    temple::create_local(context, entity);
-    undead::create_local(context, entity);
-    npcs::create_local(context, entity);
+    match actor_group(&entity.object) {
+        Some(ActorGroup::Jungle) => jungle::create_local(context, entity),
+        Some(ActorGroup::Ice) => ice::create_local(context, entity),
+        Some(ActorGroup::Temple) => temple::create_local(context, entity),
+        Some(ActorGroup::Undead) => undead::create_local(context, entity),
+        Some(ActorGroup::Npcs) => npcs::create_local(context, entity),
+        Some(ActorGroup::Caves) | None => {}
+    }
 }
 
 /// Complete runtime Create without repeating generated local initialization.
@@ -285,16 +300,72 @@ pub(crate) fn outside_room(game: &mut Game, id: u64) {
         ice::outside_room_event(e);
     });
 }
+
 pub(crate) fn animation_end(game: &mut Game, id: u64) {
-    with_actor_inner(game, id, true, |game, e| {
-        let sprite = e.sprite.clone();
-        caves::animation_end(game, e);
-        jungle::animation_end(game, e, &sprite);
-        ice::animation_end(game, e, &sprite);
-        temple::animation_end(game, e, &sprite);
-        npcs::animation_end(e, &sprite);
-    });
+    with_actor_inner(game, id, true, finish_animation);
 }
+
+fn finish_animation(game: &mut Game, e: &mut Entity) {
+    match (e.object.as_str(), e.sprite.as_str()) {
+        ("oSpider", "sSpiderFlip") => e.set_sprite("sSpider"),
+        ("oGiantSpider", "sGiantSpiderFlip") => {
+            e.set_sprite("sGiantSpider");
+            e.set_image_speed(0.4);
+        }
+        ("oGiantSpider", "sGiantSpiderSquirt") => {
+            e.state = 0;
+            e.set_image_speed(0.4);
+        }
+        ("oJaws", _) => jungle::jaws_animation_end(e),
+        ("oManTrap", _) => jungle::mantrap_animation_end(e),
+        ("oYeti", "sYetiThrowL") => e.enter_animated_state(0, "sYetiLeft"),
+        ("oHawkman", "sHawkThrowL") => e.enter_animated_state(0, "sHawkLeft"),
+        ("oShopkeeper" | "oShopkeeper2", "sShopThrowL") => e.enter_animated_state(2, "sShopLeft"),
+        ("oYetiKing", "sYetiKingTurnL") | ("oTombLord", "sTombLordTurnL") => {
+            e.facing = -1;
+            e.state = 1;
+        }
+        ("oYetiKing", "sYetiKingTurnR") | ("oTombLord", "sTombLordTurnR") => {
+            e.facing = 1;
+            e.state = 1;
+        }
+        ("oYetiKing", "sYetiKingYellL" | "sYetiKingYellR") => {
+            e.state = 0;
+            e.set_value("counter", 30.0);
+            e.set_image_speed(0.25);
+        }
+        ("oTombLord", "sTombLordAttackL" | "sTombLordAttackR") => {
+            e.enter_timed_state(0, 30);
+            e.set_image_speed(0.25);
+        }
+        ("oAlienBoss", "sAlienBossDie") => {
+            e.set_sprite("sAlienBossDead");
+            // Source with(oBarrierEmitter) follows the current active family
+            // array, which reactivation may reorder independently of storage.
+            let emitters: Vec<_> =
+                crate::dispatcher::active_descendant_entities(game, "oBarrierEmitter")
+                    .map(|emitter| emitter.id)
+                    .collect();
+            for id in emitters {
+                destroy_barrier_emitter(game, id);
+            }
+        }
+        ("oAlienBoss", "sAlienBossHurt") => e.set_sprite("sAlienBoss"),
+        ("oUFO", "sUFOBlast") => e.enter_animated_state(1, "sUFO"),
+        ("oAlienEject", "sAlienDeploy") => e.set_sprite("sAlienParachute"),
+        ("oMagma", _) if e.value("dying") != 0.0 => temple::reform_magma_man(game, e),
+        ("oPsychicWave" | "oPsychicCreate" | "oMagmaTrail", _)
+        | ("oMagmaMan", "sMagmaManDie")
+        | ("oGhost", "sGhostDisappear")
+        | ("oDamsel", "sDamselExit2" | "sPExit") => e.alive = false,
+        ("oGhost", "sGhostTurnLeft") => e.set_sprite("sGhostLeft"),
+        ("oGhost", "sGhostTurnRight") => e.set_sprite("sGhostRight"),
+        ("oDamsel", _) if e.state == 3 => e.enter_timed_state(0, 200),
+        ("oDamsel", _) if e.state == 6 => e.state = 5,
+        _ => {}
+    }
+}
+
 pub(crate) fn alarm(game: &mut Game, id: u64, index: u8) {
     with_actor(game, id, |game, e| match (index, e.object.as_str()) {
         (0, "oYeti" | "oShopkeeper" | "oShopkeeper2") => {
@@ -420,7 +491,7 @@ pub(crate) fn finish_actor_destroy_with_other(game: &mut Game, id: u64, other_po
         return;
     };
     destroyed_with_other(game, &mut actor, other_pos);
-    game.world.replace_stored_entity(id, actor);
+    game.world.publish_receiver(actor);
 }
 
 /// Source cross-system instance_destroy of an emitter finishes its own Destroy
@@ -437,7 +508,7 @@ pub(crate) fn destroy_barrier_emitter(game: &mut Game, id: u64) {
     };
     emitter.alive = false;
     npcs::destroyed(game, &mut emitter);
-    game.world.replace_stored_entity(id, emitter);
+    game.world.publish_receiver(emitter);
 }
 
 pub(crate) fn finish_destroy_events(game: &mut Game) {
@@ -451,7 +522,7 @@ pub(crate) fn finish_destroy_events(game: &mut Game) {
     for id in dead {
         if let Some(mut receiver) = game.world.stored_entity(id).cloned() {
             destroyed(game, &mut receiver);
-            game.world.replace_stored_entity(id, receiver);
+            game.world.publish_receiver(receiver);
         }
     }
     crate::items::explosives::finish_sticky_destroy_events(game);
@@ -547,8 +618,7 @@ pub(crate) fn projectile_collision(game: &mut Game, projectile_id: u64, target_i
                     "oCaveman" | "oYeti" | "oHawkman" | "oShopkeeper" | "oShopkeeper2"
                 ) && target.state != 99
                 {
-                    target.state = 98;
-                    target.timer = 20;
+                    target.enter_timed_state(98, 20);
                 }
                 bleed_on_hit(game, target);
             }
@@ -560,20 +630,21 @@ pub(crate) fn projectile_collision(game: &mut Game, projectile_id: u64, target_i
     });
 }
 
-fn damage_living_player(
-    game: &mut Game,
-    amount: i32,
-    cause: Option<crate::statistics::EnemyDeath>,
-) {
-    if game.player.health > 0.0 {
-        game.player.lose_health(amount);
-        game.events.push(GameEvent::Damage { amount });
-        if game.player.health <= 0.0
-            && crate::statistics::is_real_level(game)
-            && let Some(cause) = cause
-        {
-            game.lifetime_stats.enemy_death(cause);
+pub(crate) fn damage_living_player(game: &mut Game, amount: i32, cause: Option<EnemyDeath>) {
+    let damage = game.apply_player_hit(amount, |stats| {
+        if let Some(cause) = cause {
+            stats.enemy_death(cause);
         }
+    });
+    game.events.extend(damage);
+}
+
+// Inherited enemy, shopkeeper and barrier contacts emit Damage even at zero life.
+fn contact_damage(game: &mut Game, cause: Option<EnemyDeath>) {
+    if game.player.health > 0.0 {
+        damage_living_player(game, 1, cause);
+    } else {
+        game.events.push(GameEvent::Damage { amount: 1 });
     }
 }
 
@@ -658,13 +729,12 @@ fn item_impact_target(
     item: &Entity,
     family: &str,
 ) -> Result<Option<u64>, MissingItemImpactTarget> {
-    let first = item.pos.offset(-2.0, -2.0);
-    let second = item.pos.offset(2.0, 2.0);
+    let corners = item.pos.square_corners(2.0);
     let members = item_impact_family(game, family, item.id);
     let overlap = members.iter().copied().find(|&id| {
         game.world
             .entity(id)
-            .is_some_and(|e| e.collision_mask().intersects_rectangle_bbox(first, second))
+            .is_some_and(|e| e.mask_bbox_overlaps(corners))
     });
     if overlap.is_none() || (family == "oDamsel" && item.object != "oDice") {
         return Ok(overlap);
@@ -741,8 +811,7 @@ fn item_impacts_from_receiver(game: &mut Game, item: &Entity) -> bool {
 }
 
 fn stun_damsel(target: &mut Entity) {
-    target.state = 2;
-    target.timer = 120;
+    target.enter_timed_state(2, 120);
     target.vel.y = -6.0;
 }
 
@@ -809,6 +878,10 @@ fn player_available(game: &Game) -> bool {
     !game.player_is_dead() && game.player.value("swimming") == 0.0
 }
 
+fn mantrap_leaf_position(game: &mut Game, e: &Entity) -> Vec2 {
+    game.rng.point_in(e.pos.offset(0.0, -8.0), 17, 17)
+}
+
 fn random_facing(game: &mut Game) -> i8 {
     if game.rng.range(2) == 0 { -1 } else { 1 }
 }
@@ -837,29 +910,15 @@ fn tick_body_burn(game: &mut Game, e: &mut Entity, chance_denominator: u32) {
 
 // A destroyed receiver can still finish its Step and query active targets.
 fn distance_to_object(game: &Game, e: &Entity, family: &str) -> f64 {
-    let receiver = e.collision_mask().point_bounds();
+    let receiver = e.collision_point_bounds();
     let mut distance = 1_000_000.0_f64;
     if game.player.engine_active && crate::catalog::is_a("oPlayer1", family) {
-        distance = distance.min(crate::world_events::mask_distance(
-            receiver,
-            game.player.collision_mask().point_bounds(),
-        ));
+        distance = distance.min(receiver.mask_distance(game.player.collision_point_bounds()));
     }
     for target in game.world.active_family_entities(family, Some(e.id)) {
-        distance = distance.min(crate::world_events::mask_distance(
-            receiver,
-            target.collision_mask().point_bounds(),
-        ));
+        distance = distance.min(receiver.mask_distance(target.collision_point_bounds()));
     }
     distance
-}
-
-fn distance_to_player(game: &Game, e: &Entity) -> f64 {
-    // Native distance_to_object uses inclusive cached aggregate integer bounds.
-    crate::world_events::mask_distance(
-        e.collision_mask().point_bounds(),
-        game.player.collision_mask().point_bounds(),
-    )
 }
 
 pub(super) fn drop_from_throw(game: &mut Game) {
@@ -887,49 +946,9 @@ fn base_character_collision(game: &mut Game, e: &mut Entity) {
         contact::stomp(game, e, contact::Stomp::Inherited);
         game.sound("sndHit", e.pos);
     } else if game.player.invincible == 0 {
-        let damage = 1;
         let kind = source_type(e);
-        let prior_health = game.player.health;
-        if prior_health > 0.0 {
-            game.player.lose_health(damage);
-        }
-        if prior_health > 0.0 && game.player.health <= 0.0 && crate::statistics::is_real_level(game)
-        {
-            use crate::statistics::EnemyDeath;
-            // The source compares type, not object_index. Bat, Zombie and
-            // hanging spiders retain inherited "None" until a caller writes it.
-            let cause = match kind {
-                "Bat" => Some(EnemyDeath::Bat),
-                "Snake" => Some(EnemyDeath::Snake),
-                "Spider" => Some(EnemyDeath::Spider),
-                "Giant Spider" => Some(EnemyDeath::GiantSpider),
-                "Caveman" => Some(EnemyDeath::Caveman),
-                "Skeleton" => Some(EnemyDeath::Skeleton),
-                "Zombie" => Some(EnemyDeath::Zombie),
-                "Vampire" => Some(EnemyDeath::Vampire),
-                "Frog" => Some(EnemyDeath::Frog),
-                "Fire Frog" => Some(EnemyDeath::FireFrog),
-                "Mantrap" => Some(EnemyDeath::ManTrap),
-                "Piranha" => Some(EnemyDeath::Piranha),
-                // Jaws Create uses "Mega Mouth", not this source comparison.
-                "Megamouth" => Some(EnemyDeath::Jaws),
-                "Yeti" => Some(EnemyDeath::Yeti),
-                "Yeti King" => Some(EnemyDeath::YetiKing),
-                "Alien" => Some(EnemyDeath::Alien),
-                "UFO" => Some(EnemyDeath::Ufo),
-                "Alien Boss" => Some(EnemyDeath::AlienBoss),
-                "Hawkman" => Some(EnemyDeath::Hawkman),
-                "Shopkeeper" => Some(EnemyDeath::Shopkeeper),
-                "Tomb Lord" => Some(EnemyDeath::TombLord),
-                "Magma Man" => Some(EnemyDeath::MagmaMan),
-                "Olmec" => Some(EnemyDeath::Olmec),
-                _ => None,
-            };
-            if let Some(cause) = cause {
-                game.lifetime_stats.enemy_death(cause);
-            }
-        }
-        game.events.push(GameEvent::Damage { amount: damage });
+        // Bat, Zombie and hanging spiders inherit type "None" until a caller writes it.
+        contact_damage(game, EnemyDeath::from_contact_type(kind));
         // Literal oEnemy Character event: these inherited contacts bleed at
         // the enemy origin. Vampire's own callback returns before this path.
         if matches!(kind, "Bat" | "Piranha" | "Vampire") {
@@ -940,69 +959,15 @@ fn base_character_collision(game: &mut Game, e: &mut Entity) {
     }
 }
 
-/// Complete oDice's own Enemy body. All Blood births are direct Creates,
-/// including bloodless targets and the Detritus 16..32 population interval.
 fn dice_enemy_hit(game: &mut Game, e: &mut Entity, velocity_x: f64) {
-    let kind = source_type(e);
-    let mut damaged = true;
-    match kind {
-        "Magma Man" => return,
-        "Caveman" | "ManTrap" | "Yeti" | "Hawkman" if e.state != 98 => {
-            if kind == "ManTrap" {
-                scatter_leaf(game, e.pos);
-            } else {
-                game.spawn("oBlood", e.pos);
-            }
-            stun_from_impact(e);
-        }
-        "Shopkeeper" if e.state < 98 => {
-            game.spawn("oBlood", e.pos);
-            e.health -= 1;
-            e.vel.y = -6.0;
-            e.state = 2;
-        }
-        "Giant Spider" if e.value("hit_cooldown") == 0.0 => {
-            game.spawn("oBlood", e.pos.offset(16.0, 24.0));
-            e.health -= 1;
-            e.set_value("hit_cooldown", 10.0);
-        }
-        "Alien Boss" if e.state != 99 && e.sprite != "sAlienBossHurt" => {
-            game.spawn("oBlood", e.pos.offset(8.0, 8.0));
-            hurt_alien_boss(e);
-        }
-        "Caveman" | "ManTrap" | "Yeti" | "Hawkman" | "Shopkeeper" | "Giant Spider"
-        | "Alien Boss" => damaged = false,
-        _ => {
-            game.spawn("oBlood", e.pos.offset(8.0, 8.0));
-            e.health -= 1;
-            e.set_value("origX", e.pos.x);
-            e.set_value("origY", e.pos.y);
-        }
+    if source_type(e) == "Magma Man" {
+        return;
     }
-    if damaged {
+    if apply_enemy_hit(game, e, ImpactSource::Dice) {
         game.sound("sndHit", e.pos);
     }
     // The final push applies even when the target refused damage.
     e.vel.x = velocity_x * 0.3;
-}
-
-fn scatter_leaf(game: &mut Game, pos: Vec2) {
-    let x = pos.x + f64::from(game.rng.range(17));
-    let y = pos.y - 8.0 + f64::from(game.rng.range(17));
-    game.spawn("oLeaf", Vec2::new(x, y));
-}
-
-fn stun_from_impact(e: &mut Entity) {
-    e.health -= 1;
-    e.state = 98;
-    e.timer = e.value("stun_time") as u32;
-    e.vel.y = -6.0;
-}
-
-fn hurt_alien_boss(e: &mut Entity) {
-    e.health -= 1;
-    e.set_sprite("sAlienBossHurt");
-    e.set_image_speed(0.8);
 }
 
 fn apply_item_hit(game: &mut Game, e: &mut Entity, item: &Entity) -> bool {
@@ -1030,93 +995,114 @@ fn apply_item_hit(game: &mut Game, e: &mut Entity, item: &Entity) -> bool {
     true
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum ImpactSource {
     Item,
     Body,
+    Dice,
+    Fragile,
+}
+
+impl ImpactSource {
+    fn bleed(self, game: &mut Game, e: &Entity, pos: Vec2) {
+        if matches!(self, Self::Dice | Self::Fragile) {
+            // Direct Creates bypass bloodless and the Detritus limit.
+            game.spawn("oBlood", pos);
+        } else {
+            create_blood(game, e, pos, 1);
+        }
+    }
 }
 
 fn apply_enemy_hit(game: &mut Game, e: &mut Entity, source: ImpactSource) -> bool {
+    use ImpactSource::{Body, Dice, Fragile, Item};
     let center = e.pos.offset(8.0, 8.0);
-    match e.object.as_str() {
-        "oCaveman" | "oManTrap" | "oVampire" | "oYeti" | "oHawkman" => {
-            let can_stun = match source {
-                ImpactSource::Item => e.state != 98,
-                ImpactSource::Body => e.state < 98,
-            };
-            if !can_stun {
+    let kind = match source {
+        Dice | Fragile => source_type(e),
+        Item | Body => &e.object,
+    };
+    match (source, kind) {
+        (Fragile, "Shopkeeper")
+        | (Dice | Fragile, "Caveman" | "ManTrap" | "Yeti" | "Hawkman")
+        | (Item | Body, "oCaveman" | "oManTrap" | "oVampire" | "oYeti" | "oHawkman") => {
+            if e.state == 98 || (source == Body && e.state > 98) {
                 return false;
             }
-            if e.object == "oManTrap" {
-                scatter_leaf(game, e.pos);
-            } else {
-                create_blood(game, e, center, 1);
+            match (source, kind) {
+                (Fragile, "ManTrap") => {}
+                (_, "ManTrap" | "oManTrap") => {
+                    let pos = mantrap_leaf_position(game, e);
+                    game.spawn("oLeaf", pos);
+                }
+                (Dice | Fragile, _) => source.bleed(game, e, e.pos),
+                (Body | Item, _) => source.bleed(game, e, center),
             }
-            stun_from_impact(e);
+            if source != Fragile {
+                e.health -= 1;
+            }
+            e.enter_timed_state(98, e.value("stun_time") as u32);
+            e.vel.y = -6.0;
         }
-        "oShopkeeper" | "oShopkeeper2" => {
+        (Dice, "Shopkeeper") | (Item | Body, "oShopkeeper" | "oShopkeeper2") => {
             if e.state >= 98 {
                 return false;
             }
-            create_blood(game, e, e.pos, 1);
+            source.bleed(game, e, e.pos);
             e.health -= 1;
             e.state = 2;
             e.vel.y = -6.0;
         }
-        "oGiantSpider" | "oTombLord" => {
+        (Dice, "Giant Spider") | (Item | Body, "oGiantSpider" | "oTombLord") => {
             if e.value("hit_cooldown") != 0.0 {
                 return false;
             }
-            let (offset, cooldown) = if e.object == "oTombLord" {
+            let (offset, cooldown) = if kind == "oTombLord" {
                 (16.0, 20.0)
             } else {
                 (24.0, 10.0)
             };
-            let wound = e.pos.offset(16.0, offset);
-            create_blood(game, e, wound, 1);
+            source.bleed(game, e, e.pos.offset(16.0, offset));
             e.health -= 1;
             e.set_value("hit_cooldown", cooldown);
         }
-        "oAlienBoss" => {
+        (Dice, "Alien Boss") | (Item | Body, "oAlienBoss") => {
             if e.state == 99 || e.sprite == "sAlienBossHurt" {
                 return false;
             }
-            create_blood(game, e, center, 1);
-            hurt_alien_boss(e);
+            source.bleed(game, e, center);
+            e.health -= 1;
+            e.set_sprite("sAlienBossHurt");
+            e.set_image_speed(0.8);
         }
-        "oUFO" => {
+        (Item | Body, "oUFO") => {
             game.spawn("oExplosion", center);
-            game.sound(
-                "sndExplosion",
-                if source == ImpactSource::Body {
-                    e.pos
-                } else {
-                    center
-                },
-            );
+            game.sound("sndExplosion", if source == Body { e.pos } else { center });
             if game.rng.range(3) == 0 {
                 game.spawn("oAlienEject", center);
             }
             // Both sources credit the run regardless of countsAsKill,
             // without changing HP. Only oItem grants lifetime credit.
             e.set_value("death_recorded", 1.0);
-            if source == ImpactSource::Item && crate::statistics::is_real_level(game) {
+            if source == Item && crate::statistics::is_real_level(game) {
                 game.lifetime_stats.enemy_kill(EnemyKill::Ufo);
             }
             *game.data.entry("ufos".into()).or_default() += 1.0;
             *game.data.entry("kills".into()).or_default() += 1.0;
             e.alive = false;
-            if source == ImpactSource::Body {
+            if source == Body {
                 destroyed(game, e);
             }
             return false;
         }
         _ => {
-            create_blood(game, e, center, 1);
+            source.bleed(game, e, center);
             e.health -= 1;
-            if source == ImpactSource::Body {
+            if matches!(source, Body | Dice | Fragile) {
                 e.set_value("origX", e.pos.x);
                 e.set_value("origY", e.pos.y);
+            }
+            if source == Fragile {
+                e.set_value("shakeCounter", 10.0);
             }
         }
     }
@@ -1265,7 +1251,7 @@ pub(super) fn record_death(game: &mut Game, e: &mut Entity) {
         return;
     }
     *game.data.entry("kills".into()).or_default() += 1.0;
-    let (category, lifetime) = kill_counters(&e.object);
+    let (category, lifetime) = EnemyKill::counters(&e.object);
     if let Some(category) = category {
         *game.data.entry(category.into()).or_default() += 1.0;
     }
@@ -1327,38 +1313,6 @@ pub(super) fn record_damsel_death(game: &mut Game, e: &mut Entity, run_credit: b
         *game.data.entry("kills".into()).or_default() += 1.0;
         *game.data.entry("damselsKilled".into()).or_default() += 1.0;
     }
-}
-
-fn kill_counters(object: &str) -> (Option<&'static str>, Option<EnemyKill>) {
-    let (category, lifetime) = match object {
-        "oBat" => ("bats", EnemyKill::Bat),
-        "oSnake" => ("snakes", EnemyKill::Snake),
-        "oSpider" | "oSpiderHang" => ("spiders", EnemyKill::Spider),
-        "oGiantSpider" | "oGiantSpiderHang" => ("giantspiders", EnemyKill::GiantSpider),
-        "oCaveman" => ("cavemen", EnemyKill::Caveman),
-        "oSkeleton" => ("skeletons", EnemyKill::Skeleton),
-        "oZombie" => ("zombies", EnemyKill::Zombie),
-        "oVampire" => ("vampires", EnemyKill::Vampire),
-        "oMonkey" => return (Some("monkeys"), None),
-        "oFrog" => ("frogs", EnemyKill::Frog),
-        "oFireFrog" => ("firefrogs", EnemyKill::FireFrog),
-        "oManTrap" => ("mantraps", EnemyKill::ManTrap),
-        "oPiranha" => ("piranhas", EnemyKill::Piranha),
-        "oDeadFish" => ("deadfish", EnemyKill::Piranha),
-        "oJaws" => ("megamouths", EnemyKill::Jaws),
-        "oYeti" => ("yetis", EnemyKill::Yeti),
-        "oYetiKing" => ("yetikings", EnemyKill::YetiKing),
-        "oAlien" | "oAlienEject" => ("aliens", EnemyKill::Alien),
-        "oUFO" => ("ufos", EnemyKill::Ufo),
-        "oAlienBoss" => ("alienbosses", EnemyKill::AlienBoss),
-        "oHawkman" => ("hawkmen", EnemyKill::Hawkman),
-        "oShopkeeper" | "oShopkeeper2" => ("shopkeepers", EnemyKill::Shopkeeper),
-        "oTombLord" => ("tomblords", EnemyKill::TombLord),
-        "oDamsel" => return (Some("damselsKilled"), None),
-        "oOlmec" => return (None, Some(EnemyKill::Olmec)),
-        _ => return (None, None),
-    };
-    (Some(category), Some(lifetime))
 }
 
 pub(super) fn in_stars(game: &Game) -> bool {

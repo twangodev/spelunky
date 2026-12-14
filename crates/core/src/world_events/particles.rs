@@ -11,45 +11,46 @@ use super::{
 /// Create callbacks requiring the game's RNG or event queue.
 pub(crate) fn spawn_effect(game: &mut Game, object: &str, pos: Vec2) -> u64 {
     let id = spawn_runtime_object(game, object, pos);
-    let mut e = game.world.entity(id).unwrap().clone();
-    initialize_effect(game, &mut e);
-    let index = game.world.stored_entity_index(id).unwrap();
-    game.world.entities[index] = e;
+    let index = game.world.live_receiver_slot(id).unwrap();
+    initialize_effect(game, index);
     id
 }
 
-pub(super) fn initialize_effect(game: &mut Game, e: &mut Entity) {
-    if e.value("world_effect_initialized") != 0.0 {
+pub(super) fn initialize_effect(game: &mut Game, index: usize) {
+    let e = &mut game.world.entities[index];
+    if !e.begin_create("world_effect_initialized") {
         return;
     }
     match e.object.as_str() {
         "oBloodSpark" => e.vel.y = -f64::from(1 + game.rng.range(3)) * 0.2,
         "oBubble" => e.vel.y = -f64::from(1 + game.rng.range(3)) * 0.1,
-        "oLaserExplode" => game.sound("sndSmallExplode", e.pos),
-        "oIceBottom" => {
-            e.alarms[0] = (20 + game.rng.range(381)) as i32;
+        "oLaserExplode" => {
+            let pos = e.pos;
+            game.sound("sndSmallExplode", pos);
         }
+        "oIceBottom" => e.alarms[0] = (20 + game.rng.range(381)) as i32,
         _ => {}
     }
-    e.set_value("world_effect_initialized", 1.0);
 }
 
-pub(super) fn effect(game: &mut Game, e: &mut Entity) {
-    initialize_effect(game, e);
+pub(super) fn effect(game: &mut Game, index: usize) {
+    initialize_effect(game, index);
+    let e = &game.world.entities[index];
+    let mut pos = e.pos;
     match e.object.as_str() {
-        "oPoof" => {
-            e.pos += e.vel;
-        }
-        "oSmokePuff" => e.pos.y -= e.vel.y,
-        "oBloodSpark" | "oBubble" | "oBurn" | "oFlareSpark" => e.pos.y += e.vel.y,
-        _ => {}
+        "oPoof" => pos += e.vel,
+        "oSmokePuff" => pos.y -= e.vel.y,
+        "oBloodSpark" | "oBubble" | "oBurn" | "oFlareSpark" => pos.y += e.vel.y,
+        _ => return,
     }
-    if (e.object == "oBubble" && !point_family(game, e.pos, "oWater"))
-        || (matches!(e.object.as_str(), "oBurn" | "oFlareSpark")
-            && point_family(game, e.pos, "oSolid"))
-    {
-        e.alive = false;
-    }
+    let retire = match e.object.as_str() {
+        "oBubble" => !point_family(game, pos, "oWater"),
+        "oBurn" | "oFlareSpark" => point_family(game, pos, "oSolid"),
+        _ => false,
+    };
+    let e = &mut game.world.entities[index];
+    e.pos = pos;
+    e.alive &= !retire;
 }
 
 pub(super) fn popup(e: &mut Entity) {
@@ -113,11 +114,8 @@ pub(crate) fn outside_room(game: &mut Game, id: u64) {
 }
 
 pub(super) fn rubble(game: &Game, e: &mut Entity) {
-    if e.value("world_effect_initialized") == 0.0 {
-        if e.object == "oLeaf" {
-            e.vel.y = 0.4;
-        }
-        e.set_value("world_effect_initialized", 1.0);
+    if e.begin_create("world_effect_initialized") && e.object == "oLeaf" {
+        e.vel.y = 0.4;
     }
     e.pos += e.vel;
     e.vel.y += e.value_or("gravity", 0.6);
@@ -149,17 +147,14 @@ pub(super) fn displacement(v: f64, tick: u64) -> i32 {
 /// Execute inherited/child Create before the producer's following RNG draws
 /// and velocity overrides. Capped-instance continuation remains unchanged.
 pub(crate) fn spawn_detritus(game: &mut Game, object: &str, pos: Vec2) -> u64 {
-    let id = game.world.spawn(object, pos);
-    let mut e = game.world.entity(id).unwrap().clone();
+    let mut e = game.world.spawn_mut(object, pos).clone();
     initialize_detritus(game, &mut e);
     if game.generation_revision == crate::GenerationRevision::SourceClassicV2
         && source_uses_make_active(object)
     {
         initialize_source_motion_fields(&mut e);
     }
-    let index = game.world.stored_entity_index(id).unwrap();
-    game.world.entities[index] = e;
-    id
+    game.world.publish_receiver(e)
 }
 
 pub(crate) fn explosion_flames(game: &mut Game, pos: Vec2) {
@@ -168,12 +163,15 @@ pub(crate) fn explosion_flames(game: &mut Game, pos: Vec2) {
     }
 }
 
+fn detritus_limit_reached(game: &Game, exclude: Option<u64>, limit: usize) -> bool {
+    let active = game.world.active_family_entities("oDetritus", exclude);
+    active.take(limit).count() == limit
+}
+
 /// A synchronous Create can change the active count before the next particle.
 pub(crate) fn detritus_burst(game: &mut Game, count: u32, spawn: impl Fn(&mut Game) -> u64) {
-    const LIMIT: usize = 16;
     for _ in 0..count {
-        let active = game.world.active_family_entities("oDetritus", None);
-        if active.take(LIMIT).count() == LIMIT {
+        if detritus_limit_reached(game, None, 16) {
             break;
         }
         spawn(game);
@@ -192,10 +190,9 @@ pub(super) fn set_flame_alarms(entity: &mut Entity) {
 }
 
 pub(crate) fn initialize_detritus(game: &mut Game, e: &mut Entity) {
-    if e.value("world_effect_initialized") != 0.0 {
+    if !e.begin_create("world_effect_initialized") {
         return;
     }
-    e.set_value("world_effect_initialized", 1.0);
     // oDrawnSprite Create, then oDetritus Create, before the child's
     // image_speed/random/alarms action.
     super::source_create::reset_drawn_sprite(e);
@@ -209,13 +206,7 @@ pub(crate) fn initialize_detritus(game: &mut Game, e: &mut Entity) {
     ] {
         e.set_value(key, value);
     }
-    // The current receiver has already been registered; include it even when
-    // an actor adapter temporarily owns it outside world storage.
-    let others = game
-        .world
-        .active_family_entities("oDetritus", Some(e.id))
-        .count();
-    if others + 1 > 32 {
+    if detritus_limit_reached(game, Some(e.id), 32) {
         destroy_detritus(game, e);
     }
     // Only the four concrete children own this second Create action. The bare

@@ -1,39 +1,42 @@
 export type ReviewedBehavior = {
   module: string;
   objects: string[];
-  target?: { literal: string } | { functions: string[]; requireObjectLiteral?: boolean };
+  target?: { literal: string } | { symbol: string; requireObjectLiteral?: boolean };
 };
 
 export const reviewedBehaviors: ReviewedBehavior[] = [
-  { module: 'crates/core/src/level.rs', objects: ['oEntrance'], target: { functions: ['linked_entrance'] } },
-  { module: 'crates/core/src/enemies/temple/olmec.rs', objects: ['oOlmec'], target: { functions: ['create'] } },
-  { module: 'crates/core/src/enemies/temple/olmec.rs', objects: ['oHawkmanWorship'], target: { functions: ['intro_alarm'] } },
+  { module: 'crates/core/src/level.rs', objects: ['oEntrance'], target: { symbol: 'linked_entrance' } },
+  { module: 'crates/core/src/enemies/jungle/aquatic.rs', objects: ['oJaws'], target: { symbol: 'jaws_animation_end' } },
+  { module: 'crates/core/src/enemies/jungle/mantrap.rs', objects: ['oManTrap'], target: { symbol: 'animation_end' } },
+  { module: 'crates/core/src/enemies/temple/olmec.rs', objects: ['oOlmec'], target: { symbol: 'create' } },
+  { module: 'crates/core/src/enemies/temple/olmec.rs', objects: ['oHawkmanWorship'], target: { symbol: 'intro_alarm' } },
   { module: 'crates/core/src/progression/exits.rs', objects: ['oExit', 'oXMarket'] },
-  { module: 'crates/core/src/progression/exits.rs', objects: ['oXGold'], target: { functions: ['complete_exit'] } },
+  { module: 'crates/core/src/progression/exits.rs', objects: ['oXGold'], target: { symbol: 'complete_exit' } },
   { module: 'crates/core/src/progression/door_unlocks.rs', objects: ['oGoldDoor'] },
-  { module: 'crates/core/src/progression/door_unlocks.rs', objects: ['oFinalBoss'], target: { functions: ['final_boss_step'] } },
+  { module: 'crates/core/src/progression/door_unlocks.rs', objects: ['oFinalBoss'], target: { symbol: 'final_boss_step' } },
   { module: 'crates/core/src/progression/tunnels.rs', objects: ['oTunnelMan'] },
   { module: 'crates/core/src/progression/revival.rs', objects: ['oMoaiInside'] },
-  { module: 'crates/core/src/items.rs', objects: ['oWhip'], target: { functions: ['step_instance_with_motion', 'step_instance'] } },
-  { module: 'crates/core/src/items.rs', objects: ['oWhipPre'] },
-  { module: 'crates/app/src/scene.rs', objects: ['oMsgSign', 'oHintHand'] },
+  { module: 'crates/core/src/items.rs', objects: ['oWhip', 'oWhipPre'], target: { symbol: 'step_instance', requireObjectLiteral: true } },
+  { module: 'crates/core/src/world_events/messages.rs', objects: ['oMsgSign'], target: { symbol: 'sign' } },
+  { module: 'crates/app/src/scene.rs', objects: ['oHintHand'] },
   { module: 'crates/app/src/scene/lighting.rs', objects: ['oLamp', 'oLampRed', 'oTikiTorch'] },
   { module: 'crates/core/src/generation/terrain.rs', objects: ['oGold'], target: { literal: 'gold_chunks' } },
   { module: 'crates/core/src/generation/terrain.rs', objects: ['oGoldBig'], target: { literal: 'gold_nuggets' } },
   { module: 'crates/core/src/generation/terrain.rs', objects: ['oFrozenCaveman'], target: { literal: 'frozen_caveman' } },
-  { module: 'crates/core/src/generation.rs', objects: ['oBricks'], target: { functions: ['initialize_authored_setup_walls'] } },
-  { module: 'crates/core/src/traps/curses.rs', objects: ['oBall', 'oBall2'], target: { functions: ['step_instance_with_motion', 'step_instance'] } },
-  { module: 'crates/core/src/traps/curses.rs', objects: ['oChain', 'oChain2'], target: { functions: ['chain_step'] } },
-  { module: 'crates/core/src/traps.rs', objects: ['oGiantTikiHead'], target: { functions: ['alarm'] } },
-  { module: 'crates/core/src/hub/challenges/moon.rs', objects: ['oBatTarget', 'oBasket', 'oTarget', 'oRim', 'oRimDeflect'] },
-  { module: 'crates/core/src/items/weapons.rs', objects: ['oShotgunBlastLeft', 'oShotgunBlastRight'] },
+  { module: 'crates/core/src/generation.rs', objects: ['oBricks'], target: { symbol: 'setup_authored_walls' } },
+  { module: 'crates/core/src/traps/curses.rs', objects: ['oBall', 'oBall2'], target: { symbol: 'step_instance' } },
+  { module: 'crates/core/src/traps/curses.rs', objects: ['oChain', 'oChain2'], target: { symbol: 'chain_step' } },
+  { module: 'crates/core/src/traps.rs', objects: ['oGiantTikiHead'], target: { symbol: 'alarm' } },
+  { module: 'crates/core/src/hub/challenges/moon.rs', objects: ['oBatTarget'], target: { symbol: 'bat_target_step' } },
+  { module: 'crates/core/src/hub/challenges/moon.rs', objects: ['oTarget'], target: { symbol: 'target_step' } },
+  { module: 'crates/core/src/hub/challenges/moon.rs', objects: ['oBasket', 'oRim', 'oRimDeflect'], target: { symbol: 'basketball', requireObjectLiteral: true } },
   { module: 'crates/core/src/player/injury.rs', objects: ['oParachute', 'oParaUsed'], target: { literal: 'Parachute' } },
   { module: 'crates/core/src/player/injury.rs', objects: ['oCape'], target: { literal: 'Cape' } },
   { module: 'crates/core/src/player/probes.rs', objects: ['oTreeBranchTile'], target: { literal: 'oPlatform' } },
   {
     module: 'crates/core/src/items/explosives.rs',
     objects: ['oAlienShip', 'oAlienShipFloor'],
-    target: { functions: ['solid_destroy_family'], requireObjectLiteral: true },
+    target: { symbol: 'solid_destroy_family', requireObjectLiteral: true },
   },
 ];
 

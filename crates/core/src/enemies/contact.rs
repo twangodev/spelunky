@@ -91,15 +91,13 @@ pub(super) fn stomp_for_credit(game: &mut Game, enemy: &mut Entity) {
 }
 
 pub(super) fn stun_from_melee(enemy: &mut Entity, hit_from_left: bool) {
-    enemy.state = 98;
-    enemy.timer = enemy.value("stun_time") as u32;
+    enemy.enter_timed_state(98, enemy.value("stun_time") as u32);
     enemy.vel = Vec2::new(if hit_from_left { 2.0 } else { -2.0 }, -3.0);
     enemy.set_image_speed(0.5);
 }
 
 pub(super) fn stun_from_stomp(game: &Game, enemy: &mut Entity) {
-    enemy.state = 98;
-    enemy.timer = enemy.value("stun_time") as u32;
+    enemy.enter_timed_state(98, enemy.value("stun_time") as u32);
     enemy.vel.y = -6.0;
     enemy.vel.x += if game.player.pos.x < enemy.pos.x + 8.0 {
         1.0
@@ -109,7 +107,7 @@ pub(super) fn stun_from_stomp(game: &Game, enemy: &mut Entity) {
     enemy.set_image_speed(0.5);
 }
 
-pub(super) fn push_sideways(game: &mut Game, enemy: &Entity) {
+pub(crate) fn push_sideways(game: &mut Game, enemy: &Entity) {
     game.player.invincible = 30;
     game.player.set_value("blink", 30.0);
     game.player.vel.x = if game.player.pos.x < enemy.pos.x {

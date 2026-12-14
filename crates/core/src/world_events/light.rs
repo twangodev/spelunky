@@ -1,5 +1,4 @@
 //! Source lighting queries share one ordered scan of the visible room.
-use super::mask_distance;
 use crate::{Entity, Game, Rect, Vec2, catalog};
 use rustc_hash::FxHashMap;
 use std::sync::LazyLock;
@@ -92,9 +91,7 @@ fn nearest_sources(game: &Game, requested: u16) -> [Option<LightSource>; FAMILIE
     let mut sources = [None; FAMILIES.len()];
     let mut distances = [f64::INFINITY; FAMILIES.len()];
     let mut consider = |mut bits: u16, position: Vec2, source: SourceRef| {
-        let dx = position.x - game.player.pos.x;
-        let dy = position.y - game.player.pos.y;
-        let distance = dx * dx + dy * dy;
+        let distance = position.distance_squared(game.player.pos);
         while bits != 0 {
             let family = bits.trailing_zeros() as usize;
             bits &= bits - 1;
@@ -150,11 +147,11 @@ fn nearest_sources(game: &Game, requested: u16) -> [Option<LightSource>; FAMILIE
 
 /// oPlayer1 samples all twelve source families before character movement.
 pub(crate) fn sample_light_distances(game: &mut Game) {
-    let player = game.player.collision_mask().point_bounds();
+    let player = game.player.collision_point_bounds();
     let sources = nearest_sources(game, BEFORE_PLAYER);
     let mut distance = 999.0_f64;
     if let Some(source) = sources[0] {
-        distance = mask_distance(player, source.mask);
+        distance = player.mask_distance(source.mask);
         if source.animation <= 3. {
             distance -= source.animation * 16.;
         } else {
@@ -163,7 +160,7 @@ pub(crate) fn sample_light_distances(game: &mut Game) {
     }
     for (source, penalty) in sources.iter().zip(PENALTIES).skip(1) {
         if let Some(source) = source {
-            distance = distance.min(mask_distance(player, source.mask) + penalty);
+            distance = distance.min(player.mask_distance(source.mask) + penalty);
         }
     }
     game.player
@@ -206,7 +203,7 @@ fn current_red_lamp_distances(game: &Game) -> [Option<f64>; 2] {
     if !game.player.engine_active {
         return [None, None];
     }
-    let player = game.player.collision_mask().point_bounds();
+    let player = game.player.collision_point_bounds();
     ["oLampRed", "oLampRedItem"].map(|family| {
         let actors = game
             .world
@@ -221,7 +218,7 @@ fn current_red_lamp_distances(game: &Game) -> [Option<f64>; 2] {
             .map(|(index, _)| game.world.tile_mask_at_index(index).point_bounds());
         actors
             .chain(terrain)
-            .map(|bounds| mask_distance(player, bounds))
+            .map(|bounds| player.mask_distance(bounds))
             .min_by(f64::total_cmp)
             .map(|distance| distance.min(1_000_000.0))
     })
@@ -448,7 +445,7 @@ mod tests {
             .unwrap()
             .collision_mask()
             .point_bounds();
-        assert!(mask_distance(player, far_mask) < mask_distance(player, near_mask));
+        assert!(player.mask_distance(far_mask) < player.mask_distance(near_mask));
         assert_sources(&mut game);
         assert_eq!(
             nearest_sources(&game, BEFORE_PLAYER)[2].unwrap().mask,

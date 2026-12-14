@@ -1,4 +1,4 @@
-use crate::{Entity, Game, Rect, RunState, VIEW_WIDTH, Vec2, hub, items};
+use crate::{Entity, Game, Rect, VIEW_WIDTH, Vec2, hub, items};
 
 use super::{OpeningKind, OpeningState, hide_player, spawn_dummy};
 
@@ -96,19 +96,12 @@ fn setup_intro_walls(game: &mut Game) {
 
 pub fn begin_intro(game: &mut Game) {
     let room = "rIntro";
-    game.draw_view = None;
+    game.reset_room_controller();
     game.world = hub::authored_world(room);
-    game.state = RunState::Playing;
-    game.ending = None;
-    game.dispatcher = Default::default();
-    game.game_over = Default::default();
-    game.alarms = crate::dispatcher::unset_alarms();
-    game.level_tick = 0;
     game.flags
         .retain(|f| f != "hub" && !f.starts_with("hub_") && f != "tutorial" && f != "custom");
     game.camera = Vec2::default();
     game.previous_camera = game.camera;
-    game.events.clear();
     let mut state = OpeningState::new(OpeningKind::Intro);
     state.alarms[11] = 20;
     // Source room Create visits authored instances in order. oDark consumes

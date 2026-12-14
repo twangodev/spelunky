@@ -82,9 +82,9 @@ pub(super) fn environmental_prelude(game: &mut Game) {
     let burning = game.player.value("burning");
     if burning > 0.0 {
         if game.rng.range(5) == 0 {
-            let x = pos.x - 8.0 + 4.0 + f64::from(game.rng.range(9));
-            let y = pos.y - 8.0 + 4.0 + f64::from(game.rng.range(9));
-            crate::world_events::spawn_runtime_object(game, "oBurn", Vec2::new(x, y));
+            let corner = pos.offset(-8.0, -8.0).offset(4.0, 4.0);
+            let flame = game.rng.point_in(corner, 9, 9);
+            crate::world_events::spawn_runtime_object(game, "oBurn", flame);
         }
         game.player.set_value("burning", burning - 1.0);
     }

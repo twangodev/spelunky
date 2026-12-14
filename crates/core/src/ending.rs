@@ -155,7 +155,7 @@ impl EndingState {
             music: String::new(),
             music_looping: true,
             portal: None,
-            alarms: [-1; 12],
+            alarms: crate::dispatcher::unset_alarms(),
             actor_alarms: BTreeMap::new(),
             animation_order: Vec::new(),
             bonus_scheduled: false,

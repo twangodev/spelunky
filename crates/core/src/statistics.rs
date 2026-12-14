@@ -86,56 +86,84 @@ lifetime_counters! {
 }
 
 macro_rules! enemy_stat_table {
-    ($name:ident { $($last_rows:tt)* }) => {
+    ($(
+        $(#[$label:meta])?
+        $enemy:ident = $row:literal, contact $kind:literal, $objects:pat => $counter:literal;
+    )+) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, VariantNames)]
         #[strum(serialize_all = "UPPERCASE")]
         #[repr(usize)]
-        pub enum $name {
-            Bat = 0,
-            Snake = 1,
-            Spider = 2,
-            #[strum(serialize = "G. SPIDER")]
-            GiantSpider = 3,
-            Caveman = 4,
-            Skeleton = 5,
-            Zombie = 6,
-            Vampire = 7,
-            Frog = 8,
-            #[strum(serialize = "FIRE FROG")]
-            FireFrog = 9,
-            ManTrap = 10,
-            Piranha = 11,
-            #[strum(serialize = "MEGAMOUTH")]
-            Jaws = 12,
-            Yeti = 13,
-            #[strum(serialize = "YETI KING")]
-            YetiKing = 14,
-            Alien = 15,
-            Ufo = 16,
-            #[strum(serialize = "ALIEN BOSS")]
-            AlienBoss = 17,
-            Hawkman = 18,
-            Shopkeeper = 19,
-            #[strum(serialize = "TOMB LORD")]
-            TombLord = 20,
-            $($last_rows)*
+        pub enum EnemyKill {
+            $( $(#[$label])? $enemy = $row, )+
+            Olmec = 21,
+        }
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, VariantNames)]
+        #[strum(serialize_all = "UPPERCASE")]
+        #[repr(usize)]
+        pub enum EnemyDeath {
+            $( $(#[$label])? $enemy = $row, )+
+            #[strum(serialize = "MAGMA MAN")]
+            MagmaMan = 21,
+            Olmec = 22,
+            Ghost = 23,
+        }
+
+        impl EnemyDeath {
+            pub(crate) fn from_contact_type(kind: &str) -> Option<Self> {
+                match kind {
+                    $( $kind => Some(Self::$enemy), )+
+                    "Magma Man" => Some(Self::MagmaMan),
+                    "Olmec" => Some(Self::Olmec),
+                    _ => None,
+                }
+            }
+        }
+
+        impl EnemyKill {
+            pub(crate) fn counters(object: &str) -> (Option<&'static str>, Option<Self>) {
+                match object {
+                    $( $objects => (Some($counter), Some(Self::$enemy)), )+
+                    "oDeadFish" => (Some("deadfish"), Some(Self::Piranha)),
+                    "oMonkey" => (Some("monkeys"), None),
+                    "oDamsel" => (Some("damselsKilled"), None),
+                    "oOlmec" => (None, Some(Self::Olmec)),
+                    _ => (None, None),
+                }
+            }
         }
     };
 }
 
 enemy_stat_table! {
-    EnemyKill {
-        Olmec = 21,
-    }
-}
-
-enemy_stat_table! {
-    EnemyDeath {
-        #[strum(serialize = "MAGMA MAN")]
-        MagmaMan = 21,
-        Olmec = 22,
-        Ghost = 23,
-    }
+    Bat = 0, contact "Bat", "oBat" => "bats";
+    Snake = 1, contact "Snake", "oSnake" => "snakes";
+    Spider = 2, contact "Spider", "oSpider" | "oSpiderHang" => "spiders";
+    #[strum(serialize = "G. SPIDER")]
+    GiantSpider = 3, contact "Giant Spider", "oGiantSpider" | "oGiantSpiderHang" => "giantspiders";
+    Caveman = 4, contact "Caveman", "oCaveman" => "cavemen";
+    Skeleton = 5, contact "Skeleton", "oSkeleton" => "skeletons";
+    Zombie = 6, contact "Zombie", "oZombie" => "zombies";
+    Vampire = 7, contact "Vampire", "oVampire" => "vampires";
+    Frog = 8, contact "Frog", "oFrog" => "frogs";
+    #[strum(serialize = "FIRE FROG")]
+    FireFrog = 9, contact "Fire Frog", "oFireFrog" => "firefrogs";
+    ManTrap = 10, contact "Mantrap", "oManTrap" => "mantraps";
+    Piranha = 11, contact "Piranha", "oPiranha" => "piranhas";
+    // Jaws Create assigns "Mega Mouth", which misses the original contact check.
+    #[strum(serialize = "MEGAMOUTH")]
+    Jaws = 12, contact "Megamouth", "oJaws" => "megamouths";
+    Yeti = 13, contact "Yeti", "oYeti" => "yetis";
+    #[strum(serialize = "YETI KING")]
+    YetiKing = 14, contact "Yeti King", "oYetiKing" => "yetikings";
+    Alien = 15, contact "Alien", "oAlien" | "oAlienEject" => "aliens";
+    Ufo = 16, contact "UFO", "oUFO" => "ufos";
+    #[strum(serialize = "ALIEN BOSS")]
+    AlienBoss = 17, contact "Alien Boss", "oAlienBoss" => "alienbosses";
+    Hawkman = 18, contact "Hawkman", "oHawkman" => "hawkmen";
+    Shopkeeper = 19, contact "Shopkeeper", "oShopkeeper" | "oShopkeeper2" => "shopkeepers";
+    #[strum(serialize = "TOMB LORD")]
+    TombLord = 20, contact "Tomb Lord", "oTombLord" => "tomblords";
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, VariantNames)]
@@ -302,6 +330,42 @@ pub fn is_real_level(game: &Game) -> bool {
 mod tests {
     use super::*;
     use crate::RulesPreset;
+
+    #[test]
+    fn inherited_contact_uses_the_literal_type_name() {
+        let contact = EnemyDeath::from_contact_type;
+        assert_eq!(contact("Megamouth"), Some(EnemyDeath::Jaws));
+        assert_eq!(contact("Mantrap"), Some(EnemyDeath::ManTrap));
+        assert_eq!(contact("UFO"), Some(EnemyDeath::Ufo));
+        for name in [
+            "Mega Mouth",
+            "MEGAMOUTH",
+            "oJaws",
+            "ManTrap",
+            "Ghost",
+            "None",
+        ] {
+            assert_eq!(contact(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn kill_counters_keep_aliases_and_separate_run_from_lifetime_credit() {
+        let counters = EnemyKill::counters;
+        assert_eq!(counters("oSpiderHang"), counters("oSpider"));
+        assert_eq!(counters("oGiantSpiderHang"), counters("oGiantSpider"));
+        assert_eq!(counters("oAlienEject"), counters("oAlien"));
+        assert_eq!(counters("oShopkeeper2"), counters("oShopkeeper"));
+        assert_eq!(
+            counters("oDeadFish"),
+            (Some("deadfish"), Some(EnemyKill::Piranha))
+        );
+        assert_eq!(counters("oMonkey"), (Some("monkeys"), None));
+        assert_eq!(counters("oDamsel"), (Some("damselsKilled"), None));
+        assert_eq!(counters("oOlmec"), (None, Some(EnemyKill::Olmec)));
+        assert_eq!(counters("oGhost"), (None, None));
+    }
+
     #[test]
     fn source_index_layout_keeps_monkey_and_magma_distinctions() {
         let mut stats = LifetimeStats::default();

@@ -64,12 +64,10 @@ pub(crate) fn begin_step(game: &mut Game) -> f64 {
 /// surface after Screen Begin's refresh, and must run once per source Draw,
 /// never once per interpolated host render. Actual receivers need no Player.
 pub(crate) fn message_draw(game: &mut Game) -> f64 {
-    let receivers = if game.world.dark {
-        0
-    } else {
-        message_receivers(game, MessagePhase::LevelDraw)
-    };
-    consume_message(game, receivers)
+    if game.world.dark || game.value("message_timer") <= 0.0 {
+        return 0.0;
+    }
+    consume_message(game, message_receivers(game, MessagePhase::LevelDraw))
 }
 
 pub(super) fn sign(game: &mut Game, e: &Entity) {

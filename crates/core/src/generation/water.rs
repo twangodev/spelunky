@@ -39,18 +39,19 @@ fn sprite(world: &World, cell: Receiver) -> &str {
 }
 
 fn set_sprite(world: &mut World, cell: Receiver, sprite: &str) {
-    match cell.instance {
-        Instance::Entity(id) => world.entity_mut(id).unwrap().sprite = sprite.into(),
+    let state = match cell.instance {
+        Instance::Entity(id) => world.entity_mut(id).unwrap(),
         Instance::Tile(index) => {
-            let metadata =
-                super::terrain::centered_metadata(world, index % world.width, index / world.width);
+            let center = world.tile_origin(index).offset(8.0, 8.0);
+            let metadata = world.ensure_terrain_metadata(center);
             metadata.sprite.clear();
-            metadata.text.insert("terrain_sprite".into(), sprite.into());
+            metadata
         }
-    }
+    };
+    sprite.clone_into(cell.instance.sprite_mut(state));
 }
 
-fn point(world: &World, pos: Vec2, family: &str, revision: GenerationRevision) -> bool {
+pub(super) fn point(world: &World, pos: Vec2, family: &str, revision: GenerationRevision) -> bool {
     if revision == GenerationRevision::SourceClassicV2 {
         world.point_family_active(pos, family)
     } else {

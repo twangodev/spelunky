@@ -33,7 +33,7 @@ fn follow_stop_uses_aggregate_integer_envelope_not_current_frame_bounds() {
             let source_post_move_distance = (128.0_f64 - 118.0).max(0.0).hypot(0.0);
             assert_eq!(source_post_move_distance, 10.0);
             assert_eq!(
-                crate::world_events::mask_distance(e.sprite_bounds(), g.player.sprite_bounds()),
+                e.sprite_bounds().mask_distance(g.player.sprite_bounds()),
                 13.0,
                 "old selected frame3 starts at131 before the one-pixel move"
             );

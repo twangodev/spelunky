@@ -209,7 +209,7 @@ impl RegionHits {
 fn classify_region(game: &Game, region: Rect) -> RegionHits {
     let player_hit = region_overlaps(
         region,
-        game.player.collision_mask().point_bounds(),
+        game.player.collision_point_bounds(),
         game.player.pos,
     );
     let cell = |e: &Entity| metadata_index(game, e);

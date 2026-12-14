@@ -11,7 +11,9 @@ mod rooms;
 pub(crate) mod run_globals;
 mod view;
 
-pub(crate) use rooms::{clear_level_layout_flags, set_custom_exit_target, set_transition_carry};
+pub(crate) use rooms::{
+    clear_level_layout_flags, set_custom_exit_target, set_room_flag, set_transition_carry,
+};
 
 #[cfg(test)]
 use crate::*;
@@ -42,19 +44,13 @@ impl Game {
         let input = &self.normalize_input_edges(input);
         self.capture_render_history();
         if self.opening.is_some() {
-            opening::tick(self, input);
-            return;
+            return opening::tick(self, input);
         }
-        let live_exit = self
-            .ending
-            .as_ref()
-            .is_some_and(ending::EndingState::is_live_exit);
-        if self.state == RunState::Ending && !live_exit {
-            ending::tick_with_normalized_input(self, input);
-            return;
-        }
-        if !matches!(self.state, RunState::Playing | RunState::Dead) && !live_exit {
-            return;
+        match (self.state, &self.ending) {
+            (RunState::Playing | RunState::Dead, _) => {}
+            (_, Some(ending)) if ending.is_live_exit() => {}
+            (RunState::Ending, _) => return ending::tick_with_normalized_input(self, input),
+            _ => return,
         }
         if self.flags.contains("hub_title") || self.flags.contains("hub_scores") {
             self.player.health = if characters::selected(self) == characters::Character::TunnelMan {

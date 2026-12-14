@@ -3,18 +3,10 @@ use super::*;
 
 fn selected_target(game: &mut Game, item: &Entity, family: &str) -> Option<u64> {
     crate::dispatcher::register_instances(game);
-    let targets: Vec<_> = crate::dispatcher::active_descendant_entities(game, family)
-        .filter(|target| target.id != item.id)
-        .collect();
-    let first = item.pos.offset(-3.0, -3.0);
-    let second = item.pos.offset(3.0, 3.0);
-    if !targets.iter().any(|target| {
-        target
-            .collision_mask()
-            .intersects_rectangle_bbox(first, second)
-    }) {
-        return None;
-    }
+    let members = crate::dispatcher::active_descendant_entities(game, family)
+        .filter(|target| target.id != item.id);
+    let targets =
+        crate::collision_queries::family_after_contact(members, item.pos.square_corners(3.0))?;
     crate::collision_queries::nearest_by_origin(item.pos, targets).map(|target| target.id)
 }
 
@@ -36,28 +28,7 @@ pub(crate) fn step_impacts(game: &mut Game, item_id: u64) -> bool {
                 return;
             }
             target.vel.x = item.vel.x;
-            let kind = crate::items::explosives::source_type(target);
-            if matches!(
-                kind,
-                "Caveman" | "ManTrap" | "Yeti" | "Hawkman" | "Shopkeeper"
-            ) {
-                if target.state != 98 {
-                    if kind != "ManTrap" {
-                        // Direct instance_create ignores scrCreateBlood's
-                        // bloodless/16 guards; Blood Create still runs normally.
-                        game.spawn("oBlood", target.pos);
-                    }
-                    target.state = 98;
-                    target.timer = target.value("stun_time") as u32;
-                    target.vel.y = -6.0;
-                    game.sound("sndHit", target.pos);
-                }
-            } else {
-                game.spawn("oBlood", target.pos.offset(8.0, 8.0));
-                target.health -= 1;
-                target.set_value("origX", target.pos.x);
-                target.set_value("origY", target.pos.y);
-                target.set_value("shakeCounter", 10.0);
+            if apply_enemy_hit(game, target, ImpactSource::Fragile) {
                 game.sound("sndHit", target.pos);
             }
             target.vel.x = item.vel.x * 0.3;
@@ -76,9 +47,7 @@ pub(crate) fn step_impacts(game: &mut Game, item_id: u64) -> bool {
             game.player.held = None;
             // The replacement Step deliberately retains pickupItemType here.
             target.health -= 1;
-            target.vel.y = -6.0;
-            target.state = 2;
-            target.timer = 120;
+            stun_damsel(target);
             target.vel.x = item.vel.x * 0.3;
         });
         destroy = true;

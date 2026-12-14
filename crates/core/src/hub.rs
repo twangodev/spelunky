@@ -8,7 +8,7 @@ mod scores;
 
 use crate::{
     Game, GenerationRevision, InputFrame, Vec2,
-    game::{clear_level_layout_flags, run_globals, set_transition_carry},
+    game::{clear_level_layout_flags, run_globals, set_room_flag},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -70,21 +70,25 @@ impl HubKind {
     }
 
     fn active(game: &Game) -> Option<Self> {
-        if !game.flags.contains("hub") {
-            return None;
-        }
-        // Retain precedence for old snapshots with more than one room flag.
-        for (flag, kind) in [
-            ("hub_sun", Self::Sun),
-            ("hub_moon", Self::Moon),
-            ("hub_stars", Self::Stars),
-            ("hub_scores", Self::Scores),
-        ] {
-            if game.flags.contains(flag) {
-                return Some(kind);
-            }
-        }
-        Some(Self::Title)
+        game.flags
+            .contains("hub")
+            .then(|| match Self::challenge_entry(&game.flags) {
+                Some((kind, _)) => kind,
+                None if game.flags.contains("hub_scores") => Self::Scores,
+                None => Self::Title,
+            })
+    }
+
+    // Old snapshots can carry several challenge flags. Both room selection and
+    // the return door in Highscores follow the same priority.
+    fn challenge_entry(flags: &BTreeSet<String>) -> Option<(Self, u8)> {
+        [
+            ("hub_sun", Self::Sun, 1),
+            ("hub_moon", Self::Moon, 2),
+            ("hub_stars", Self::Stars, 3),
+        ]
+        .into_iter()
+        .find_map(|(flag, kind, slot)| flags.contains(flag).then_some((kind, slot)))
     }
 
     pub fn challenge(self) -> bool {
@@ -129,30 +133,18 @@ impl HubDestination {
             .unwrap_or(Self::Campaign(1))
     }
 
-    fn pending_key(game: &Game) -> Option<&str> {
-        // Follow the flag set's lexical order if a replay carries several destinations.
-        game.flags
-            .iter()
-            .find_map(|flag| flag.strip_prefix(Self::PREFIX))
-    }
-
     pub fn is_pending(game: &Game) -> bool {
-        Self::pending_key(game).is_some()
+        game.room_flag(Self::PREFIX).is_some()
     }
 
     pub fn take(game: &mut Game) -> Option<Self> {
-        let destination = Self::pending_key(game).map(Self::from_key)?;
-        Self::clear(game);
+        let destination = Self::from_key(game.room_flag(Self::PREFIX)?);
+        set_room_flag(&mut game.flags, Self::PREFIX, None);
         Some(destination)
     }
 
-    fn clear(game: &mut Game) {
-        game.flags.retain(|flag| !flag.starts_with(Self::PREFIX));
-    }
-
     fn queue(self, game: &mut Game) {
-        Self::clear(game);
-        game.flags.insert(format!("{}{}", Self::PREFIX, self.key()));
+        set_room_flag(&mut game.flags, Self::PREFIX, Some(self.key()));
     }
 }
 
@@ -247,13 +239,7 @@ fn reset_run_on_entry(game: &mut Game, kind: HubKind) {
         game.clear_run_globals();
     } else {
         // A health-only return clears the inventory without resetting room globals.
-        game.player.money = 0;
-        game.player.equipment.clear();
-        game.flags.insert("no_dark_level".into());
-        for &flag in run_globals::RESET_FLAGS {
-            game.flags.remove(flag);
-        }
-        set_transition_carry(&mut game.flags, None);
+        game.clear_run_progress();
         for key in run_globals::reset_counters() {
             game.data.remove(key);
         }
@@ -273,9 +259,7 @@ fn set_start_slot(game: &mut Game, prefix: &str, slot: u8) {
 }
 
 pub(crate) fn scores_start_from_challenge(flags: &BTreeSet<String>) -> Option<u8> {
-    [("hub_sun", 1), ("hub_moon", 2), ("hub_stars", 3)]
-        .into_iter()
-        .find_map(|(flag, start)| flags.contains(flag).then_some(start))
+    HubKind::challenge_entry(flags).map(|(_, slot)| slot)
 }
 
 pub fn tick(game: &mut Game, _input: &InputFrame) {

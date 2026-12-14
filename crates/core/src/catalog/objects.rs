@@ -27,25 +27,12 @@ pub(crate) struct CreateDefaults<T = &'static str> {
 
 /// The source walk follows lookup keys and caps visits at the size of the catalog,
 /// even when a malformed parent chain cycles.
-pub(super) fn object_lineage<'a>(
-    objects: &'a BTreeMap<String, ObjectDef>,
-    mut key: &'a str,
-) -> impl Iterator<Item = (&'a str, &'a ObjectDef)> {
-    (0..objects.len()).map_while(move |_| {
-        let def = objects.get(key)?;
-        let entry = (key, def);
-        key = &def.parent;
-        Some(entry)
-    })
-}
-
-// Shared by the build script that materializes the families and its fixture tests.
-#[allow(dead_code)]
+#[allow(dead_code)] // Shared by the build script and the catalog fixture tests.
 pub(super) fn ancestor_names<'a>(
     objects: &'a BTreeMap<String, ObjectDef>,
-    name: &'a str,
-) -> Vec<&'a str> {
-    object_lineage(objects, name)
-        .map(|(_, object)| object.name.as_str())
-        .collect()
+    name: &str,
+) -> impl Iterator<Item = &'a str> {
+    std::iter::successors(objects.get(name), move |object| objects.get(&object.parent))
+        .take(objects.len())
+        .map(|object| object.name.as_str())
 }

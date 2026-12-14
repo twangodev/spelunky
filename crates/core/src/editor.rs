@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 pub mod preview;
 #[cfg(test)]
 use crate::Vec2;
-use preview::{PreviewContext, PreviewRoom};
+use preview::{PreviewContext, PreviewInstance, PreviewRoom};
 
 /// Original palette groups. Eraser is `0` and is a port convenience.
 pub const BLOCK_PALETTE: &str = "@XI1LPB&rjk2wvt|x)q3di4l";
@@ -27,11 +27,7 @@ pub struct EditorPaletteProgress {
 
 impl EditorPaletteProgress {
     pub const fn all_unlocked() -> Self {
-        Self {
-            shortcut_5: true,
-            shortcut_9: true,
-            shortcut_13: true,
-        }
+        Self::from_shortcuts(true, true, true)
     }
 
     pub const fn from_shortcuts(shortcut_5: bool, shortcut_9: bool, shortcut_13: bool) -> Self {
@@ -44,22 +40,25 @@ impl EditorPaletteProgress {
 
     fn palette(self) -> Vec<char> {
         let (blocks, enemies, traps) = if self.shortcut_13 {
-            (23, 21, 6)
+            (24, 22, 7)
         } else if self.shortcut_9 {
-            (21, 19, 5)
+            (22, 20, 6)
         } else if self.shortcut_5 {
-            (18, 14, 4)
+            (19, 15, 5)
         } else {
-            (10, 6, 2)
+            (11, 7, 3)
         };
-        let mut palette = vec!['0'];
-        palette.extend(BLOCK_PALETTE.chars().take(blocks + 1));
-        palette.extend(ENEMY_PALETTE.chars().take(enemies + 1));
-        palette.extend(TRAP_PALETTE.chars().take(traps + 1));
+        let mut palette = Vec::with_capacity(1 + blocks + enemies + traps + ITEM_PALETTE.len());
+        palette.push('0');
+        palette.extend(BLOCK_PALETTE.chars().take(blocks));
+        palette.extend(ENEMY_PALETTE.chars().take(enemies));
+        palette.extend(TRAP_PALETTE.chars().take(traps));
         palette.extend(ITEM_PALETTE.chars());
         palette
     }
 }
+
+const DEFAULT_TILE: char = '@';
 
 #[derive(Debug, Clone)]
 pub struct EditorState {
@@ -97,7 +96,6 @@ impl EditorState {
     }
     pub fn with_source_rng(level: Level, context: PreviewContext, rng: crate::Rng) -> Self {
         let previews = build_previews(&level, context, rng);
-        let palette_progress = EditorPaletteProgress::all_unlocked();
         let raw_starting_inventory = [
             level.starting_life.to_string(),
             level.starting_bombs.to_string(),
@@ -105,8 +103,8 @@ impl EditorState {
         ];
         Self {
             level,
-            selected_tile: '@',
-            palette: palette_progress.palette(),
+            selected_tile: DEFAULT_TILE,
+            palette: EditorPaletteProgress::all_unlocked().palette(),
             previews,
             document_name: "custom.lvl".into(),
             raw_starting_inventory,
@@ -152,12 +150,7 @@ impl EditorState {
     pub fn set_palette_progress(&mut self, progress: EditorPaletteProgress) {
         self.palette = progress.palette();
         if !self.palette.contains(&self.selected_tile) {
-            self.selected_tile = self
-                .palette
-                .iter()
-                .copied()
-                .find(|&tile| tile != '0')
-                .unwrap_or('0');
+            self.selected_tile = DEFAULT_TILE;
         }
     }
 
@@ -247,8 +240,8 @@ impl EditorState {
         let mut next = self.level.clone();
         *kind.record_mut(&mut next, index) = text.clone();
         let mut previews = self.previews.clone();
-        if let Some(id) = kind.preview_at(&previews, x, y) {
-            previews.edit_instance(id).unwrap().text = text;
+        if let Some(instance) = kind.preview_at(&previews, x, y) {
+            previews.edit_instance(instance.id).unwrap().text = text;
         }
         self.commit(next, previews, self.raw_starting_inventory.clone());
         Ok(())
@@ -340,8 +333,7 @@ impl EditorState {
         next.signs = Vec::new();
         for (x, y, tile) in self.level.cells() {
             if let Some(kind) = RecordKind::for_tile(tile)
-                && let Some(id) = kind.preview_at(&self.previews, x, y)
-                && let Some(instance) = self.previews.instance(id)
+                && let Some(instance) = kind.preview_at(&self.previews, x, y)
             {
                 kind.records_mut(&mut next).push(instance.text.clone());
             }
@@ -397,27 +389,18 @@ fn build_previews(level: &Level, context: PreviewContext, rng: crate::Rng) -> Pr
 }
 
 impl RecordKind {
-    fn matches(self, tile: char) -> bool {
-        Self::for_tile(tile) == Some(self)
-    }
-
-    fn index(self, level: &Level, x: usize, y: usize) -> Option<usize> {
-        self.matches(level.get_tile(x, y)?).then(|| {
-            let cell = y * LEVEL_WIDTH + x;
-            level.tiles[..cell]
-                .iter()
-                .filter(|&&tile| self.matches(tile))
-                .count()
-        })
-    }
-
-    fn cell_count(self, level: &Level) -> usize {
+    fn count_before(self, level: &Level, end: usize) -> usize {
         level
             .tiles
             .iter()
-            .take(LEVEL_WIDTH * LEVEL_HEIGHT)
-            .filter(|&&tile| self.matches(tile))
+            .take(end)
+            .filter(|&&tile| Self::for_tile(tile) == Some(self))
             .count()
+    }
+
+    fn index(self, level: &Level, x: usize, y: usize) -> Option<usize> {
+        (Self::for_tile(level.get_tile(x, y)?) == Some(self))
+            .then(|| self.count_before(level, y * LEVEL_WIDTH + x))
     }
 
     fn padded_records(self, level: &mut Level, cells: usize) -> &mut Vec<String> {
@@ -429,23 +412,23 @@ impl RecordKind {
     }
 
     fn record_mut(self, level: &mut Level, index: usize) -> &mut String {
-        let cells = self.cell_count(level);
+        let cells = self.count_before(level, LEVEL_WIDTH * LEVEL_HEIGHT);
         &mut self.padded_records(level, cells)[index]
     }
 
-    fn preview_at(self, previews: &PreviewRoom, x: usize, y: usize) -> Option<u64> {
+    fn preview_at(self, previews: &PreviewRoom, x: usize, y: usize) -> Option<&PreviewInstance> {
         let point = tile_anchor(x, y);
         match self {
             Self::Door => previews
-                .at_point(point, level::EXIT)
-                .or_else(|| previews.at_point(point, level::ENTRANCE)),
-            Self::Sign => previews.at_point(point, level::SIGN),
+                .instance_at_point(point, level::EXIT)
+                .or_else(|| previews.instance_at_point(point, level::ENTRANCE)),
+            Self::Sign => previews.instance_at_point(point, level::SIGN),
         }
     }
 
     fn remap_cell(self, old: &Level, next: &mut Level, x: usize, y: usize) {
         let inserted = self.index(next, x, y);
-        let records = self.padded_records(next, self.cell_count(old));
+        let records = self.padded_records(next, self.count_before(old, LEVEL_WIDTH * LEVEL_HEIGHT));
         if let Some(index) = self.index(old, x, y) {
             records.remove(index);
         }

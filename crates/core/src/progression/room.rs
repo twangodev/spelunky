@@ -35,11 +35,10 @@ fn update_udjat_alarm(game: &mut Game) {
         .map(|e| {
             // oGame executes this query inside with oPlayer1. The receiver
             // is Player's cached envelope, not Game's origin or mask.
-            crate::world_events::mask_distance(
-                game.player.collision_mask().point_bounds(),
-                e.collision_mask().point_bounds(),
-            )
-            .min(1_000_000.0)
+            game.player
+                .collision_point_bounds()
+                .mask_distance(e.collision_point_bounds())
+                .min(1_000_000.0)
         })
         .min_by(f64::total_cmp);
     if let Some(distance) = market.filter(|_| game.player.engine_active) {

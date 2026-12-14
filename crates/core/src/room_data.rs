@@ -1,4 +1,14 @@
 //! Room records built from the checked room exports. The build script owns its strings.
+
+#[derive(serde::Deserialize)]
+pub(crate) struct Room<Instances = &'static [AuthoredInstance], Tiles = &'static [RoomTile]> {
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) instances: Instances,
+    #[serde(default)]
+    pub(crate) tiles: Tiles,
+}
+
 #[derive(Debug, serde::Deserialize)]
 pub(crate) struct AuthoredInstance<T = &'static str> {
     pub(crate) object: T,

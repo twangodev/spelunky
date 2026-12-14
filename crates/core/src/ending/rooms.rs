@@ -12,9 +12,8 @@ use super::{
 
 fn generation_context(game: &Game) -> GenerationContext {
     GenerationContext {
-        has_spectacles: game.player.has("Spectacles"),
         has_cemetery: game.flags.contains("cemetary") || game.flags.contains("cemetery"),
-        has_city_of_gold: game.has_city_of_gold_flag(),
+        ..game.generation_context()
     }
 }
 
@@ -28,15 +27,7 @@ pub(super) fn initialize_room_terrain_creates(game: &mut Game, instances: &[Auth
     for instance in instances {
         let object = instance.object;
         if object == "oLava" {
-            let position = instance.position();
-            let lava = game
-                .world
-                .stored_named("oLava")
-                .find(|lava| lava.pos == position && lava.value("lava_initialized") == 0.)
-                .map(|entity| entity.id);
-            if let Some(id) = lava {
-                crate::world_events::initialize_source_lava_create(game, id);
-            }
+            crate::world_events::initialize_cinematic_lava(game, instance.position());
             continue;
         }
         if !matches!(
@@ -84,15 +75,7 @@ pub fn load_room(game: &mut Game, name: &str) {
     }
     game.world = world;
     initialize_room_terrain_creates(game, room.instances);
-    let context = generation_context(game);
-    if !crate::generation::initialize_authored_setup_walls(
-        &mut game.world,
-        &mut game.rng,
-        game.generation_revision,
-        !game.flags.contains("low_graphics"),
-        context.has_city_of_gold,
-        context.has_cemetery,
-    ) {
+    if !game.setup_authored_walls(generation_context(game)) {
         crate::hub::setup_wall_sprites(&mut game.world);
     }
     game.camera = Vec2::default();
@@ -118,7 +101,7 @@ pub(super) fn enter(game: &mut Game, s: &mut EndingState, stage: EndingStage, ro
     }
     s.stage = stage;
     s.stage_tick = 0;
-    s.alarms = [-1; 12];
+    s.alarms = crate::dispatcher::unset_alarms();
     s.actor_alarms.clear();
     s.animation_order.clear();
     s.music.clear();

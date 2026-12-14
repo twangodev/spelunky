@@ -2,17 +2,14 @@
 //!
 //! Body movement, idol traps, sales and projectile combat belong to their owning
 //! systems. Instance positions retain the original GameMaker origins.
-use crate::collision_queries::{
-    any_active_family_mask, ordered_family_candidates, source_point_bbox,
-};
+use crate::collision_queries::{active_targets, any_active_family_mask, source_point_bbox};
 use crate::model::*;
 
 /// Defaults needed before the common item-body update.
 pub fn init_entity(entity: &mut Entity) {
-    if entity.value("utility_initialized") != 0.0 {
+    if !entity.begin_create("utility_initialized") {
         return;
     }
-    entity.set_value("utility_initialized", 1.0);
     match entity.object.as_str() {
         "oFlareCrate" => return entity.set_image_speed(0.2),
         "oFlareSpark" => {
@@ -62,12 +59,11 @@ pub fn init_entity(entity: &mut Entity) {
 /// In particular room generation must draw before stamping its next character,
 /// even when this die will remain deactivated outside the initial view.
 pub(crate) fn initialize_dice(rng: &mut Rng, entity: &mut Entity) {
-    if entity.object != "oDice" || entity.value("dice_create_initialized") != 0.0 {
+    if entity.object != "oDice" || !entity.begin_create("dice_create_initialized") {
         return;
     }
     init_entity(entity);
     entity.set_value("value", f64::from(1 + rng.range(6)));
-    entity.set_value("dice_create_initialized", 1.0);
 }
 
 fn teleporter_target(game: &mut Game, up: bool) -> Result<Vec2, &'static str> {
@@ -131,10 +127,7 @@ pub fn use_utility(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
     game.player.set_value("tx", target.x);
     game.player.set_value("ty", target.y);
     for _ in 0..3 {
-        let pos = Vec2::new(
-            origin.x - 4.0 + f64::from(game.rng.range(9)),
-            origin.y - 4.0 + f64::from(game.rng.range(9)),
-        );
+        let pos = game.rng.point_in(origin.offset(-4.0, -4.0), 9, 9);
         init_entity(game.spawn_mut("oFlareSpark", pos));
     }
     game.player.place_at(target);
@@ -201,15 +194,6 @@ pub(super) fn source_rectangle_bbox(game: &Game, first: Vec2, second: Vec2, fami
     any_active_family_mask(game, family, |mask| {
         mask.intersects_rectangle(first, second, CollisionPrecision::BoundingBox)
     })
-}
-
-// Live callbacks use registration order. Compatibility calls also see raw
-// World births without running their Create events.
-fn active_targets<'a>(game: &'a Game, family: &str) -> impl Iterator<Item = &'a Entity> {
-    ordered_family_candidates(game, family)
-        .into_iter()
-        .filter_map(|instance| instance.live_entity(&game.world))
-        .filter(|target| target.engine_active)
 }
 
 // The nearest target is independent of the preceding collision gate.
@@ -325,31 +309,6 @@ pub(crate) fn handles(object: &str) -> bool {
             | "oLampItem"
             | "oLampRedItem"
     )
-}
-
-pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {
-    if alarm != 0 {
-        return;
-    }
-    let Some(entity) = game.world.entity(id).filter(|e| e.object == "oFlareCrate") else {
-        return;
-    };
-    let origin = entity.pos;
-    let pos = game.rng.scatter(Vec2::new(origin.x, origin.y - 4.0), 4);
-    init_entity(game.spawn_mut("oFlareSpark", pos));
-    if let Some(entity) = game.world.entity_mut(id) {
-        entity.alarms[0] = 2;
-    }
-}
-
-pub(crate) fn animation_end(game: &mut Game, id: u64) {
-    if let Some(entity) = game.world.entity_mut(id) {
-        if entity.object == "oFlareSpark" {
-            entity.alive = false;
-        } else if entity.object == "oBasket" && entity.sprite == "sBasketSwoosh" {
-            entity.set_sprite("sBasket");
-        }
-    }
 }
 
 // Retained for callers migrating to the source dispatcher; alarm countdowns
@@ -1284,6 +1243,7 @@ mod basketball_nearest_sentinel_source_tests;
 #[cfg(test)]
 mod lava_query_fast_path_tests {
     use super::*;
+    use crate::collision_queries::ordered_family_candidates;
     use crate::dispatcher::Instance;
 
     // The original ordered query, kept as an independent oracle for the

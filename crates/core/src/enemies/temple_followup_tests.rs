@@ -40,12 +40,10 @@ fn generated_olmec_create_runs_once_and_runtime_preserves_producer_facing() {
             let mut game = game(canonical, 42, rules);
             let mut source_rng = game.rng.clone();
             let expected = if source_rng.range(2) == 0 { -1 } else { 1 };
-            let id = crate::creation::spawn_generated_entity(
-                &mut game.world,
-                &mut game.rng,
-                "oOlmec",
-                Vec2::new(304.0, 496.0),
-            );
+            let id = game
+                .world
+                .spawn_generated(&mut game.rng, "oOlmec", Vec2::new(304.0, 496.0))
+                .id;
             assert_eq!(game.world.entity(id).unwrap().facing, expected);
             assert_eq!(game.rng.clone().next_u64(), source_rng.clone().next_u64());
             // Source caller fields follow synchronous Create. Simulate that

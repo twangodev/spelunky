@@ -1,7 +1,9 @@
 use serde_json::{Value, json};
 #[cfg(test)]
 use spelunky_core::InputFrame;
-use spelunky_core::{Area, Rng, RngAlgorithm, RulesPreset, World, generation, level, replay};
+use spelunky_core::{
+    Area, Rng, RngAlgorithm, RulesPreset, TILE_SIZE, World, generation, level, replay,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
@@ -26,16 +28,15 @@ fn main() -> ExitCode {
 }
 
 fn execute(args: Vec<String>) -> Result<String, String> {
-    let Some((command, args)) = args.split_first() else {
-        return Err("Unknown command or incorrect argument count".into());
-    };
-    match (command.as_str(), args) {
+    let mut args = args.into_iter();
+    let command = args.next().unwrap_or_default();
+    match (command.as_str(), args.as_slice()) {
         ("inventory", []) => {
             let path =
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("../../references/source-index.json");
             let index: Value = serde_json::from_str(&read_text(&path, 16 * 1024 * 1024)?)
                 .map_err(|e| format!("Invalid source inventory: {e}"))?;
-            print_json(json!({"source": index["source"], "counts": index["counts"]}))
+            Ok(json!({"source": index["source"], "counts": index["counts"]}).to_string())
         }
         ("generate", [seed, level, special @ ..]) if special.len() <= 1 => {
             let seed = number::<u32>(seed, "canonical seed (0..4294967295)")?;
@@ -61,7 +62,7 @@ fn execute(args: Vec<String>) -> Result<String, String> {
                 flags.insert(special.clone());
             }
             let world = generation::generate(&mut Rng::new_canonical(seed), level, &flags);
-            let summary = print_json(json!({
+            let summary = json!({
                 "seed": seed.to_string(),
                 "algorithm": RngAlgorithm::Gm8Lcg32V1,
                 "level": level,
@@ -72,7 +73,7 @@ fn execute(args: Vec<String>) -> Result<String, String> {
                 "dark": world.dark,
                 "entrance": world.entrance,
                 "exit": world.exit,
-            }))?;
+            });
             Ok(format!("{summary}\n{}", ascii(&world)))
         }
         ("replay" | "replay-legacy", [seed, ticks, rules @ ..]) if rules.len() <= 1 => {
@@ -90,7 +91,7 @@ fn execute(args: Vec<String>) -> Result<String, String> {
             let text = read_level_text(Path::new(path))?;
             let custom = level::Level::parse(&text)?;
             let world = custom.to_world();
-            print_json(json!({
+            Ok(json!({
                 "valid": true,
                 "rows": level::LEVEL_HEIGHT,
                 "columns": level::LEVEL_WIDTH,
@@ -103,7 +104,8 @@ fn execute(args: Vec<String>) -> Result<String, String> {
                 "exit_targets": custom.exit_targets.len(),
                 "signs": custom.signs.len(),
                 "entities": entity_counts(&world),
-            }))
+            })
+            .to_string())
         }
         ("replay-adaptive", [seed, ticks, width, height, rules @ ..]) if rules.len() <= 1 => {
             let seed = number::<u32>(seed, "canonical seed (0..4294967295)")?;
@@ -137,27 +139,11 @@ fn replay_rules(value: Option<&String>) -> Result<RulesPreset, String> {
 }
 
 fn read_text(path: &Path, max_bytes: u64) -> Result<String, String> {
-    let bytes = read_bytes(path, max_bytes)?;
-    String::from_utf8(bytes).map_err(|e| format!("Input is not UTF-8: {e}"))
-}
-
-fn read_level_text(path: &Path) -> Result<String, String> {
-    if !fs::metadata(path)
-        .map_err(|e| format!("Cannot open {}: {e}", path.display()))?
-        .is_file()
-    {
-        return Err("Input must be a regular file".into());
-    }
-    let bytes = fs::read(path).map_err(|e| format!("Cannot open {}: {e}", path.display()))?;
-    Ok(level::decode_classic_level_file_bytes(&bytes).into_owned())
-}
-
-fn read_bytes(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
     let file = fs::File::open(path).map_err(|e| format!("Cannot open {}: {e}", path.display()))?;
     if !file.metadata().map_err(|e| e.to_string())?.is_file() {
         return Err("Input must be a regular file".into());
     }
-    use std::io::Read;
     let mut bytes = Vec::new();
     file.take(max_bytes + 1)
         .read_to_end(&mut bytes)
@@ -165,7 +151,16 @@ fn read_bytes(path: &Path, max_bytes: u64) -> Result<Vec<u8>, String> {
     if bytes.len() as u64 > max_bytes {
         return Err(format!("Input exceeds {max_bytes} bytes"));
     }
-    Ok(bytes)
+    String::from_utf8(bytes).map_err(|e| format!("Input is not UTF-8: {e}"))
+}
+
+fn read_level_text(path: &Path) -> Result<String, String> {
+    let open_error = |error| format!("Cannot open {}: {error}", path.display());
+    if !path.metadata().map_err(open_error)?.is_file() {
+        return Err("Input must be a regular file".into());
+    }
+    let bytes = fs::read(path).map_err(open_error)?;
+    Ok(level::decode_classic_level_file_bytes(&bytes).into_owned())
 }
 
 fn number<T: std::str::FromStr>(value: &str, name: &str) -> Result<T, String> {
@@ -173,9 +168,7 @@ fn number<T: std::str::FromStr>(value: &str, name: &str) -> Result<T, String> {
         .parse()
         .map_err(|_| format!("Invalid {name}: expected an unsigned integer"))
 }
-fn print_json(value: Value) -> Result<String, String> {
-    serde_json::to_string(&value).map_err(|e| e.to_string())
-}
+
 fn entity_counts(world: &World) -> BTreeMap<&str, usize> {
     let mut counts = BTreeMap::new();
     for entity in &world.entities {
@@ -183,48 +176,42 @@ fn entity_counts(world: &World) -> BTreeMap<&str, usize> {
     }
     counts
 }
+
 fn ascii(world: &World) -> String {
     let mut cells: Vec<char> = world
         .tiles
         .iter()
-        .map(|t| {
-            if t.object.is_empty() {
-                ' '
-            } else if t.is_ladder() {
-                'H'
-            } else if t.is_solid() {
-                '#'
-            } else {
-                '.'
-            }
+        .map(|tile| match tile.object.as_str() {
+            "" => ' ',
+            _ if tile.is_ladder() => 'H',
+            _ if tile.is_solid() => '#',
+            _ => '.',
         })
         .collect();
-    for e in &world.entities {
-        if matches!(
-            e.object.as_str(),
-            "oTerrainMetadata" | "oGenerationDecoration"
-        ) {
-            continue;
-        }
-        let x = (e.pos.x / 16.0).floor() as usize;
-        let y = (e.pos.y / 16.0).floor() as usize;
+    for entity in &world.entities {
+        let symbol = match entity.object.as_str() {
+            "oTerrainMetadata" | "oGenerationDecoration" => continue,
+            "oEntrance" => '@',
+            "oExit" | "oXMarket" | "oXGold" => 'X',
+            "oDamsel" => 'D',
+            "oSpikes" => '^',
+            "oWaterSwim" => '~',
+            "oLava" => '!',
+            _ => 'e',
+        };
+        let x = (entity.pos.x / TILE_SIZE).floor() as usize;
+        let y = (entity.pos.y / TILE_SIZE).floor() as usize;
         if x < world.width && y < world.height {
-            cells[y * world.width + x] = match e.object.as_str() {
-                "oEntrance" => '@',
-                "oExit" | "oXMarket" | "oXGold" => 'X',
-                "oDamsel" => 'D',
-                "oSpikes" => '^',
-                "oWaterSwim" => '~',
-                "oLava" => '!',
-                _ => 'e',
-            };
+            cells[y * world.width + x] = symbol;
         }
     }
-    cells
-        .chunks(world.width)
-        .map(|row| row.iter().collect::<String>())
-        .collect::<Vec<_>>()
-        .join("\n")
+    let mut map = String::with_capacity(cells.len() + world.height);
+    for row in cells.chunks(world.width) {
+        map.extend(row);
+        map.push('\n');
+    }
+    map.pop();
+    map
 }
 
 #[cfg(test)]

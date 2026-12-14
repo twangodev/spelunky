@@ -4,7 +4,7 @@ use super::spawn;
 use crate::dispatcher::Instance;
 use crate::{Entity, Game, GameEvent, Rect, Vec2, World};
 
-use super::super::{body_overlaps_solid, destroyed, distance_to_player, record_death};
+use super::super::{body_overlaps_solid, destroyed, record_death};
 
 // The source status codes are stored on the entity and used by replays.
 const START2: i32 = -2;
@@ -22,8 +22,7 @@ pub(super) fn init(e: &mut Entity) {
         "oOlmec" => {
             e.health = 1;
             e.solid = true;
-            e.state = START1;
-            e.timer = 0;
+            e.enter_timed_state(START1, 0);
             e.set_sprite("sOlmecStart1");
             e.set_value("intro_stage", 0.0);
             e.set_value("shopWall", 0.0);
@@ -41,10 +40,9 @@ pub(super) fn init(e: &mut Entity) {
 }
 
 pub(super) fn create_local(rng: &mut crate::Rng, e: &mut Entity) {
-    if e.object == "oOlmec" && e.value("olmec_facing_created") == 0.0 {
+    if e.object == "oOlmec" && e.begin_create("olmec_facing_created") {
         // Bootstrap must preserve any producer writes after the initial draw.
         e.facing = if rng.range(2) == 0 { -1 } else { 1 };
-        e.set_value("olmec_facing_created", 1.0);
     } else if e.object == "oOlmecDebris" {
         initialize_debris(rng, e);
     }
@@ -152,10 +150,7 @@ pub(super) fn intro_alarm(game: &mut Game, boss: &mut Entity, index: u8) {
             boss.set_sprite(sprite);
             let pieces = if index == 3 { 12 } else { 6 };
             for _ in 0..pieces {
-                let pos = Vec2::new(
-                    origin.x + f64::from(game.rng.range(span)),
-                    origin.y + f64::from(game.rng.range(33)),
-                );
+                let pos = game.rng.point_in(origin, span, 33);
                 // Debris Create consumes RNG before either launch override.
                 let debris = spawn(game, "oOlmecDebris", pos);
                 let vx = match index {
@@ -175,8 +170,7 @@ pub(super) fn intro_alarm(game: &mut Game, boss: &mut Entity, index: u8) {
                     let new_id = spawn(game, "oHawkman", pos);
                     let hawk = game.world.entity_mut(new_id).unwrap();
                     hawk.health = 1;
-                    hawk.state = 98;
-                    hawk.timer = 300;
+                    hawk.enter_timed_state(98, 300);
                     hawk.vel = Vec2::new(-3.0, -5.0);
                 }
                 for (id, _) in active_family_positions(game, "oCavemanWorship") {
@@ -189,8 +183,7 @@ pub(super) fn intro_alarm(game: &mut Game, boss: &mut Entity, index: u8) {
             }
         }
         4 => {
-            boss.state = BOUNCE;
-            boss.timer = 0;
+            boss.enter_timed_state(BOUNCE, 0);
             boss.set_value("toggle", 1.0);
             boss.alarms[6] = 20;
             game.sound("sndBigJump", boss.pos);
@@ -212,8 +205,7 @@ pub(super) fn intro_alarm(game: &mut Game, boss: &mut Entity, index: u8) {
             game.camera.x = 0.0;
             game.view_target = crate::ViewTarget::Player;
             game.player.set_value("active", 1.0);
-            boss.state = IDLE;
-            boss.timer = 100;
+            boss.enter_timed_state(IDLE, 100);
             crate::music::play(game, "musBoss", true);
         }
         _ => {}
@@ -221,11 +213,7 @@ pub(super) fn intro_alarm(game: &mut Game, boss: &mut Entity, index: u8) {
 }
 
 fn touches_player(game: &Game, first: Vec2, last: Vec2) -> bool {
-    game.player.engine_active
-        && game
-            .player
-            .collision_mask()
-            .intersects_rectangle_bbox(first, last)
+    game.player.engine_active && game.player.mask_bbox_overlaps([first, last])
 }
 
 pub(super) fn step(game: &mut Game, e: &mut Entity) {
@@ -282,7 +270,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
         crate::items::explosives::destroy_detached_olmec(game, e);
         // instance_destroy does not abort the following state chain.
     }
-    e.set_value("dist", distance_to_player(game, e) + 32.0);
+    e.set_value("dist", e.mask_distance_to_player(&game.player) + 32.0);
     let top = Vec2::new(e.pos.x, e.pos.y - 2.0);
     let carrying = touches_player(game, top, e.pos.offset(64.0, 64.0));
     e.set_value("carryPlayer", f64::from(carrying));
@@ -305,13 +293,11 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
         }
         BOUNCE if grounded => e.vel.y = -4.0,
         BOUNCE => {
-            e.state = RECOVER;
-            e.timer = 10;
+            e.enter_timed_state(RECOVER, 10);
             game.sound("sndBigJump", e.pos);
         }
         RECOVER if grounded => {
-            e.state = IDLE;
-            e.timer = 40 + game.rng.range(61);
+            e.enter_timed_state(IDLE, 40 + game.rng.range(61));
             e.vel = Vec2::default();
             game.sound("sndThump", e.pos);
         }
@@ -347,8 +333,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
                     && (game.player.pos.x - (e.pos.x + 32.0)).abs() < 32.0
                     && e.vel.x > -1.0)
             {
-                e.state = PREPARE;
-                e.timer = 20;
+                e.enter_timed_state(PREPARE, 20);
                 e.vel = Vec2::default();
                 e.set_value("my_gravity", 0.0);
             }
@@ -376,9 +361,8 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
                 } else {
                     let idle = game.rng.chance(1, 2);
                     let inactive = !game.player.controller_active();
-                    e.state = if idle || inactive { IDLE } else { CREATE };
+                    e.enter_timed_state(if idle || inactive { IDLE } else { CREATE }, 60);
                     e.vel = Vec2::default();
-                    e.timer = 60;
                     if inactive {
                         e.alarms[5] = 50;
                     }

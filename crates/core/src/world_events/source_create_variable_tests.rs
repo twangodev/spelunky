@@ -58,12 +58,13 @@ fn source_actor_create_acceleration_projects_for_generated_and_runtime_births() 
     let mut generated_expected = generated_rng.clone();
     for (index, object) in ACTORS.into_iter().enumerate() {
         source_create_draws(&mut generated_expected, object);
-        let id = crate::creation::spawn_generated_entity(
-            &mut generated_world,
-            &mut generated_rng,
-            object,
-            Vec2::new(48.0 + index as f64 * 24.0, 80.0),
-        );
+        let id = generated_world
+            .spawn_generated(
+                &mut generated_rng,
+                object,
+                Vec2::new(48.0 + index as f64 * 24.0, 80.0),
+            )
+            .id;
         expected_acceleration(generated_world.entity(id).unwrap(), object);
         assert_eq!(
             generated_rng.state_bits(),
@@ -92,12 +93,9 @@ fn source_shopkeeper2_materializes_inherited_make_active_fields() {
     world.source_create_projection = true;
     let mut rng = crate::Rng::new(23);
 
-    let id = crate::creation::spawn_generated_entity(
-        &mut world,
-        &mut rng,
-        "oShopkeeper2",
-        Vec2::new(80.0, 64.0),
-    );
+    let id = world
+        .spawn_generated(&mut rng, "oShopkeeper2", Vec2::new(80.0, 64.0))
+        .id;
 
     let keeper = world.entity(id).expect("generated keeper remains live");
     for (key, expected) in [("xVel", 0.0), ("yVel", 0.0), ("xAcc", 0.0), ("yAcc", 0.0)] {
@@ -121,12 +119,9 @@ fn source_crystal_skull_materializes_gold_idols_make_active_fields() {
     let mut world = crate::World::new(20, 16, crate::Area::Mines, 1);
     world.source_create_projection = true;
     let mut rng = crate::Rng::new(13);
-    let generated_id = crate::creation::spawn_generated_entity(
-        &mut world,
-        &mut rng,
-        "oCrystalSkull",
-        Vec2::new(80.0, 64.0),
-    );
+    let generated_id = world
+        .spawn_generated(&mut rng, "oCrystalSkull", Vec2::new(80.0, 64.0))
+        .id;
     let generated_skull = world.entity(generated_id).unwrap();
     for key in ["xVel", "yVel", "xAcc", "yAcc"] {
         assert_eq!(generated_skull.value(key), 0.0, "generated {key}");
@@ -147,12 +142,13 @@ fn both_altar_halves_receive_the_inherited_source_create_fields() {
     world.source_create_projection = true;
     let mut rng = crate::Rng::new(13);
     for (index, object) in ["oSacAltarLeft", "oSacAltarRight"].into_iter().enumerate() {
-        let id = crate::creation::spawn_generated_entity(
-            &mut world,
-            &mut rng,
-            object,
-            Vec2::new(80.0 + index as f64 * 16.0, 64.0),
-        );
+        let id = world
+            .spawn_generated(
+                &mut rng,
+                object,
+                Vec2::new(80.0 + index as f64 * 16.0, 64.0),
+            )
+            .id;
         let altar = world.entity(id).unwrap();
         assert_eq!(altar.text.get("type").map(String::as_str), Some("Altar"));
         assert_eq!(altar.value("defile"), 1.0);

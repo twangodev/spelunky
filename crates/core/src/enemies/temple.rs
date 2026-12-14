@@ -18,22 +18,6 @@ use crate::dispatcher::Instance;
 use crate::model::World;
 use crate::model::{Entity, Game, Rect, Vec2};
 
-pub fn matches(object: &str) -> bool {
-    matches!(
-        object,
-        "oHawkman"
-            | "oTombLord"
-            | "oFly"
-            | "oOlmec"
-            | "oOlmecSlam"
-            | "oOlmecDebris"
-            | "oYellowBall"
-            | "oMagmaMan"
-            | "oMagma"
-            | "oMagmaTrail"
-    )
-}
-
 pub fn init(e: &mut Entity) {
     if e.object == "oMagmaTrail" {
         crate::world_events::reset_drawn_sprite(e);
@@ -97,35 +81,6 @@ pub fn tick(game: &mut Game, e: &mut Entity) {
         "oYellowBall" => olmec::step_yellow_ball(game, e),
         "oMagmaMan" => magma_man(game, e),
         "oMagma" => magma(game, e),
-        _ => {}
-    }
-}
-
-pub(super) fn animation_end(game: &mut Game, e: &mut Entity, sprite: &str) {
-    match (e.object.as_str(), sprite) {
-        ("oHawkman", "sHawkThrowL") => {
-            e.state = 0;
-            e.set_sprite("sHawkLeft");
-        }
-        ("oTombLord", "sTombLordTurnL") => {
-            e.facing = -1;
-            e.state = 1;
-        }
-        ("oTombLord", "sTombLordTurnR") => {
-            e.facing = 1;
-            e.state = 1;
-        }
-        ("oTombLord", "sTombLordAttackL" | "sTombLordAttackR") => {
-            e.state = 0;
-            e.timer = 30;
-            e.set_image_speed(0.25);
-        }
-        ("oMagmaMan", "sMagmaManDie") | ("oMagmaTrail", _) => e.alive = false,
-        ("oMagma", _) if e.value("dying") != 0.0 => {
-            let id = spawn(game, "oMagmaMan", e.pos.offset(-8.0, -8.0));
-            game.world.entity_mut(id).unwrap().health = e.health;
-            e.alive = false;
-        }
         _ => {}
     }
 }
@@ -247,8 +202,7 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
                 let pos = target.pos;
                 fly_blood(game, id);
                 let target = game.world.entity_mut(id).unwrap();
-                target.state = 98;
-                target.timer = 20;
+                target.enter_timed_state(98, 20);
                 if target.object == "oYetiKing" {
                     target.set_value("counter", 20.0);
                 }
@@ -283,8 +237,7 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
                 if e.object == "oMagma"
                     || !matches!(target.object.as_str(), "oTombLord" | "oYetiKing")
                 {
-                    target.state = 98;
-                    target.timer = 50;
+                    target.enter_timed_state(98, 50);
                 }
                 if flame {
                     game.sound("sndFlame", pos);
@@ -299,10 +252,7 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
 fn magma_hits_bomb(game: &mut Game, magma: &Entity, id: u64) {
     let bomb = game.world.entity_mut(id).unwrap();
     if bomb.sprite != "sBombArmed" {
-        bomb.set_sprite("sBombArmed");
-        bomb.set_image_speed(1.0);
-        bomb.alarms[1] = 8 + game.rng.range(5) as i32;
-        bomb.timer = bomb.alarms[1] as u32;
+        crate::items::explosives::start_fast_fuse(bomb, 8 + game.rng.range(5));
     }
     let vx = 2.0 + f64::from(game.rng.range(3));
     bomb.vel.x = if bomb.pos.x < magma.pos.x { -vx } else { vx };
@@ -342,8 +292,7 @@ fn fly_hits_damsel(game: &mut Game, e: &mut Entity, id: u64) {
     }
     target.health -= 2;
     target.vel = Vec2::new(e.vel.x * 0.3, -6.0);
-    target.state = 2;
-    target.timer = 120;
+    target.enter_timed_state(2, 120);
     let pos = target.pos;
     game.sound("sndDamsel", pos);
     e.alive = false;
@@ -362,18 +311,16 @@ fn spawn(game: &mut Game, object: &str, pos: Vec2) -> u64 {
     if synchronous_create {
         return game.spawn(object, pos);
     }
-    let id = game.world.spawn(object, pos);
-    if let Some(e) = game.world.entity_mut(id) {
-        super::init_entity(e);
-        match object {
-            // Olmec's intro alarms overwrite velocity after debris Create.
-            "oOlmecDebris" => olmec::initialize_debris(&mut game.rng, e),
-            "oYellowBall" => olmec::initialize_yellow_ball(&mut game.rng, e),
-            "oFly" => e.vel.y = 0.5 - 3.0 * game.rng.unit(),
-            _ => {}
-        }
+    let e = game.world.spawn_mut(object, pos);
+    super::init_entity(e);
+    match object {
+        // Olmec's intro alarms overwrite velocity after debris Create.
+        "oOlmecDebris" => olmec::initialize_debris(&mut game.rng, e),
+        "oYellowBall" => olmec::initialize_yellow_ball(&mut game.rng, e),
+        "oFly" => e.vel.y = 0.5 - 3.0 * game.rng.unit(),
+        _ => {}
     }
-    id
+    e.id
 }
 
 fn temple_patrol(game: &mut Game, e: &mut Entity, wall: bool) {
@@ -522,6 +469,12 @@ pub(super) fn alarm(game: &mut Game, e: &mut Entity, index: u8) {
     }
 }
 
+pub(super) fn reform_magma_man(game: &mut Game, e: &mut Entity) {
+    let id = spawn(game, "oMagmaMan", e.pos.offset(-8.0, -8.0));
+    game.world.entity_mut(id).unwrap().health = e.health;
+    e.alive = false;
+}
+
 fn magma_man(game: &mut Game, e: &mut Entity) {
     if e.health > 0 {
         e.health -= 1;
@@ -579,9 +532,8 @@ fn magma(game: &mut Game, e: &mut Entity) {
     if e.value("started") == 0.0 {
         crate::world_events::initialize_detritus(game, e);
         e.set_value("started", 1.0);
-    } else if e.value("world_effect_initialized") == 0.0 {
+    } else if e.begin_create("world_effect_initialized") {
         // Existing launch overrides are already post-Create. Preserve them.
-        e.set_value("world_effect_initialized", 1.0);
         e.set_default("life", 60.0);
     }
     crate::world_events::detritus(game, e);

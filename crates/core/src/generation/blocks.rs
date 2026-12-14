@@ -115,7 +115,7 @@ pub(super) fn setup(world: &mut World, rng: &mut Rng, revision: GenerationRevisi
         let promotes = rng.range(4) == 0;
         if supported && !beside_lava && promotes {
             let old_block = Block::capture_live(world, block);
-            crate::creation::spawn_generated_entity(world, rng, "oPushBlock", origin);
+            world.spawn_generated(rng, "oPushBlock", origin);
             old_block.retire(world, rng, BlockReplacement::PushBlock);
         }
     }

@@ -4,9 +4,7 @@
 //! the instance, the destination world, and the gameplay RNG. Player/global
 //! state, sounds, and other Game-dependent effects remain in runtime Create,
 //! except the explicit Spectacles snapshot for terrain's RNG-free item children.
-#[cfg(test)]
-use crate::Entity;
-use crate::{Game, Rng, Vec2, World};
+use crate::{Entity, Game, Rng, Vec2, World};
 
 pub(crate) struct EntityCreateContext<'a> {
     pub world: &'a World,
@@ -22,100 +20,75 @@ impl Game {
     }
 }
 
-/// Fixed defaults, then the shared local Create body, then producer overrides.
-pub(crate) fn spawn_generated_entity(
-    world: &mut World,
-    rng: &mut Rng,
-    object: &str,
-    pos: Vec2,
-) -> u64 {
-    spawn_generated_with_item_context(world, rng, object, pos, None, false)
+#[derive(Clone, Copy)]
+pub(crate) enum GeneratedCreate {
+    Plain,
+    /// Buried item defaults before the producer sets prices and sale status.
+    Terrain(bool),
+    /// The Jungle revision also initializes Gold Nuggets, lamps and spear traps.
+    Jungle(bool),
 }
 
-/// Complete the selected RNG-free item Create with actual generation globals
-/// before its producer overwrites Underground-set price/sale fields.
-pub(crate) fn spawn_generated_terrain_child(
-    world: &mut World,
-    rng: &mut Rng,
-    object: &str,
-    pos: Vec2,
-    has_spectacles: bool,
-) -> u64 {
-    spawn_generated_with_item_context(world, rng, object, pos, Some(has_spectacles), false)
-}
-
-/// Versioned cemetery children extend the finite native constructor set by
-/// Gold Nugget without changing historical runtime/generation state bytes.
-pub(crate) fn spawn_generated_jungle_child(
-    world: &mut World,
-    rng: &mut Rng,
-    object: &str,
-    pos: Vec2,
-    has_spectacles: bool,
-) -> u64 {
-    spawn_generated_with_item_context(world, rng, object, pos, Some(has_spectacles), true)
-}
-
-fn spawn_generated_with_item_context(
-    world: &mut World,
-    rng: &mut Rng,
-    object: &str,
-    pos: Vec2,
-    has_spectacles: Option<bool>,
-    source_jungle: bool,
-) -> u64 {
-    let id = world.spawn(object, pos);
-    #[cfg(test)]
-    let rng_before =
-        GENERATED_CREATE_TRACES.with(|traces| traces.borrow().as_ref().map(|_| rng.clone()));
-    initialize_entity_local(world, rng, id);
-    if source_jungle || world.source_create_projection {
-        crate::world_events::initialize_source_generated_create(
-            world.entity_mut(id).expect("generated entity remains live"),
-        );
-    }
-    if let Some(has_spectacles) = has_spectacles {
-        if source_jungle {
-            let entity = world.entity_mut(id).unwrap();
-            crate::items::initialize_source_jungle_child(entity, has_spectacles);
-            crate::traps::initialize_source_jungle_spear(entity);
-            initialize_source_jungle_market(entity);
-        } else {
-            crate::items::initialize_terrain_child(world.entity_mut(id).unwrap(), has_spectacles);
+impl GeneratedCreate {
+    pub(crate) fn spawn<'a>(
+        self,
+        world: &'a mut World,
+        rng: &mut Rng,
+        object: &str,
+        pos: Vec2,
+    ) -> &'a mut Entity {
+        let slot = world.spawn_slot(object, pos);
+        #[cfg(test)]
+        let rng_before =
+            GENERATED_CREATE_TRACES.with(|traces| traces.borrow().as_ref().map(|_| rng.clone()));
+        #[cfg(test)]
+        let level = world.level;
+        let source = world.source_create_projection || matches!(self, Self::Jungle(_));
+        let entity = initialize_local_at(world, rng, slot);
+        if source {
+            crate::world_events::initialize_source_generated_create(entity);
         }
-    }
-    #[cfg(test)]
-    if let Some(rng_before) = rng_before
-        && let Some(entity) = world.entity(id)
-    {
-        GENERATED_CREATE_TRACES.with(|traces| {
-            if let Some(traces) = traces.borrow_mut().as_mut() {
-                traces.push(GeneratedCreateTrace {
-                    level: world.level,
-                    rng_before,
-                    entity_after: entity.clone(),
-                    after_cemetery_prepass: None,
-                });
+        match self {
+            Self::Plain => {}
+            Self::Terrain(has_spectacles) => {
+                crate::items::initialize_terrain_child(entity, has_spectacles)
             }
-        });
+            Self::Jungle(has_spectacles) => {
+                crate::items::initialize_source_jungle_child(entity, has_spectacles);
+                crate::traps::initialize_source_jungle_spear(entity);
+                initialize_source_jungle_market(entity);
+            }
+        }
+        #[cfg(test)]
+        if let Some(rng_before) = rng_before {
+            GENERATED_CREATE_TRACES.with(|traces| {
+                if let Some(traces) = traces.borrow_mut().as_mut() {
+                    traces.push(GeneratedCreateTrace {
+                        level,
+                        rng_before,
+                        entity_after: entity.clone(),
+                        after_cemetery_prepass: None,
+                    });
+                }
+            });
+        }
+        entity
     }
-    id
 }
 
 /// oXMarket inherits the RNG-free oExit Create, then changes its type.
 /// Shared with runtime Create; producer writes must survive bootstrap reentry.
-pub(crate) fn initialize_source_jungle_market(entity: &mut crate::Entity) {
-    if entity.object == "oXMarket" && entity.value("source_jungle_market_create_initialized") == 0.0
+pub(crate) fn initialize_source_jungle_market(entity: &mut Entity) {
+    if entity.object == "oXMarket" && entity.begin_create("source_jungle_market_create_initialized")
     {
         entity.text.insert("leadsTo".into(), String::new());
         entity.text.insert("type".into(), "Market Exit".into());
-        entity.set_value("source_jungle_market_create_initialized", 1.0);
     }
 }
 
 /// `oEntrance` and the `oExit` family explicitly initialize these fields in
 /// Classic Create. Preserve producer writes made after synchronous Create.
-pub(crate) fn initialize_source_exit_create(entity: &mut crate::Entity) {
+pub(crate) fn initialize_source_exit_create(entity: &mut Entity) {
     if entity.object == "oEntrance" || crate::catalog::is_a(&entity.object, "oExit") {
         let source_type = entity.text.entry("type".into()).or_default();
         if source_type.is_empty() || source_type == "None" {
@@ -125,26 +98,31 @@ pub(crate) fn initialize_source_exit_create(entity: &mut crate::Entity) {
     }
 }
 
-pub(crate) fn initialize_entity_local(world: &mut World, rng: &mut Rng, id: u64) {
-    let Some(index) = world.entities.iter().position(|e| e.id == id && e.alive) else {
-        return;
-    };
+pub(crate) fn initialize_entity_local<'a>(
+    world: &'a mut World,
+    rng: &mut Rng,
+    id: u64,
+) -> Option<&'a mut Entity> {
+    let slot = world.live_entity_index(id)?;
+    Some(initialize_local_at(world, rng, slot))
+}
+
+fn initialize_local_at<'a>(world: &'a mut World, rng: &mut Rng, index: usize) -> &'a mut Entity {
     // Runtime Create likewise detaches the receiver while its body queries the
     // world. The local context cannot mutate storage, so the original slot is
     // still authoritative when the body returns.
     let mut entity = world.entities.remove(index);
-    if entity.object == "oFrozenCaveman" && entity.value("frozen_create_initialized") == 0.0 {
+    if entity.object == "oFrozenCaveman" && entity.begin_create("frozen_create_initialized") {
         // No own Create: it inherits oDrawnSprite's empty type and blinkToggle.
         // Its live Step/Destroy receiver is created at the Ice parent's origin.
-        entity.text.insert("type".into(), String::new());
-        entity.set_value("blinkToggle", 0.0);
-        entity.set_value("frozen_create_initialized", 1.0);
+        crate::world_events::reset_drawn_sprite(&mut entity);
     }
     let mut context = EntityCreateContext { world, rng };
     crate::enemies::create_local(&mut context, &mut entity);
     crate::traps::create_local(&mut context, &mut entity);
-    crate::world_events::create_local(&mut context, &mut entity);
+    crate::world_events::create_local(rng, &mut entity);
     world.entities.insert(index, entity);
+    &mut world.entities[index]
 }
 
 #[cfg(test)]

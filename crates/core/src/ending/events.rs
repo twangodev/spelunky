@@ -3,6 +3,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::BTreeMap;
 
 use crate::{
+    catalog::resource_order_key,
     dispatcher::advance_alarm,
     model::{Game, InputFrame},
 };
@@ -38,10 +39,7 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
     s.stage_tick += 1;
     if s.is_live_exit() {
         s.read_exit_times(&game.data);
-        game.ending = Some(s);
-        return;
-    }
-    if run_events(game, &mut s, input) {
+    } else if run_events(game, &mut s, input) {
         capture_and_animate(game, &mut s);
         s.previous_up = input.up;
         s.previous_down = input.down;
@@ -98,12 +96,7 @@ fn dispatch(game: &mut Game, state: &mut EndingState, room: &str, event: Event<'
             (Alarm(_), Controller) => continue,
             (Step(input), Controller) => controller_step(game, state, input),
             (Step(input), Actor) => {
-                let Some(index) = game
-                    .world
-                    .entities
-                    .iter()
-                    .position(|e| e.id == id && e.alive)
-                else {
+                let Some(index) = game.world.live_entity_index(id) else {
                     continue;
                 };
                 let mut entity = game.world.entities.remove(index);
@@ -125,7 +118,7 @@ fn dispatch(game: &mut Game, state: &mut EndingState, room: &str, event: Event<'
                 .iter()
                 .filter(|e| e.alive && e.id >= first_birth)
             {
-                let next = resource_index(&e.object);
+                let next = resource_order_key(&e.object);
                 if next > resource {
                     pending.insert((next, e.id), Actor);
                 }
@@ -183,10 +176,6 @@ enum DispatchTarget {
 
 type EventOrder = BTreeMap<(i32, u64), DispatchTarget>;
 
-fn resource_index(object: &str) -> i32 {
-    crate::catalog::object(object).map_or(i32::MAX, |definition| definition.id)
-}
-
 fn controller_object(state: &EndingState) -> &'static str {
     match state.stage {
         EndingStage::Exit => "oTitle",
@@ -208,9 +197,9 @@ fn event_order(game: &Game, state: &EndingState) -> EventOrder {
         if entity.object == controller {
             controller_id = entity.id;
         } else {
-            pending.insert((resource_index(&entity.object), entity.id), Actor);
+            pending.insert((resource_order_key(&entity.object), entity.id), Actor);
         }
     }
-    pending.insert((resource_index(controller), controller_id), Controller);
+    pending.insert((resource_order_key(controller), controller_id), Controller);
     pending
 }

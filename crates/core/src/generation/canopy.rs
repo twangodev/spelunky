@@ -1,82 +1,60 @@
 //! The Vine and Tree/TreeBranch passes of scrSetupWalls:438–513.
 //! Called only for SourceClassicV2, around the existing Block pass.
-use super::receivers::{self, Activity, Instance, Receiver, Selection};
+use super::receivers::{self, Instance, Receiver, Selection};
 use super::terrain::record_neighbors;
 use crate::{Entity, Rng, Vec2, World, catalog};
 
 fn setup_neighbors(world: &mut World, receiver: Receiver, sides: [bool; 4]) -> &mut Entity {
-    let id = super::terrain::setup_state_id(world, receiver.instance);
-    let state = world.entity_mut(id).expect("live SetupWalls receiver");
+    let state = receiver.instance.setup_state(world);
     record_neighbors(state, sides);
     state
 }
 
-fn set_sprite(entity: &mut Entity, instance: Instance, next: &str) {
-    match instance {
-        Instance::Tile(_) => {
-            let current = entity.text.entry("terrain_sprite".into()).or_default();
-            crate::animation::assign(current, &mut entity.animation, next);
-        }
-        Instance::Entity(_) => entity.set_sprite(next),
-    }
+fn tree_neighbors(world: &World, p: Vec2, [up, down, left, right]: [&str; 4]) -> [bool; 4] {
+    [
+        world.point_family_active(Vec2::new(p.x, p.y - 16.0), up),
+        world.point_family_active(Vec2::new(p.x, p.y + 16.0), down),
+        world.point_family_active(Vec2::new(p.x - 16.0, p.y), left),
+        world.point_family_active(Vec2::new(p.x + 16.0, p.y), right),
+    ]
 }
 
 pub(super) fn vines(world: &mut World) {
-    let selection = Selection::Family("oVine");
-    for receiver in receivers::collect(world, selection, Activity::Active) {
-        if !receiver.is_live(world, selection, Activity::Active) {
-            continue;
-        }
+    Selection::Family("oVine").visit_active(world, |world, receiver, _| {
         let p = receiver.origin;
         let up = world.point_family_active(p.offset(8.0, -8.0), "oLadder");
         let down = world.point_family_active(p.offset(8.0, 16.0), "oLadder");
         let state = setup_neighbors(world, receiver, [up, down, false, false]);
         if !up {
-            set_sprite(state, receiver.instance, "sVineSource");
+            "sVineSource".clone_into(receiver.instance.sprite_mut(state));
         } else if !down {
-            set_sprite(state, receiver.instance, "sVineBottom");
+            "sVineBottom".clone_into(receiver.instance.sprite_mut(state));
         }
-    }
+    });
 }
 
 pub(super) fn trees_and_branches(world: &mut World, rng: &mut Rng, cemetery: bool) {
-    let trees = Selection::Family("oTree");
-    for receiver in receivers::collect(world, trees, Activity::Active) {
-        if !receiver.is_live(world, trees, Activity::Active) {
-            continue;
-        }
-        let p = receiver.origin;
-        let sides = [
-            world.point_family_active(Vec2::new(p.x, p.y - 16.0), "oTree"),
-            world.point_family_active(Vec2::new(p.x, p.y + 16.0), "oTree"),
-            world.point_family_active(Vec2::new(p.x - 16.0, p.y), "oTree"),
-            world.point_family_active(Vec2::new(p.x + 16.0, p.y), "oTree"),
-        ];
+    let top = if cemetery { "sTreeTopDead" } else { "sTreeTop" };
+    Selection::Family("oTree").visit_active(world, |world, receiver, _| {
+        let sides @ [tree_above, ..] = tree_neighbors(world, receiver.origin, ["oTree"; 4]);
         let state = setup_neighbors(world, receiver, sides);
-        let [tree_above, ..] = sides;
         if !tree_above {
-            set_sprite(
-                state,
-                receiver.instance,
-                if cemetery { "sTreeTopDead" } else { "sTreeTop" },
-            );
+            top.clone_into(receiver.instance.sprite_mut(state));
             state.set_value("depth", 1.0);
         }
-    }
-    let branches = Selection::Family("oTreeBranch");
-    for receiver in receivers::collect(world, branches, Activity::Active) {
-        if !receiver.is_live(world, branches, Activity::Active) {
-            continue;
-        }
-        let p = receiver.origin;
-        let sides = [
-            world.point_family_active(Vec2::new(p.x, p.y - 16.0), "oLeaves"),
-            world.point_family_active(Vec2::new(p.x, p.y + 16.0), "oTreeBranch"),
-            world.point_family_active(Vec2::new(p.x - 16.0, p.y), "oTreeBranch"),
-            world.point_family_active(Vec2::new(p.x + 16.0, p.y), "oTree"),
-        ];
+    });
+    let left = if cemetery {
+        "sTreeBranchDeadL"
+    } else {
+        "sTreeBranchLeft"
+    };
+    Selection::Family("oTreeBranch").visit_active(world, |world, receiver, _| {
+        let sides @ [leaves_above, _, _, tree_on_right] = tree_neighbors(
+            world,
+            receiver.origin,
+            ["oLeaves", "oTreeBranch", "oTreeBranch", "oTree"],
+        );
         let state = setup_neighbors(world, receiver, sides);
-        let [leaves_above, _, _, tree_on_right] = sides;
         if leaves_above {
             // Own Destroy runs synchronously, before the later left-sprite
             // assignment. It reads the old sprite; dead branches emit nothing.
@@ -89,8 +67,8 @@ pub(super) fn trees_and_branches(world: &mut World, rng: &mut Rng, cemetery: boo
                 Instance::Entity(_) => state.sprite.as_str(),
             };
             if !matches!(old_sprite, "sTreeBranchDeadL" | "sTreeBranchDeadR") {
-                let pos = rng.scatter(p.offset(8.0, 8.0), 9);
-                crate::creation::spawn_generated_entity(world, rng, "oLeaf", pos);
+                let pos = rng.scatter(receiver.origin.offset(8.0, 8.0), 9);
+                world.spawn_generated(rng, "oLeaf", pos);
             }
             if let Instance::Tile(index) = receiver.instance {
                 receivers::clear_tile_without_fluid_check(world, index);
@@ -99,17 +77,9 @@ pub(super) fn trees_and_branches(world: &mut World, rng: &mut Rng, cemetery: boo
             // Source continues the script after destruction, but its remaining
             // sprite write targets the deleted receiver and cannot affect queries.
         } else if tree_on_right {
-            set_sprite(
-                state,
-                receiver.instance,
-                if cemetery {
-                    "sTreeBranchDeadL"
-                } else {
-                    "sTreeBranchLeft"
-                },
-            );
+            left.clone_into(receiver.instance.sprite_mut(state));
         }
-    }
+    });
 }
 
 #[cfg(test)]

@@ -267,14 +267,8 @@ fn source_seed0_mines_route_first_room_and_create_tape_match_fixed_values() {
 
     let mut production_rng = Rng::new_canonical(MINES_BOUNDARY_CHECKPOINT);
     let mut selected_flags = BTreeSet::new();
-    let production_path = room_path_with_probabilities(
-        &mut production_rng,
-        Area::Mines,
-        1,
-        &mut selected_flags,
-        true,
-        SourceProbabilities::default(),
-    );
+    let rolls = LayoutRolls::Classic(SourceProbabilities::default());
+    let production_path = rolls.path(&mut production_rng, Area::Mines, 1, &mut selected_flags);
     assert_eq!(production_path.rooms, expected_path.rooms);
     assert_eq!((production_path.start, production_path.end), (2, 3));
     assert!(selected_flags.is_empty());
@@ -282,13 +276,7 @@ fn source_seed0_mines_route_first_room_and_create_tape_match_fixed_values() {
         production_rng.state_bits(),
         u64::from(MINES_ROUTE_CHECKPOINT)
     );
-    assert!(!select_cemetery_with_probability(
-        &mut production_rng,
-        Area::Mines,
-        false,
-        true,
-        10,
-    ));
+    assert!(!rolls.cemetery(&mut production_rng, Area::Mines, false));
     assert_eq!(
         production_rng.state_bits(),
         u64::from(MINES_FIRST_ROOM_CHECKPOINT)

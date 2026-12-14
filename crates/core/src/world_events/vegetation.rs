@@ -48,13 +48,13 @@ pub(super) fn step(game: &mut Game, index: usize) {
     if e.object == "oLeaves" && e.value("leaves_initialized") == 0.0 {
         create_runtime_leaves(game, e.id);
     }
-    super::step_snapshot(game, index, canopy);
+    super::with_snapshot(game, index, canopy);
 }
 
 /// Keep a stored Tree's Step at its source creation position among the room's
 /// instances. Reusing metadata preserves its stable id and cell-local fields.
 pub(crate) fn initialize_tree(world: &mut crate::World, x: usize, y: usize) -> u64 {
-    let pos = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
+    let pos = Vec2::tile_center(x, y);
     let entity = if let Some(index) = world.terrain_metadata_index_in_cell(x, y) {
         if world.entities[index].value("tree_initialized") != 0.0 {
             return world.entities[index].id;

@@ -75,7 +75,7 @@ impl OpeningState {
             can_pause: false,
             player_present: false,
             lines: Default::default(),
-            alarms: [-1; 12],
+            alarms: crate::dispatcher::unset_alarms(),
             dummy: None,
             dummy_status: 0,
             dummy_alarms: [-1; 3],

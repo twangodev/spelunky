@@ -6,7 +6,7 @@
 //! Source contains no oAlienUFO object; this module does not invent that alias.
 
 use super::contact::{self, Stomp};
-use super::{distance_to_player, motion};
+use super::motion;
 use crate::dispatcher::Instance;
 use crate::statistics::EnemyDeath;
 use crate::{CollisionPrecision, Entity, Game, Rect, Vec2};
@@ -16,22 +16,6 @@ use crate::{GameEvent, PlayerState};
 #[cfg(test)]
 #[path = "player_hurt_rectangle_contract_tests.rs"]
 mod player_hurt_rectangle_contract_tests;
-
-pub fn matches(object: &str) -> bool {
-    matches!(
-        object,
-        "oYeti"
-            | "oYetiKing"
-            | "oAlien"
-            | "oUFO"
-            | "oAlienBoss"
-            | "oAlienEject"
-            | "oUFOCrash"
-            | "oLaser"
-            | "oPsychicWave"
-            | "oPsychicCreate"
-    )
-}
 
 pub fn init(e: &mut Entity) {
     let (health, image_speed, sprite) = match e.object.as_str() {
@@ -92,9 +76,8 @@ pub fn init(e: &mut Entity) {
 
 /// Source Create fields requiring only the generated room and its RNG.
 pub(super) fn create_local(ctx: &mut crate::creation::EntityCreateContext<'_>, e: &mut Entity) {
-    if e.object == "oUFO" && e.value("ice_ufo_local_created") == 0.0 {
+    if e.object == "oUFO" && e.begin_create("ice_ufo_local_created") {
         e.set_value("shift_toggle", f64::from(ctx.rng.range(2)));
-        e.set_value("ice_ufo_local_created", 1.0);
     }
 }
 
@@ -153,10 +136,9 @@ fn spawn_psychic_create(game: &mut Game, pos: Vec2, caller: &Entity) -> u64 {
     // Capture the source family read before nested Create; the absent caller
     // must retain its actual place rather than automatically winning the query.
     let target = first_boss_center(game, Some(caller));
-    let id = game.world.spawn("oPsychicCreate", pos);
-    if let Some(target) = target
-        && let Some(effect) = game.world.entity_mut(id)
-    {
+    let effect = game.world.spawn_mut("oPsychicCreate", pos);
+    let id = effect.id;
+    if let Some(target) = target {
         effect.set_value("create_target_x", target.x);
         effect.set_value("create_target_y", target.y);
     }
@@ -174,48 +156,6 @@ fn pause_patrol(game: &mut Game, e: &mut Entity) {
     e.state = 0;
     e.vel.x = 0.0;
     e.set_value("counter", f64::from(20 + game.rng.range(31)));
-}
-
-pub(super) fn animation_end(game: &mut Game, e: &mut Entity, ended_sprite: &str) {
-    match (e.object.as_str(), ended_sprite) {
-        ("oYeti", "sYetiThrowL") => {
-            e.state = 0;
-            e.set_sprite("sYetiLeft");
-        }
-        ("oYetiKing", "sYetiKingTurnR") => {
-            e.facing = 1;
-            e.state = 1;
-        }
-        ("oYetiKing", "sYetiKingTurnL") => {
-            e.facing = -1;
-            e.state = 1;
-        }
-        ("oYetiKing", "sYetiKingYellL" | "sYetiKingYellR") => {
-            e.state = 0;
-            e.set_value("counter", 30.0);
-            e.set_image_speed(0.25);
-        }
-        ("oAlienBoss", "sAlienBossDie") => {
-            e.set_sprite("sAlienBossDead");
-            // Source with(oBarrierEmitter) follows the current active family
-            // array, which reactivation may reorder independently of storage.
-            let emitters: Vec<_> =
-                crate::dispatcher::active_descendant_entities(game, "oBarrierEmitter")
-                    .map(|emitter| emitter.id)
-                    .collect();
-            for id in emitters {
-                super::destroy_barrier_emitter(game, id);
-            }
-        }
-        ("oAlienBoss", "sAlienBossHurt") => e.set_sprite("sAlienBoss"),
-        ("oUFO", "sUFOBlast") => {
-            e.state = 1;
-            e.set_sprite("sUFO");
-        }
-        ("oAlienEject", "sAlienDeploy") => e.set_sprite("sAlienParachute"),
-        ("oPsychicWave" | "oPsychicCreate", _) => e.alive = false,
-        _ => {}
-    }
 }
 
 pub fn tick(game: &mut Game, e: &mut Entity) {
@@ -574,8 +514,7 @@ fn boss(game: &mut Game, e: &mut Entity) {
         e.health = 0;
     }
     if e.health < 1 && e.state != 99 {
-        e.state = 99;
-        e.set_sprite("sAlienBossDie");
+        e.enter_animated_state(99, "sAlienBossDie");
         e.set_value("depth", 101.0);
         for _ in 0..4 {
             let name = match game.rng.range(3) {
@@ -614,7 +553,7 @@ fn boss(game: &mut Game, e: &mut Entity) {
         e.pos.y -= 2.0;
     }
     // Source computes this scratch distance after movement, even while DEAD.
-    let distance = distance_to_player(game, e);
+    let distance = e.mask_distance_to_player(&game.player);
     e.set_value("dist", distance);
     if !super::countdown(e, "psychic_recover")
         && distance < 96.0
@@ -1001,10 +940,7 @@ pub(super) fn crash_trail(game: &mut Game, e: &mut Entity) {
     } else {
         "oBurn"
     };
-    let pos = Vec2::new(
-        e.pos.x + f64::from(game.rng.range(17)),
-        e.pos.y + f64::from(game.rng.range(17)),
-    );
+    let pos = game.rng.point_in(e.pos, 17, 17);
     crate::world_events::spawn_effect(game, object, pos);
     e.alarms[0] = 3;
 }
@@ -1327,11 +1263,10 @@ mod tests {
 
     fn source_frame(game: &mut Game, entity: &mut Entity) {
         tick(game, entity);
-        let sprite = entity.sprite.clone();
-        let frames = crate::catalog::sprite_frame_count(&sprite);
+        let frames = crate::catalog::sprite_frame_count(&entity.sprite);
         let speed = entity.image_speed();
         if crate::animation::advance(&mut entity.animation, speed, frames) {
-            animation_end(game, entity, &sprite);
+            super::super::finish_animation(game, entity);
         }
     }
 

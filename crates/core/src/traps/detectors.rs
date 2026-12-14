@@ -137,10 +137,9 @@ pub(crate) fn initialize_source_jungle_spear(entity: &mut Entity) {
     let Some(Trigger::Spear { bottom }) = trigger(&entity.object) else {
         return;
     };
-    if entity.value("source_spear_create_initialized") != 0.0 {
+    if !entity.begin_create("source_spear_create_initialized") {
         return;
     }
-    entity.set_value("source_spear_create_initialized", 1.0);
     crate::world_events::initialize_solid(entity, "None");
     init_spear(entity, bottom);
 }
@@ -374,14 +373,6 @@ pub(super) fn collision(game: &mut Game, instance: Instance, other: Instance) {
     }
     if let Some(detector) = instance.live_entity_mut(&mut game.world) {
         detector.alive = false;
-    }
-}
-
-pub(super) fn animation_end(game: &mut Game, instance: Instance) {
-    if let Some(entity) = instance.live_entity_mut(&mut game.world)
-        && entity.object == "oSpearsLeft"
-    {
-        entity.alive = false;
     }
 }
 

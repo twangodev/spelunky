@@ -24,12 +24,11 @@ fn snake_create_keeps_declared_left_sprite_bounds_and_rng_until_ordinary_step() 
                     let rng = g.rng.state_bits();
                     let id = match producer {
                         0 => g.spawn("oSnake", Vec2::new(80.0, 144.0)),
-                        1 => crate::creation::spawn_generated_entity(
-                            &mut g.world,
-                            &mut g.rng,
-                            "oSnake",
-                            Vec2::new(80.0, 144.0),
-                        ),
+                        1 => {
+                            g.world
+                                .spawn_generated(&mut g.rng, "oSnake", Vec2::new(80.0, 144.0))
+                                .id
+                        }
                         _ => g.world.spawn("oSnake", Vec2::new(80.0, 144.0)),
                     };
                     let e = g.world.entity(id).unwrap();

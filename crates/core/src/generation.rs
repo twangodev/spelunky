@@ -28,8 +28,8 @@ mod water;
 pub(crate) use special::create_runtime_boss_temple;
 pub use terrain::initialize_custom as initialize_custom_terrain;
 pub(crate) use terrain::{
-    BuriedTreasure, GroundSurface, initialize_authored_lava_create,
-    initialize_custom_terrain_with_context, initialize_source_room_terrain,
+    BuriedTreasure, GroundSurface, create_source_room_lava, initialize_custom_terrain_with_context,
+    initialize_source_room_terrain,
 };
 
 static ARCHIVE: LazyLock<Archive> = LazyLock::new(|| {
@@ -39,13 +39,6 @@ static ARCHIVE: LazyLock<Archive> = LazyLock::new(|| {
 
 fn rand(rng: &mut Rng, low: u32, high: u32) -> u32 {
     low + rng.range(high - low + 1)
-}
-
-fn source_point_family(world: &World, point: Vec2, family: &str) -> bool {
-    if family == "oSolid" {
-        return world.active_solid_at(point);
-    }
-    world.point_family_active(point, family)
 }
 
 fn has(flags: &BTreeSet<String>, name: &str) -> bool {
@@ -71,17 +64,6 @@ fn has(flags: &BTreeSet<String>, name: &str) -> bool {
         }
 }
 
-/// `genBlackMarket` survives room transitions, but only becomes an active
-/// Market while generating the Jungle. Keep explicit per-room test/host flags
-/// compatible while scoping that run-persistent request to its source area.
-fn source_black_market_active(flags: &BTreeSet<String>, area: Area) -> bool {
-    if area == Area::Jungle {
-        has(flags, "black_market")
-    } else {
-        flags.contains("black_market") || flags.contains("blackMarket")
-    }
-}
-
 /// Mutable source globals that select optional campaign layouts. These values
 /// live in `Game::data` in serialized snapshots, so SourceClassicV2 generation
 /// reads them at each room boundary instead of treating the stock defaults as
@@ -101,15 +83,27 @@ const MAX_SOURCE_PROBABILITY_WIDTH: i64 = 1 << 21;
 
 impl Default for SourceProbabilities {
     fn default() -> Self {
-        Self::from_globals(&BTreeMap::new())
+        Self::STOCK
     }
 }
 
 impl SourceProbabilities {
+    // Historical recordings always use these odds, even with modified globals.
+    const STOCK: Self = Self {
+        dark_level: 12,
+        snake_pit: 8,
+        cemetery: 10,
+        lake: 10,
+        yeti_lair: 6,
+        alien: 10,
+        sacrifice_pit: 8,
+    };
+
     pub(crate) fn from_globals(globals: &BTreeMap<String, f64>) -> Self {
-        let read = |name: &str, default| {
+        let mut odds = Self::STOCK;
+        for (name, denominator) in odds.counters_mut() {
             let Some(&value) = globals.get(name) else {
-                return default;
+                continue;
             };
             assert!(
                 value.is_finite() && value.fract() == 0.0,
@@ -120,52 +114,25 @@ impl SourceProbabilities {
                     .contains(&value),
                 "source probability {name} is outside the supported source_rand width"
             );
-            value as i32
-        };
-        Self {
-            dark_level: read("probDarkLevel", 12),
-            snake_pit: read("probSnakePit", 8),
-            cemetery: read("probCemetary", 10),
-            lake: read("probLake", 10),
-            yeti_lair: read("probYetiLair", 6),
-            alien: read("probAlien", 10),
-            sacrifice_pit: read("probSacPit", 8),
+            *denominator = value as i32;
         }
+        odds
     }
 
-    pub(crate) fn counters(self) -> [(&'static str, i32); 7] {
+    pub(crate) fn counters(mut self) -> [(&'static str, i32); 7] {
+        self.counters_mut().map(|(name, value)| (name, *value))
+    }
+
+    fn counters_mut(&mut self) -> [(&'static str, &mut i32); 7] {
         [
-            ("probDarkLevel", self.dark_level),
-            ("probSnakePit", self.snake_pit),
-            ("probCemetary", self.cemetery),
-            ("probLake", self.lake),
-            ("probYetiLair", self.yeti_lair),
-            ("probAlien", self.alien),
-            ("probSacPit", self.sacrifice_pit),
+            ("probDarkLevel", &mut self.dark_level),
+            ("probSnakePit", &mut self.snake_pit),
+            ("probCemetary", &mut self.cemetery),
+            ("probLake", &mut self.lake),
+            ("probYetiLair", &mut self.yeti_lair),
+            ("probAlien", &mut self.alien),
+            ("probSacPit", &mut self.sacrifice_pit),
         ]
-    }
-
-    // Tutorial (0) and custom (1) rooms both roll darkness without being
-    // eligible. No room templates intervene before the item schedules.
-    fn initialize_authored_layout(
-        self,
-        rng: &mut Rng,
-        level: u32,
-        area: Area,
-        flags: &mut BTreeSet<String>,
-    ) -> (bool, bool) {
-        let forced = has(flags, "cemetery");
-        if select_cemetery_with_probability(rng, area, forced, true, self.cemetery) {
-            flags.insert("cemetery".into());
-        }
-        let darkness = select_dark_level_with_probability(rng, level, area, flags, self.dark_level);
-        debug_assert_eq!(
-            darkness,
-            (false, false),
-            "tutorial and custom entry levels suppress darkness"
-        );
-        population::initialize_source_schedules(rng, level, flags);
-        darkness
     }
 
     fn validate(self) {
@@ -192,6 +159,232 @@ struct Path {
     start: usize,
     end: usize,
 }
+
+#[derive(Clone, Copy)]
+enum LayoutRolls {
+    Classic(SourceProbabilities),
+    Historical,
+}
+
+impl LayoutRolls {
+    fn black_market(self, flags: &BTreeSet<String>, area: Area) -> bool {
+        // A pending genBlackMarket request activates only in the Jungle.
+        if matches!(self, Self::Classic(_)) && area != Area::Jungle {
+            flags.contains("black_market") || flags.contains("blackMarket")
+        } else {
+            has(flags, "black_market")
+        }
+    }
+
+    /// GM8 rolls each reached condition before applying its guards. Historical
+    /// recordings roll only for eligible, unforced rooms, with fixed odds.
+    fn choose(
+        self,
+        rng: &mut Rng,
+        odds: impl FnOnce(SourceProbabilities) -> i32,
+        eligible: bool,
+        forced: bool,
+    ) -> bool {
+        match self {
+            Self::Classic(p) => {
+                let won = source_probability_roll(rng, odds(p));
+                eligible && (forced || won)
+            }
+            Self::Historical => {
+                eligible && (forced || rng.chance(1, odds(SourceProbabilities::STOCK) as u32))
+            }
+        }
+    }
+
+    fn cemetery(self, rng: &mut Rng, area: Area, forced: bool) -> bool {
+        self.choose(rng, |p| p.cemetery, area == Area::Jungle && !forced, false)
+    }
+
+    fn select_cemetery(self, rng: &mut Rng, area: Area, flags: &mut BTreeSet<String>) {
+        if self.cemetery(rng, area, has(flags, "cemetery")) {
+            flags.insert("cemetery".into());
+        }
+    }
+
+    fn darkness(
+        self,
+        rng: &mut Rng,
+        level: u32,
+        area: Area,
+        flags: &BTreeSet<String>,
+    ) -> (bool, bool) {
+        let eligible = level > 1
+            && area != Area::Ice
+            && !has(flags, "had_dark_level")
+            && !has(flags, "no_dark_level");
+        let market = self.black_market(flags, area);
+        let forced = has(flags, "dark");
+        match self {
+            Self::Classic(p) => {
+                // Market suppresses visibility without clearing history.
+                let selected =
+                    source_probability_roll(rng, p.dark_level) && eligible && level != 16;
+                (!market && (forced || selected), selected)
+            }
+            Self::Historical => {
+                let dark = !market
+                    && (forced
+                        || (eligible
+                            && area != Area::Boss
+                            && rng.chance(1, SourceProbabilities::STOCK.dark_level as u32)));
+                (dark, false)
+            }
+        }
+    }
+
+    fn initialize_authored_layout(
+        self,
+        rng: &mut Rng,
+        level: u32,
+        area: Area,
+        flags: &mut BTreeSet<String>,
+    ) -> (bool, bool) {
+        self.select_cemetery(rng, area, flags);
+        let darkness = self.darkness(rng, level, area, flags);
+        debug_assert_eq!(
+            darkness,
+            (false, false),
+            "tutorial and custom entry levels suppress darkness"
+        );
+        population::initialize_source_schedules(rng, level, flags);
+        darkness
+    }
+
+    fn path(self, rng: &mut Rng, area: Area, level: u32, flags: &mut BTreeSet<String>) -> Path {
+        let source_classic = matches!(self, Self::Classic(_));
+        let start = rng.range(4) as usize;
+        // scrLevelGen draws this candidate even outside Temple and before the
+        // Black Market early return; a successful sacrifice pit reuses it.
+        let mut pit = rng.range(4) as usize;
+        if has(flags, "black_market") && area == Area::Jungle {
+            flags.insert("black_market".into());
+            return Path {
+                start: 0,
+                end: 3,
+                // Store Classic's roomPath[x, y] assignments in row-major [y][x] order.
+                rooms: [
+                    [2, 4, 4, 2],
+                    [2, 4, 4, 2],
+                    [2, 4, 5, 4],
+                    [3, 1, 1, 3],
+                    [0; 4],
+                ],
+            };
+        }
+        let mut rooms = [[0; 4]; 5];
+        rooms[0][start] = 1;
+        // The source builds this shaft before carving the main path.
+        if self.choose(
+            rng,
+            |p| p.sacrifice_pit,
+            area == Area::Temple,
+            has(flags, "sacrifice_pit"),
+        ) {
+            while pit == start {
+                pit = rng.range(4) as usize;
+            }
+            place_pit(&mut rooms, 0, pit);
+            flags.insert("sacrifice_pit".into());
+        }
+        let mut x = start;
+        for y in 0..4 {
+            while let Some(next) = next_path_column(rng, &rooms[y], x, source_classic) {
+                x = next;
+                rooms[y][x] = 1;
+            }
+            if y < 3 {
+                rooms[y][x] = 2;
+                rooms[y + 1][x] = 3;
+            }
+        }
+        let end = x;
+        if has(flags, "city_of_gold") {
+            rooms[2][rng.range(4) as usize] = 6;
+        }
+        if area == Area::Mines {
+            let force_snake_pit = has(flags, "snake_pit");
+            'pit: for row in 0..2 {
+                for col in 0..4 {
+                    let clear = (row..row + 3).all(|r| rooms[r][col] == 0);
+                    if self.choose(rng, |p| p.snake_pit, clear, force_snake_pit) {
+                        place_pit(&mut rooms, row, col);
+                        flags.insert("snake_pit".into());
+                        break 'pit;
+                    }
+                }
+            }
+        }
+        if has(flags, "lake") && area == Area::Jungle {
+            rooms[3] = [8; 4];
+            rooms[4] = [7; 4];
+            let mut jaws = rng.range(4) as usize;
+            while jaws == end {
+                jaws = rng.range(4) as usize;
+            }
+            rooms[4][jaws] = 9;
+        }
+        let force_alien = has(flags, "alien_ship");
+        let force_yeti = has(flags, "yeti_lair");
+        let moai_eligible = area == Area::Ice
+            && (has(flags, "moai") || !(force_alien || force_yeti || has(flags, "made_moai")));
+        // Entering the outer Moai body excludes both else-if statements, even
+        // when this level's placement chance fails.
+        if moai_eligible {
+            // Classic rolls each reached branch before testing the level.
+            let moai = has(flags, "moai")
+                || [(9, 4), (10, 3), (11, 2)]
+                    .into_iter()
+                    .filter(|&(candidate, _)| source_classic || level == candidate)
+                    .any(|(candidate, width)| rng.chance(1, width) && level == candidate)
+                || level == 12;
+            if moai {
+                let col = rng.range(4) as usize;
+                let row = rand(rng, 1, 2) as usize;
+                rooms[row][col] = 6;
+                flags.insert("moai".into());
+            }
+        } else if self.choose(
+            rng,
+            |p| p.alien,
+            area == Area::Ice && (force_alien || !force_yeti),
+            force_alien,
+        ) {
+            let col = rng.range(3) as usize;
+            let row = rand(rng, 1, 2) as usize;
+            rooms[row][col] = 7;
+            rooms[row][col + 1..3].fill(8);
+            rooms[row][3] = 9;
+            flags.insert("alien_ship".into());
+        } else if self.choose(rng, |p| p.yeti_lair, area == Area::Ice, force_yeti) {
+            flags.insert("yeti_lair".into());
+        }
+        // The port also uses this path builder for synthetic tutorial level 0;
+        // canonical scrTutorialGen never calls the campaign rand(1, currLevel).
+        if level != 0 && rand(rng, 1, level) <= 2 && level > 1 && !has(flags, "made_black_market") {
+            let mut candidates = Vec::new();
+            for (row, cells) in rooms[..4].iter().enumerate() {
+                for (col, &room) in cells.iter().enumerate() {
+                    // Only the rightmost column can attach a shop to its left.
+                    let (neighbor, shop) = if col == 3 { (col - 1, 5) } else { (col + 1, 4) };
+                    if room == 0 && matches!(cells[neighbor], 1 | 2) {
+                        candidates.push((col, row, shop));
+                    }
+                }
+            }
+            if !candidates.is_empty() {
+                let (x, y, kind) = candidates[rng.range(candidates.len() as u32) as usize];
+                rooms[y][x] = kind;
+            }
+        }
+        Path { start, end, rooms }
+    }
+}
+
 #[cfg(test)]
 fn room_path(
     rng: &mut Rng,
@@ -200,14 +393,12 @@ fn room_path(
     flags: &mut BTreeSet<String>,
     source_classic: bool,
 ) -> Path {
-    room_path_with_probabilities(
-        rng,
-        area,
-        level,
-        flags,
-        source_classic,
-        SourceProbabilities::default(),
-    )
+    let rolls = if source_classic {
+        LayoutRolls::Classic(SourceProbabilities::default())
+    } else {
+        LayoutRolls::Historical
+    };
+    rolls.path(rng, area, level, flags)
 }
 
 /// None descends. A blocked move at an edge or in HistoricalV1 retries
@@ -240,152 +431,6 @@ fn place_pit(rooms: &mut [[u8; 4]; 5], top: usize, col: usize) {
         row[col] = 8;
     }
     rooms[bottom][col] = 9;
-}
-
-fn room_path_with_probabilities(
-    rng: &mut Rng,
-    area: Area,
-    level: u32,
-    flags: &mut BTreeSet<String>,
-    source_classic: bool,
-    probabilities: SourceProbabilities,
-) -> Path {
-    let start = rng.range(4) as usize;
-    // scrLevelGen draws this candidate even outside Temple and before the
-    // Black Market early return; a successful sacrifice pit reuses it.
-    let mut pit = rng.range(4) as usize;
-    if has(flags, "black_market") && area == Area::Jungle {
-        flags.insert("black_market".into());
-        return Path {
-            start: 0,
-            end: 3,
-            // Store Classic's roomPath[x, y] assignments in row-major [y][x] order.
-            rooms: [
-                [2, 4, 4, 2],
-                [2, 4, 4, 2],
-                [2, 4, 5, 4],
-                [3, 1, 1, 3],
-                [0; 4],
-            ],
-        };
-    }
-    let mut rooms = [[0; 4]; 5];
-    rooms[0][start] = 1;
-    // The source creates a sacrifice shaft before constructing the main path.
-    // The source condition is eager even outside Temple, but the Market
-    // early return above never reaches it. HistoricalV1 retains its old tape.
-    let sacrifice_roll =
-        source_classic.then(|| source_probability_roll(rng, probabilities.sacrifice_pit));
-    if area == Area::Temple
-        && (has(flags, "sacrifice_pit") || sacrifice_roll.unwrap_or_else(|| rng.chance(1, 8)))
-    {
-        while pit == start {
-            pit = rng.range(4) as usize;
-        }
-        place_pit(&mut rooms, 0, pit);
-        flags.insert("sacrifice_pit".into());
-    }
-    let mut x = start;
-    for y in 0..4 {
-        while let Some(next) = next_path_column(rng, &rooms[y], x, source_classic) {
-            x = next;
-            rooms[y][x] = 1;
-        }
-        if y < 3 {
-            rooms[y][x] = 2;
-            rooms[y + 1][x] = 3;
-        }
-    }
-    let end = x;
-    if has(flags, "city_of_gold") {
-        rooms[2][rng.range(4) as usize] = 6;
-    }
-    if area == Area::Mines {
-        'pit: for row in 0..2 {
-            for col in 0..4 {
-                // Every visited source condition evaluates rand, including
-                // cells whose occupied room guards prevent a pit.
-                let snake_roll =
-                    source_classic.then(|| source_probability_roll(rng, probabilities.snake_pit));
-                if (row..row + 3).all(|r| rooms[r][col] == 0)
-                    && (has(flags, "snake_pit") || snake_roll.unwrap_or_else(|| rng.chance(1, 8)))
-                {
-                    place_pit(&mut rooms, row, col);
-                    flags.insert("snake_pit".into());
-                    break 'pit;
-                }
-            }
-        }
-    }
-    if has(flags, "lake") && area == Area::Jungle {
-        rooms[3] = [8; 4];
-        rooms[4] = [7; 4];
-        let mut jaws = rng.range(4) as usize;
-        while jaws == end {
-            jaws = rng.range(4) as usize;
-        }
-        rooms[4][jaws] = 9;
-    }
-    let forced_other = has(flags, "alien_ship") || has(flags, "yeti_lair");
-    let moai_eligible =
-        area == Area::Ice && (has(flags, "moai") || (!forced_other && !has(flags, "made_moai")));
-    // Entering the outer Moai body excludes both else-if statements, even
-    // when this level's placement chance fails.
-    if moai_eligible {
-        // Classic rolls each reached branch before testing the level.
-        let moai = has(flags, "moai")
-            || [(9, 4), (10, 3), (11, 2)]
-                .into_iter()
-                .filter(|&(candidate, _)| source_classic || level == candidate)
-                .any(|(candidate, width)| rng.chance(1, width) && level == candidate)
-            || level == 12;
-        if moai {
-            let col = rng.range(4) as usize;
-            let row = rand(rng, 1, 2) as usize;
-            rooms[row][col] = 6;
-            flags.insert("moai".into());
-        }
-    } else {
-        let alien_roll = source_classic.then(|| source_probability_roll(rng, probabilities.alien));
-        if area == Area::Ice
-            && (has(flags, "alien_ship")
-                || (!has(flags, "yeti_lair") && alien_roll.unwrap_or_else(|| rng.chance(1, 10))))
-        {
-            let col = rng.range(3) as usize;
-            let row = rand(rng, 1, 2) as usize;
-            rooms[row][col] = 7;
-            rooms[row][col + 1..3].fill(8);
-            rooms[row][3] = 9;
-            flags.insert("alien_ship".into());
-        } else {
-            let yeti_roll =
-                source_classic.then(|| source_probability_roll(rng, probabilities.yeti_lair));
-            if area == Area::Ice
-                && (has(flags, "yeti_lair") || yeti_roll.unwrap_or_else(|| rng.chance(1, 6)))
-            {
-                flags.insert("yeti_lair".into());
-            }
-        }
-    }
-    // The port also uses this path builder for synthetic tutorial level 0;
-    // canonical scrTutorialGen never calls the campaign rand(1, currLevel).
-    if level != 0 && rand(rng, 1, level) <= 2 && level > 1 && !has(flags, "made_black_market") {
-        let mut candidates = Vec::new();
-        for (row, cells) in rooms[..4].iter().enumerate() {
-            for (col, &room) in cells.iter().enumerate() {
-                // Only the rightmost column can attach a shop to its left.
-                let (neighbor, shop) = if col == 3 { (col - 1, 5) } else { (col + 1, 4) };
-                if room == 0 && matches!(cells[neighbor], 1 | 2) {
-                    candidates.push((col, row, shop));
-                }
-            }
-        }
-        if !candidates.is_empty() {
-            let (x, y, kind) = candidates[rng.range(candidates.len() as u32) as usize];
-            rooms[y][x] = kind;
-        }
-    }
-    Path { start, end, rooms }
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
@@ -477,6 +522,24 @@ impl crate::model::Game {
     pub fn has_city_of_gold_flag(&self) -> bool {
         has(&self.flags, "city_of_gold")
     }
+
+    /// Authored oBricks runs SetupWalls(224) once, then destroys itself.
+    pub(crate) fn setup_authored_walls(&mut self, context: GenerationContext) -> bool {
+        if self.generation_revision != crate::GenerationRevision::SourceClassicV2 {
+            return false;
+        }
+        let world = &mut self.world;
+        let Some(bricks_id) = world.first_live("oBricks").map(|entity| entity.id) else {
+            return false;
+        };
+        let layout = RoomLayout::Authored {
+            city_of_gold: context.has_city_of_gold,
+        };
+        let graphics_high = !self.flags.contains("low_graphics");
+        layout.setup_walls(world, &mut self.rng, graphics_high, context.has_cemetery);
+        world.entity_mut(bricks_id).unwrap().alive = false;
+        true
+    }
 }
 
 /// Persistent campaign input/output for the versioned Jungle producer.
@@ -497,6 +560,31 @@ pub(crate) struct GenerationState {
     pub probabilities: SourceProbabilities,
 }
 impl GenerationState {
+    fn layout_rolls(&self, rng: &Rng, level: u32) -> LayoutRolls {
+        // Validate before room construction, callbacks, or RNG draws. Historical
+        // serialized state remains historical even if its RNG is canonical.
+        if self.revision == crate::GenerationRevision::HistoricalV1 {
+            return LayoutRolls::Historical;
+        }
+        assert_eq!(
+            rng.algorithm(),
+            crate::RngAlgorithm::Gm8Lcg32V1,
+            "SourceClassicV2 requires canonical RNG identity"
+        );
+        assert!(
+            (MIN_SUPPORTED_MARKET_CHANCE..=(1 << 21)).contains(&self.market_chance),
+            "marketChance history is outside the proved campaign domain with one-room draw headroom"
+        );
+        if level == 14 {
+            assert!(
+                (MIN_SUPPORTED_SOURCE_CHANCE..=(1 << 21)).contains(&self.gold_chance),
+                "goldChance history is outside the proved campaign domain with one-room draw headroom"
+            );
+        }
+        self.probabilities.validate();
+        LayoutRolls::Classic(self.probabilities)
+    }
+
     pub(crate) fn fresh(rng: &Rng) -> Self {
         Self {
             revision: match rng.algorithm() {
@@ -538,48 +626,17 @@ fn select_dark_level(
     area: Area,
     flags: &BTreeSet<String>,
 ) -> (bool, bool) {
-    select_dark_level_with_probability(rng, level, area, flags, 12)
-}
-
-fn select_dark_level_with_probability(
-    rng: &mut Rng,
-    level: u32,
-    area: Area,
-    flags: &BTreeSet<String>,
-    probability: i32,
-) -> (bool, bool) {
-    // scrInitLevel170: GM8 evaluates every Boolean operand, including this
-    // rand when any earlier eligibility guard is false. Stock probability is12.
-    let roll_won = source_probability_roll(rng, probability);
-    let selected = !has(flags, "had_dark_level")
-        && !has(flags, "no_dark_level")
-        && level != 0
-        && level != 1
-        && area != Area::Ice
-        && level != 16
-        && roll_won;
-    // Source177 clears darkLevel, retaining hadDarkLevel from a winning roll.
-    // Explicit dark is a standalone fixture option, applied after the draw.
-    let visible = !source_black_market_active(flags, area) && (has(flags, "dark") || selected);
-    (visible, selected)
+    LayoutRolls::Classic(SourceProbabilities::default()).darkness(rng, level, area, flags)
 }
 
 #[cfg(test)]
 fn select_cemetery(rng: &mut Rng, area: Area, forced: bool, source_classic: bool) -> bool {
-    select_cemetery_with_probability(rng, area, forced, source_classic, 10)
-}
-
-fn select_cemetery_with_probability(
-    rng: &mut Rng,
-    area: Area,
-    forced: bool,
-    source_classic: bool,
-    probability: i32,
-) -> bool {
-    // scrInitLevel149 reaches this rand for every area. Explicit fixture flags
-    // do not suppress that source call; HistoricalV1 retains its old tape.
-    let roll = source_classic.then(|| source_probability_roll(rng, probability));
-    area == Area::Jungle && !forced && roll.unwrap_or_else(|| rng.chance(1, 10))
+    let rolls = if source_classic {
+        LayoutRolls::Classic(SourceProbabilities::default())
+    } else {
+        LayoutRolls::Historical
+    };
+    rolls.cemetery(rng, area, forced)
 }
 
 /// Generate a seeded Classic level with fresh-run Create context.
@@ -630,27 +687,8 @@ pub(crate) fn generate_campaign_result_for_route(
     source_transition: bool,
 ) -> GeneratedLevel {
     let area = Area::for_level(level);
-    // Validate before room construction, callbacks, or RNG draws. Historical
-    // serialized state remains historical even if its RNG is canonical.
-    let source_classic = state.revision == crate::GenerationRevision::SourceClassicV2;
-    if source_classic {
-        assert_eq!(
-            rng.algorithm(),
-            crate::RngAlgorithm::Gm8Lcg32V1,
-            "SourceClassicV2 requires canonical RNG identity"
-        );
-        assert!(
-            (MIN_SUPPORTED_MARKET_CHANCE..=(1 << 21)).contains(&state.market_chance),
-            "marketChance history is outside the proved campaign domain with one-room draw headroom"
-        );
-        if area == Area::Temple && level == 14 {
-            assert!(
-                (MIN_SUPPORTED_SOURCE_CHANCE..=(1 << 21)).contains(&state.gold_chance),
-                "goldChance history is outside the proved campaign domain with one-room draw headroom"
-            );
-        }
-        state.probabilities.validate();
-    }
+    let rolls = state.layout_rolls(rng, level);
+    let source_classic = matches!(rolls, LayoutRolls::Classic(_));
     let mut selected = flags.clone();
     if source_classic {
         reset_dark_history(&mut selected, level);
@@ -661,56 +699,32 @@ pub(crate) fn generate_campaign_result_for_route(
         // oTransition's Lake route checks genBlackMarket independently of
         // madeBlackMarket, so a spent Market request still suppresses Lakes.
         && !selected.contains("genBlackMarket")
-        && if source_classic {
-            source_transition && source_probability_roll(rng, state.probabilities.lake)
-        } else {
-            rng.chance(1, 10)
+        && match rolls {
+            LayoutRolls::Classic(p) => source_transition && source_probability_roll(rng, p.lake),
+            LayoutRolls::Historical => rng.chance(1, SourceProbabilities::STOCK.lake as u32),
         }
     {
         selected.insert("lake".into());
     }
     if flags.contains("tutorial") {
-        let mut world = special::tutorial();
-        world.source_create_projection = source_classic;
-        if source_classic {
-            return initialize_source_tutorial(world, rng, selected, context, state);
-        }
-        world.fluid_dirty = false;
-        return GeneratedLevel {
-            world,
-            dark_roll_selected: false,
-            cemetery_selected: false,
-            sacrifice_pit_selected: false,
-        };
+        return initialize_tutorial(rng, selected, context, rolls);
     }
     let lake = has(&selected, "lake");
     let height = room_height(area, lake);
     let mut world = World::new(42, height, area, level);
     world.source_create_projection = source_classic;
 
-    let boss_create_tape = (source_classic && area == Area::Boss).then(|| {
-        special::initialize_source_boss(
-            &mut world,
-            rng,
-            has(&selected, "city_of_gold"),
-            context.has_spectacles,
-        )
-    });
+    let city = has(&selected, "city_of_gold");
+    let boss_create_tape = (source_classic && area == Area::Boss)
+        .then(|| special::initialize_source_boss(&mut world, rng, city, context.has_spectacles));
     if source_classic {
         // scrInitLevel completes real boundary Create calls and producer
         // overrides before scrLevelGen, including out-of-storage instances.
-        source_boundaries(&mut world, rng, lake, has(&selected, "city_of_gold"));
+        source_boundaries(&mut world, rng, lake, city);
         #[cfg(test)]
         source_boundary_tests::observe_before_path(&world, rng);
     }
-    let path = room_path_with_probabilities(
-        rng,
-        area,
-        level,
-        &mut selected,
-        source_classic,
-        state.probabilities,
-    );
+    let path = rolls.path(rng, area, level, &mut selected);
     if source_classic && (1..=16).contains(&level) {
         // Preserve the selected grid before room Create/population callbacks.
         // Source isInShop reads these markers throughout gameplay, even after
@@ -718,25 +732,13 @@ pub(crate) fn generate_campaign_result_for_route(
         // authored tutorial/custom/hub contexts do not establish this grid.
         world.source_room_path = Some(path.rooms);
     }
-    if select_cemetery_with_probability(
-        rng,
-        area,
-        has(&selected, "cemetery"),
-        source_classic,
-        state.probabilities.cemetery,
-    ) {
-        selected.insert("cemetery".into());
-    }
+    rolls.select_cemetery(rng, area, &mut selected);
     let context = GenerationContext {
         has_cemetery: has(&selected, "cemetery"),
-        has_city_of_gold: has(&selected, "city_of_gold"),
+        has_city_of_gold: city,
         ..context
     };
-    let black_market = if source_classic {
-        source_black_market_active(&selected, area)
-    } else {
-        has(&selected, "black_market")
-    };
+    let black_market = rolls.black_market(&selected, area);
     let yeti_lair = has(&selected, "yeti_lair");
     let sacrifice_pit_selected = has(&selected, "sacrifice_pit");
     world.name = match area {
@@ -756,29 +758,7 @@ pub(crate) fn generate_campaign_result_for_route(
     }
     .into();
     if !source_classic {
-        // scrInitLevel creates concrete, invincible terrain, never the sprite-less
-        // oSolid parent. The controller queries the source sprite mask, so a bare
-        // oSolid cell is not a substitute for these authored wall instances.
-        let boundary_object = base_room_material(area);
-        for y in 0..height {
-            boundary_tile(&mut world, 0, y, boundary_object);
-            boundary_tile(&mut world, 41, y, boundary_object);
-        }
-        for x in 1..41 {
-            boundary_tile(&mut world, x, 0, boundary_object);
-            if area != Area::Ice {
-                boundary_tile(&mut world, x, height - 1, boundary_object);
-            }
-        }
-        if area == Area::Ice {
-            // Source j<=38 also authors the two side-wall instances at y=608,
-            // beyond rLevel2's storage height. Keep that last wall segment without
-            // creating a floor across the open abyss or moving its death threshold.
-            for x in [0.0, 656.0] {
-                let id = world.spawn("oDark", Vec2::new(x, 608.0));
-                world.entity_mut(id).unwrap().set_value("invincible", 1.0);
-            }
-        }
+        historical_boundaries(&mut world);
     }
     let generator = Generator::for_area(area, yeti_lair, black_market);
     let script = &ARCHIVE.scripts[generator.as_ref()];
@@ -836,28 +816,8 @@ pub(crate) fn generate_campaign_result_for_route(
             },
         );
     }
-    let dark_roll_selected = if source_classic {
-        let (visible, selected_roll) = select_dark_level_with_probability(
-            rng,
-            level,
-            area,
-            &selected,
-            state.probabilities.dark_level,
-        );
-        world.dark = visible;
-        selected_roll
-    } else {
-        // Preserve explicitly historical generation/replay streams.
-        world.dark = !has(&selected, "black_market")
-            && (has(&selected, "dark")
-                || (!has(&selected, "had_dark_level")
-                    && !has(&selected, "no_dark_level")
-                    && level > 1
-                    && area != Area::Ice
-                    && area != Area::Boss
-                    && rng.chance(1, 12)));
-        false
-    };
+    let (dark, dark_roll_selected) = rolls.darkness(rng, level, area, &selected);
+    world.dark = dark;
     special::apply(
         &mut world,
         rng,
@@ -886,43 +846,42 @@ pub(crate) fn generate_campaign_result_for_route(
 /// It creates its authored room first, then the controller boundaries, path
 /// and global rolls, SetupWalls(528), optional detail tiles, and cleanup. It
 /// deliberately skips generated-room population just as `scrEntityGen` does.
-fn initialize_source_tutorial(
-    mut world: World,
+fn initialize_tutorial(
     rng: &mut Rng,
     mut selected: BTreeSet<String>,
     context: GenerationContext,
-    state: &GenerationState,
+    rolls: LayoutRolls,
 ) -> GeneratedLevel {
-    for entity in &mut world.entities {
-        crate::world_events::initialize_source_generated_create(entity);
+    let mut world = special::tutorial();
+    world.source_create_projection = matches!(rolls, LayoutRolls::Classic(_));
+    if world.source_create_projection {
+        for entity in &mut world.entities {
+            crate::world_events::initialize_source_generated_create(entity);
+        }
+        special::create_tutorial_source_terrain(&mut world, rng, context);
+        source_tutorial_boundaries(&mut world, rng);
+
+        rolls.path(rng, Area::Mines, 0, &mut selected);
+        // scrLevelGen evaluates rand(1,currLevel) before its currLevel > 1 guard;
+        // tutorial currLevel is zero, so this is a source zero-width draw only.
+        let _ = rng
+            .source_rand(1, 0)
+            .expect("tutorial shop predicate uses the canonical zero-width source draw");
+
+        rolls.initialize_authored_layout(rng, 0, Area::Mines, &mut selected);
+        finish_level(
+            &mut world,
+            rng,
+            &selected,
+            crate::GenerationRevision::SourceClassicV2,
+            Some(context),
+        );
     }
-    special::create_tutorial_source_terrain(&mut world, rng, context);
-    source_tutorial_boundaries(&mut world, rng);
-
-    let _path = room_path_with_probabilities(
-        rng,
-        Area::Mines,
-        0,
-        &mut selected,
-        true,
-        state.probabilities,
-    );
-    // scrLevelGen evaluates rand(1,currLevel) before its currLevel > 1 guard;
-    // tutorial currLevel is zero, so this is a source zero-width draw only.
-    let _ = rng
-        .source_rand(1, 0)
-        .expect("tutorial shop predicate uses the canonical zero-width source draw");
-
-    let (_, dark_roll_selected) =
-        state
-            .probabilities
-            .initialize_authored_layout(rng, 0, Area::Mines, &mut selected);
-    finish_level(&mut world, rng, &selected, state.revision, Some(context));
     world.fluid_dirty = false;
     GeneratedLevel {
+        cemetery_selected: world.source_create_projection && has(&selected, "cemetery"),
         world,
-        dark_roll_selected,
-        cemetery_selected: has(&selected, "cemetery"),
+        dark_roll_selected: false,
         sacrifice_pit_selected: false,
     }
 }
@@ -984,29 +943,6 @@ pub(crate) fn initialize_hub_fringe(world: &mut World, rng: &mut Rng) {
         let source_x = if rng.range(3) < 2 { 0.0 } else { 16.0 };
         terrain::decoration(world, "bgCaveTop", origin, source_x, 16.0, 3.0);
     }
-}
-
-/// Run the source oBricks Create handler for an authored room. The authored
-/// controller invokes scrSetupWalls(224); generated levels use a different
-/// boundary argument and have their own setup order.
-pub(crate) fn initialize_authored_setup_walls(
-    world: &mut World,
-    rng: &mut Rng,
-    revision: crate::GenerationRevision,
-    graphics_high: bool,
-    city: bool,
-    cemetery: bool,
-) -> bool {
-    if revision != crate::GenerationRevision::SourceClassicV2 {
-        return false;
-    }
-    let Some(bricks_id) = world.first_live("oBricks").map(|entity| entity.id) else {
-        return false;
-    };
-    RoomLayout::Authored { city_of_gold: city }.setup_walls(world, rng, graphics_high, cemetery);
-    // oBricks.Create immediately calls instance_destroy() after SetupWalls.
-    world.entity_mut(bricks_id).unwrap().alive = false;
-    true
 }
 
 /// The only authored oBricks room with this family is rSun (12 Vines).
@@ -1139,9 +1075,35 @@ mod source_room_dispatch_tests;
 #[path = "generation/mines_source_tape_tests.rs"]
 mod mines_source_tape_tests;
 
+/// The controller queries the concrete wall sprite, so a bare oSolid cell
+/// cannot substitute for the invincible perimeter even on historical tapes.
+fn historical_boundaries(world: &mut World) {
+    let (area, height) = (world.area, world.height);
+    let object = base_room_material(area);
+    for y in 0..height {
+        boundary_tile(world, 0, y, object);
+        boundary_tile(world, 41, y, object);
+    }
+    for x in 1..41 {
+        boundary_tile(world, x, 0, object);
+        if area != Area::Ice {
+            boundary_tile(world, x, height - 1, object);
+        }
+    }
+    if area == Area::Ice {
+        // Source j<=38 also authors the two side-wall instances at y=608,
+        // beyond rLevel2's storage height. Keep that last wall segment without
+        // creating a floor across the open abyss or moving its death threshold.
+        for x in [0.0, 656.0] {
+            let wall = world.spawn_mut("oDark", Vec2::new(x, 608.0));
+            wall.set_value("invincible", 1.0);
+        }
+    }
+}
+
 fn boundary_tile(world: &mut World, x: usize, y: usize, object: &str) {
     world.set_tile(x, y, object);
-    let center = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
+    let center = Vec2::tile_center(x, y);
     let metadata = world.spawn_hidden_terrain_metadata(center);
     metadata.set_value("invincible", 1.0);
     metadata.set_value("source_boundary", 1.0);
@@ -1187,13 +1149,11 @@ pub(crate) fn initialize_custom_source_setup(game: &mut crate::Game) {
     source_boundaries(&mut game.world, &mut game.rng, false, false);
 
     let probabilities = SourceProbabilities::from_globals(&game.data);
-    let path = room_path_with_probabilities(
+    let path = LayoutRolls::Classic(probabilities).path(
         &mut game.rng,
         game.world.area,
         game.world.level,
         &mut game.flags,
-        true,
-        probabilities,
     );
     game.world.source_room_path = Some(path.rooms);
 
@@ -1222,7 +1182,7 @@ fn initialize_custom_source_predicates(game: &mut crate::Game, probabilities: So
     ] {
         game.flags.remove(flag);
     }
-    let (dark, selected) = probabilities.initialize_authored_layout(
+    let (dark, selected) = LayoutRolls::Classic(probabilities).initialize_authored_layout(
         &mut game.rng,
         1,
         game.world.area,
@@ -1314,27 +1274,13 @@ mod tests {
 
     #[test]
     fn authored_setup_walls_destroys_its_source_controller_after_setup() {
-        let mut world = World::new(42, 34, Area::Mines, 1);
-        let bricks = world.spawn("oBricks", Vec2::default());
-        let mut rng = Rng::new(7);
+        let mut game = crate::Game::shell(7, crate::RulesPreset::Classic);
+        game.world = World::new(42, 34, Area::Mines, 1);
+        let bricks = game.world.spawn("oBricks", Vec2::default());
 
-        assert!(super::initialize_authored_setup_walls(
-            &mut world,
-            &mut rng,
-            crate::GenerationRevision::SourceClassicV2,
-            true,
-            false,
-            false,
-        ));
-        assert!(!world.stored_entity(bricks).unwrap().alive);
-        assert!(!super::initialize_authored_setup_walls(
-            &mut world,
-            &mut rng,
-            crate::GenerationRevision::SourceClassicV2,
-            true,
-            false,
-            false,
-        ));
+        assert!(game.setup_authored_walls(GenerationContext::default()));
+        assert!(!game.world.stored_entity(bricks).unwrap().alive);
+        assert!(!game.setup_authored_walls(GenerationContext::default()));
     }
 
     // Independent column-major transcription of scrLevelGen.gml. This uses
@@ -1623,21 +1569,11 @@ mod tests {
             SourceProbabilities::default()
         );
 
-        let (dark, dark_roll_selected) = select_dark_level_with_probability(
-            &mut Rng::new(0),
-            2,
-            Area::Mines,
-            &BTreeSet::new(),
-            probabilities.dark_level,
-        );
+        let rolls = LayoutRolls::Classic(probabilities);
+        let (dark, dark_roll_selected) =
+            rolls.darkness(&mut Rng::new(0), 2, Area::Mines, &BTreeSet::new());
         assert!(dark && dark_roll_selected);
-        assert!(select_cemetery_with_probability(
-            &mut Rng::new(0),
-            Area::Jungle,
-            false,
-            true,
-            probabilities.cemetery,
-        ));
+        assert!(rolls.cemetery(&mut Rng::new(0), Area::Jungle, false));
 
         let mut lake_state = GenerationState::fresh(&Rng::new(0));
         lake_state.probabilities = probabilities;
@@ -1653,14 +1589,7 @@ mod tests {
         let mut found_snake_pit = false;
         for seed in 0..128 {
             let mut flags = BTreeSet::new();
-            room_path_with_probabilities(
-                &mut Rng::new(seed),
-                Area::Mines,
-                2,
-                &mut flags,
-                true,
-                probabilities,
-            );
+            rolls.path(&mut Rng::new(seed), Area::Mines, 2, &mut flags);
             if flags.contains("snake_pit") {
                 found_snake_pit = true;
                 break;
@@ -1672,39 +1601,23 @@ mod tests {
         );
 
         let mut temple_flags = BTreeSet::new();
-        room_path_with_probabilities(
-            &mut Rng::new(0),
-            Area::Temple,
-            13,
-            &mut temple_flags,
-            true,
-            probabilities,
-        );
+        rolls.path(&mut Rng::new(0), Area::Temple, 13, &mut temple_flags);
         assert!(temple_flags.contains("sacrifice_pit"));
 
         let made_moai = BTreeSet::from(["made_moai".into()]);
         let mut alien_flags = made_moai.clone();
-        room_path_with_probabilities(
-            &mut Rng::new(0),
-            Area::Ice,
-            9,
-            &mut alien_flags,
-            true,
-            probabilities,
-        );
+        rolls.path(&mut Rng::new(0), Area::Ice, 9, &mut alien_flags);
         assert!(alien_flags.contains("alien_ship"));
 
         let mut yeti_probabilities = probabilities;
         yeti_probabilities.alien = 1 << 21;
         let found_yeti = (0..128).any(|seed| {
             let mut flags = made_moai.clone();
-            room_path_with_probabilities(
+            LayoutRolls::Classic(yeti_probabilities).path(
                 &mut Rng::new(seed),
                 Area::Ice,
                 9,
                 &mut flags,
-                true,
-                yeti_probabilities,
             );
             flags.contains("yeti_lair")
         });

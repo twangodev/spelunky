@@ -51,7 +51,8 @@ pub(super) fn initialize_source_boss(
     let temples = BOSS_TEMPLE_CREATE_ORDER.map(|_| create_boss_temple(rng, city));
     let tape = BossCreateTape {
         olmec_facing: if rng.range(2) == 0 { -1 } else { 1 },
-        lava_spurt_times: BOSS_LAVA_CREATE_ORDER.map(|_| (100 + rng.range(201)) as u16),
+        lava_spurt_times: BOSS_LAVA_CREATE_ORDER
+            .map(|_| crate::world_events::roll_lava_spurt_time(rng)),
     };
     for (position, create) in BOSS_TEMPLE_CREATE_ORDER.into_iter().zip(temples) {
         let (x, y) = arena_cell(position, 35);
@@ -86,8 +87,7 @@ pub(super) fn tutorial() -> World {
         world.set_tile(index % world.width, index / world.width, object);
     }
     for &(object, x, y) in TUTORIAL_ENTITIES {
-        let id = world.spawn(object, Vec2::new(x, y));
-        let entity = world.entity_mut(id).expect("new tutorial entity");
+        let entity = world.spawn_mut(object, Vec2::new(x, y));
         entity.sprite = crate::catalog::sprite(object).unwrap().into();
         if object == "oMsgSign" {
             let (index, message, message2) = tutorial_sign(x as i32, y as i32);
@@ -257,9 +257,8 @@ fn boss_arena(
             .zip(&tape.lava_spurt_times)
         {
             let (x, y) = arena_cell(position, 48);
-            let id = world.spawn("oLava", Vec2::new(x as f64 * 16.0, y as f64 * 16.0));
-            let lava = world.entity_mut(id).expect("new authored lava");
-            super::terrain::initialize_source_lava_create(lava, f64::from(time));
+            let lava = world.spawn_mut("oLava", Vec2::new(x as f64 * 16.0, y as f64 * 16.0));
+            super::terrain::initialize_source_lava_create(lava, time);
         }
     } else {
         // HistoricalV1 retains its original producer order. This also keeps
@@ -281,25 +280,23 @@ fn boss_arena(
         ("oHawkmanWorship", 280.0, 544.0, "sHawkLeft"),
     ] {
         let pos = Vec2::new(x, y);
-        let id = match (object, boss_create_tape) {
+        let entity = match (object, boss_create_tape) {
             ("oOlmec", Some(tape)) => {
-                let id = world.spawn(object, pos);
-                let entity = world.entity_mut(id).expect("new authored Olmec");
+                let entity = world.spawn_mut(object, pos);
+                let id = entity.id;
                 // Claim the recorded facing before local Create can roll another.
                 entity.facing = tape.olmec_facing;
                 entity.set_value("olmec_facing_created", 1.0);
-                crate::creation::initialize_entity_local(world, rng, id);
-                crate::world_events::initialize_source_generated_create(
-                    world.entity_mut(id).expect("initialized authored Olmec"),
-                );
-                id
+                let olmec = crate::creation::initialize_entity_local(world, rng, id)
+                    .expect("initialized authored Olmec");
+                crate::world_events::initialize_source_generated_create(olmec);
+                olmec
             }
             ("oOlmec", None) if revision == crate::GenerationRevision::SourceClassicV2 => {
-                crate::creation::spawn_generated_entity(world, rng, object, pos)
+                world.spawn_generated(rng, object, pos)
             }
-            _ => world.spawn(object, pos),
+            _ => world.spawn_mut(object, pos),
         };
-        let entity = world.entity_mut(id).expect("new authored boss entity");
         entity.sprite = sprite.into();
         if object == "oEntrance" && x == 640.0 {
             entity.set_value("boss_exit", 1.0);
@@ -388,29 +385,11 @@ mod tests {
             flags.insert("low_graphics".into());
         }
         let state = super::super::GenerationState::fresh(&rng);
-        let _ = super::super::room_path_with_probabilities(
-            &mut rng,
-            crate::Area::Mines,
-            0,
-            &mut flags,
-            true,
-            state.probabilities,
-        );
+        let rolls = super::super::LayoutRolls::Classic(state.probabilities);
+        rolls.path(&mut rng, crate::Area::Mines, 0, &mut flags);
         let _ = rng.source_rand(1, 0).unwrap();
-        let _ = super::super::select_cemetery_with_probability(
-            &mut rng,
-            crate::Area::Mines,
-            false,
-            true,
-            state.probabilities.cemetery,
-        );
-        let _ = super::super::select_dark_level_with_probability(
-            &mut rng,
-            0,
-            crate::Area::Mines,
-            &flags,
-            state.probabilities.dark_level,
-        );
+        rolls.cemetery(&mut rng, crate::Area::Mines, false);
+        rolls.darkness(&mut rng, 0, crate::Area::Mines, &flags);
         super::super::population::initialize_source_schedules(&mut rng, 0, &flags);
         super::super::terrain::RoomLayout::Generated(state.revision).setup_walls(
             &mut world,

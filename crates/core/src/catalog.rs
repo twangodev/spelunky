@@ -66,7 +66,9 @@ pub(crate) fn object_ancestors(name: &str) -> Option<&'static [&'static str]> {
     Some(classes::class(name)?.ancestors)
 }
 
-pub(crate) use classes::{class_resource_id, collision_pairs, create_defaults, selected_collision};
+pub(crate) use classes::{
+    class_resource_id, collision_pairs, create_defaults, resource_order_key, selected_collision,
+};
 
 /// Classic tests collisions against the oSolid family, including moving blocks.
 pub fn is_solid(name: &str) -> bool {
@@ -1396,6 +1398,8 @@ mod tests {
 
     #[test]
     fn cached_ancestry_preserves_cycles_dangling_parents_and_distinct_names() {
+        use objects::ancestor_names;
+
         let mut objects: BTreeMap<String, ObjectDef> = BTreeMap::new();
         for (key, name, parent) in [
             ("a", "a", "b"),
@@ -1409,9 +1413,9 @@ mod tests {
             def.parent = parent.into();
             objects.insert(key.into(), def);
         }
-        let cached: std::collections::HashMap<_, _> = objects
+        let cached: std::collections::HashMap<_, Vec<_>> = objects
             .keys()
-            .map(|key| (key.as_str(), objects::ancestor_names(&objects, key)))
+            .map(|key| (key.as_str(), ancestor_names(&objects, key).collect()))
             .collect();
         assert_eq!(cached.len(), objects.len());
         assert_eq!(cached["a"], ["a", "b", "a", "b", "a"]);
@@ -1446,7 +1450,7 @@ mod tests {
                 );
             }
         }
-        assert!(objects::ancestor_names(&BTreeMap::new(), "").is_empty());
+        assert!(ancestor_names(&BTreeMap::new(), "").next().is_none());
     }
 
     #[test]

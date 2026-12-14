@@ -42,7 +42,6 @@ pub(super) fn step_instance(game: &mut Game, instance: Instance) {
     let Some(mut entity) = instance.live_entity(&game.world).cloned() else {
         return;
     };
-    let id = entity.id;
     match entity.object.as_str() {
         "oBall" | "oBall2" => {
             init(&mut entity);
@@ -57,7 +56,7 @@ pub(super) fn step_instance(game: &mut Game, instance: Instance) {
         "oChain" | "oChain2" => chain_step(game, &mut entity),
         _ => return,
     }
-    game.world.replace_stored_entity(id, entity);
+    game.world.publish_receiver(entity);
 }
 
 #[cfg(test)]
@@ -78,10 +77,9 @@ pub(super) fn tick(game: &mut Game) {
 }
 
 fn init(ball: &mut Entity) {
-    if ball.value("curse_initialized") != 0.0 {
+    if !ball.begin_create("curse_initialized") {
         return;
     }
-    ball.set_value("curse_initialized", 1.0);
     ball.set_value("heavy", 1.0);
     ball.set_value("canPickUp", 1.0);
     ball.set_value("gravity", 1.0);
@@ -111,14 +109,11 @@ pub(crate) fn tether_ball_to_dummy(game: &Game, ball: &mut Entity) {
         return;
     };
     // Any dummy can be in reach, but the first dummy anchors the tether.
-    let bounds = ball.collision_mask().point_bounds();
+    let bounds = ball.collision_point_bounds();
     let within_reach = game
         .world
         .active_family_entities("oPDummy", None)
-        .any(|target| {
-            crate::world_events::mask_distance(bounds, target.collision_mask().point_bounds())
-                < 24.0
-        });
+        .any(|target| bounds.mask_distance(target.collision_point_bounds()) < 24.0);
     if !within_reach {
         ball.pos.x = dummy.pos.x - 24.0;
     }
@@ -127,10 +122,7 @@ pub(crate) fn tether_ball_to_dummy(game: &Game, ball: &mut Entity) {
 fn follow_player(game: &Game, ball: &mut Entity) {
     let player = &game.player;
     let grounded = ball.value("colBot") != 0.0;
-    let distance = crate::world_events::mask_distance(
-        ball.collision_mask().point_bounds(),
-        player.collision_mask().point_bounds(),
-    );
+    let distance = ball.mask_distance_to_player(player);
     if distance >= 24.0 {
         let dx = player.pos.x - ball.pos.x;
         if dx.abs() >= 24.0 || !grounded {

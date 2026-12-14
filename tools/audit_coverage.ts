@@ -189,8 +189,13 @@ function patternEndBeforeGuard(syntax: string, start: number, end: number, guard
   return guardStart;
 }
 
-function appendObjectAlternatives(result: ObjectAnchor[], pattern: string, original: string, offset: number): void {
-  if (!/^\s*"o[A-Za-z0-9]+"(?:\s*\|\s*"o[A-Za-z0-9]+")*\s*$/.test(pattern)) return;
+const objectNames = String.raw`"o[A-Za-z0-9]+"(?:\s*\|\s*"o[A-Za-z0-9]+")*`;
+const numberedObject = String.raw`\(\s*${objectNames}\s*,\s*\d+\s*,?\s*\)`;
+const directPattern = new RegExp(String.raw`^\s*${objectNames}\s*$`);
+const numberedPattern = new RegExp(String.raw`^\s*${numberedObject}(?:\s*\|\s*${numberedObject})*\s*$`);
+
+function appendObjectAlternatives(result: ObjectAnchor[], pattern: string, original: string, offset: number, shape = directPattern): void {
+  if (!shape.test(pattern)) return;
   for (const literal of pattern.matchAll(/"(o[A-Za-z0-9]+)"/g)) {
     result.push([literal[1], lineAt(original, offset + literal.index!)]);
   }
@@ -231,19 +236,34 @@ export function registeredObjects(input: string | RustSource, name: string): Obj
 }
 
 export function objectMatchArms(input: string | RustSource): ObjectAnchor[] {
-  const { code, syntax } = rustSource(input);
-  return matchPatterns(code, syntax).anchors;
+  return dispatchArms(input).anchors;
 }
 
-function matchPatterns(code: string, shadow: string) {
+export function dispatchArms(input: string | RustSource, table?: string) {
+  const { code, syntax } = rustSource(input);
+  if (!table) return matchPatterns(code, syntax);
+  const range = functionRange(syntax, table);
+  assert(range, `Missing dispatch table ${table}`);
+  const receiver = /\bmatch\s+object\s*\{/.exec(syntax.slice(...range));
+  assert(receiver, `Missing object match in ${table}`);
+  return matchPatterns(code, syntax, range[0] + receiver.index);
+}
+
+function matchPatterns(code: string, shadow: string, tableStart?: number) {
   const result: ObjectAnchor[] = [];
+  const registrations: ObjectAnchor[] = [];
   const guardRanges: TextRange[] = [];
   for (const match of shadow.matchAll(/\bmatch\b/g)) {
     const matchStart = match.index!;
     if (guardRanges.some(([start, end]) => start <= matchStart && matchStart < end)) continue;
+    const arms = matchStart === tableStart ? registrations : result;
     const expressionStart = matchStart + match[0].length;
     const opening = shadow.indexOf('{', expressionStart);
-    if (opening < 0 || shadow.slice(expressionStart, opening).includes(';')) continue;
+    if (opening < 0) continue;
+    const expression = shadow.slice(expressionStart, opening);
+    if (expression.includes(';')) continue;
+    const shape = /^\s*\(\s*\w+\.object\.as_str\(\)\s*,\s*\w+\s*,?\s*\)\s*$/.test(expression)
+      ? numberedPattern : directPattern;
     let braces = 1;
     let parens = 0;
     let brackets = 0;
@@ -256,7 +276,7 @@ function matchPatterns(code: string, shadow: string) {
       const atArmLevel = braces === 1 && parens === 0 && brackets === 0 && angles === 0;
       if (atArmLevel && shadow.startsWith('=>', cursor)) {
         const patternEnd = patternEndBeforeGuard(shadow, armStart, cursor, guardRanges);
-        appendObjectAlternatives(result, code.slice(armStart, patternEnd), code, armStart);
+        appendObjectAlternatives(arms, code.slice(armStart, patternEnd), code, armStart, shape);
         inArmBody = true;
         cursor += 2;
         continue;
@@ -283,8 +303,30 @@ function matchPatterns(code: string, shadow: string) {
   }
   const unique = new Map(result.map(anchor => [JSON.stringify(anchor), anchor]));
   const anchors = [...unique.values()].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  return { anchors, guardRanges };
+  return { anchors, registrations, guardRanges };
 }
+
+export function itemBodyRule(input: string | RustSource) {
+  const source = rustSource(input);
+  const definition = functionBody(source, 'is_item');
+  assert(definition, 'Missing item body predicate');
+  const [start, body] = definition;
+  const expression = body.slice(body.indexOf('{') + 1, -1);
+  const [single, or, exclusions, and, family, rest] = expression.split(/(\|\||&&)/);
+  const direct = /^\s*name\s*==\s*"(o\w+)"\s*$/.exec(single);
+  const except = /^\s*\(\s*!matches!\(\s*name\s*,(\s*"o\w+"(?:\s*\|\s*"o\w+")*\s*)\)\s*$/.exec(exclusions);
+  const parents = /^\s*crate::catalog::is_any_a\(\s*name\s*,\s*&\[(\s*"o\w+"(?:\s*,\s*"o\w+")*\s*,?\s*)\]\s*\)\s*\)\s*$/.exec(family);
+  assert(direct && or === '||' && except && and === '&&' && parents && rest === undefined, 'Review changed item body eligibility');
+  const names = (pattern: string) => [...pattern.matchAll(/"(o\w+)"/g)].map(match => match[1]);
+  return {
+    direct: direct[1],
+    directLine: lineAt(source.original, start + body.indexOf('"' + direct[1] + '"')),
+    excluded: new Set(names(except[1])),
+    families: names(parents[1]),
+    familyLine: lineAt(source.original, start + body.indexOf('catalog::is_any_a')),
+  };
+}
+
 function inheritedRubbleLine(input: string | RustSource): number | null {
  const { code } = rustSource(input);
  const match = /_\s+if\s+catalog::is_a\([^,\n]+,\s*"oRubblePiece"\)/.exec(code);
@@ -382,14 +424,17 @@ function readSource(path: string): RustSource {
 }
 const index = JSON.parse(readFileSync(join(root, 'references/source-index.json'), 'utf8'));
 const classificationTables = new Map([
+  ['crates/core/src/statistics.rs', 'counters'],
   ['crates/core/src/items/inventory.rs', 'source_type_for_object'],
   ['crates/core/src/items/explosives.rs', 'solid_destroy_family'],
   ['crates/core/src/enemies/shop_dialogue.rs', 'scaled_shop_description'],
 ]);
-const itemBodyRegistrations = new Map([
-  ['crates/core/src/items.rs', 'is_item'],
-  ['crates/core/src/items/collectibles.rs', 'is_collectible'],
-  ['crates/core/src/items/weapons.rs', 'is_hand_weapon'],
+const eventFamily = 'instance_event_family_registration';
+const registrationTables = new Map([
+  ['crates/core/src/enemies.rs', { symbol: 'actor_group', kind: 'enemy_dispatch_registration' }],
+  ['crates/core/src/traps/detectors.rs', { symbol: 'trigger', kind: eventFamily }],
+  ['crates/core/src/traps/moving.rs', { symbol: 'step_handler', kind: eventFamily }],
+  ['crates/core/src/world_events.rs', { symbol: 'behavior', kind: eventFamily }],
 ]);
 type Handler = { module: string; line: number; kind: string };
 const handlers = new Map<string, Handler[]>();
@@ -399,33 +444,30 @@ for (const p of [...sources.keys()].sort(pathCompare)) {
  const module = relative(root, p).split(sep).join('/');
  const classifier = classificationTables.get(module);
  const dispatch = classifier ? withoutDispatch(source, classifier) : source;
- for (const [name,line] of objectMatchArms(dispatch)) add(name, { module, line, kind:'explicit_object_match_arm' });
- const registrations: [string, string][] = [];
- if (module.includes('/enemies/')) registrations.push(['matches','enemy_dispatch_registration']);
- if (basename(p) === 'enemies.rs') registrations.push(['actor_group','enemy_dispatch_registration']);
- if (['items.rs','traps.rs','world_events.rs'].includes(basename(p)) || module.includes('/items/') || module.includes('/traps/')) registrations.push(['handles','instance_event_family_registration']);
- const itemBody = itemBodyRegistrations.get(module);
- if (itemBody) registrations.push([itemBody,'generic_item_body_registration']);
- if (basename(p) === 'traps.rs') registrations.push(['is_hazard','hazard_dispatch_registration']);
- for (const [fn, kind] of registrations) for (const [name, line] of registeredObjects(source, fn)) add(name, { module, line, kind });
+ const table = registrationTables.get(module);
+ const { anchors, registrations } = dispatchArms(dispatch, table?.symbol);
+ for (const [name, line] of anchors) add(name, { module, line, kind: 'explicit_object_match_arm' });
+ if (table) for (const [name, line] of registrations) add(name, { module, line, kind: table.kind });
+ if (['items.rs','traps.rs'].includes(basename(p)) || module.includes('/items/') || module.includes('/traps/')) {
+  for (const [name, line] of registeredObjects(source, 'handles')) add(name, { module, line, kind: eventFamily });
+ }
+
 }
 const { reviewedBehaviors, reviewedCallbacks } = await import('./lib/coverage_targets.ts');
 
 for (const { module, objects, target } of reviewedBehaviors) {
  const source = readSource(join(root, module));
- const text = maskRanges(source.original, source.testRanges);
+ const text = source.code;
  for (const name of objects) {
   let line: number;
-  if (target && 'functions' in target) {
-   const symbol = target.functions.find(candidate => {
-    const body = functionBody(source, candidate);
-    return body !== null && (!target.requireObjectLiteral || body[1].includes('"' + name + '"'));
-   });
-   assert(symbol, 'No reviewed behavior function in ' + module + ': ' + target.functions.join(', '));
-   line = functionLine(source, symbol);
+  if (target && 'symbol' in target) {
+   const body = functionBody(source, target.symbol);
+   assert(body, 'Missing reviewed behavior ' + target.symbol + ' in ' + module);
+   if (target.requireObjectLiteral) assert(body[1].includes('"' + name + '"'), 'Missing ' + name + ' in ' + target.symbol);
+   line = lineAt(text, body[0]);
   } else {
    const offset = text.indexOf('"' + (target?.literal ?? name) + '"');
-   if (offset === -1) continue;
+   assert(offset !== -1, 'Missing reviewed behavior for ' + name + ' in ' + module);
    line = lineAt(text, offset);
   }
   add(name, { module, line, kind: 'manually_reviewed_shared_behavior' });
@@ -441,6 +483,14 @@ const objects = new Map<string, any>(index.objects.map((o: any) => [o.name, o]))
 function isa(name: string, parent: string): boolean { for (let i = 0; i < 453; i++) { if (name === parent) return true; if (!objects.has(name)) return false; name = objects.get(name).parent; } return false; }
 const abstract = new Set('oBackdrop oCharacter oDetritus oDrawnSprite oEnemy oForeground oFrill oItem oLadder oMenu oMoveableSolid oMovingSolid oPlatform oRubblePiece oSolid oTreasure oWater'.split(' '));
 const rootHost = new Set('oCredits1 oCredits2 oCursObj oEnd oEnd2 oEnd3 oEndCustom oGame oGamepad oGlobals oHighscores oIntro oJoyConfig oKeyConfig oLevelEditor oLoadLevel oMusic oRoom oScreen oTitle oTransition'.split(' '));
+const itemModule = 'crates/core/src/items.rs';
+const itemRule = itemBodyRule(readSource(join(root, itemModule)));
+add(itemRule.direct, { module: itemModule, line: itemRule.directLine, kind: 'generic_item_body_registration' });
+for (const name of objects.keys()) {
+ if (!itemRule.excluded.has(name) && itemRule.families.some(parent => isa(name, parent))) {
+  add(name, { module: itemModule, line: itemRule.familyLine, kind: 'inherited_item_body_registration' });
+ }
+}
 const rubbleModule = 'crates/core/src/world_events.rs', rubbleLine = inheritedRubbleLine(readSource(join(root, rubbleModule)));
 if (rubbleLine) for (const name of objects.keys()) if (isa(name, 'oRubblePiece')) add(name, { module:rubbleModule, line:rubbleLine, kind:'inherited_rubble_family_handler' });
 const records: any[] = [], terrainAdapterLine = functionLine(readSource(join(root, 'crates/core/src/catalog.rs')), 'is_solid');

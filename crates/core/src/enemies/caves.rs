@@ -15,23 +15,10 @@
 use super::contact::{self, Stomp};
 use super::motion::{self, floor_ahead, solid_above, solid_below, solid_side_strip};
 use super::{center, crushed, distance_to_object, move_body_preserving_velocity};
+use crate::dispatcher::Instance;
+use crate::{Entity, Game, Vec2};
 #[cfg(test)]
-use crate::Rect;
-use crate::{Entity, Game, Vec2, World};
-
-pub fn matches(object: &str) -> bool {
-    matches!(
-        object,
-        "oSnake"
-            | "oBat"
-            | "oSpider"
-            | "oSpiderHang"
-            | "oGiantSpider"
-            | "oGiantSpiderHang"
-            | "oCaveman"
-            | "oEnemySight"
-    )
-}
+use crate::{Rect, World};
 
 pub fn init(e: &mut Entity) {
     e.state = 0;
@@ -89,27 +76,9 @@ pub fn init(e: &mut Entity) {
     }
 }
 
-/// World-only Create side effects execute synchronously at instance creation.
-pub(super) fn on_spawn(world: &mut World, id: u64) {
-    let Some(spider) = world
-        .entity_mut(id)
-        .filter(|e| e.object == "oGiantSpiderHang")
-    else {
-        return;
-    };
-    if spider.value("hanging_webs_created") > 0.0 {
-        return;
-    }
-    spider.set_value("hanging_webs_created", 1.0);
-    let pos = spider.pos;
-    world.spawn("oWeb", Vec2::new(pos.x, pos.y + 16.0));
-    world.spawn("oWeb", pos.offset(16.0, 16.0));
-}
-
 /// Context-dependent source Create actions use the game's authoritative RNG.
 pub(super) fn create(game: &mut Game, e: &mut Entity) {
-    if e.object == "oGiantSpider" && e.value("cave_create_done") == 0.0 {
-        e.set_value("cave_create_done", 1.0);
+    if e.object == "oGiantSpider" && e.begin_create("cave_create_done") {
         e.set_value("squirt_timer", f64::from(100 + game.rng.range(901)));
         game.sound("sndGiantSpider", e.pos);
     }
@@ -132,8 +101,7 @@ pub fn tick(game: &mut Game, e: &mut Entity) {
 
 pub(super) fn check_spider_drowning(game: &mut Game, e: &mut Entity) {
     if e.state != 4 && in_water(game, e.pos.offset(8.0, 8.0)) {
-        e.state = 4;
-        e.set_sprite("sSpiderDrowning");
+        e.enter_animated_state(4, "sSpiderDrowning");
         e.alarms[1] = 30;
         e.vel = Vec2::new(0.0, 0.2);
         game.spawn("oSplash", Vec2::new(e.pos.x + 8.0, e.pos.y));
@@ -148,8 +116,7 @@ pub(super) fn recover_spider(game: &mut Game, e: &mut Entity) {
             launch_spider(game, e, 2, 0.0);
         }
     } else if e.sprite != "sGiantSpiderSquirt" {
-        e.state = 1;
-        e.set_sprite("sGiantSpiderJump");
+        e.enter_animated_state(1, "sGiantSpiderJump");
         if solid_below(&game.world, e) {
             e.set_sprite("sGiantSpider");
             launch_spider(game, e, 2, 16.0);
@@ -157,57 +124,33 @@ pub(super) fn recover_spider(game: &mut Game, e: &mut Entity) {
     }
 }
 
-pub(super) fn animation_end(_game: &mut Game, e: &mut Entity) {
-    match e.sprite.as_str() {
-        "sSpiderFlip" if e.object == "oSpider" => e.set_sprite("sSpider"),
-        "sGiantSpiderFlip" if e.object == "oGiantSpider" => {
-            e.set_sprite("sGiantSpider");
-            e.set_image_speed(0.4);
+pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> bool {
+    match (e.object.as_str(), other) {
+        ("oCaveman", Instance::Player) => caveman_character_collision(game, e),
+        ("oGiantSpider", Instance::Player) => giant_spider_character_collision(game, e),
+        // The source kills the sight ray itself on solid contact.
+        ("oEnemySight", _) if crate::catalog::is_a(other.object(game), "oSolid") => e.alive = false,
+        ("oEnemySight", _) if crate::catalog::is_a(other.object(game), "oCharacter") => {
+            alert_walkers(game)
         }
-        "sGiantSpiderSquirt" if e.object == "oGiantSpider" => {
-            e.state = 0;
-            e.set_image_speed(0.4);
-        }
-        _ => {}
+        _ => return false,
     }
+    true
 }
 
-pub(super) fn collision(
-    game: &mut Game,
-    e: &mut Entity,
-    other: crate::dispatcher::Instance,
-) -> bool {
-    if e.object == "oCaveman" && other == crate::dispatcher::Instance::Player {
-        caveman_character_collision(game, e);
-        return true;
-    }
-    if e.object == "oGiantSpider" && other == crate::dispatcher::Instance::Player {
-        giant_spider_character_collision(game, e);
-        return true;
-    }
-    if e.object != "oEnemySight" {
-        return false;
-    }
-    if crate::catalog::is_a(other.object(game), "oSolid") {
-        // The source event is action_kill_object applied to .self.
-        e.alive = false;
-        return true;
-    }
-    if !crate::catalog::is_a(other.object(game), "oCharacter") {
-        return false;
-    }
-    for object in ["oCaveman", "oHawkman"] {
-        let rank = crate::collision_queries::family_rank(game, object);
-        let mut targets: Vec<_> = game.world.active_family_entities(object, None).collect();
-        targets.sort_by_key(|target| rank(target));
-        let alerted: Vec<_> = targets
-            .into_iter()
+fn alert_walkers(game: &mut Game) {
+    for family in ["oCaveman", "oHawkman"] {
+        let rank = crate::collision_queries::family_rank(game, family);
+        let mut alerted: Vec<_> = game
+            .world
+            .active_family_entities(family, None)
             .filter(|target| {
                 target.state < 98 && distance_to_object(game, target, "oPlayer1") < 100.0
             })
-            .map(|target| target.id)
             .collect();
-        for id in alerted {
+        alerted.sort_by_key(|target| rank(target));
+        let ids: Vec<_> = alerted.into_iter().map(|target| target.id).collect();
+        for id in ids {
             let Some(target) = game.world.entity_mut(id) else {
                 continue;
             };
@@ -216,7 +159,6 @@ pub(super) fn collision(
             game.sound("sndAlert", pos);
         }
     }
-    true
 }
 
 fn jumping_player(game: &Game, ceiling: f64) -> bool {
@@ -336,7 +278,7 @@ fn snake(game: &mut Game, e: &mut Entity) {
     }
     super::check_crush_and_death(game, e, 0, death_blood);
     if e.state == 0 {
-        if motion::tick_delay(&mut e.timer) {
+        if e.tick_delay() {
             e.facing = super::random_facing(game);
             e.state = 1;
         }
@@ -799,13 +741,14 @@ mod tests {
 
     #[test]
     fn cave_family_and_source_hitpoints() {
+        use super::super::{ActorGroup::Caves, actor_group};
         for name in ["oSnake", "oBat", "oSpider", "oGiantSpider", "oCaveman"] {
-            assert!(matches(name));
+            assert_eq!(actor_group(name), Some(Caves));
             let mut enemy = Entity::new(1, name, Vec2::new(40.0, 40.0));
             init(&mut enemy);
             assert_eq!(enemy.health, if name == "oCaveman" { 3 } else { 1 });
         }
-        assert!(!matches("oYeti"));
+        assert_ne!(actor_group("oYeti"), Some(Caves));
     }
 
     #[test]
@@ -1076,7 +1019,8 @@ mod tests {
         assert_eq!(game.world.stored_named("oWeb").count(), 2);
         tick(&mut game, &mut enemy);
         assert_eq!(game.world.entities.len(), 3);
-        on_spawn(&mut game.world, id);
+        let slot = game.world.live_entity_index(id).unwrap();
+        super::super::on_spawn(&mut game.world, slot);
         assert_eq!(game.world.entities.len(), 3, "Create webs only once");
         enemy.health = 9;
         enemy.data.insert("webbed".into(), 30.0);
@@ -1314,7 +1258,7 @@ mod tests {
         spider.data.insert("squirt_timer".into(), 50.0);
         tick(&mut game, &mut spider);
         assert_eq!(spider.state, 5, "Step does not dispatch Animation End");
-        animation_end(&mut game, &mut spider);
+        super::super::finish_animation(&mut game, &mut spider);
         assert_eq!(spider.state, 0);
         assert_eq!(spider.value("animation_speed"), 0.4);
     }

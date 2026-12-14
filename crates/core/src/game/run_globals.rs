@@ -1,6 +1,6 @@
 //! Run globals cleared by campaign resets and hub returns.
 
-pub(crate) const RESET_FLAGS: &[&str] = &[
+pub(super) const RESET_FLAGS: &[&str] = &[
     "cityOfGold",
     "city_of_gold",
     "damsel_rescued",

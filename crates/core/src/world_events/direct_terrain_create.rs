@@ -16,7 +16,7 @@ pub(super) fn create(game: &mut Game, id: u64) -> bool {
         "oTreeBranch" | "oFrozenCaveman" => false,
         _ => return false,
     };
-    if entity.value("runtime_terrain_create_initialized") != 0.0 {
+    if !entity.begin_create("runtime_terrain_create_initialized") {
         return true;
     }
     if solid {
@@ -24,7 +24,6 @@ pub(super) fn create(game: &mut Game, id: u64) -> bool {
     } else {
         super::source_create::reset_drawn_sprite(entity);
     }
-    entity.set_value("runtime_terrain_create_initialized", 1.0);
     match entity.object.as_str() {
         "oMoai" | "oMoai2" | "oMoai3" | "oMoaiInside" => {
             entity.set_value("invincible", 1.0);
