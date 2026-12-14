@@ -1,3 +1,8 @@
+#[macro_use]
+#[path = "../../src/test_fixtures/frame.rs"]
+mod frame;
+use spelunky_core::InputFrame;
+
 mod camera_shake;
 mod canonical_rng_migration;
 mod custom_ice_nested_create_order;

@@ -85,12 +85,7 @@ fn literal_blood(rng: &mut Rng) -> (Vec2, f64) {
 
 fn fall_stomp(rules: RulesPreset, algorithm: RngAlgorithm, shoes: bool) -> (Game, u64, u64, Rng) {
     let (mut game, yeti, item) = scene(rules, algorithm, true, shoes, false);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     if let Some(item) = item {
         assert!(
             game.world.entity(item).is_none(),
@@ -112,10 +107,7 @@ fn fall_stomp(rules: RulesPreset, algorithm: RngAlgorithm, shoes: bool) -> (Game
         let birth = game.world.next_id;
         let expected = game.rng.clone();
         falling |= before.vel.y > 0.0;
-        game.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right));
         let after = game.world.entity(yeti).unwrap();
         assert_eq!(game.player.health, 4.0);
         if after.state == 98 {
@@ -207,10 +199,7 @@ fn walk_contact(rules: RulesPreset, algorithm: RngAlgorithm, roof: bool) -> (Gam
         let actor = game.world.entity(yeti).unwrap().clone();
         let birth = game.world.next_id;
         let expected = game.rng.clone();
-        game.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right));
         let after = game.world.entity(yeti).unwrap();
         assert_eq!(after.health, 5);
         if game.player.health != 4.0 || after.state == 3 {

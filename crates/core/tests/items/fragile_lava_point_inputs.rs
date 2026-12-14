@@ -43,19 +43,11 @@ fn pickup_and_flat_throw(object: &str, x: f64, rules: RulesPreset, expect_destro
     }
     assert!(game.player.grounded);
     assert_eq!(game.player.facing, 1);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     healthy(&game, origin);
     assert_eq!(game.player.held, Some(item));
     assert!(game.world.entity(item).unwrap().held);
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
     healthy(&game, origin);
     assert_eq!(game.player.held, Some(item));
     assert_eq!(
@@ -96,11 +88,7 @@ fn pickup_and_flat_throw(object: &str, x: f64, rules: RulesPreset, expect_destro
     );
     let rng = game.rng.state_bits();
     let first_birth = game.world.next_id;
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     healthy(&game, origin);
     assert_eq!(
         game.player.held, None,

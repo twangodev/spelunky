@@ -43,17 +43,11 @@ fn ordinary_right_input_triggers_temp_once_after_stationary_prefix() {
         assert!(game.player.grounded);
         let health = game.player.health;
         for _ in 0..2 {
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
             assert_eq!(game.player.pos, Vec2::new(72.0, 104.0));
             assert!(arrows(&game).is_empty());
         }
-        game.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right));
         assert!(game.player.pos.x > 72.0 && game.player.pos.x < 200.0);
         assert_eq!(game.player.pos.y, 104.0);
         assert!(game.player.vel.x > 0.0);
@@ -82,10 +76,7 @@ fn ordinary_right_input_triggers_temp_once_after_stationary_prefix() {
             "later nearest Item sees the same-frame child"
         );
         for _ in 0..4 {
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
             assert_eq!(game.world.entity(trap).unwrap().value("fired"), 1.0);
             assert_eq!(sounds(&game), 0, "a fired trap does not emit again");
             assert!(

@@ -83,11 +83,7 @@ fn premise(game: &Game, id: u64, entry_hit: bool, snapped_hit: bool, common_pixe
 }
 
 fn jump(game: &mut Game) {
-    game.step(&InputFrame {
-        jump: true,
-        jump_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(jump, jump_pressed));
     assert_eq!(game.state, RunState::Playing);
     assert_eq!(game.player.health, 4.0);
     assert_eq!(game.player.stun, 0);

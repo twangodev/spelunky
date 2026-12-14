@@ -3,44 +3,19 @@ use super::*;
 
 fn selected_target(game: &mut Game, item: &Entity, family: &str) -> Option<u64> {
     crate::dispatcher::register_instances(game);
-    let members = crate::dispatcher::descendant_instances(game, family);
+    let targets: Vec<_> = crate::dispatcher::active_descendant_entities(game, family)
+        .filter(|target| target.id != item.id)
+        .collect();
     let first = Vec2::new(item.pos.x - 3.0, item.pos.y - 3.0);
     let second = Vec2::new(item.pos.x + 3.0, item.pos.y + 3.0);
-    let overlaps = members.iter().any(|instance| {
-        let Instance::Entity(id) = *instance else {
-            return false;
-        };
-        game.world.entity(id).is_some_and(|target| {
-            target.id != item.id
-                && target.engine_active
-                && target
-                    .collision_mask()
-                    .intersects_rectangle_bbox(first, second)
-        })
-    });
-    if !overlaps {
+    if !targets.iter().any(|target| {
+        target
+            .collision_mask()
+            .intersects_rectangle_bbox(first, second)
+    }) {
         return None;
     }
-    // collision_rectangle only gates the query. instance_nearest searches
-    // the entire current parent array and keeps its first equal-distance entry.
-    let mut nearest = None;
-    let mut distance = f64::INFINITY;
-    for instance in members {
-        let Instance::Entity(id) = instance else {
-            continue;
-        };
-        let Some(target) = game.world.entity(id) else {
-            continue;
-        };
-        if target.id != item.id && target.engine_active {
-            let candidate = target.pos.distance(item.pos);
-            if candidate < distance {
-                nearest = Some(id);
-                distance = candidate;
-            }
-        }
-    }
-    nearest
+    crate::collision_queries::nearest_by_origin(item.pos, targets).map(|target| target.id)
 }
 
 /// Return the own Step's destruction latch; the caller runs final Destroy only

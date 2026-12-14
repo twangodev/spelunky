@@ -53,23 +53,12 @@ fn acquire_pistol(game: &mut Game, pistol: u64) {
         game.step(&InputFrame::default());
     }
     assert_eq!(game.world.entity(pistol).unwrap().value("cost"), 0.0);
-    game.step(&InputFrame {
-        down: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down));
     assert_eq!(game.player.state, PlayerState::Ducking);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(game.player.held, Some(pistol), "ACTUAL_PISTOL_PICKUP");
     assert!(game.world.entity(pistol).unwrap().held);
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
     assert_eq!(game.player.state, PlayerState::Standing);
     assert!(game.player.grounded);
     assert_eq!(game.player.pos, Vec2::new(88.0, 152.0));
@@ -118,11 +107,7 @@ fn canonical_natural_pistol_kill_keeps_spider_idle_roll_after_blood_and_destroy(
         }
         let (speed, flight) = firing.expect("NATURAL_RECOVERY_ALARM_FIRE_WINDOW");
         assert_eq!(game.player.vel.x, 0.0);
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         let bullet = game
             .world
             .entities

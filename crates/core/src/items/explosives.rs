@@ -867,7 +867,6 @@ fn step_bomb_body(game: &mut Game, bomb: &mut Entity) {
 // oItem Step234-268: contact only gates the separate Enemy nearest query.
 // Source rectangle endpoints are inclusive; Damsel is a later fallback.
 fn sticky_target(game: &mut Game, pos: Vec2) -> Option<(u64, Vec2)> {
-    use crate::dispatcher::Instance;
     crate::dispatcher::register_instances(game);
     let contact = |e: &Entity| {
         e.collision_mask().intersects_rectangle_bbox(
@@ -875,33 +874,12 @@ fn sticky_target(game: &mut Game, pos: Vec2) -> Option<(u64, Vec2)> {
             Vec2::new(pos.x + 2.0, pos.y + 2.0),
         )
     };
-    let enemies: Vec<_> = crate::dispatcher::descendant_instances(game, "oEnemy")
-        .into_iter()
-        .filter_map(|i| match i {
-            Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
-        .filter(|e| e.engine_active)
-        .collect();
+    let enemies: Vec<_> = crate::dispatcher::active_descendant_entities(game, "oEnemy").collect();
     if enemies.iter().any(|e| contact(e)) {
-        let mut nearest = None;
-        let mut distance = f64::INFINITY;
-        for e in enemies {
-            let candidate = e.pos.distance(pos);
-            if candidate < distance {
-                nearest = Some((e.id, e.pos));
-                distance = candidate;
-            }
-        }
-        return nearest;
+        return crate::collision_queries::nearest_by_origin(pos, enemies).map(|e| (e.id, e.pos));
     }
-    crate::dispatcher::descendant_instances(game, "oDamsel")
-        .into_iter()
-        .filter_map(|i| match i {
-            Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
-        .find(|e| e.engine_active && contact(e))
+    crate::dispatcher::active_descendant_entities(game, "oDamsel")
+        .find(|e| contact(e))
         .map(|e| (e.id, e.pos))
 }
 
@@ -957,13 +935,7 @@ pub(crate) fn finish_sticky_destroy_events(game: &mut Game) {
 pub(super) fn fire_frog_bomb_tail(game: &mut Game, bomb: &mut Entity) {
     if bomb.value("armed") != 0.0 {
         crate::dispatcher::register_instances(game);
-        let keepers: Vec<_> = crate::dispatcher::descendant_instances(game, "oShopkeeper")
-            .into_iter()
-            .filter_map(|instance| match instance {
-                crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-                _ => None,
-            })
-            .filter(|keeper| keeper.engine_active)
+        let keepers: Vec<_> = crate::dispatcher::active_descendant_entities(game, "oShopkeeper")
             .map(|keeper| (keeper.pos, keeper.collision_mask().point_bounds()))
             .collect();
         let bounds = bomb.collision_mask().point_bounds();
@@ -1353,16 +1325,8 @@ fn tick_burning_flame(game: &mut Game, flame: &mut Entity) {
     flame.pos.y -= 1.0;
 
     crate::dispatcher::register_instances(game);
-    let ropes: Vec<_> = crate::dispatcher::descendant_instances(game, "oRope")
-        .into_iter()
-        .filter_map(|instance| match instance {
-            crate::dispatcher::Instance::Entity(id) => game
-                .world
-                .entity(id)
-                .filter(|rope| rope.engine_active)
-                .map(|rope| rope.id),
-            _ => None,
-        })
+    let ropes: Vec<_> = crate::dispatcher::active_descendant_entities(game, "oRope")
+        .map(|rope| rope.id)
         .collect();
     let first = Vec2::new(flame.pos.x - 1.0, flame.pos.y - 8.0);
     let second = Vec2::new(flame.pos.x + 1.0, flame.pos.y + 8.0);
@@ -2169,16 +2133,9 @@ fn remove_xoc_fragment(world: &mut World, origin: Vec2) {
 // ONE instance_place using the Ice receiver translated to that same center.
 // The gate and precise pair query may select different FrozenCavemen.
 fn destroy_ice_frozen_caveman(game: &mut Game, source: &Entity, center: Vec2) {
-    use crate::dispatcher::Instance;
     crate::dispatcher::register_instances(game);
-    let targets: Vec<_> = crate::dispatcher::descendant_instances(game, "oFrozenCaveman")
-        .into_iter()
-        .filter_map(|instance| match instance {
-            Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
-        .filter(|entity| entity.engine_active)
-        .collect();
+    let targets: Vec<_> =
+        crate::dispatcher::active_descendant_entities(game, "oFrozenCaveman").collect();
     if !targets
         .iter()
         .any(|entity| entity.mask_contains(center, CollisionPrecision::BoundingBox))
@@ -2535,16 +2492,8 @@ fn source_jungle_grave_rubble(world: &mut World, rng: &mut Rng, grave: &Entity) 
 fn solid_parent_destroy(game: &mut Game, source: &Entity) {
     if source.value("shopWall") != 0.0 {
         crate::dispatcher::register_instances(game);
-        let callers: Vec<_> = crate::dispatcher::descendant_instances(game, "oShopkeeper")
-            .into_iter()
-            .filter_map(|instance| match instance {
-                crate::dispatcher::Instance::Entity(id) => game
-                    .world
-                    .entity(id)
-                    .filter(|keeper| keeper.engine_active)
-                    .map(|keeper| keeper.pos),
-                _ => None,
-            })
+        let callers: Vec<_> = crate::dispatcher::active_descendant_entities(game, "oShopkeeper")
+            .map(|keeper| keeper.pos)
             .collect();
         for pos in callers {
             crate::economy::anger(game, pos, "DIE, YOU VANDAL!");

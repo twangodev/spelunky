@@ -156,16 +156,7 @@ fn ordinary_damsel_pickup_throw_and_retreat_preserves_signed_draw_width() {
                 step(&mut game, lord, InputFrame::default());
             }
             assert!(game.player.grounded);
-            step(
-                &mut game,
-                lord,
-                InputFrame {
-                    down: true,
-                    attack: true,
-                    attack_pressed: true,
-                    ..Default::default()
-                },
-            );
+            step(&mut game, lord, frame!(down, attack, attack_pressed));
             assert_eq!(game.player.held, Some(damsel));
             step(&mut game, lord, InputFrame::default());
             assert_eq!(game.player.facing, 1);
@@ -183,15 +174,7 @@ fn ordinary_damsel_pickup_throw_and_retreat_preserves_signed_draw_width() {
                 step(&mut game, lord, InputFrame::default());
             }
             assert!(attack, "NATURAL_TOMB_ATTACK_PREREQUISITE");
-            step(
-                &mut game,
-                lord,
-                InputFrame {
-                    attack: true,
-                    attack_pressed: true,
-                    ..Default::default()
-                },
-            );
+            step(&mut game, lord, frame!(attack, attack_pressed));
             assert_eq!(game.player.held, None);
             assert!(!game.world.entity(damsel).unwrap().held);
             assert_eq!(game.world.entity(damsel).unwrap().health, 4);

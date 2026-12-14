@@ -252,10 +252,7 @@ fn unchanged_generated_intro_right_input_reaches_slam_that_removes_literal_templ
             let before = game.world.entity(boss).unwrap().clone();
             let prior = initial_ids(&game);
             let before_tiles = game.world.tiles.clone();
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
             assert_eq!(game.player.health, 4.0);
             saw_prepare |= game.world.entity(boss).unwrap().state == 5;
             saw_slam |= game.world.entity(boss).unwrap().state == 6;

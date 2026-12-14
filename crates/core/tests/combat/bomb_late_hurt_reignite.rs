@@ -116,12 +116,7 @@ fn pickup(game: &mut Game, bomb: u64, hp: i32) {
     assert!(game.player.grounded);
     assert!(game.player.held.is_none());
     assert_inert(game, bomb);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(bomb),
@@ -201,10 +196,7 @@ fn real_hurt(game: &mut Game, bomb: u64, facing: i8) {
     }
     let arrow = launched.expect("FIXTURE native raised trap fired within8 Jump inputs");
     for _ in 0..100 {
-        game.step(&InputFrame {
-            jump: true,
-            ..Default::default()
-        });
+        game.step(&frame!(jump));
         if game.player.health < 4.0 {
             assert_eq!(game.player.health, 2.0, "FIXTURE first real Arrow hurt");
             assert_eq!(game.player.stun, 20);
@@ -303,11 +295,7 @@ fn source_same_bomb_can_ignite_after_real_hurt_recovery_and_pickup() {
             real_hurt(&mut game, bomb, facing);
             recover_and_recollect(&mut game, bomb);
             let resources = game.player.bombs;
-            game.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack, attack_pressed));
             // Primary visible first-use consequence precedes hidden fuse metadata.
             assert_eq!(
                 game.world.entity(bomb).unwrap().sprite,
@@ -335,11 +323,7 @@ fn historical_same_hurt_bomb_retains_existing_armed_property_guard() {
             pickup(&mut game, bomb, 4);
             real_hurt(&mut game, bomb, facing);
             recover_and_recollect(&mut game, bomb);
-            game.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack, attack_pressed));
             assert_eq!(game.world.entity(bomb).unwrap().sprite, "sBomb");
             assert_inert(&game, bomb);
             assert_eq!(game.player.held, Some(bomb));
@@ -355,22 +339,14 @@ fn ordinary_bomb_first_use_then_throw_keeps_existing_live_fuse() {
                 let mut game = room(rules, facing, historical, false, true);
                 let bomb = stock_id(&game);
                 pickup(&mut game, bomb, 4);
-                game.step(&InputFrame {
-                    attack: true,
-                    attack_pressed: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(attack, attack_pressed));
                 assert_eq!(game.world.entity(bomb).unwrap().sprite, "sBombArmed");
                 assert_eq!(game.world.entity(bomb).unwrap().alarms[0], 80);
                 assert_eq!(game.player.held, Some(bomb));
                 game.step(&InputFrame::default());
                 let remaining = game.world.entity(bomb).unwrap().alarms[0];
                 assert_eq!(remaining, 79);
-                game.step(&InputFrame {
-                    attack: true,
-                    attack_pressed: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(attack, attack_pressed));
                 assert!(game.player.held.is_none(), "second use is a real throw");
                 let thrown = game.world.entity(bomb).unwrap();
                 assert!(!thrown.held);
@@ -393,10 +369,7 @@ fn dedicated_bomb_button_keeps_its_existing_newborn_arming_contract() {
             for facing in [-1, 1] {
                 let mut game = room(rules, facing, historical, false, false);
                 let resources = game.player.bombs;
-                game.step(&InputFrame {
-                    bomb_pressed: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(bomb_pressed));
                 let bomb = game.world.entity(stock_id(&game)).unwrap();
                 assert_eq!(bomb.sprite, "sBombArmed");
                 assert_eq!(bomb.alarms[0], 80);
@@ -426,11 +399,7 @@ fn source_reignited_same_bomb_reaches_both_alarms_and_one_explosion() {
             real_hurt(&mut game, bomb, facing);
             recover_and_recollect(&mut game, bomb);
             let resources = game.player.bombs;
-            game.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack, attack_pressed));
             assert_eq!(game.world.entity(bomb).unwrap().sprite, "sBombArmed");
             assert_eq!(game.player.held, Some(bomb));
             assert_eq!(game.world.entity(bomb).unwrap().alarms[0], 80);
@@ -457,16 +426,8 @@ fn source_reignited_same_bomb_reaches_both_alarms_and_one_explosion() {
                 // Release Attack; then grounded Down+Attack gently throws the
                 // same Bomb. Walk away using thirty ordinary Right frames.
                 let input = match elapsed {
-                    2 => InputFrame {
-                        down: true,
-                        attack: true,
-                        attack_pressed: true,
-                        ..Default::default()
-                    },
-                    3..=32 => InputFrame {
-                        right: true,
-                        ..Default::default()
-                    },
+                    2 => frame!(down, attack, attack_pressed),
+                    3..=32 => frame!(right),
                     _ => InputFrame::default(),
                 };
                 game.step(&input);

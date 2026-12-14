@@ -144,11 +144,7 @@ fn ordinary_ledge_animation_skips_later_controllers_then_allows_hang_jump() {
             }
         }
         assert!(completed, "natural Animation End must reach hanging");
-        game.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(jump, jump_pressed));
         // The two-pixel jump shift detaches this floor edge. The source's
         // independent support check then selects FALLING and adds -1 to -4.
         assert_eq!(game.player.state, PlayerState::Falling);
@@ -156,10 +152,7 @@ fn ordinary_ledge_animation_skips_later_controllers_then_allows_hang_jump() {
         assert_eq!(game.player.data.get("hang_count"), Some(&4.0));
         assert_eq!(game.player.health, health);
         assert_eq!(game.state, RunState::Playing);
-        game.step(&InputFrame {
-            jump: true,
-            ..Default::default()
-        });
+        game.step(&frame!(jump));
         assert_eq!(game.player.state, PlayerState::Jumping);
         assert!(game.player.vel.y < 0.0);
         assert_eq!(game.player.health, health);
@@ -176,12 +169,7 @@ fn attack_pressed_during_duck_to_hang_does_not_pick_up_with_stale_down() {
         // Classic does not sample a new Attack edge while the ledge animation
         // skips characterStepEvent, even though the last sampled Down remains
         // held from the crawl that entered it.
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
 
         assert_eq!(game.player.held, None);
         assert!(game.world.entity(item).is_some());
@@ -199,10 +187,7 @@ fn item_cycle_pressed_during_duck_to_hang_uses_retained_source_edge() {
         // kItemPressed is sampled only by characterStepEvent. Classic skips
         // that event throughout DUCKTOHANG, so this new physical edge cannot
         // cycle the held item until the controller resumes.
-        game.step(&InputFrame {
-            cycle_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(cycle_pressed));
 
         assert_eq!(game.player.held, Some(item));
         assert!(game.world.entity(item).is_some_and(|held| held.alive));

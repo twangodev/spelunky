@@ -35,12 +35,7 @@ fn pistol_room(left: bool, behind: bool, rules: RulesPreset) -> (Game, u64) {
             ..Default::default()
         });
     }
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     let held = game
         .player
         .held

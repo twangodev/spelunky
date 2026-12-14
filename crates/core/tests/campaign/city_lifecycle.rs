@@ -49,12 +49,7 @@ fn pickup(game: &mut Game, object: &str) -> u64 {
     assert!(game.player.health > 0.0, "{object}: healthy fixture");
     assert!(!game.player.is_stunned(), "{object}: unstunned fixture");
     assert_eq!(game.player.attack_timer, 0, "{object}: idle attack fixture");
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     game.step(&InputFrame::default());
     id
 }
@@ -67,11 +62,7 @@ fn enter_city_through_gold_door() -> Game {
     assert_eq!(game.player.held, Some(sceptre));
     let door = game.spawn("oGoldDoor", Vec2::new(104., 48.));
     for _ in 0..90 {
-        game.step(&InputFrame {
-            right: true,
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right, up));
         if game.state == RunState::Ending {
             break;
         }
@@ -183,11 +174,7 @@ fn excavate_existing_wall(game: &mut Game) -> (usize, usize) {
     let mattock = pickup(game, "oMattock");
     assert_eq!(game.player.held, Some(mattock));
     let first_output_id = game.world.next_id;
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     assert!(game.player.attack_timer > 0, "mattock attack must start");
     for _ in 0..30 {
         if game.world.tile(x as i32, y as i32).unwrap().object != "oTemple" {
@@ -235,10 +222,7 @@ fn city_flags_clear_at_ordinary_exit_animation_end_before_transition_16() {
     game.flags
         .extend(["cityOfGold".into(), "city_of_gold".into()]);
     game.spawn("oExit", Vec2::new(32., 48.));
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
     assert_eq!(game.ending.as_ref().unwrap().stage, EndingStage::Exit);
     assert_eq!(game.data["next_level"], 16.);
     assert!(game.flags.contains("cityOfGold"));

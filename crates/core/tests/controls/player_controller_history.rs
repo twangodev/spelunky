@@ -90,11 +90,7 @@ fn falling_attack_records_prior_states_before_its_first_normal_controller() {
             // This is the first controller after source Animation End cleared
             // whipping. Its preceding two controller states were FALLING even
             // though those Steps kept the attack sprite.
-            game.step(&InputFrame {
-                right: true,
-                run: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right, run));
             healthy(&game, health);
             assert_eq!(game.player.state, PlayerState::Falling);
             assert!(
@@ -115,11 +111,7 @@ fn ordinary_departure_keeps_the_source_three_falling_controller_delay() {
             let mut consecutive_falling = 0;
             let mut checked = false;
             for _ in 0..24 {
-                game.step(&InputFrame {
-                    right: true,
-                    run: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right, run));
                 healthy(&game, health);
                 assert_eq!(game.player.attack_timer, 0);
                 if game.player.state == PlayerState::Falling {

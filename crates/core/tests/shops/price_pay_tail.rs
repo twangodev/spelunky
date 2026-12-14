@@ -47,17 +47,9 @@ fn pickup(game: &mut Game, id: u64, price: f64, sale: bool) {
         game.step(&InputFrame::default());
     }
     assert!(game.player.grounded);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(game.player.held, Some(id), "SETUP: ordinary stock pickup");
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
     let item = game.world.entity(id).unwrap();
     assert!(item.held);
     assert_eq!(
@@ -71,10 +63,7 @@ fn pickup(game: &mut Game, id: u64, price: f64, sale: bool) {
 }
 
 fn pay(game: &mut Game) {
-    game.step(&InputFrame {
-        pay_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(pay_pressed));
 }
 
 fn assert_post_draw_ttl(game: &Game, written: f64) {
@@ -272,11 +261,7 @@ fn unaffordable_bow_pay_precedes_attack_release_in_the_source_step_order() {
         assert!(price > f64::from(game.player.money));
         pickup(&mut game, bow, price, true);
 
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         assert_eq!(game.player.held, Some(bow));
         assert_eq!(game.player.data["bow_armed"], 1.0);
         let arrows = game.data["arrows"];
@@ -284,11 +269,7 @@ fn unaffordable_bow_pay_precedes_attack_release_in_the_source_step_order() {
         // Classic handles Pay before its late `kAttackReleased` Bow callback.
         // Insufficient funds clears holdItem, so scrFireBow sees no Bow and
         // must leave the charge and arrow inventory untouched.
-        game.step(&InputFrame {
-            attack_released: true,
-            pay_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_released, pay_pressed));
 
         assert_eq!(game.player.held, None);
         assert_eq!(game.player.pickup_item_type, "");
@@ -321,11 +302,7 @@ fn affordable_bow_pay_precedes_attack_release_and_fires_once() {
         assert!(price > 0.0 && price <= f64::from(game.player.money));
         pickup(&mut game, bow, price, true);
 
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         assert_eq!(game.player.held, Some(bow));
         assert_eq!(game.player.data["bow_armed"], 1.0);
         let arrows = game.data["arrows"];
@@ -333,11 +310,7 @@ fn affordable_bow_pay_precedes_attack_release_and_fires_once() {
 
         // Successful Pay leaves the Bow held, so the following source release
         // callback fires exactly once after the money is deducted.
-        game.step(&InputFrame {
-            attack_released: true,
-            pay_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_released, pay_pressed));
 
         assert_eq!(game.player.money, previous_money - price as u32);
         assert_eq!(game.player.held, Some(bow));
@@ -377,10 +350,7 @@ fn held_weapon_sprite_uses_own_step_after_same_frame_pay_and_projectile_hurt() {
         game.world.entity_mut(arrow).unwrap().vel.x = 8.0;
         let previous_money = game.player.money;
 
-        game.step(&InputFrame {
-            pay_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(pay_pressed));
 
         assert_eq!(game.player.health, 2.0, "same-frame arrow hurt must run");
         assert_eq!(game.player.stun, 20);

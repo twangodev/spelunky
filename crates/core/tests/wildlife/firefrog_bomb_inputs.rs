@@ -44,12 +44,7 @@ fn room(rules: RulesPreset, shop: bool, water: bool, trap: bool) -> (Game, u64) 
 }
 
 fn pickup(game: &mut Game, bomb: u64) {
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(bomb),
@@ -79,11 +74,7 @@ fn ordinary_pickup_and_throw_preserve_the_unarmed_fire_frog_shop_control() {
         );
         assert_eq!(game.data.get("thiefLevel").copied().unwrap_or(0.0), 0.0);
         assert_eq!(game.world.entity(bomb).unwrap().value("armed"), 0.0);
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         assert_eq!(game.player.held, None);
         let actor = game.world.entity(bomb).unwrap();
         assert!(!actor.held);
@@ -140,15 +131,9 @@ fn ordinary_carry_enters_stays_exits_and_reenters_water_with_one_own_splash_per_
                 pause -= 1;
                 InputFrame::default()
             } else if saw_exit {
-                InputFrame {
-                    left: true,
-                    ..Default::default()
-                }
+                frame!(left)
             } else {
-                InputFrame {
-                    right: true,
-                    ..Default::default()
-                }
+                frame!(right)
             };
             let next_id = game.world.next_id;
             game.step(&input);

@@ -23,18 +23,11 @@ fn room(preset: RulesPreset, character: Character, facing: i8) -> Game {
 }
 
 fn attack() -> InputFrame {
-    InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    }
+    frame!(attack, attack_pressed)
 }
 
 fn release() -> InputFrame {
-    InputFrame {
-        attack_released: true,
-        ..Default::default()
-    }
+    frame!(attack_released)
 }
 
 fn down_attack() -> InputFrame {
@@ -312,11 +305,7 @@ fn empty_hand_airborne_down_attack_tests_attack_before_pickup() {
             let mut game = room(preset, character, 1);
             game.spawn("oRock", Vec2::new(88.0, 112.0));
             game.step(&InputFrame::default());
-            game.step(&InputFrame {
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(jump, jump_pressed));
             assert!(
                 !game.player.grounded,
                 "real Jump must precede airborne action"

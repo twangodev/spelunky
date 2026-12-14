@@ -20,18 +20,10 @@ fn ordinary_throw(preset: RulesPreset, object: &str) -> (Game, u64, u64) {
     assert_eq!(game.world.entity(target).unwrap().health, 3);
     assert_eq!(game.world.entity(target).unwrap().state, 0);
     let rock = game.spawn("oRock", Vec2::new(64.0, 156.0));
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(game.player.held, Some(rock), "ORDINARY_ROCK_PICKUP");
     assert_eq!(game.player.attack_timer, 0);
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
     assert_eq!(game.player.held, Some(rock));
     assert_eq!(game.player.state, PlayerState::Standing);
     assert_eq!(game.world.entity(target).unwrap().health, 3);

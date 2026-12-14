@@ -32,12 +32,7 @@ fn sound_count(game: &Game, sound: &str) -> usize {
         .count()
 }
 fn pickup_machete(game: &mut Game, id: u64) {
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(game.player.held, Some(id), "ORDINARY_MACHETE_PICKUP");
     assert_eq!(game.world.entity(id).unwrap().object, "oMachete");
     game.step(&InputFrame::default());

@@ -89,10 +89,7 @@ fn authored_moon_living_timeout_reveals_then_returns_through_real_scores_portal(
         assert_eq!(game.state, RunState::Playing);
         // Living Moon has no invented attack-to-scores acknowledgment. Its
         // authored Scores door uses the ordinary Up/exit animation route.
-        game.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up));
         for _ in 0..40 {
             if game.state == RunState::Transition {
                 break;

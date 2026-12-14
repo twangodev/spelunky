@@ -23,30 +23,15 @@ fn naturally_fired_web_ball_expands_on_water_descendants_before_life_expiry() {
             game.player.pos = Vec2::new(88.0, 104.0);
             game.player.previous_pos = game.player.pos;
             let cannon = game.spawn("oWebCannon", Vec2::new(88.0, 108.0));
-            game.step(&InputFrame {
-                down: true,
-                ..Default::default()
-            });
-            game.step(&InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down));
+            game.step(&frame!(down, attack, attack_pressed));
             assert_eq!(
                 game.player.held,
                 Some(cannon),
                 "natural pickup {liquid}/{rules:?}"
             );
-            game.step(&InputFrame {
-                attack_released: true,
-                ..Default::default()
-            });
-            game.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack_released));
+            game.step(&frame!(attack, attack_pressed));
             let id = game
                 .world
                 .entities

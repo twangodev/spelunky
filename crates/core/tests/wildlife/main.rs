@@ -1,3 +1,8 @@
+#[macro_use]
+#[path = "../../src/test_fixtures/frame.rs"]
+mod frame;
+use spelunky_core::InputFrame;
+
 mod bat_own_destroy;
 mod bat_water_wave;
 mod cav_hawk_melee_speed;

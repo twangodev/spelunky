@@ -71,12 +71,7 @@ fn room(rules: RulesPreset, object: &str, cost: u32, money: u32) -> (Game, u64, 
 }
 
 fn pickup(game: &mut Game, stock: u64, source_type: &str) {
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(stock),
@@ -105,10 +100,7 @@ fn natural_positive_price_weapon_purchases_emit_literal_acquisition_and_keep_act
             }
             let equipment = game.player.equipment.clone();
             let sound_origin = game.player.pos;
-            game.step(&InputFrame {
-                pay_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(pay_pressed));
             assert_eq!(
                 game.player.money,
                 100000 - price,
@@ -188,10 +180,7 @@ fn natural_zero_price_weapon_pickup_and_pay_remain_silent_without_consuming_acto
             assert!(!game.events.iter().any(
                 |event| matches!(event, GameEvent::Sound { name, .. } if name == "sndPickup")
             ));
-            game.step(&InputFrame {
-                pay_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(pay_pressed));
             assert_eq!(game.player.money, 100000);
             assert_eq!(game.player.held, Some(stock));
             assert!(game.world.entity(stock).unwrap().held);
@@ -212,10 +201,7 @@ fn natural_unaffordable_weapon_pay_drops_stock_without_acquisition_or_money_chan
         for (object, source_type, price, first, _) in WEAPONS {
             let (mut game, stock, _) = room(rules, object, price, price - 1);
             pickup(&mut game, stock, source_type);
-            game.step(&InputFrame {
-                pay_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(pay_pressed));
             assert_eq!(game.player.money, price - 1);
             assert!(game.player.held.is_none());
             assert!(game.player.pickup_item_type.is_empty());

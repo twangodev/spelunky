@@ -189,11 +189,7 @@ fn explosions_preserve_concrete_generated_perimeter_tiles() {
             game.player.pos.x = if right { 648.0 } else { 24.0 };
             game.player.facing = if right { 1 } else { -1 };
             let bombs_before = game.player.bombs;
-            game.step(&InputFrame {
-                down: true,
-                bomb_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down, bomb_pressed));
             assert_eq!(game.player.bombs, bombs_before - 1.0);
             let bomb = game
                 .world

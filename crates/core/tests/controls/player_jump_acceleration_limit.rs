@@ -28,15 +28,7 @@ fn ladder_water_escape(rules: RulesPreset, jordans: bool) {
     game.player.previous_pos = game.player.pos;
 
     healthy_step(&mut game, InputFrame::default());
-    healthy_step(
-        &mut game,
-        InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        },
-    );
+    healthy_step(&mut game, frame!(down, attack, attack_pressed));
     healthy_step(&mut game, InputFrame::default());
     assert_eq!(game.player.has("Jordans"), jordans, "real source pickup");
     assert!(game.player.held.is_none());
@@ -47,14 +39,7 @@ fn ladder_water_escape(rules: RulesPreset, jordans: bool) {
 
     // This is a dry, ordinary ground jump: Jordans reaches the source -10
     // velocity limit and assigns yAccLimit=12, default shoes retain six.
-    healthy_step(
-        &mut game,
-        InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        },
-    );
+    healthy_step(&mut game, frame!(jump, jump_pressed));
     assert_eq!(game.player.vel.y, if jordans { -10. } else { -4. });
     assert_eq!(game.player.pos.y, if jordans { 142. } else { 148. });
     assert!(game.events.iter().any(|event| matches!(event,
@@ -62,25 +47,13 @@ fn ladder_water_escape(rules: RulesPreset, jordans: bool) {
 
     // A fresh Up attaches to the real ladder after the ground jump. No state,
     // coordinate, equipment or acceleration limit is edited after Step begins.
-    healthy_step(
-        &mut game,
-        InputFrame {
-            up: true,
-            ..Default::default()
-        },
-    );
+    healthy_step(&mut game, frame!(up));
     assert_eq!(game.player.state, PlayerState::Climbing);
     for _ in 0..40 {
         if game.player.pos.y <= 134. {
             break;
         }
-        healthy_step(
-            &mut game,
-            InputFrame {
-                up: true,
-                ..Default::default()
-            },
-        );
+        healthy_step(&mut game, frame!(up));
         assert_eq!(game.player.state, PlayerState::Climbing);
     }
     assert!(game.player.pos.y <= 134., "finite real upward climb");
@@ -103,14 +76,7 @@ fn ladder_water_escape(rules: RulesPreset, jordans: bool) {
     // water escape also changes incoming yVel from zero to -3. The retained
     // twelve allows -7 acceleration; six clamps it to -6. Origin is dry, so
     // no water friction changes the resulting -10/-9 vertical velocities.
-    healthy_step(
-        &mut game,
-        InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        },
-    );
+    healthy_step(&mut game, frame!(jump, jump_pressed));
     assert_eq!(game.player.state, PlayerState::Jumping);
     assert_eq!(
         game.player.vel.y,

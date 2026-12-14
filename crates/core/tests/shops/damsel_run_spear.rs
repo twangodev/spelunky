@@ -217,15 +217,7 @@ fn default_public_damsel_earns_run_then_held_run_is_hit_by_stock_spear() {
             no_spear(&game);
         }
         assert_eq!(game.player.pos, Vec2::new(168.0, 152.0));
-        safe_step(
-            &mut game,
-            &InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            },
-        );
+        safe_step(&mut game, &frame!(down, attack, attack_pressed));
         assert_eq!(game.player.held, Some(damsel), "real source pickup");
         safe_step(&mut game, &InputFrame::default());
         let held = game.world.entity(damsel).unwrap();
@@ -233,15 +225,7 @@ fn default_public_damsel_earns_run_then_held_run_is_hit_by_stock_spear() {
             held.pos,
             Vec2::new(game.player.pos.x + 4.0, game.player.pos.y)
         );
-        safe_step(
-            &mut game,
-            &InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            },
-        ); // ordinary gentle Damsel throw/drop
+        safe_step(&mut game, &frame!(down, attack, attack_pressed)); // ordinary gentle Damsel throw/drop
         assert_eq!(game.player.held, None);
         assert_eq!(game.world.entity(damsel).unwrap().state, 2);
         assert!(

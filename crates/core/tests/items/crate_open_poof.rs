@@ -171,12 +171,7 @@ fn actual_up_attack_opens_crates_with_source_stationary_poof_after_loot() {
                 }
                 "oFlare"
             };
-            game.step(&InputFrame {
-                up: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(up, attack, attack_pressed));
             assert!(
                 game.world.entity(id).is_none(),
                 "successful opening destroys container"
@@ -252,30 +247,9 @@ fn closed_crates_emit_no_opening_poof_without_up_attack_contact() {
     {
         for object in ["oCrate", "oFlareCrate"] {
             for (x, input) in [
-                (
-                    84.0,
-                    InputFrame {
-                        up: true,
-                        ..Default::default()
-                    },
-                ),
-                (
-                    84.0,
-                    InputFrame {
-                        attack: true,
-                        attack_pressed: true,
-                        ..Default::default()
-                    },
-                ),
-                (
-                    128.0,
-                    InputFrame {
-                        up: true,
-                        attack: true,
-                        attack_pressed: true,
-                        ..Default::default()
-                    },
-                ),
+                (84.0, frame!(up)),
+                (84.0, frame!(attack, attack_pressed)),
+                (128.0, frame!(up, attack, attack_pressed)),
             ] {
                 let (mut game, id) = ready(preset, object, x, legacy, seed);
                 game.step(&input);

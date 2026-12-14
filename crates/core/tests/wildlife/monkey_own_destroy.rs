@@ -235,12 +235,7 @@ fn ordinary_whip_kill_at_natural_grab_expiry_keeps_theft_and_release_tail() {
                 game.step(&InputFrame::default());
             }
             assert!(ready, "NATURAL_GRAB_SIX_TICK_FIRE_WINDOW");
-            game.step(&InputFrame {
-                right: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right, attack, attack_pressed));
             let mut saw_whip = false;
             let mut lethal = false;
             for _ in 0..12 {
@@ -254,10 +249,7 @@ fn ordinary_whip_kill_at_natural_grab_expiry_keeps_theft_and_release_tail() {
                     lethal = true;
                     break;
                 }
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
             }
             assert!(saw_whip && lethal, "NATURAL_WHIP_DEATH_PRODUCER");
             let actor = game.world.entity(id).unwrap();

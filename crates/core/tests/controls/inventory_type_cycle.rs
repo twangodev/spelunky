@@ -17,28 +17,16 @@ fn room(rules: RulesPreset) -> Game {
 
 fn pickup(game: &mut Game, object: &str) -> u64 {
     let id = game.spawn(object, game.player.pos);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(game.player.held, Some(id), "natural pickup of {object}");
     game.step(&InputFrame::default());
     id
 }
 
 fn draw(game: &mut Game) {
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     for _ in 0..4 {
-        game.step(&InputFrame {
-            attack: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack));
     }
     assert!(game.player.data["bow_strength"] > 0.0);
     assert_eq!(game.player.data["bow_armed"], 1.0);
@@ -113,27 +101,11 @@ fn natural_cycle_round_trip_creates_a_fresh_bow_without_regranting_arrows() {
                 .all(|e| !e.alive || e.value("stashed") == 0.0)
         );
         // Real crouch/drop then pickup; fresh scrHoldItem Bow is not new.
-        game.step(&InputFrame {
-            down: true,
-            ..Default::default()
-        });
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down));
+        game.step(&frame!(down, attack, attack_pressed));
         assert!(game.player.held.is_none());
-        game.step(&InputFrame {
-            down: true,
-            ..Default::default()
-        });
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down));
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.held, Some(fresh));
         assert_eq!(game.data["arrows"], 5.0);
     }
@@ -173,10 +145,7 @@ fn natural_bomb_arrow_cycle_transfers_the_running_fuse_once() {
         // remaining56 held Steps BEFORE arming this bomb-arrow-only scenario.
         assert_eq!(game.player.data["bow_strength"], 1.0);
         for _ in 0..56 {
-            game.step(&InputFrame {
-                attack: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack));
         }
         assert!(game.player.data["bow_strength"] >= 12.0);
         assert!(game.player.data["bow_strength"] < 12.21);
@@ -185,11 +154,7 @@ fn natural_bomb_arrow_cycle_transfers_the_running_fuse_once() {
         assert_eq!(game.player.health, 4.0);
         assert_eq!(game.player.data["bow_armed"], 1.0);
         assert_eq!(game.player.data["bow_bomb_armed"], 0.0);
-        game.step(&InputFrame {
-            attack: true,
-            bomb_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, bomb_pressed));
         let fuse = game.player.data["bow_bomb_fuse"];
         assert_eq!(fuse, 80.0);
         assert_eq!(game.player.data["bow_bomb_armed"], 1.0);
@@ -354,22 +319,14 @@ fn natural_armed_reserved_bomb_cannot_be_cycled_away() {
     let old = pickup(&mut game, "oRock");
     cycle(&mut game, false);
     let bomb = game.player.held.unwrap();
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     assert_eq!(game.world.entity(bomb).unwrap().sprite, "sBombArmed");
     cycle(&mut game, false);
     assert_eq!(game.player.held, Some(bomb));
     assert_eq!((game.player.bombs, game.player.ropes), (3.0, 4.0));
     assert!(game.world.entity(old).is_none());
     // Normal attack throws it and scrHoldItem recreates the original type.
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     let fresh = game.world.entity(game.player.held.unwrap()).unwrap();
     assert_eq!(fresh.object, "oRock");
     assert_ne!(fresh.id, old);
@@ -395,11 +352,7 @@ fn unsupported_light_basketball_type_is_destroyed_then_scr_hold_item_clears_the_
 fn natural_throw_of_the_remembered_rock_clears_selection_without_recreation() {
     let mut game = room(RulesPreset::Classic);
     let rock = pickup(&mut game, "oRock");
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     assert!(game.player.held.is_none());
     assert!(!game.world.entity(rock).unwrap().held);
     assert_eq!(
@@ -490,11 +443,7 @@ fn natural_reserved_item_drop_at_a_ledge_recreates_the_saved_type() {
         cycle(&mut game, false);
         let bomb = game.player.held.unwrap();
         for _ in 0..120 {
-            game.step(&InputFrame {
-                down: true,
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down, right));
             if game.player.data.get("duck_to_hang").copied().unwrap_or(0.0) != 0.0 {
                 break;
             }
@@ -524,11 +473,7 @@ fn cycle_press_during_duck_to_hang_uses_the_last_controller_sample() {
         cycle(&mut game, false);
 
         for _ in 0..120 {
-            game.step(&InputFrame {
-                down: true,
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down, right));
             if game.player.data.get("duck_to_hang").copied().unwrap_or(0.0) != 0.0 {
                 break;
             }
@@ -539,10 +484,7 @@ fn cycle_press_during_duck_to_hang_uses_the_last_controller_sample() {
 
         // The controller is skipped during this animation. A fresh physical
         // cycle edge must not replace the retained kItemPressed=false value.
-        game.step(&InputFrame {
-            cycle_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(cycle_pressed));
 
         assert_eq!(game.player.held, Some(held));
         assert_eq!(game.world.entity(held).unwrap().object, "oRock");
@@ -559,26 +501,14 @@ fn stunned_yeti_recovers_while_carried_or_supported_but_not_airborne_unheld() {
         let actor = game.world.entity_mut(yeti).unwrap();
         actor.state = 98;
         actor.timer = 4;
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.held, Some(yeti));
-        game.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(jump, jump_pressed));
         for _ in 0..6 {
             if game.player.held.is_none() {
                 break;
             }
-            game.step(&InputFrame {
-                jump: true,
-                ..Default::default()
-            });
+            game.step(&frame!(jump));
         }
         assert!(
             game.player.held.is_none(),

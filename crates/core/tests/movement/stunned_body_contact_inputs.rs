@@ -52,11 +52,7 @@ fn prepare(rules: RulesPreset) -> (Game, u64, u64) {
     }
     assert!(g.player.grounded);
     assert_eq!(g.player.facing, 1);
-    g.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(attack, attack_pressed));
     for _ in 0..12 {
         healthy(&g);
         if g.world.entity(body).unwrap().state == 98 {
@@ -67,11 +63,7 @@ fn prepare(rules: RulesPreset) -> (Game, u64, u64) {
     let actor = g.world.entity(body).unwrap();
     assert_eq!(actor.state, 98, "FIXTURE_REAL_WHIP_STUN");
     assert_eq!(actor.health, 2, "exactly one ordinary whip damage");
-    g.step(&InputFrame {
-        right_released: true,
-        attack_released: true,
-        ..Default::default()
-    });
+    g.step(&frame!(right_released, attack_released));
     let mut settled = false;
     for _ in 0..60 {
         healthy(&g);
@@ -103,26 +95,13 @@ fn prepare(rules: RulesPreset) -> (Game, u64, u64) {
     }
     // Source Down braking and fresh press; no direct pose/velocity edits.
     for _ in 0..2 {
-        g.step(&InputFrame {
-            down: true,
-            left_released: true,
-            right_released: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down, left_released, right_released));
         healthy(&g);
     }
-    g.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(down, attack, attack_pressed));
     held_body(&g, body);
     assert_eq!(g.player.pickup_item_type, "Caveman");
-    g.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    g.step(&frame!(attack_released));
     for _ in 0..3 {
         g.step(&InputFrame::default());
         held_body(&g, body);
@@ -240,11 +219,7 @@ fn ordinary_whip_pickup_throw_hits_default_snake_at_cached_bbox_fringe() {
         assert_eq!(catalog::object("oSnake").unwrap().id, 552);
         let next_time = g.engine_time().wrapping_add(1) % 100_000_001;
         let first_birth = g.world.next_id;
-        g.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(attack, attack_pressed));
         healthy(&g);
         assert_eq!(g.player.held, None, "REAL_ORDINARY_BODY_THROW");
         let thrown = g.world.entity(body).unwrap();
@@ -317,10 +292,7 @@ fn ordinary_stunned_body_throw_away_keeps_default_snake_healthy() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let (mut g, body, snake) = prepare(rules);
         for _ in 0..2 {
-            g.step(&InputFrame {
-                left: true,
-                ..Default::default()
-            });
+            g.step(&frame!(left));
             held_body(&g, body);
         }
         assert_eq!(g.player.facing, -1);
@@ -331,11 +303,7 @@ fn ordinary_stunned_body_throw_away_keeps_default_snake_healthy() {
             )
             .0
         );
-        g.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(attack, attack_pressed));
         healthy(&g);
         assert_eq!(g.player.held, None);
         assert!(!g.world.entity(body).unwrap().held);

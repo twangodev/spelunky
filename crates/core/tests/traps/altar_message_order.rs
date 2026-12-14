@@ -22,12 +22,7 @@ fn ordinary_mattock_altar_destroy_replaces_prior_pickup_dialogue_with_both_sourc
             e.data.insert("cost".into(), 0.);
             e.data.insert("forSale".into(), 0.);
         }
-        let pickup = InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        };
+        let pickup = frame!(down, attack, attack_pressed);
         game.step(&pickup);
         assert!(
             game.player.has("Spectacles"),
@@ -45,11 +40,7 @@ fn ordinary_mattock_altar_destroy_replaces_prior_pickup_dialogue_with_both_sourc
             "PRIOR_SOURCE_MESSAGE_LIVE_BEFORE_DEFILE"
         );
         assert!(game.world.entity(altar).is_some());
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         let mut destroyed = false;
         for _ in 0..60 {
             game.step(&InputFrame::default());

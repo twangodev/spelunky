@@ -84,13 +84,7 @@ fn ordinary_attachment_then_quiet_climb(rules: RulesPreset, entity_first: bool, 
     assert_eq!(game.player.pos, Vec2::new(89., 152.));
     point_receiver_guards(&game, entity, tile, entity_first);
 
-    healthy_step(
-        &mut game,
-        InputFrame {
-            up: true,
-            ..Default::default()
-        },
-    );
+    healthy_step(&mut game, frame!(up));
     let expected = Vec2::new(if entity_first { 90. } else { 88. }, 152.);
     assert_eq!(game.player.state, PlayerState::Climbing);
     assert_eq!(

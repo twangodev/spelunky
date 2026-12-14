@@ -22,21 +22,13 @@ fn scene(rules: RulesPreset, bat_pos: Vec2) -> (Game, u64, u64) {
     }
     assert!(game.player.grounded);
     assert_eq!(game.player.health, 4.0);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(rock),
         "normal Down+Attack must pick up Rock"
     );
-    game.step(&InputFrame {
-        down: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down));
     assert_eq!(game.player.held, Some(rock));
     (game, bat, rock)
 }

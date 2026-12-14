@@ -27,16 +27,10 @@ fn floor(rules: RulesPreset, character: characters::Character, door: bool) -> Ga
     g
 }
 fn down() -> InputFrame {
-    InputFrame {
-        down: true,
-        ..Default::default()
-    }
+    frame!(down)
 }
 fn up() -> InputFrame {
-    InputFrame {
-        up: true,
-        ..Default::default()
-    }
+    frame!(up)
 }
 #[test]
 fn ordinary_down_and_up_pan_on_the_thirty_second_tick_and_horizontal_input_resets() {
@@ -69,11 +63,7 @@ fn ordinary_down_and_up_pan_on_the_thirty_second_tick_and_horizontal_input_reset
             }
             g.step(&up());
             assert_eq!(g.camera.y, 244., "SOURCE_UP_PAN_ON_TICK_THIRTY_TWO");
-            g.step(&InputFrame {
-                up: true,
-                right: true,
-                ..Default::default()
-            });
+            g.step(&frame!(up, right));
             assert_eq!(
                 count(&g),
                 0.,

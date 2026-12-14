@@ -62,10 +62,7 @@ fn alien_craft_room_identity_survives_route_flag_consumption_and_clears_on_exit(
     game.update_camera();
     game.previous_camera = game.camera;
     game.step(&InputFrame::default());
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
 
     assert_eq!(game.state, RunState::Ending);
     assert_eq!(game.ending.as_ref().unwrap().kind, EndingKind::Transition);

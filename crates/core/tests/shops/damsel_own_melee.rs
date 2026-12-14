@@ -89,22 +89,14 @@ fn arena(rules: RulesPreset, algorithm: RngAlgorithm, scene: &Scene) -> (Game, u
     assert!(game.player.grounded);
     assert_eq!(game.player.pos, Vec2::new(88.0, 152.0));
     if let Some(id) = weapon {
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(
             game.player.held,
             Some(id),
             "ordinary weapon pickup must succeed"
         );
         assert!(game.world.entity(id).unwrap().held);
-        game.step(&InputFrame {
-            attack_released: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_released));
         assert_eq!(game.player.held, Some(id));
     }
     let actor = game

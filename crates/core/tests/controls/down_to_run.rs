@@ -119,12 +119,7 @@ fn both_directions_choose_source_left_duck_run_branch_without_horizontal_acceler
         for direction in [-1.0, 1.0] {
             let mut game = room(rules, None);
             let incoming = warm_walk(&mut game, direction, true);
-            game.step(&InputFrame {
-                left: true,
-                right: true,
-                down: true,
-                ..Default::default()
-            });
+            game.step(&frame!(left, right, down));
             near(game.player.vel.x, (incoming - 0.1) * 0.98);
             assert_eq!(game.player.state, PlayerState::Ducking);
         }

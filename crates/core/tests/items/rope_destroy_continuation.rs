@@ -39,25 +39,13 @@ fn live(game: &Game, object: &str) -> usize {
 }
 
 fn reserve_rope(game: &mut Game) -> u64 {
-    quiet_step(
-        game,
-        InputFrame {
-            cycle_pressed: true,
-            ..Default::default()
-        },
-    );
+    quiet_step(game, frame!(cycle_pressed));
     assert_eq!(
         game.world.entity(game.player.held.unwrap()).unwrap().object,
         "oBomb"
     );
     quiet_step(game, InputFrame::default());
-    quiet_step(
-        game,
-        InputFrame {
-            cycle_pressed: true,
-            ..Default::default()
-        },
-    );
+    quiet_step(game, frame!(cycle_pressed));
     let rope = game.player.held.unwrap();
     assert_eq!(game.world.entity(rope).unwrap().object, "oRopeThrow");
     assert!(game.world.entity(rope).unwrap().held);
@@ -79,14 +67,7 @@ fn natural_held_up_rope_lava_retirement_still_deploys_once() {
             let held_origin = game.world.entity(reserved).unwrap().pos;
             assert_eq!(held_origin, Vec2::new(84.0, 154.0));
             let next_id = game.world.next_id;
-            quiet_step(
-                &mut game,
-                InputFrame {
-                    attack: true,
-                    attack_pressed: true,
-                    ..Default::default()
-                },
-            );
+            quiet_step(&mut game, frame!(attack, attack_pressed));
             assert!(game.player.held.is_none());
             assert_eq!((game.player.bombs, game.player.ropes), (4.0, 3.0));
             assert_eq!(
@@ -152,14 +133,7 @@ fn natural_down_rope_lava_retirement_still_extends_existing_anchor() {
             }
             quiet_step(&mut game, InputFrame::default());
             let attempt_id = game.world.next_id;
-            quiet_step(
-                &mut game,
-                InputFrame {
-                    down: true,
-                    rope_pressed: true,
-                    ..Default::default()
-                },
-            );
+            quiet_step(&mut game, frame!(down, rope_pressed));
             assert_eq!((game.player.bombs, game.player.ropes), (4.0, 3.0));
             assert_eq!((live(&game, "oRopeTop"), live(&game, "oRope")), (1, 1));
             let top = game.world.entity(attempt_id + 1).unwrap();

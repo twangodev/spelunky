@@ -38,20 +38,13 @@ fn natural_climbing_down_leaves_platform_without_solid_stop() {
         assert_eq!(game.player.pos, Vec2::new(152.0, 88.0));
         assert!(game.player.grounded);
         assert!(!game.world.solid_at(152.0, 96.0));
-        game.step(&InputFrame {
-            down: true,
-            down_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, down_pressed));
         safe(&game);
         assert_eq!(game.player.state, PlayerState::Climbing);
         assert_eq!(game.player.pos, Vec2::new(152.0, 88.0));
         let mut descended = false;
         for _ in 0..16 {
-            game.step(&InputFrame {
-                down: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down));
             safe(&game);
             assert_eq!(game.player.pos.x, 152.0);
             if game.player.pos.y > 88.0 {

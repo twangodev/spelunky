@@ -29,18 +29,11 @@ fn throw_from_floor(rules: RulesPreset, algorithm: RngAlgorithm, ledge: bool) ->
     }
     assert!(game.player.grounded);
     assert_eq!(game.world.entity(id).unwrap().state, 0);
-    game.step(&InputFrame {
-        down: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack_pressed));
     assert_eq!(game.player.held, Some(id), "ordinary down+attack pickup");
     assert!(game.world.entity(id).unwrap().held);
     game.step(&InputFrame::default());
-    game.step(&InputFrame {
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_pressed));
     let actor = game.world.entity(id).unwrap();
     assert!(game.player.held.is_none());
     assert!(!actor.held);

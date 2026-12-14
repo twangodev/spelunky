@@ -43,12 +43,7 @@ fn messages(game: &Game) -> Vec<&SourceMessage> {
 fn natural_pickup_then_sign_collision_assigns_both_lines_and_repeats_without_cooldown() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = fixture(rules, true);
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert!(
             game.player.has("Spectacles"),
             "REAL_PICKUP_BEFORE_SIGN_COLLISION"
@@ -100,10 +95,7 @@ fn ordinary_walk_to_other_sign_and_back_replaces_empty_first_line_without_timer_
         assert_eq!(messages(&game).last().unwrap().second, "FIRST SECOND");
         let mut reached = false;
         for _ in 0..40 {
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
             if messages(&game)
                 .last()
                 .is_some_and(|m| m.second == "SECOND SECOND")
@@ -115,10 +107,7 @@ fn ordinary_walk_to_other_sign_and_back_replaces_empty_first_line_without_timer_
         assert!(reached, "ORDINARY_WALK_REACHES_SECOND_SIGN");
         let mut returned = false;
         for _ in 0..40 {
-            game.step(&InputFrame {
-                left: true,
-                ..Default::default()
-            });
+            game.step(&frame!(left));
             if messages(&game)
                 .last()
                 .is_some_and(|m| m.second == "FIRST SECOND")

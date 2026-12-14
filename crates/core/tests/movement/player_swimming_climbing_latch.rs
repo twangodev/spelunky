@@ -126,11 +126,7 @@ fn ordinary_pool_exit_keeps_swimming_through_climbing_end_step_then_clears_on_ju
             "latched own prelude must reach its 21-Step bubble cycle"
         );
         let timer = value(&game, "bubble_timer");
-        game.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(jump, jump_pressed));
         safe(&game);
         assert_eq!(game.player.state, PlayerState::Jumping);
         assert!(game.player.vel.y < 0.0);
@@ -226,11 +222,7 @@ fn configured_climbing_snap_samples_water_at_the_late_origin_after_departure() {
             None,
             CollisionPrecision::Precise,
         ));
-        game.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(jump, jump_pressed));
         safe(&game);
         // Source245 lands before339's normal jump sets FALLING370. The
         // sign check596 sees zero incoming yVel, before acceleration889.

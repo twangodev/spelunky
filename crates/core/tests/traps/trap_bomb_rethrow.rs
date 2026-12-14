@@ -58,12 +58,7 @@ fn source_trap(game: &mut Game, keeper: u64, chest: u64) -> u64 {
     assert_eq!(oracle.range(12), 0);
     assert_eq!(oracle.range(4), 0);
     assert_eq!(oracle.range(4), 3);
-    game.step(&InputFrame {
-        up: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up, attack, attack_pressed));
     no_prior_warning(game, keeper);
     assert_eq!(game.world.entity(chest).unwrap().sprite, "sChestOpen");
     let bombs: Vec<_> = game
@@ -102,11 +97,7 @@ fn pickup_on_fixed_tape(game: &mut Game, keeper: u64, bomb: u64) {
     // Frame 15: ordinary direction release and Down braking, without Attack.
     // engine_time = frame+1: frame16 uses time17, so the next -0.12
     // subpixel velocity does not move the player on the pickup frame.
-    game.step(&InputFrame {
-        down: true,
-        left_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, left_released));
     no_prior_warning(game, keeper);
     assert_eq!(
         game.player.pos,
@@ -118,12 +109,7 @@ fn pickup_on_fixed_tape(game: &mut Game, keeper: u64, bomb: u64) {
     // Frame 16: actual pickup. The descending/bounced Bomb is near the floor,
     // while the open Chest remains thirty pixels away. Do not select an outcome
     // or mutate either actor if this prerequisite fails in future execution.
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     no_prior_warning(game, keeper);
     assert_eq!(
         game.player.held,
@@ -138,10 +124,7 @@ fn pickup_on_fixed_tape(game: &mut Game, keeper: u64, bomb: u64) {
     assert_eq!(actor.alarms[1], 25);
     assert_eq!(actor.alarms[0], -1);
     // Frame 17: release Attack and Down, without moving or using a resource.
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
     no_prior_warning(game, keeper);
     assert_eq!(game.player.held, Some(bomb));
     assert_eq!(game.player.pos, Vec2::new(104.0, 152.0));
@@ -160,10 +143,7 @@ fn ordinary_native_trap_bomb_pickup_rethrow_keeps_shop_warning_disabled() {
                 // Frames 18–19 face Right without changing x: the two-frame
                 // acceleration delay admits this ordinary facing adjustment.
                 for _ in 0..2 {
-                    game.step(&InputFrame {
-                        right: true,
-                        ..Default::default()
-                    });
+                    game.step(&frame!(right));
                     no_prior_warning(&game, keeper);
                     assert_eq!(game.player.held, Some(bomb));
                     assert_eq!(game.player.pos, Vec2::new(104.0, 152.0));
@@ -175,11 +155,7 @@ fn ordinary_native_trap_bomb_pickup_rethrow_keeps_shop_warning_disabled() {
             assert_eq!(game.world.entity(bomb).unwrap().value("armed"), 0.0);
             // Frame 18 (Left) or20 (Right): repress Attack. sBombArmed bypasses
             // the first-use sBomb branch and selects the ordinary throw body.
-            game.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack, attack_pressed));
             // Mandatory release and fuse prerequisites precede the consequence.
             assert_eq!(game.player.held, None, "FIXTURE_REAL_THROW_COMPLETED");
             let actor = game
@@ -225,10 +201,7 @@ fn ordinary_button_bomb_still_warns_in_the_same_initial_shop() {
             let (mut game, keeper, _) = scene(rules, facing);
             let before = game.player.bombs;
             no_prior_warning(&game, keeper);
-            game.step(&InputFrame {
-                bomb_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(bomb_pressed));
             assert!(
                 game.flags.contains("wanted"),
                 "source-explicit arming still warns"

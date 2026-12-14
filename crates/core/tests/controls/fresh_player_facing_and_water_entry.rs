@@ -20,10 +20,7 @@ fn incoming_left(rules: RulesPreset, character: characters::Character) -> Game {
     let pose = game.player.pos;
     assert!(game.player.grounded);
     assert_eq!(game.player.state, PlayerState::Standing);
-    game.step(&InputFrame {
-        left: true,
-        ..Default::default()
-    });
+    game.step(&frame!(left));
     assert_eq!(
         game.player.facing, -1,
         "ordinary Left input establishes incoming facing"
@@ -133,10 +130,7 @@ fn hub_creation_retains_its_explicit_title_facing_overrides() {
             for _ in 0..4 {
                 game.step(&InputFrame::default());
             }
-            game.step(&InputFrame {
-                left: true,
-                ..Default::default()
-            });
+            game.step(&frame!(left));
             assert_eq!(game.player.facing, -1);
             game.load_hub(hub::HubKind::Title);
             assert_eq!(game.player.facing, facing);

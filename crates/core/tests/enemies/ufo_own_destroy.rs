@@ -152,12 +152,7 @@ fn ordinary_whip_case(legacy: bool) {
         for _ in 0..8 {
             game.step(&InputFrame::default());
         }
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert!(game.player.has("SpringShoes"), "ORDINARY_FREE_SHOES_PICKUP");
         assert_eq!(game.player.held, None);
         let mut blast = false;

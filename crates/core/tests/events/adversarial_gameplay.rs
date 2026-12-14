@@ -115,21 +115,14 @@ fn real_arrow_hit_recovers_then_accepts_movement_and_jump_on_stone_and_ice() {
             );
             let recovered_x = game.player.pos.x;
             for _ in 0..12 {
-                game.step(&InputFrame {
-                    left: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(left));
             }
             assert!(
                 game.player.pos.x < recovered_x - 4.0,
                 "movement remains disabled after recovery"
             );
             let ground_y = game.player.pos.y;
-            game.step(&InputFrame {
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(jump, jump_pressed));
             assert!(
                 game.player.pos.y < ground_y,
                 "jump remains disabled after recovery: {:?}",
@@ -226,11 +219,7 @@ fn natural_fall_damage_recovers_without_repositioning_or_counter_edits() {
         game.player.sprite, game.player.stun, game.player.pos, game.player.vel
     );
     let ground_y = game.player.pos.y;
-    game.step(&InputFrame {
-        jump: true,
-        jump_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(jump, jump_pressed));
     assert!(game.player.pos.y < ground_y);
 }
 
@@ -274,11 +263,7 @@ fn real_hit_releases_a_naturally_picked_up_rock_with_source_knockback() {
         "oRock",
         Vec2::new(game.player.pos.x, game.player.pos.y + 4.0),
     );
-    game.step(&InputFrame {
-        down: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(rock),

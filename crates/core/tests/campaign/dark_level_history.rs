@@ -42,10 +42,7 @@ fn positioned_mines_tally(seed: u32, elapsed_ms: f64) -> Game {
     game.step(&InputFrame::default());
     assert_eq!(game.state, RunState::Playing);
     for _ in 0..10 {
-        game.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up));
         if game.state != RunState::Playing {
             break;
         }

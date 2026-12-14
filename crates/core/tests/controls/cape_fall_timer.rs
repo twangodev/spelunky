@@ -47,12 +47,7 @@ fn acquire_grounded(game: &mut Game, cape: u64) {
     assert!(game.player.grounded);
     assert_eq!(game.world.entity(cape).unwrap().value("cost"), 0.0);
     assert!(!game.player.has("Cape"));
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert!(
         game.player.has("Cape"),
         "FIXTURE: actual free Cape pickup required"
@@ -93,10 +88,7 @@ fn natural_free_cape_first_open_keeps_descent_count_then_prior_open_resets_befor
                 qualified = true;
                 break;
             }
-            let right = InputFrame {
-                right: true,
-                ..Default::default()
-            };
+            let right = frame!(right);
             toggle.step(&right);
             closed.step(&right);
         }
@@ -107,11 +99,7 @@ fn natural_free_cape_first_open_keeps_descent_count_then_prior_open_resets_befor
         live_fall(&toggle);
         live_fall(&closed);
         let prior = value(&toggle, "fall_timer");
-        let opening = InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        };
+        let opening = frame!(jump, jump_pressed);
         toggle.step(&opening);
         closed.step(&InputFrame::default());
         live_fall(&toggle);
@@ -136,10 +124,7 @@ fn natural_free_cape_first_open_keeps_descent_count_then_prior_open_resets_befor
 
         // Previous-open reset runs before descent increments on this release
         // frame. The controller's later drag must preserve the resulting1.
-        toggle.step(&InputFrame {
-            jump_released: true,
-            ..Default::default()
-        });
+        toggle.step(&frame!(jump_released));
         closed.step(&InputFrame::default());
         live_fall(&toggle);
         live_fall(&closed);
@@ -162,10 +147,7 @@ fn natural_free_cape_first_open_keeps_descent_count_then_prior_open_resets_befor
         assert_eq!(value(&toggle, "fall_timer"), 1.0);
         assert_eq!(value(&closed, "fall_timer"), prior + 3.0);
 
-        toggle.step(&InputFrame {
-            jump_released: true,
-            ..Default::default()
-        });
+        toggle.step(&frame!(jump_released));
         closed.step(&InputFrame::default());
         live_fall(&toggle);
         live_fall(&closed);

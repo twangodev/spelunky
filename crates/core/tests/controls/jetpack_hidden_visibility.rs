@@ -73,10 +73,7 @@ fn natural_mantrap_hidden_cleanup(rules: RulesPreset, revision: GenerationRevisi
         assert_eq!(game.player.data.get("hidden").copied().unwrap_or(0.0), 0.0);
         assert_ne!(game.player.data.get("visible").copied().unwrap_or(1.0), 0.0);
         loose_active(&game, pack);
-        game.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right));
         if game.player.data.get("hidden") == Some(&1.0) {
             assert_eq!(
                 game.player.health, -99.0,

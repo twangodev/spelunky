@@ -7,17 +7,10 @@ use spelunky_core::{
 };
 const PRESETS: [RulesPreset; 2] = [RulesPreset::Classic, RulesPreset::Assisted];
 fn attack() -> InputFrame {
-    InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    }
+    frame!(attack, attack_pressed)
 }
 fn release() -> InputFrame {
-    InputFrame {
-        attack_released: true,
-        ..Default::default()
-    }
+    frame!(attack_released)
 }
 fn room(rules: RulesPreset, x: f64) -> Game {
     let mut game = Game::shell(37, rules);
@@ -255,10 +248,7 @@ fn ordinary_running_throw_wall_return_skips_recovery_on_the_rock_hurt_tick() {
             ..release()
         });
         for _ in 0..6 {
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
         }
         assert!(game.player.vel.x > 0.0, "FIXTURE_RUNNING_THROW_REQUIRED");
         game.step(&InputFrame {
@@ -293,10 +283,7 @@ fn ordinary_running_throw_wall_return_skips_recovery_on_the_rock_hurt_tick() {
             let health = game.player.health;
             let held = game.player.held;
             let origin = game.player.pos;
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
             if game.player.health < health {
                 assert_eq!(health - game.player.health, 2.0, "FIXTURE_ROCK_DAMAGE_TWO");
                 assert!(

@@ -680,16 +680,9 @@ pub(crate) fn dice_step_impacts(game: &mut Game, item_id: u64) -> bool {
 /// Active descendant-array order. Bare World births are a direct-call
 /// compatibility adapter and append by creation serial without running Create.
 fn item_impact_family(game: &Game, family: &str, receiver: u64) -> Vec<u64> {
-    let mut members: Vec<_> = crate::dispatcher::descendant_instances(game, family)
-        .into_iter()
-        .filter_map(|instance| match instance {
-            Instance::Entity(id) => game
-                .world
-                .entity(id)
-                .filter(|e| e.alive && e.engine_active && e.id != receiver)
-                .map(|e| e.id),
-            _ => None,
-        })
+    let mut members: Vec<_> = crate::dispatcher::active_descendant_entities(game, family)
+        .filter(|e| e.id != receiver)
+        .map(|e| e.id)
         .collect();
     if !game.dispatcher.running {
         let mut pending: Vec<_> = game
@@ -731,20 +724,9 @@ fn nearest_item_impact_target(
         return Ok(None);
     }
 
-    let mut nearest = None;
-    let mut squared_distance = 10_000_000_000.0;
-    for id in members {
-        let target = game.world.entity(id).unwrap();
-        let dx = target.pos.x - item.pos.x;
-        let dy = target.pos.y - item.pos.y;
-        let candidate = dx * dx + dy * dy;
-        if candidate < squared_distance {
-            squared_distance = candidate;
-            nearest = Some(id);
-        }
-    }
-    if nearest.is_some() {
-        return Ok(nearest);
+    let candidates = members.into_iter().map(|id| game.world.entity(id).unwrap());
+    if let Some(id) = crate::collision_queries::source_instance_nearest(item.pos, candidates) {
+        return Ok(Some(id));
     }
 
     // At the finite instance_nearest cutoff, the following obj.invincible

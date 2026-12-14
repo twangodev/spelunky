@@ -22,12 +22,7 @@ fn room(rules: RulesPreset) -> Game {
 
 fn pickup(game: &mut Game) -> u64 {
     let bow = game.spawn("oBow", game.player.pos);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(game.player.held, Some(bow));
     game.step(&InputFrame::default());
     assert_eq!(game.data["arrows"], 6.0);
@@ -148,10 +143,7 @@ fn natural_bow_release_resets_visible_frame_in_the_same_tick() {
         let bow = pickup(&mut game);
         charge(&mut game, 40);
         assert!(game.player.data["bow_strength"] > 6.0);
-        game.step(&InputFrame {
-            attack_released: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_released));
         assert_eq!(game.player.held, Some(bow));
         assert_eq!(game.player.data["bow_strength"], 0.0);
         assert_eq!(game.player.data["bow_armed"], 0.0);
@@ -168,19 +160,10 @@ fn natural_bow_duck_drop_clears_unheld_frame_without_firing_or_spending_ammo() {
         let mut game = room(rules);
         let bow = pickup(&mut game);
         charge(&mut game, 40);
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack));
         assert_eq!(game.player.state, PlayerState::Ducking);
         assert!(game.player.data["bow_strength"] > 6.0);
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert!(game.player.held.is_none());
         assert!(!game.world.entity(bow).unwrap().held);
         assert_eq!(game.player.data["bow_strength"], 0.0);
@@ -205,11 +188,7 @@ fn natural_bow_cycle_fires_before_replacement_and_restores_a_zero_frame_fresh_bo
         let old = pickup(&mut game);
         charge(&mut game, 40);
         let strength = game.player.data["bow_strength"];
-        game.step(&InputFrame {
-            cycle_pressed: true,
-            attack: true,
-            ..Default::default()
-        });
+        game.step(&frame!(cycle_pressed, attack));
         assert!(game.world.entity(old).is_none());
         assert_eq!(game.data["arrows"], 5.0);
         assert_eq!(game.player.data["bow_strength"], 0.0);
@@ -226,10 +205,7 @@ fn natural_bow_cycle_fires_before_replacement_and_restores_a_zero_frame_fresh_bo
         );
         assert_eq!(shot_sounds(&game), 1);
         for expected in ["oRopeThrow", "oBow"] {
-            game.step(&InputFrame {
-                cycle_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(cycle_pressed));
             assert_eq!(
                 game.world.entity(game.player.held.unwrap()).unwrap().object,
                 expected
@@ -256,11 +232,7 @@ fn natural_bow_no_reserves_cycle_still_refreshes_the_new_charge_frame() {
         charge(&mut game, 10);
         let before = game.player.data["bow_strength"];
         assert!(before <= 2.0);
-        game.step(&InputFrame {
-            cycle_pressed: true,
-            attack: true,
-            ..Default::default()
-        });
+        game.step(&frame!(cycle_pressed, attack));
         assert_eq!(game.player.held, Some(bow));
         let strength = game.player.data["bow_strength"];
         assert!((strength - before - 0.2).abs() < 1e-9);
@@ -285,10 +257,7 @@ fn natural_bow_unarmed_and_genuinely_exhausted_ammo_keep_frame_zero() {
             // Full strength moves spent arrows away from the stationary Bow
             // holder, avoiding the source's automatic nearby-arrow recovery.
             charge(&mut game, 55);
-            game.step(&InputFrame {
-                attack_released: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack_released));
             assert_eq!(game.data["arrows"], f64::from(expected_ammo));
             assert_eq!(shot_sounds(&game), 1);
             assert_frame(&game, bow, 0.0);

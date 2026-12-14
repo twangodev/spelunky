@@ -1,10 +1,7 @@
 use crate::{Player, Vec2, World};
 
-macro_rules! frame {
-    ($($field:ident),+ $(,)?) => {
-        $crate::InputFrame { $($field: true,)+ ..Default::default() }
-    };
-}
+#[macro_use]
+mod frame;
 
 impl World {
     pub(crate) fn tile_row(

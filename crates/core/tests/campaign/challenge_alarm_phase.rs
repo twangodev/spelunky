@@ -26,10 +26,7 @@ fn unlocked_portal(seed: u32, rules: RulesPreset, kind: HubKind) -> Game {
         game.step(&InputFrame::default());
     }
     assert!(game.player.grounded);
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
     assert!(game.player.is_exiting());
     for _ in 0..80 {
         if game.state == RunState::Transition {

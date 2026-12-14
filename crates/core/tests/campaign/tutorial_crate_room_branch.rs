@@ -1,6 +1,6 @@
 //! The tutorial crate's guaranteed Bomb Bag is selected by Classic's room
 //! identity, then exercised through the ordinary Player Step input path.
-use spelunky_core::{Area, Game, InputFrame, PlayerState, RulesPreset, Vec2, World};
+use spelunky_core::{Area, Game, PlayerState, RulesPreset, Vec2, World};
 
 #[test]
 fn crate_loot_uses_tutorial_room_identity_without_a_runtime_flag() {
@@ -19,12 +19,7 @@ fn crate_loot_uses_tutorial_room_identity_without_a_runtime_flag() {
     let crate_id = game.spawn("oCrate", game.player.pos);
     let bombs = game.player.bombs;
 
-    game.step(&InputFrame {
-        up: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up, attack, attack_pressed));
 
     assert!(game.world.entity(crate_id).is_none());
     assert_eq!(game.player.bombs, bombs + 3.0);

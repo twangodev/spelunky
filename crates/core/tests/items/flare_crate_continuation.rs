@@ -90,12 +90,7 @@ fn ready(preset: RulesPreset, face: i8, volume: Volume) -> Fixture {
         attack_held: false,
         resources,
     };
-    f.step(InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    f.step(frame!(down, attack, attack_pressed));
     assert_eq!(
         f.game.player.held,
         Some(crate_id),
@@ -158,11 +153,7 @@ fn run(preset: RulesPreset, face: i8, volume: Volume) {
         Vec2::new(f.player.x, f.player.y + 6.0),
         "oLava"
     ));
-    f.step(InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    f.step(frame!(attack, attack_pressed));
     assert!(f.game.player.held.is_none());
     assert!(f.game.player.pickup_item_type.is_empty());
     let new: Vec<_> = f

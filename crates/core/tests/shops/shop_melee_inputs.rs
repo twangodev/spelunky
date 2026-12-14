@@ -28,12 +28,7 @@ fn neutral(game: &mut Game, count: usize) {
 
 fn acquire(game: &mut Game, id: u64) {
     assert!(game.player.grounded);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(id),

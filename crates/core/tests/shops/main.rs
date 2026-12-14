@@ -1,3 +1,8 @@
+#[macro_use]
+#[path = "../../src/test_fixtures/frame.rs"]
+mod frame;
+use spelunky_core::InputFrame;
+
 mod damsel_dynamic_lava;
 mod damsel_floor_friction;
 mod damsel_lava_lifetime_counter;
@@ -16,6 +21,7 @@ mod economy_source_effects;
 mod item_sale_damsel_anger;
 mod keeper_airborne_attack;
 mod keeper_attack_jump;
+mod keeper_encounter;
 mod keeper_own_crush;
 mod keeper_stun_recovery_tail;
 mod keeper_unarmed_cooldown;

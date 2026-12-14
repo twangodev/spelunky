@@ -589,34 +589,19 @@ fn damsel(game: &mut Game, e: &mut Entity) {
             e.data.insert("gravity".into(), 0.0);
         }
         crate::dispatcher::register_instances(game);
-        let spears: Vec<_> = crate::dispatcher::descendant_instances(game, "oSpearsLeft")
-            .into_iter()
-            .filter_map(|instance| match instance {
-                crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-                _ => None,
-            })
-            .filter(|s| s.engine_active)
-            .collect();
-        let mut spear = None;
-        if game.world.rectangle_family_except(
+        let spear = if game.world.rectangle_family_except(
             Vec2::new(e.pos.x - 3.0, e.pos.y - 3.0),
             Vec2::new(e.pos.x + 3.0, e.pos.y + 3.0),
             "oSpearsLeft",
             None,
             CollisionPrecision::BoundingBox,
         ) {
-            // Source rectangle contact gates a separate instance_nearest
-            // query over the entire active family. Equal distances retain
-            // the first instance in the current array.
-            let mut nearest_distance = f64::INFINITY;
-            for candidate in spears {
-                let distance = candidate.pos.distance(e.pos);
-                if distance < nearest_distance {
-                    nearest_distance = distance;
-                    spear = Some((candidate.pos, candidate.animation));
-                }
-            }
-        }
+            let spears = crate::dispatcher::active_descendant_entities(game, "oSpearsLeft");
+            crate::collision_queries::nearest_by_origin(e.pos, spears)
+                .map(|target| (target.pos, target.animation))
+        } else {
+            None
+        };
         if let Some((pos, _)) =
             spear.filter(|(_, frame)| *frame >= 19.0 && *frame < 28.0 && (e.state != 2 || grounded))
         {

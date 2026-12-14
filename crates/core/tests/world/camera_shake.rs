@@ -20,11 +20,7 @@ fn room(rules: RulesPreset) -> Game {
 fn ordinary_inventory_bomb_consumes_five_alternating_source_shake_ticks() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = room(rules);
-        game.step(&InputFrame {
-            down: true,
-            bomb_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, bomb_pressed));
         assert_eq!(game.player.bombs, 3.0);
         assert!(
             game.world

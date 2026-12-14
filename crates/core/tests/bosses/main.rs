@@ -1,9 +1,17 @@
+#[macro_use]
+#[path = "../../src/test_fixtures/frame.rs"]
+mod frame;
+use spelunky_core::InputFrame;
+
 mod alien_boss_cached_distance_inputs;
 mod alien_boss_ceiling_velocity_inputs;
 mod alien_boss_character_inputs;
 mod alien_boss_create_inputs;
 mod alien_boss_death_tail_inputs;
 mod alien_boss_stunned_floor_inputs;
+mod alien_boulder_encounter;
+mod alien_fly_encounter;
+mod king_arena;
 mod king_character_inputs;
 mod king_continuation;
 mod king_continuation_inputs;

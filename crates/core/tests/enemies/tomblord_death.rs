@@ -55,17 +55,9 @@ fn authored_pistol_and_tomb(level_number: u32, rules: RulesPreset) -> (Game, u64
         game.step(&InputFrame::default());
     }
     for _ in 0..4 {
-        game.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right));
     }
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     let pistol = game
         .player
         .held

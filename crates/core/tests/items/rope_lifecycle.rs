@@ -56,13 +56,7 @@ fn quiet_step(game: &mut Game, input: InputFrame) {
 }
 
 fn reserve_rope(game: &mut Game) -> u64 {
-    quiet_step(
-        game,
-        InputFrame {
-            cycle_pressed: true,
-            ..Default::default()
-        },
-    );
+    quiet_step(game, frame!(cycle_pressed));
     let bomb = game.player.held.expect("empty/Rock -> reserved Bomb");
     let entity = game.world.entity(bomb).unwrap();
     assert_eq!(entity.object, "oBomb");
@@ -70,13 +64,7 @@ fn reserve_rope(game: &mut Game) -> u64 {
     assert_eq!(entity.value("armed"), 0.0);
     assert_eq!((game.player.bombs, game.player.ropes), (3.0, 4.0));
     quiet_step(game, InputFrame::default());
-    quiet_step(
-        game,
-        InputFrame {
-            cycle_pressed: true,
-            ..Default::default()
-        },
-    );
+    quiet_step(game, frame!(cycle_pressed));
     assert!(game.world.entity(bomb).is_none());
     let rope = game.player.held.expect("refund Bomb -> reserve Rope");
     assert_ne!(rope, bomb);

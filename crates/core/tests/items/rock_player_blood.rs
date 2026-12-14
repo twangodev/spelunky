@@ -152,17 +152,9 @@ fn rock_authored_pickup_and_ordinary_throw_set_safety_without_emitting_blood() {
     // Adjacent editor cells put the player16px from the Rock; ordinary walk
     // brings its sprite into the pickup rectangle without actor relocation.
     for _ in 0..5 {
-        game.step(&InputFrame {
-            left: true,
-            ..Default::default()
-        });
+        game.step(&frame!(left));
     }
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(rock),
@@ -170,11 +162,7 @@ fn rock_authored_pickup_and_ordinary_throw_set_safety_without_emitting_blood() {
     );
     game.step(&InputFrame::default());
     let health = game.player.health;
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     assert_eq!(
         game.player.held, None,
         "FIXTURE: actual ordinary throw required"

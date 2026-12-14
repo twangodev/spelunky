@@ -69,11 +69,7 @@ fn healthy(game: &Game, id: u64) {
 }
 
 fn fresh_jump(game: &mut Game) {
-    game.step(&InputFrame {
-        jump: true,
-        jump_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(jump, jump_pressed));
 }
 
 fn observed_jump(game: &Game, id: u64) {

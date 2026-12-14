@@ -551,16 +551,8 @@ fn spawn_ghost(game: &mut Game) {
 // needs its own state/Step adapter and remains outside this callback adapter.
 fn idol_trap_receivers(game: &mut Game) -> Vec<u64> {
     crate::dispatcher::register_instances(game);
-    crate::dispatcher::descendant_instances(game, "oTrapBlock")
-        .into_iter()
-        .filter_map(|instance| match instance {
-            crate::dispatcher::Instance::Entity(id) => game
-                .world
-                .entity(id)
-                .filter(|entity| entity.engine_active)
-                .map(|entity| entity.id),
-            _ => None,
-        })
+    crate::dispatcher::active_descendant_entities(game, "oTrapBlock")
+        .map(|entity| entity.id)
         .collect()
 }
 

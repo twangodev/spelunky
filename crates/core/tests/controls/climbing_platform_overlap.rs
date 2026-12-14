@@ -54,11 +54,7 @@ fn attach(g: &mut Game, body_platform: bool) {
     }
     assert!(g.player.grounded);
     contacts(g, body_platform);
-    g.step(&InputFrame {
-        up: true,
-        up_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up, up_pressed));
     safe(g);
     assert_eq!(g.player.state, PlayerState::Climbing);
     assert_eq!(g.player.vel, Vec2::default());
@@ -76,10 +72,7 @@ fn natural_up_keeps_climbing_momentum_when_solid_and_platform_body_overlap() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut g = room(rules, Some(80.0));
         attach(&mut g, true);
-        g.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        g.step(&frame!(up));
         safe(&g);
         contacts(&g, true);
         assert_eq!(g.player.state, PlayerState::Climbing);
@@ -88,10 +81,7 @@ fn natural_up_keeps_climbing_momentum_when_solid_and_platform_body_overlap() {
         // Source203 adds -0.6; source256 DOES NOT reset the saved -0.36
         // while colPlat is true; source679–682 select climbing friction0.6, applied at897.
         // The resulting -0.576 moves one pixel at source time8 (period2).
-        g.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        g.step(&frame!(up));
         safe(&g);
         assert_eq!(g.player.state, PlayerState::Climbing);
         assert_eq!(g.engine_time(), 8);
@@ -110,10 +100,7 @@ fn natural_up_still_stops_saved_vertical_speed_on_solid_without_platform_overlap
             let mut g = room(rules, top);
             attach(&mut g, false);
             for source_time in [7, 8] {
-                g.step(&InputFrame {
-                    up: true,
-                    ..Default::default()
-                });
+                g.step(&frame!(up));
                 safe(&g);
                 contacts(&g, false);
                 assert_eq!(g.player.state, PlayerState::Climbing);

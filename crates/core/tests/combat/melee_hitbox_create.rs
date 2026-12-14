@@ -103,12 +103,7 @@ fn attack_room(
     }
     assert!(game.player.grounded, "SETUP: settled floor");
     if let Some(id) = held {
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.held, Some(id), "SETUP: ordinary weapon pickup");
         game.step(&InputFrame::default());
     }
@@ -130,11 +125,7 @@ fn ordinary_attack_producers_preserve_damage_puncture_and_resources() {
                 let (mut game, held) = attack_room(rules, facing, weapon, tunnel);
                 let resources = (game.player.health, game.player.bombs, game.player.ropes);
                 let before_rng = game.rng.state_bits();
-                game.step(&InputFrame {
-                    attack: true,
-                    attack_pressed: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(attack, attack_pressed));
                 assert!(game.player.attack_timer > 0, "SETUP: attack onset");
                 let mut saw_pre = false;
                 let mut saw_front = false;

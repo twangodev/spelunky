@@ -35,22 +35,14 @@ fn throw_at_damsel(preset: RulesPreset, facing: i8, for_sale: bool) -> (Game, u6
             .insert("cost".into(), if for_sale { 15000.0 } else { 0.0 });
     }
     let rock = game.spawn("oRock", Vec2::new(game.player.pos.x, 156.0));
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(rock),
         "ordinary Rock pickup required"
     );
     assert_eq!(game.player.attack_timer, 0);
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
     assert_eq!(game.player.held, Some(rock));
     assert_eq!(game.player.state, PlayerState::Standing);
     assert_eq!(game.world.entity(damsel).unwrap().health, 4);
@@ -64,11 +56,7 @@ fn throw_at_damsel(preset: RulesPreset, facing: i8, for_sale: bool) -> (Game, u6
     assert_eq!(game.data.get("thiefLevel").copied().unwrap_or(0.0), 0.0);
     assert!(!game.flags.contains("wanted"));
 
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     assert!(
         game.player.held.is_none(),
         "ordinary throw must release Rock"

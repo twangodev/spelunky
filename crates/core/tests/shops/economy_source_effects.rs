@@ -32,13 +32,7 @@ fn damsel(game: &mut Game, x: f64, sale: bool) -> u64 {
 }
 
 fn pay(game: &mut Game) {
-    economy::tick(
-        game,
-        &InputFrame {
-            pay_pressed: true,
-            ..Default::default()
-        },
-    );
+    economy::tick(game, &frame!(pay_pressed));
 }
 
 #[test]

@@ -58,10 +58,7 @@ fn supported_up_sets_source_speed_instead_of_inheriting_standing_speed() {
             );
             let position = game.player.pos;
             for _ in 0..6 {
-                game.step(&InputFrame {
-                    up: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(up));
                 assert_stationary_look(&game, character);
                 assert_eq!(game.player.pos, position);
             }
@@ -82,10 +79,7 @@ fn natural_running_release_then_up_sets_source_speed_when_motion_stops() {
         ] {
             let mut game = floor_room(rules, character);
             for _ in 0..12 {
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
             }
             assert_eq!(game.player.state, PlayerState::Running);
             assert!(game.player.vel.x > 0.0);

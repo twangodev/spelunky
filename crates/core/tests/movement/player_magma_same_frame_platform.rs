@@ -43,11 +43,7 @@ fn scenario(rules: RulesPreset, historical: bool, magma_present: bool) {
     // Only ordinary input follows the initial authored scene. Retain the
     // pre-Draw scale for a read-only reconstruction of first Collision masks.
     let collision_scale = game.player.data.get("image_xscale").copied().unwrap_or(1.0);
-    game.step(&InputFrame {
-        jump: true,
-        jump_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(jump, jump_pressed));
     assert_eq!(game.state, RunState::Playing);
     assert_eq!(
         game.player.pos,
@@ -189,11 +185,7 @@ fn magma_recovery(rules: RulesPreset) {
     assert!(game.player.equipment.is_empty());
     assert_eq!(game.player.held, None);
     let collision_scale = game.player.data.get("image_xscale").copied().unwrap_or(1.0);
-    game.step(&InputFrame {
-        jump: true,
-        jump_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(jump, jump_pressed));
     assert_eq!(game.state, RunState::Playing);
     assert_eq!(game.player.pos, Vec2::new(160.0, 132.0));
     let magma = game
@@ -323,11 +315,7 @@ fn magma_recovery(rules: RulesPreset) {
             assert_eq!(game.player.pos.y, 136.0);
             assert_eq!(game.player.vel, Vec2::default());
             let supported = game.player.pos;
-            game.step(&InputFrame {
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(jump, jump_pressed));
             assert_eq!(game.state, RunState::Playing);
             assert_eq!(game.player.health, 2.0);
             assert!(!game.player.is_stunned());

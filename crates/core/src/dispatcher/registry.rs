@@ -238,6 +238,19 @@ pub fn descendant_instances(game: &Game, parent: &str) -> Vec<Instance> {
     matches
 }
 
+pub(crate) fn active_descendant_entities<'a>(
+    game: &'a Game,
+    parent: &str,
+) -> impl Iterator<Item = &'a Entity> {
+    descendant_instances(game, parent)
+        .into_iter()
+        .filter_map(|instance| match instance {
+            Instance::Entity(id) => game.world.entity(id),
+            _ => None,
+        })
+        .filter(|entity| entity.engine_active)
+}
+
 pub(crate) fn descendant_families<const N: usize>(
     game: &Game,
     parents: [&str; N],

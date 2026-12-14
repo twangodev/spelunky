@@ -7,17 +7,10 @@ use spelunky_core::{
 const PRESETS: [RulesPreset; 2] = [RulesPreset::Classic, RulesPreset::Assisted];
 
 fn attack() -> InputFrame {
-    InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    }
+    frame!(attack, attack_pressed)
 }
 fn release() -> InputFrame {
-    InputFrame {
-        attack_released: true,
-        ..Default::default()
-    }
+    frame!(attack_released)
 }
 fn dialogue(game: &Game) -> Option<&SourceMessage> {
     game.events.iter().find_map(|e| {
@@ -152,10 +145,7 @@ fn empty_bow(rules: RulesPreset) -> (Game, SourceMessage) {
     // can expire during weapon cooldowns. Refresh through a real collision.
     let mut reached_sign = false;
     for _ in 0..40 {
-        game.step(&InputFrame {
-            left: true,
-            ..Default::default()
-        });
+        game.step(&frame!(left));
         if game.data.get("message_timer").copied().unwrap_or(0.0) >= 190.0 {
             reached_sign = true;
             break;
@@ -163,10 +153,7 @@ fn empty_bow(rules: RulesPreset) -> (Game, SourceMessage) {
     }
     assert!(reached_sign, "FIXTURE_ORDINARY_WALK_REACHES_MESSAGE_SIGN");
     for _ in 0..40 {
-        game.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right));
         if game.player.pos.x >= 72.0 {
             break;
         }

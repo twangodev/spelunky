@@ -17,10 +17,7 @@ fn room(rules: RulesPreset) -> Game {
 fn walking_away_from_trap_waits_for_source_integer_arrow_bounds() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = room(rules);
-        let input = InputFrame {
-            left: true,
-            ..Default::default()
-        };
+        let input = frame!(left);
         for tick in 0..7 {
             // Source Player319 Step runs before Arrow465 Step. The final
             // iteration queries the existing diagonal arrow at (390,165).
@@ -73,10 +70,7 @@ fn triggered_arrow_still_hits_when_player_stops() {
         // The entrance is outside the detector at rest. Walk into its real
         // range, let automatic Collision emit the Arrow, and then stop.
         for _ in 0..4 {
-            game.step(&InputFrame {
-                left: true,
-                ..Default::default()
-            });
+            game.step(&frame!(left));
         }
         assert_eq!(game.player.health, 4.0);
         assert!(

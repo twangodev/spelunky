@@ -37,10 +37,7 @@ fn croaks(g: &Game) -> usize {
 }
 
 fn first_eight(g: &mut Game, id: u64, frog_x: f64) {
-    let right = InputFrame {
-        right: true,
-        ..Default::default()
-    };
+    let right = frame!(right);
     for _ in 0..8 {
         g.step(&right);
         let frog = g.world.entity(id).unwrap();
@@ -67,10 +64,7 @@ fn ordinary_right_walk_wakes_default_frog_at_native_aggregate_gap_63() {
         let (mut g, id) = room(rules, 168.0);
         let mut rng = g.rng.clone();
         first_eight(&mut g, id, 168.0);
-        g.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        g.step(&frame!(right));
         assert_eq!(g.player.pos, Vec2::new(100.0, 152.0));
         assert_eq!(g.player.sprite, "sRunLeft");
         assert_eq!(g.player.data["image_xscale"], -1.0);
@@ -104,10 +98,7 @@ fn ordinary_right_walk_nearer_frog_positive_control_keeps_croak_and_rng() {
         let (mut g, id) = room(rules, 166.0);
         let mut rng = g.rng.clone();
         first_eight(&mut g, id, 166.0);
-        g.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        g.step(&frame!(right));
         assert_eq!(g.player.pos, Vec2::new(100.0, 152.0));
         assert_eq!(g.world.entity(id).unwrap().state, 1);
         assert_eq!(croaks(&g), 1);
@@ -121,10 +112,7 @@ fn ordinary_right_walk_farther_frog_negative_control_keeps_idle_and_rng() {
         let (mut g, id) = room(rules, 170.0);
         let mut rng = g.rng.clone();
         first_eight(&mut g, id, 170.0);
-        g.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        g.step(&frame!(right));
         assert_eq!(g.player.pos, Vec2::new(100.0, 152.0));
         assert_eq!(g.world.entity(id).unwrap().state, 0);
         assert_eq!(croaks(&g), 0);

@@ -184,18 +184,10 @@ fn ordinary_mattock_grave_query_selects_first_overlap_and_runs_unguarded_own_bod
             m.data.insert("cost".into(), 0.);
             m.data.insert("forSale".into(), 0.);
         }
-        g.step(&InputFrame {
-            down: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down, attack_pressed));
         assert_eq!(g.player.held, Some(mattock));
         g.step(&InputFrame::default());
-        g.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(attack, attack_pressed));
         let mut terminal = false;
         for _ in 0..40 {
             let hit = g

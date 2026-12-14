@@ -87,12 +87,7 @@ fn room(rules: RulesPreset, snake_x: f64) -> (Game, u64) {
 fn natural_whip_death_keeps_snake_walk_roll_after_blood_and_destroy() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let (mut game, snake) = room(rules, 112.0);
-        game.step(&InputFrame {
-            right: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right, attack, attack_pressed));
         let mut saw_whip = false;
         let mut lethal = None;
         for _ in 0..30 {
@@ -106,10 +101,7 @@ fn natural_whip_death_keeps_snake_walk_roll_after_blood_and_destroy() {
                 lethal = Some(actor.clone());
                 break;
             }
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
         }
         let actor = lethal.expect("NATURAL_LETHAL_WHIP_PRECONDITION");
         assert!(saw_whip, "NATURAL_WHIP_INSTANCE_PRECONDITION");

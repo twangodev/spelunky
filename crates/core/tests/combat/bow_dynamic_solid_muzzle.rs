@@ -2,7 +2,7 @@
 //! This fixture uses an actual dynamic oSolid descendant whose GM `solid`
 //! property is false, so the family collision query is exercised separately
 //! from the native `solid` flag.
-use spelunky_core::{Area, Game, InputFrame, PlayerState, RulesPreset, Vec2, World};
+use spelunky_core::{Area, Game, PlayerState, RulesPreset, Vec2, World};
 
 #[test]
 fn bow_falls_back_to_player_origin_when_dynamic_solid_family_blocks_muzzle() {
@@ -38,27 +38,12 @@ fn bow_falls_back_to_player_origin_when_dynamic_solid_family_blocks_muzzle() {
     ));
 
     let bow = game.spawn("oBow", game.player.pos);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(game.player.held, Some(bow), "FIXTURE: ordinary bow pickup");
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
+    game.step(&frame!(attack, attack_pressed));
     assert_eq!(game.player.data.get("bow_armed"), Some(&1.0));
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
 
     let arrow = game
         .world

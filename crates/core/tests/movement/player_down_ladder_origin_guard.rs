@@ -91,11 +91,7 @@ fn premises(game: &Game, origin: bool, upper_mask: bool) {
 }
 
 fn down(game: &mut Game) {
-    game.step(&InputFrame {
-        down: true,
-        down_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, down_pressed));
     safe(game);
     assert_eq!(game.player.pos.x, 104.0);
     assert_eq!(game.player.vel, Vec2::default());

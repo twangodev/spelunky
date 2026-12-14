@@ -197,17 +197,9 @@ fn ordinary_pistol_case(mode: Mode) {
                 game.step(&InputFrame::default());
             }
             for _ in 0..4 {
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
             }
-            game.step(&InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down, attack, attack_pressed));
             let pistol = game.player.held.expect("ACTUAL_AUTHORED_PISTOL_PICKUP");
             assert_eq!(game.world.entity(pistol).unwrap().object, "oPistol");
             for _ in 0..2 {

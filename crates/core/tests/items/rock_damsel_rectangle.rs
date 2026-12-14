@@ -21,17 +21,9 @@ fn first_throw_query(preset: RulesPreset, facing: i8, distance: f64) -> (Game, E
         Vec2::new(game.player.pos.x + f64::from(facing) * distance, 152.0),
     );
     let rock = game.spawn("oRock", Vec2::new(game.player.pos.x, 156.0));
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(game.player.held, Some(rock), "natural Rock pickup required");
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
     for _ in 0..220 {
         let target = game.world.entity(damsel).unwrap();
         if target.sprite == "sDamselYellL" && target.animation.floor() == 0.0 {
@@ -64,11 +56,7 @@ fn first_throw_query(preset: RulesPreset, facing: i8, distance: f64) -> (Game, E
     assert_eq!(game.player.held, Some(rock));
     assert_eq!(game.player.state, PlayerState::Standing);
     assert_eq!(game.player.attack_timer, 0);
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     assert!(game.player.held.is_none(), "natural Attack must throw Rock");
     let thrown = game.world.entity(rock).unwrap();
     assert!(!thrown.held);

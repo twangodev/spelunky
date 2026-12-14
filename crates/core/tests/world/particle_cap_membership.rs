@@ -80,20 +80,12 @@ fn natural_offscreen_deactivation_then_whip_blood_remains_a_passing_control() {
                 .iter()
                 .all(|&id| game.world.entity(id).is_some_and(|e| !e.engine_active))
         );
-        game.step(&InputFrame {
-            right: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right, attack, attack_pressed));
         for _ in 0..30 {
             if game.world.entity(animal).is_none() {
                 break;
             }
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
         }
         assert!(
             game.world.entity(animal).is_none(),

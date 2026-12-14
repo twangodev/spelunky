@@ -240,13 +240,7 @@ fn ordinary_rear_whip_recovers_to_close_lower_ledge_without_jump() {
         assert!(hit, "FIXTURE_REAL_REAR_WHIP_REQUIRED");
         // Same proven first-shot retreat, plus a tap jump to leave pellet height.
         let first_shot_birth = g.world.next_id;
-        g.step(&InputFrame {
-            right: true,
-            run: true,
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(right, run, jump, jump_pressed));
         unharmed(&g);
         assert!(sound(&g, "sndShotgun"), "FIXTURE_REAL_FIRST_SHOT_REQUIRED");
         assert_eq!(g.world.entity(id).unwrap().value("firing"), 30.0);

@@ -17,8 +17,10 @@ pub(crate) use membership::{
 };
 #[cfg(test)]
 use registry::resource;
+pub(crate) use registry::{
+    active_descendant_entities, descendant_families, live_entity_source_name, register_instances,
+};
 pub use registry::{changed_instance, descendant_instances};
-pub(crate) use registry::{descendant_families, live_entity_source_name, register_instances};
 use registry::{remove_entity_registrations, source_name, sync_newborns};
 pub(crate) fn collision_owner(this: &str, other: &str) -> Option<&'static str> {
     collision_events::owner(this, other)

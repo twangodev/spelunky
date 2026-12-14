@@ -169,11 +169,7 @@ fn settle_and_pick_up(scene: &mut Scene) {
             .engine_active
     );
     assert_layers(scene, 2);
-    scene.game.step(&InputFrame {
-        down: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    scene.game.step(&frame!(down, attack_pressed));
     assert_eq!(
         scene.game.player.held,
         Some(scene.mattock),
@@ -226,11 +222,7 @@ impl DigSounds {
 
 fn ordinary_attack_to_animation_end(scene: &mut Scene) -> DigSounds {
     let mut sounds = DigSounds::default();
-    scene.game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    scene.game.step(&frame!(attack, attack_pressed));
     sounds.observe(&scene.game);
     for _ in 0..40 {
         let previous = scene

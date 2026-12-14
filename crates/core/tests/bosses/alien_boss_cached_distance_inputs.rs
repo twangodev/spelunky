@@ -46,10 +46,7 @@ fn attack_counts(g: &Game) -> (usize, usize, usize) {
 fn recover_naturally(g: &mut Game, id: u64, boss_x: f64) {
     for tick in 1..=100 {
         let input = if tick == 1 {
-            InputFrame {
-                left: true,
-                ..Default::default()
-            }
+            frame!(left)
         } else {
             InputFrame::default()
         };

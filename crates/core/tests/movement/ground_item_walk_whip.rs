@@ -40,10 +40,7 @@ fn walking_to_ground_items_then_whipping_and_collecting() {
             if game.world.entity(target).unwrap().pos.x - game.player.pos.x <= 25. {
                 break;
             }
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
         }
         assert!(
             game.world.entity(target).unwrap().pos.x - game.player.pos.x <= 25.,
@@ -53,10 +50,7 @@ fn walking_to_ground_items_then_whipping_and_collecting() {
         assert!(game.player.grounded, "player is grounded before attack");
         let settled = game.world.entity(target).expect("target survives approach");
         assert_eq!(settled.vel.y, 0., "target settled before attack: {object}");
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_pressed));
         let mut whip_overlap = false;
         let mut break_sound = false;
         for _ in 0..6 {
@@ -111,10 +105,7 @@ fn walking_to_ground_items_then_whipping_and_collecting() {
                 if game.world.entity(target).is_none() {
                     break;
                 }
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
             }
             assert!(
                 game.world.entity(target).is_none(),

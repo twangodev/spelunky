@@ -18,10 +18,7 @@ fn walk(rules: RulesPreset, ticks: u32, ladder: bool) -> Game {
         game.step(&InputFrame::default());
     }
     for _ in 0..ticks {
-        game.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right));
     }
     for i in 0..32 {
         game.step(&InputFrame {
@@ -69,10 +66,7 @@ fn natural_rest_beside_ladder_uses_cached_rectangle_before_looking_up() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let (_, mut game) = route(rules);
         let before = game.player.pos;
-        game.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up));
         assert_eq!(
             game.player.pos, before,
             "No ladder snap outside source attachment distance"
@@ -97,10 +91,7 @@ fn same_walk_without_ladder_retains_ordinary_looking_up() {
         let mut game = walk(rules, ticks, false);
         assert_eq!(game.player.pos, occupied.player.pos);
         let before = game.player.pos;
-        game.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up));
         assert_eq!(game.player.pos, before);
         assert_eq!(game.player.state, PlayerState::LookingUp);
         assert_eq!(game.player.sprite, "sLookLeft");

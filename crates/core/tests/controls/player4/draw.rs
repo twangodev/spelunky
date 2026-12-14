@@ -73,10 +73,7 @@ fn initial_stationary_bullet_uses_default_positive_scale_before_first_draw() {
 #[test]
 fn initial_stationary_bullet_hits_on_turn_using_preceding_draw_scale() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
-        let left = InputFrame {
-            left: true,
-            ..Default::default()
-        };
+        let left = frame!(left);
         let mut baseline = first_frame_room(rules);
         baseline.step(&InputFrame::default());
         baseline.step(&left);

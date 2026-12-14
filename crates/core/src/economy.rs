@@ -87,27 +87,11 @@ fn count(game: &mut Game, key: &str, counter: LifetimeCounter) {
 /// dead/angered flags. ATTACK Step, rather than this script, latches angered.
 pub fn anger(game: &mut Game, pos: Vec2, reason: &str) {
     crate::dispatcher::register_instances(game);
-    let mut nearest = None;
-    let mut nearest_distance = f64::INFINITY;
-    for instance in crate::dispatcher::descendant_instances(game, "oShopkeeper") {
-        let crate::dispatcher::Instance::Entity(id) = instance else {
-            continue;
-        };
-        let Some(keeper) = game.world.entity(id) else {
-            continue;
-        };
-        if !keeper.engine_active {
-            continue;
-        }
-        let distance = keeper.pos.distance(pos);
-        if distance < nearest_distance {
-            nearest_distance = distance;
-            nearest = Some(id);
-        }
-    }
-    let Some(id) = nearest else {
+    let keepers = crate::dispatcher::active_descendant_entities(game, "oShopkeeper");
+    let Some(nearest) = crate::collision_queries::nearest_by_origin(pos, keepers) else {
         return;
     };
+    let id = nearest.id;
     let keeper = game.world.entity_mut(id).unwrap();
     if keeper.value("dead") != 0. || keeper.value("angered") != 0. {
         return;

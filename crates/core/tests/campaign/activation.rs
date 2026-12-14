@@ -210,10 +210,7 @@ fn actual_inventory_cycle_idle_and_exit_recreate_the_remembered_weapon() {
     old_weapon.held = true;
     old_weapon.data.insert("fixture_old_instance".into(), 17.0);
     game.player.held = Some(weapon);
-    game.step(&InputFrame {
-        cycle_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(cycle_pressed));
     // Player Step stores the source type and destroys the old instance;
     // the reserved Bomb remains a live held actor during idle.
     assert_eq!(game.player.pickup_item_type, "Shotgun");
@@ -242,10 +239,7 @@ fn actual_inventory_cycle_idle_and_exit_recreate_the_remembered_weapon() {
         }));
         assert!(!game.player.data.contains_key("stash_id"));
     }
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
     assert!(game.flags.contains("carry:oShotgun"));
     assert!(!game.player.data.contains_key("stash_id"));
     assert!(game.player.pickup_item_type.is_empty());

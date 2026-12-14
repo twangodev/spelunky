@@ -16,12 +16,7 @@ fn room(rules: RulesPreset, caveman: bool) -> Game {
     game
 }
 fn pickup() -> InputFrame {
-    InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    }
+    frame!(down, attack, attack_pressed)
 }
 fn naturally_stunned(rules: RulesPreset) -> (Game, u64) {
     let mut game = room(rules, true);
@@ -69,10 +64,7 @@ fn naturally_whipped_caveman_can_be_picked_up_carried_and_thrown() {
         assert!(game.world.entity(id).unwrap().held);
         let before = game.player.pos.x;
         for _ in 0..12 {
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
             let enemy = game.world.entity(id).unwrap();
             assert_eq!(game.player.held, Some(id));
             assert!(enemy.held);
@@ -84,11 +76,7 @@ fn naturally_whipped_caveman_can_be_picked_up_carried_and_thrown() {
         }
         assert!(game.player.pos.x > before + 12.0);
         let thrown_from = game.world.entity(id).unwrap().pos.x;
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         assert_eq!(game.player.held, None);
         let enemy = game.world.entity(id).unwrap();
         assert!(!enemy.held);

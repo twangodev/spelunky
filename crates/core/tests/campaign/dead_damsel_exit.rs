@@ -33,11 +33,7 @@ fn ordinary_room(rules: RulesPreset, algorithm: RngAlgorithm, lava: bool) -> (Ga
 }
 
 fn pickup_and_walk_to_exit(g: &mut Game, id: u64, exit: u64, dead: bool) {
-    g.step(&InputFrame {
-        down: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(down, attack_pressed));
     assert_eq!(g.player.held, Some(id), "real pickup prerequisite");
     assert!(g.world.entity(id).unwrap().held);
     assert_eq!(g.player.health, 4.0, "Hero raw lava probe remains dry");
@@ -69,10 +65,7 @@ fn pickup_and_walk_to_exit(g: &mut Game, id: u64, exit: u64, dead: bool) {
     for _ in 0..80 {
         // Changing direction is genuine input; it carries the corpse away
         // from Lava before release, so Item retirement cannot hide the tail.
-        g.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        g.step(&frame!(right));
         assert_eq!(g.player.health, 4.0);
         if g.world
             .entity(exit)
@@ -113,10 +106,7 @@ fn real_held_lava_death_then_dry_exit_release_runs_thrown_startled_and_corpse_ta
             pickup_and_walk_to_exit(&mut g, id, exit, true);
             let killed = g.lifetime_stats.damsels_killed_total;
             let saved = g.lifetime_stats.damsels_saved_total;
-            g.step(&InputFrame {
-                up: true,
-                ..Default::default()
-            });
+            g.step(&frame!(up));
             assert!(g.player.is_exiting(), "real exit input prerequisite");
             assert_eq!(g.player.health, 4.0);
             assert_eq!(g.player.held, None);
@@ -148,10 +138,7 @@ fn real_healthy_pickup_walk_and_exit_preserves_live_damsel_rescue_control() {
             pickup_and_walk_to_exit(&mut g, id, exit, false);
             assert_eq!(g.lifetime_stats.damsels_saved_total, 1);
             assert_eq!(g.lifetime_stats.damsels_grabbed, 0);
-            g.step(&InputFrame {
-                up: true,
-                ..Default::default()
-            });
+            g.step(&frame!(up));
             assert!(g.player.is_exiting());
             assert_eq!(g.player.health, 4.0);
             assert_eq!(g.player.held, None);

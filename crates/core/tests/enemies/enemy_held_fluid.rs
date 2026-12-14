@@ -37,12 +37,7 @@ fn body(game: &mut Game, object: &str, sprite: &str, dead: bool) -> u64 {
 }
 
 fn pickup_at(game: &mut Game, id: u64, expected: Vec2) {
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..InputFrame::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(id),
@@ -90,10 +85,7 @@ fn ordinary_pickup_preserves_incoming_sixteen_pixel_probe_then_uses_held_canvas(
                 "child selects24px held image after the parent"
             );
             assert_eq!(splashes(&game), 0);
-            game.step(&InputFrame {
-                down: true,
-                ..InputFrame::default()
-            });
+            game.step(&frame!(down));
             let actor = game.world.entity(id).unwrap();
             assert_eq!(
                 actor.value("swimming"),
@@ -149,10 +141,7 @@ fn ordinary_dry_pickup_keeps_both_surviving_held_child_selectors() {
                 "{rules:?} {object}"
             );
             assert_eq!(game.world.entity(id).unwrap().value("swimming"), 0.0);
-            game.step(&InputFrame {
-                down: true,
-                ..InputFrame::default()
-            });
+            game.step(&frame!(down));
             assert_eq!(game.world.entity(id).unwrap().sprite, held);
             assert_eq!(game.world.entity(id).unwrap().value("swimming"), 0.0);
             assert_eq!(splashes(&game), 0);
@@ -174,10 +163,7 @@ fn ordinary_dead_yeti_pickup_reaches_the_source_dead_held_epilogue() {
         );
         assert_eq!(actor.value("swimming"), 1.0, "incoming DeadL itself is24px");
         assert_eq!(splashes(&game), 1);
-        game.step(&InputFrame {
-            down: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(down));
         assert_eq!(game.world.entity(id).unwrap().sprite, "sYetiDHeldL");
         assert_eq!(splashes(&game), 1);
     }
@@ -258,10 +244,7 @@ fn natural_arrow_hit_then_ordinary_pickup_probes_the_previous_moving_body_image(
                 }
             );
             assert_eq!(splashes(&game), 0);
-            game.step(&InputFrame {
-                down: true,
-                ..InputFrame::default()
-            });
+            game.step(&frame!(down));
             assert_eq!(game.player.held, Some(id));
             assert_eq!(
                 game.world.entity(id).unwrap().value("swimming"),

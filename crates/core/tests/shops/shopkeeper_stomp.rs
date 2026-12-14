@@ -49,20 +49,9 @@ fn arena(rules: RulesPreset, rng: RngAlgorithm, x: f64, boots: bool, bones: usiz
     assert!(game.player.grounded);
     // Equipment requires this actual pickup action. Empty no-boots controls
     // use the identical elapsed input tape before the ordinary jump.
-    game.step(&InputFrame {
-        down: true,
-        ..Default::default()
-    });
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down));
+    game.step(&frame!(down, attack, attack_pressed));
+    game.step(&frame!(attack_released));
     assert!(game.player.grounded);
     assert_eq!(game.player.pos, Vec2::new(88.0, 88.0));
     assert_eq!(

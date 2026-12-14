@@ -143,17 +143,9 @@ fn ordinary_player_pistol_muzzle_shot_does_not_hit_its_shooter() {
             game.step(&InputFrame::default());
         }
         for _ in 0..4 {
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
         }
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(
             game.world.entity(game.player.held.unwrap()).unwrap().object,
             "oPistol"

@@ -104,15 +104,7 @@ fn first_hit(
     let (mut game, id, weapon) = room(rules, algorithm, rear, machete, controlled_blood, capped);
     step(&mut game, InputFrame::default());
     if let Some(weapon) = weapon {
-        step(
-            &mut game,
-            InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            },
-        );
+        step(&mut game, frame!(down, attack, attack_pressed));
         assert_eq!(game.player.held, Some(weapon), "ORDINARY_MACHETE_PICKUP");
         step(&mut game, InputFrame::default());
     }

@@ -34,11 +34,7 @@ fn normal_forward_whip_breaks_authored_jar_both_facings_and_presets() {
                 ..Default::default()
             });
             assert_eq!(game.player.facing, if left { -1 } else { 1 });
-            game.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack, attack_pressed));
             let mut saw_contact = false;
             let mut saw_forward = false;
             let mut saw_six_fragments = false;
@@ -76,11 +72,7 @@ fn normal_forward_whip_breaks_authored_jar_both_facings_and_presets() {
 #[test]
 fn rear_whip_pre_reaches_jar_without_its_forward_whip_event() {
     let (mut game, jar) = room(5, RulesPreset::Classic);
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     let mut saw_rear_contact = false;
     for _ in 0..12 {
         game.step(&InputFrame::default());

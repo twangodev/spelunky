@@ -21,10 +21,7 @@ fn thrown_rope_deploys_and_can_be_climbed() {
         game.player.grounded = true;
         game.player.facing = facing;
         game.world.entrance = game.player.pos;
-        game.step(&InputFrame {
-            rope_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(rope_pressed));
         assert_eq!(game.player.ropes, 3.0);
         for _ in 0..60 {
             game.step(&InputFrame::default());
@@ -71,10 +68,7 @@ fn thrown_rope_deploys_and_can_be_climbed() {
         );
         let latch_y = game.player.pos.y;
         for _ in 0..20 {
-            game.step(&InputFrame {
-                up: true,
-                ..Default::default()
-            });
+            game.step(&frame!(up));
         }
         assert!(
             game.player.pos.y < latch_y - 8.0,
@@ -86,11 +80,7 @@ fn thrown_rope_deploys_and_can_be_climbed() {
             PlayerState::Climbing,
             "still on rope before jumping"
         );
-        game.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(jump, jump_pressed));
         assert_eq!(
             game.player.state,
             PlayerState::Jumping,

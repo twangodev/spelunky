@@ -770,13 +770,7 @@ fn projectile_contact(game: &mut Game, object: &str) -> Option<Entity> {
     }
     crate::dispatcher::register_instances(game);
     let origin = game.player.pos;
-    crate::dispatcher::descendant_instances(game, object)
-        .into_iter()
-        .filter_map(|instance| match instance {
-            crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
-        .filter(|entity| entity.engine_active)
+    crate::dispatcher::active_descendant_entities(game, object)
         .min_by(|a, b| {
             let distance_squared = |entity: &Entity| {
                 let dx = entity.pos.x - origin.x;
@@ -1392,14 +1386,8 @@ pub fn step_instance(game: &mut Game, id: u64) {
             }
             if game.world.name == "rMoon" {
                 crate::dispatcher::register_instances(game);
-                let targets: Vec<_> = crate::dispatcher::descendant_instances(game, "oTarget")
-                    .into_iter()
-                    .filter_map(|instance| match instance {
-                        crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-                        _ => None,
-                    })
-                    .filter(|target| target.engine_active)
-                    .collect();
+                let targets: Vec<_> =
+                    crate::dispatcher::active_descendant_entities(game, "oTarget").collect();
                 if let Some(first) = targets.first() {
                     // Object-qualified x/y select the first active target;
                     // distance_to_object considers the entire target family.
@@ -1456,13 +1444,7 @@ pub fn step_instance(game: &mut Game, id: u64) {
                     },
                 );
             } else {
-                let target = crate::dispatcher::descendant_instances(game, "oEnemy")
-                    .into_iter()
-                    .filter_map(|instance| match instance {
-                        crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-                        _ => None,
-                    })
-                    .filter(|target| target.engine_active)
+                let target = crate::dispatcher::active_descendant_entities(game, "oEnemy")
                     .min_by(|a, b| e.pos.distance(a.pos).total_cmp(&e.pos.distance(b.pos)));
                 if let Some(target) = target {
                     e.data.insert(

@@ -120,13 +120,7 @@ fn neutral(table: &mut Table) {
 fn pay_and_establish_first_roll(table: &mut Table, initial_fall: bool) {
     // Actual pay is before gravity creates any fast-roll latch. Initial welcome
     // draws legitimately; fast Dice Steps legitimately draw subsequent faces.
-    step(
-        table,
-        InputFrame {
-            pay_pressed: true,
-            ..Default::default()
-        },
-    );
+    step(table, frame!(pay_pressed));
     pending_bet(table);
     peaceful(table);
     assert_eq!(
@@ -163,15 +157,7 @@ fn pay_and_establish_first_roll(table: &mut Table, initial_fall: bool) {
 }
 
 fn pick_up_and_begin_flat_reroll(table: &mut Table, rolled: f64) {
-    step(
-        table,
-        InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        },
-    );
+    step(table, frame!(down, attack, attack_pressed));
     assert_eq!(table.game.player.held, Some(table.a));
     neutral(table); // physical Attack release; held heavy Dice attaches at166
     assert_eq!(
@@ -190,15 +176,7 @@ fn pick_up_and_begin_flat_reroll(table: &mut Table, rolled: f64) {
         neutral(table);
     }
     assert!(!(table.game.level_tick + 2).is_multiple_of(2));
-    step(
-        table,
-        InputFrame {
-            up: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        },
-    );
+    step(table, frame!(up, attack, attack_pressed));
     assert!(table.game.player.held.is_none());
     assert!(!table.game.engine_time().is_multiple_of(2));
     let die = table.game.world.entity(table.a).unwrap();

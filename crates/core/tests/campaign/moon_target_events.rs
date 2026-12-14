@@ -338,32 +338,17 @@ fn ordinary_bow_pickup_draw_and_release_hits_a_configured_target_through_real_co
         // Initial configured dir2 exercises the source's stationary branch;
         // all subsequent pickup/charge/release/flight work uses ordinary input.
         let target = moving_target(&mut game, Vec2::new(120.0, 152.0), 2.0, 32.0);
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(
             game.player.held,
             Some(bow),
             "ordinary Bow pickup prerequisite"
         );
         assert_eq!(game.data["arrows"], 6.0);
-        game.step(&InputFrame {
-            attack_released: true,
-            ..Default::default()
-        });
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_released));
+        game.step(&frame!(attack, attack_pressed));
         for _ in 0..60 {
-            game.step(&InputFrame {
-                attack: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack));
         }
         assert_eq!(game.player.data["bow_armed"], 1.0);
         // Original Player Step1505 permits a final addition across 12.
@@ -374,10 +359,7 @@ fn ordinary_bow_pickup_draw_and_release_hits_a_configured_target_through_real_co
             }
         }
         assert_eq!(game.player.data["bow_strength"], source_strength);
-        game.step(&InputFrame {
-            attack_released: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_released));
         assert_eq!(game.data["arrows"], 5.0);
         assert_eq!(
             game.world
