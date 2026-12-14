@@ -769,3 +769,15 @@ include!("finite_pc64_store_info.rs");
 // Additive direct all-RC DWORD store response; historical APIs unchanged.
 #[cfg(test)]
 include!("finite_pc64_store_f32_info.rs");
+
+#[cfg(test)]
+const ROUNDING_MODES: [Ext80Rounding; 4] = [
+    Ext80Rounding::NearestEven,
+    Ext80Rounding::Down,
+    Ext80Rounding::Up,
+    Ext80Rounding::ToZero,
+];
+
+#[cfg(test)]
+#[path = "finite_pc64_store_fixtures.rs"]
+mod store_fixtures;
