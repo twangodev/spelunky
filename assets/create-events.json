@@ -1,0 +1,3626 @@
+{
+  "core": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "mascara": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "mascara2": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oAlien": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Alien",
+    "price": 0,
+    "solid": false
+  },
+  "oAlienBoss": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Alien Boss",
+    "price": 0,
+    "solid": false
+  },
+  "oAlienBossTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oAlienEject": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oAlienShip": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oAlienShipFloor": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oAlienTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oAltarLeft": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oAltarRight": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oAnkh": {
+    "active": true,
+    "description": "AN ANKH",
+    "drawn_sprite": true,
+    "item_type": "Ankh",
+    "price": 50000,
+    "solid": false
+  },
+  "oArrow": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Arrow",
+    "price": 0,
+    "solid": false
+  },
+  "oArrowRepeaterL": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oArrowRepeaterR": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oArrowTrapLeft": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oArrowTrapLeftLit": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oArrowTrapRight": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oArrowTrapRightLit": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oArrowTrapTest": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBGEnd3": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBackdrop": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBall": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Ball",
+    "price": 0,
+    "solid": false
+  },
+  "oBall2": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Ball",
+    "price": 0,
+    "solid": false
+  },
+  "oBarrier": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBarrierEmitter": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBasket": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBasketball": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Basketball",
+    "price": 0,
+    "solid": false
+  },
+  "oBat": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "None",
+    "price": 0,
+    "solid": false
+  },
+  "oBatIntro": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBatTarget": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBatTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBigChest": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBigCollect": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBigTreasure": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBlack": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBlackBG": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBlackFadeUp": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBlock": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oBlood": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBloodSpark": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBloodTrail": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBomb": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Bomb",
+    "price": 0,
+    "solid": false
+  },
+  "oBombBag": {
+    "active": true,
+    "description": "A BAG OF 3 BOMBS",
+    "drawn_sprite": true,
+    "item_type": "Bomb Bag",
+    "price": 2500,
+    "solid": false
+  },
+  "oBombBagTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBombBox": {
+    "active": true,
+    "description": "A BOX OF 12 BOMBS",
+    "drawn_sprite": true,
+    "item_type": "Bomb Box",
+    "price": 10000,
+    "solid": false
+  },
+  "oBombBoxTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBombPasteTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBone": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBones": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBonesTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBoulder": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oBow": {
+    "active": true,
+    "description": "BOW AND ARROWS",
+    "drawn_sprite": true,
+    "item_type": "Bow",
+    "price": 1000,
+    "solid": false
+  },
+  "oBowTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBrick": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oBrickSmooth": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oBricks": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBubble": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBullet": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oBurn": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oButtonHighscore": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCamel": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCape": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCapePickup": {
+    "active": true,
+    "description": "A CAPE",
+    "drawn_sprite": true,
+    "item_type": "Cape",
+    "price": 12000,
+    "solid": false
+  },
+  "oCapeTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCaravan": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCaveBG": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCaveBG2": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCaveBGEntrance": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCaveUp": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCaveman": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Caveman",
+    "price": 0,
+    "solid": false
+  },
+  "oCavemanTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCavemanWorship": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCeilingTrap": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oChain": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oChain2": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCharacter": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCheckBox": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCheckBox2": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCheckBox3": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCheckBox4": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oChest": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Chest",
+    "price": 0,
+    "solid": false
+  },
+  "oChestTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCompass": {
+    "active": true,
+    "description": "A COMPASS",
+    "drawn_sprite": true,
+    "item_type": "Compass",
+    "price": 3000,
+    "solid": false
+  },
+  "oCompassTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCopy": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCrate": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Crate",
+    "price": 0,
+    "solid": false
+  },
+  "oCrateTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCredits1": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCredits2": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCrown": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Crown",
+    "price": 999999,
+    "solid": false
+  },
+  "oCrystalSkull": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Gold Idol",
+    "price": 0,
+    "solid": false
+  },
+  "oCrystalSkullTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oCursObj": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oDamsel": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Damsel",
+    "price": 0,
+    "solid": false
+  },
+  "oDamselKiss": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oDamselTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oDark": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oDarkFall": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oDeadFish": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "None",
+    "price": 0,
+    "solid": false
+  },
+  "oDesert": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oDesert2": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oDesertScroll": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oDesertScroll2": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oDesertTop": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oDesertTopScroll": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oDetritus": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oDiamond": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oDiamondTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oDice": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Dice",
+    "price": 0,
+    "solid": false
+  },
+  "oDoor": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oDrawnSprite": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oDrip": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oEditButton": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oEmerald": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oEmeraldBig": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oEmeraldBigTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oEnd": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oEnd2": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oEnd2BG": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oEnd3": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oEndCustom": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oEndPlat": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oEndWall": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oEnemy": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "None",
+    "price": 0,
+    "solid": false
+  },
+  "oEnemySight": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oEntrance": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oEntranceCheck": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oExit": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oExplosion": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oFakeBones": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oFinalBoss": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oFireFrog": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Fire Frog",
+    "price": 0,
+    "solid": false
+  },
+  "oFireFrogArmed": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Fire Frog",
+    "price": 0,
+    "solid": false
+  },
+  "oFireFrogBomb": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Fire Frog Bomb",
+    "price": 0,
+    "solid": false
+  },
+  "oFireFrogTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oFishBone": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Fish Bone",
+    "price": 0,
+    "solid": false
+  },
+  "oFlame": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oFlameTrail": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oFlare": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Flare",
+    "price": 0,
+    "solid": false
+  },
+  "oFlareCrate": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Flare Crate",
+    "price": 0,
+    "solid": false
+  },
+  "oFlareSpark": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oFly": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oForeground": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oFrill": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oFrog": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Frog",
+    "price": 0,
+    "solid": false
+  },
+  "oFrogTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oFrozenCaveman": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGame": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGamepad": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGhost": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGiantSpider": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Giant Spider",
+    "price": 0,
+    "solid": false
+  },
+  "oGiantSpiderHang": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "None",
+    "price": 0,
+    "solid": false
+  },
+  "oGiantSpiderTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGiantTikiHead": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGlobals": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGloves": {
+    "active": true,
+    "description": "CLIMBING GLOVES",
+    "drawn_sprite": true,
+    "item_type": "Gloves",
+    "price": 8000,
+    "solid": false
+  },
+  "oGlovesTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGold": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGoldBar": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGoldBarTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGoldBars": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGoldBarsTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGoldBig": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGoldChunk": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGoldDoor": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGoldIdol": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Gold Idol",
+    "price": 0,
+    "solid": false
+  },
+  "oGoldIdolTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGoldNugget": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oGrave": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oHardBlock": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oHawkman": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Yeti",
+    "price": 0,
+    "solid": false
+  },
+  "oHawkmanTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oHawkmanWorship": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oHeart": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oHighscores": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oHintHand": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oIce": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oIceBlock": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oIceBottom": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oIceTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oIntro": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oIntroBG": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oItem": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "None",
+    "price": 0,
+    "solid": false
+  },
+  "oItemsGet": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oJar": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Jar",
+    "price": 0,
+    "solid": false
+  },
+  "oJarTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oJaws": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Mega Mouth",
+    "price": 0,
+    "solid": false
+  },
+  "oJetpack": {
+    "active": true,
+    "description": "JETPACK",
+    "drawn_sprite": true,
+    "item_type": "Jetpack",
+    "price": 20000,
+    "solid": false
+  },
+  "oJetpackTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oJordans": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Jordans",
+    "price": 50000,
+    "solid": false
+  },
+  "oJoyConfig": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oJoyConfigButton": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oKaliHead": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oKapala": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Kapala",
+    "price": 999999,
+    "solid": false
+  },
+  "oKey": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Key",
+    "price": 0,
+    "solid": false
+  },
+  "oKeyConfig": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oKeyConfigButton": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLadder": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLadderOrange": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLadderTop": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLamp": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLampItem": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Lamp",
+    "price": 0,
+    "solid": false
+  },
+  "oLampRed": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLampRedItem": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Lamp",
+    "price": 0,
+    "solid": false
+  },
+  "oLaser": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLaserExplode": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLaserTrail": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLava": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLavaDrip": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLavaSolid": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oLavaSpray": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLavaTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLeaf": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLeaves": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLeavesTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLevel": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLevel13Sign": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLevel5Sign": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLevel9Sign": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLevelEditor": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLoadButton": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLoadLevel": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oLockedChest": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Locked Chest",
+    "price": 0,
+    "solid": false
+  },
+  "oLush": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oMachete": {
+    "active": true,
+    "description": "A MACHETE",
+    "drawn_sprite": true,
+    "item_type": "Machete",
+    "price": 7000,
+    "solid": false
+  },
+  "oMachetePre": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMacheteTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMagma": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMagmaMan": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Magma Man",
+    "price": 0,
+    "solid": false
+  },
+  "oMagmaTrail": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oManTrap": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "ManTrap",
+    "price": 0,
+    "solid": false
+  },
+  "oManTrapTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMattock": {
+    "active": true,
+    "description": "A MATTOCK",
+    "drawn_sprite": true,
+    "item_type": "Mattock",
+    "price": 8000,
+    "solid": false
+  },
+  "oMattockHead": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Mattock Head",
+    "price": 0,
+    "solid": false
+  },
+  "oMattockHit": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMattockPre": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMattockTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMegaMouthTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMenu": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMenuBottom": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMenuLL": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMenuLR": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMenuLeft": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMenuRight": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMenuSel": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMenuTop": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMenuUL": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMenuUR": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMitt": {
+    "active": true,
+    "description": "PITCHER'S MITT",
+    "drawn_sprite": true,
+    "item_type": "Mitt",
+    "price": 4000,
+    "solid": false
+  },
+  "oMittTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMoai": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oMoai2": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oMoai3": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oMoaiInside": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oMonkey": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Monkey",
+    "price": 0,
+    "solid": false
+  },
+  "oMonkeyTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMoon": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMoonRoom": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMoveableSolid": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oMovingSolid": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oMsgSign": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMultiTrophy": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oMusic": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oNew": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oNewButton": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oOKButton": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oOlmec": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oOlmecDebris": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oOlmecSlam": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPDummy": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPDummy2": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPDummy3": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPDummy4": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPDummy5": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPDummy6": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPageDown": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPageUp": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPalmTree": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPalmTreeDark": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPalmTreeScroll": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oParaPickup": {
+    "active": true,
+    "description": "A PARACHUTE",
+    "drawn_sprite": true,
+    "item_type": "Parachute",
+    "price": 2000,
+    "solid": false
+  },
+  "oParaUsed": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oParachute": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oParachuteTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPaste": {
+    "active": true,
+    "description": "BOMB PASTE",
+    "drawn_sprite": true,
+    "item_type": "Paste",
+    "price": 3000,
+    "solid": false
+  },
+  "oPiranha": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Piranha",
+    "price": 0,
+    "solid": false
+  },
+  "oPiranhaTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPistol": {
+    "active": true,
+    "description": "A PISTOL",
+    "drawn_sprite": true,
+    "item_type": "Pistol",
+    "price": 5000,
+    "solid": false
+  },
+  "oPistolTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPlatform": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPlayer1": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPlayerSil": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPoof": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPsychicCreate": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPsychicCreate2": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPsychicCreateP": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPsychicWave": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPsychicWaveP": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oPushBlock": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oQuitSign": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oRadioBox": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oResetSign": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oRim": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRimDeflect": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRock": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Rock",
+    "price": 0,
+    "solid": false
+  },
+  "oRockTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRoom": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRope": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRopeBag": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Bomb Bag",
+    "price": 0,
+    "solid": false
+  },
+  "oRopeBurn": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRopePile": {
+    "active": true,
+    "description": "EXTRA ROPE",
+    "drawn_sprite": true,
+    "item_type": "Rope Pile",
+    "price": 2500,
+    "solid": false
+  },
+  "oRopePileTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRopeThrow": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Rope",
+    "price": 0,
+    "solid": false
+  },
+  "oRopeTop": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRubble": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRubbleDark": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRubbleDarkSmall": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRubblePiece": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRubbleSmall": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRuby": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRubyBig": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oRubyBigTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSacAltarLeft": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oSacAltarRight": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oSapphire": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSapphireBig": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSapphireBigTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oScarab": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "None",
+    "price": 0,
+    "solid": false
+  },
+  "oSceptre": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Sceptre",
+    "price": 0,
+    "solid": false
+  },
+  "oScoresSign": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oScreen": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oShopkeeper": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Shopkeeper",
+    "price": 0,
+    "solid": false
+  },
+  "oShopkeeper2": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Shopkeeper",
+    "price": 0,
+    "solid": false
+  },
+  "oShopkeeperTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oShotgun": {
+    "active": true,
+    "description": "A SHOTGUN",
+    "drawn_sprite": true,
+    "item_type": "Shotgun",
+    "price": 15000,
+    "solid": false
+  },
+  "oShotgunBlastLeft": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oShotgunBlastRight": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oShotgunTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oShrub": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oShrubDark": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oShrubScroll": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSign": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oSkeleton": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Skeleton",
+    "price": 0,
+    "solid": false
+  },
+  "oSkeletonTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSkull": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Skull",
+    "price": 0,
+    "solid": false
+  },
+  "oSlash": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSlider1": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSlider2": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSliderBG": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSmallCollect": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSmashTrap": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oSmashTrapLit": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oSmashTrapTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSmokePuff": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSnake": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Snake",
+    "price": 0,
+    "solid": false
+  },
+  "oSnakeTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSolid": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oSpearTrapBottom": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oSpearTrapLit": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oSpearTrapTileBot": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSpearTrapTileTop": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSpearTrapTop": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oSpearsLeft": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSpectacles": {
+    "active": true,
+    "description": "SPECTACLES",
+    "drawn_sprite": true,
+    "item_type": "Spectacles",
+    "price": 8000,
+    "solid": false
+  },
+  "oSpectaclesTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSpider": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Spider",
+    "price": 0,
+    "solid": false
+  },
+  "oSpiderHang": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "None",
+    "price": 0,
+    "solid": false
+  },
+  "oSpiderTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSpikeShoes": {
+    "active": true,
+    "description": "SPIKE SHOES",
+    "drawn_sprite": true,
+    "item_type": "Spike Shoes",
+    "price": 4000,
+    "solid": false
+  },
+  "oSpikeShoesTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSpikes": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSplash": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSpringShoes": {
+    "active": true,
+    "description": "SPRINGY SHOES",
+    "drawn_sprite": true,
+    "item_type": "Spring Shoes",
+    "price": 5000,
+    "solid": false
+  },
+  "oSpringShoesTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSpringTrap": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSpringTrapTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSprite": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oStarsRoom": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oStartSign": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oSunRoom": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTarget": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTeleporter": {
+    "active": true,
+    "description": "A TELEPORTER",
+    "drawn_sprite": true,
+    "item_type": "Teleporter",
+    "price": 10000,
+    "solid": false
+  },
+  "oTeleporterTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTemp": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oTemple": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oTempleFake": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTestButton": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oThinIce": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oThwompTrap": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oTikiTorch": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTitle": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTitleBG": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTitleLogo": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oTombLord": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Tomb Lord",
+    "price": 0,
+    "solid": false
+  },
+  "oTombLordTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTransition": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTrapBlock": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oTreasure": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTreasureSil": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTree": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oTreeBranch": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTreeBranchTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTreeTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oTrophy": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTunnelMan": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oTutorialSign": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oUFO": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "UFO",
+    "price": 0,
+    "solid": false
+  },
+  "oUFOCrash": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oUFOTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oUdjatEye": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Udjat Eye",
+    "price": 0,
+    "solid": false
+  },
+  "oVampire": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Vampire",
+    "price": 0,
+    "solid": false
+  },
+  "oVampireTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oVine": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oVineTop": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oVolcanoFlame": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oWalDamsel": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oWater": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oWaterSwim": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oWaterTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oWeb": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oWebBall": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oWebCannon": {
+    "active": true,
+    "description": "A WEB CANNON",
+    "drawn_sprite": true,
+    "item_type": "Web Cannon",
+    "price": 2000,
+    "solid": false
+  },
+  "oWebCannonTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oWebTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oWhip": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oWhipPre": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXChange": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXChange2": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXEnd": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXGold": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXMarket": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": false,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXMoon": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXScores": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXShortcut13": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXShortcut5": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXShortcut9": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXStars": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXStart": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXSun": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXTitle": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXTutorial": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oXocBlock": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": true
+  },
+  "oYellHelp": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oYellowBall": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oYellowTrail": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oYeti": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Yeti",
+    "price": 0,
+    "solid": false
+  },
+  "oYetiKing": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "Yeti King",
+    "price": 0,
+    "solid": false
+  },
+  "oYetiKingTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oYetiTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  },
+  "oZombie": {
+    "active": true,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": "None",
+    "price": 0,
+    "solid": false
+  },
+  "oZombieTile": {
+    "active": false,
+    "description": null,
+    "drawn_sprite": true,
+    "item_type": null,
+    "price": 0,
+    "solid": false
+  }
+}

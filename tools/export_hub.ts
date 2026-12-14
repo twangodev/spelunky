@@ -6,7 +6,11 @@ import { parseExportArgs, writeJsonArtifact } from "./lib/common.ts";
 export const ROOM_NAMES = ["rIntro", "rTitle", "rHighscores", "rSun", "rMoon", "rStars"];
 
 export function exportHub(source: string) {
-  return { version: 1, rooms: readAuthoredRooms(source, ROOM_NAMES) };
+  return {
+    version: 1,
+    rooms: readAuthoredRooms(source, ROOM_NAMES),
+    special: readAuthoredRooms(source, ["rTutorial", "rOlmec"]),
+  };
 }
 
 if (import.meta.main) {
@@ -14,8 +18,9 @@ if (import.meta.main) {
     const args = parseExportArgs({ source: "references/classic-1.1", output: "assets/hub.json" }, "Export authored Classic rooms");
     const data = exportHub(args.source);
     writeJsonArtifact(args.output, data, args.check, { sortKeys: true });
-    const count = Object.values(data.rooms).reduce((sum, value) => sum + value.instances.length, 0);
-    console.log(`${ROOM_NAMES.length} rooms, ${count} instances: ${args.output}`);
+    const rooms = Object.values({ ...data.rooms, ...data.special });
+    const count = rooms.reduce((sum, room) => sum + room.instances.length, 0);
+    console.log(`${rooms.length} rooms, ${count} instances: ${args.output}`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;
