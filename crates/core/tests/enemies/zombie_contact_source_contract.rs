@@ -1,7 +1,7 @@
 use spelunky_core::{Area, Game, InputFrame, PlayerState, RulesPreset, Vec2, World};
 
 const SOURCE_CHARACTER_COLLISION: &str = include_str!(
-    "../../../references/classic-1.1/Objects/Basis/oEnemy.events/Collision with oCharacter.xml"
+    "../../../../references/classic-1.1/Objects/Basis/oEnemy.events/Collision with oCharacter.xml"
 );
 
 #[test]

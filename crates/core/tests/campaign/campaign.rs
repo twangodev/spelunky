@@ -1,9 +1,8 @@
 //! Generated campaign acceptance, including a bounded natural-input route.
 //! Positioned-interaction fixtures separately teleport the player and grant
 //! survivability; they do not establish physical route traversability.
-mod common;
 
-use common::complete_source_exit;
+use crate::common::complete_source_exit;
 use spelunky_core::{
     Area, Game, GenerationRevision, InputFrame, PlayerState, Rect, RulesPreset, RunState, Vec2,
     ending::{EndingKind, EndingStage},

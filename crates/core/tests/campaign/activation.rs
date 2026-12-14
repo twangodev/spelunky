@@ -1,6 +1,4 @@
-mod common;
-
-use common::complete_source_exit;
+use crate::common::complete_source_exit;
 use spelunky_core::{
     Area, Game, InputFrame, PlayerState, RulesPreset, Vec2, World,
     activation::{self, Regions},

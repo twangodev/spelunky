@@ -1,9 +1,8 @@
 //! Positioned source door/tally interactions, not full campaign traversal.
 //! History, elapsed time and requested room are initial fixture preconditions.
 //! Ordinary InputFrame edges retain the generated room and its live hazards.
-mod common;
 
-use common::complete_source_exit;
+use crate::common::complete_source_exit;
 use spelunky_core::{Game, InputFrame, RulesPreset, RunState, Vec2};
 
 fn requested_room(game: &mut Game, level: u32) {

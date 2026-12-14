@@ -3,20 +3,20 @@
 use spelunky_core::*;
 
 const BARRIER_SOURCE: &str =
-    include_str!("../../../references/classic-1.1/Objects/Enemies/oBarrier.xml");
+    include_str!("../../../../references/classic-1.1/Objects/Enemies/oBarrier.xml");
 const EMITTER_SOURCE: &str =
-    include_str!("../../../references/classic-1.1/Objects/Enemies/oBarrierEmitter.xml");
+    include_str!("../../../../references/classic-1.1/Objects/Enemies/oBarrierEmitter.xml");
 const EMITTER_CREATE: &str = include_str!(
-    "../../../references/classic-1.1/Objects/Enemies/oBarrierEmitter.events/Create.xml"
+    "../../../../references/classic-1.1/Objects/Enemies/oBarrierEmitter.events/Create.xml"
 );
 const MAGMA_SOURCE: &str =
-    include_str!("../../../references/classic-1.1/Objects/Enemies/oMagma.xml");
+    include_str!("../../../../references/classic-1.1/Objects/Enemies/oMagma.xml");
 const DETRITUS_SOURCE: &str =
-    include_str!("../../../references/classic-1.1/Objects/Basis/oDetritus.xml");
+    include_str!("../../../../references/classic-1.1/Objects/Basis/oDetritus.xml");
 const MAGMA_TRAIL_SOURCE: &str =
-    include_str!("../../../references/classic-1.1/Objects/Enemies/oMagmaTrail.xml");
+    include_str!("../../../../references/classic-1.1/Objects/Enemies/oMagmaTrail.xml");
 const DRAWN_SPRITE_CREATE: &str =
-    include_str!("../../../references/classic-1.1/Objects/Basis/oDrawnSprite.events/Create.xml");
+    include_str!("../../../../references/classic-1.1/Objects/Basis/oDrawnSprite.events/Create.xml");
 
 fn scene() -> Game {
     let mut game = Game::shell(42, RulesPreset::Classic);

@@ -2,9 +2,8 @@
 //! The Gold Door route uses actual pickup, movement, collision, exit, and
 //! transition input. Excavation places the player at an existing generated
 //! supported wall; it does not claim entrance-to-wall physical traversal.
-mod common;
 
-use common::complete_source_exit;
+use crate::common::complete_source_exit;
 use spelunky_core::{
     Area, CollisionPrecision, Game, InputFrame, PlayerState, Rect, RulesPreset, RunState, Vec2,
     World,

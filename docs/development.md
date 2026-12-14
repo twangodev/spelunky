@@ -34,6 +34,8 @@ bun run coverage:check
 
 Run `cargo test --workspace --locked` and `bun run test:tools` for the test suites. The production web build (`bun run build`) also runs the web tests.
 
+Core integration tests share a binary per gameplay area. Register each new module in its suite’s `main.rs`. To run just the action gating cases, use `cargo test --locked -p spelunky-core --test controls action_gating::`.
+
 Regenerate source anchors with `bun tools/audit_coverage.ts` after moving gameplay handlers. [Classic source and assets](../references/README.md)
 
 ## Diagnostics
