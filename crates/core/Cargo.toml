@@ -7,3 +7,8 @@ edition.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 encoding_rs.workspace = true
+indexmap = "2"
+
+[build-dependencies]
+serde.workspace = true
+serde_json.workspace = true

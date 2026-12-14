@@ -122,7 +122,7 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
         active_prelude(game);
     }
     let canonical = platform_state::canonical(game);
-    let receivers = StepReceivers::capture(game, input, canonical);
+    let receivers = StepReceivers::capture(game);
     let p = &mut game.player;
     if p.state == PlayerState::Dead || p.is_stunned() {
         // Source keeps its platform state separate from dead/stunned. The

@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 /** Conservative static object coverage; handler evidence does not establish parity. */
-import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from 'node:fs';
-import { dirname, resolve, relative, basename, extname, join, sep } from 'node:path';
+import { readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { dirname, resolve, relative, basename, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { parseArgs } from 'node:util';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const blank = (text: string) => text.replace(/[^\n]/g, ' ');
@@ -92,16 +93,19 @@ function bracedBlockEnd(syntax: string, opening: number, error: string): number 
 }
 
 function cfgTestRanges(shadow: string): TextRange[] {
- const ranges: TextRange[] = [];
- for (const match of shadow.matchAll(/#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]/g)) {
-  if (ranges.length && match.index! < ranges.at(-1)![1]) continue;
-  let i = match.index! + match[0].length;
-  while (true) { while (i < shadow.length && /\s/.test(shadow[i])) i++; if (!shadow.startsWith('#[', i)) break; const end = shadow.indexOf(']', i); assert(end >= 0); i = end + 1; }
-  const delimiter = /[;{]/.exec(shadow.slice(i)); assert(delimiter, 'cfg(test) item has no boundary'); i += delimiter.index;
-  const end = shadow[i] === ';' ? i + 1 : bracedBlockEnd(shadow, i, 'Unbalanced cfg(test) item');
-  ranges.push([match.index!, end]);
- }
- return ranges;
+  const ranges: TextRange[] = [];
+  const attributes = /(?:#\s*\[[^\]]*\]\s*)+/g;
+  const testOnly = /#\s*\[\s*(?:cfg\s*\(\s*test\s*\)|test)\s*\]/;
+  for (const match of shadow.matchAll(attributes)) {
+    if (match.index < (ranges.at(-1)?.[1] ?? 0) || !testOnly.test(match[0])) continue;
+    const itemStart = match.index + match[0].length;
+    const boundary = /[;{]/.exec(shadow.slice(itemStart));
+    assert(boundary, 'Test item has no boundary');
+    const opening = itemStart + boundary.index;
+    const end = shadow[opening] === ';' ? opening + 1 : bracedBlockEnd(shadow, opening, 'Unbalanced test item');
+    ranges.push([match.index, end]);
+  }
+  return ranges;
 }
 
 function maskRanges(text: string, ranges: TextRange[]): string {
@@ -201,7 +205,7 @@ export function registeredObjects(input: string | RustSource, name: string): Obj
   const code = source.code.slice(...range);
   const shadow = source.syntax.slice(...range);
   const result: ObjectAnchor[] = [];
-  const guardRanges: TextRange[] = [];
+  const { guardRanges } = matchPatterns(code, shadow);
   for (const match of shadow.matchAll(/\bmatches\s*!\s*\(/g)) {
     const macroStart = match.index!;
     if (guardRanges.some(([start, end]) => start <= macroStart && macroStart < end)) continue;
@@ -227,8 +231,11 @@ export function registeredObjects(input: string | RustSource, name: string): Obj
 }
 
 export function objectMatchArms(input: string | RustSource): ObjectAnchor[] {
-  // Parse simple object-string patterns; guards/bodies/metadata are not behavior evidence.
-  const { original, code, syntax: shadow } = rustSource(input);
+  const { code, syntax } = rustSource(input);
+  return matchPatterns(code, syntax).anchors;
+}
+
+function matchPatterns(code: string, shadow: string) {
   const result: ObjectAnchor[] = [];
   const guardRanges: TextRange[] = [];
   for (const match of shadow.matchAll(/\bmatch\b/g)) {
@@ -249,7 +256,7 @@ export function objectMatchArms(input: string | RustSource): ObjectAnchor[] {
       const atArmLevel = braces === 1 && parens === 0 && brackets === 0 && angles === 0;
       if (atArmLevel && shadow.startsWith('=>', cursor)) {
         const patternEnd = patternEndBeforeGuard(shadow, armStart, cursor, guardRanges);
-        appendObjectAlternatives(result, code.slice(armStart, patternEnd), original, armStart);
+        appendObjectAlternatives(result, code.slice(armStart, patternEnd), code, armStart);
         inArmBody = true;
         cursor += 2;
         continue;
@@ -275,7 +282,8 @@ export function objectMatchArms(input: string | RustSource): ObjectAnchor[] {
     }
   }
   const unique = new Map(result.map(anchor => [JSON.stringify(anchor), anchor]));
-  return [...unique.values()].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const anchors = [...unique.values()].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return { anchors, guardRanges };
 }
 function inheritedRubbleLine(input: string | RustSource): number | null {
  const { code } = rustSource(input);
@@ -297,7 +305,58 @@ function withoutDispatch(source: RustSource, name: string): RustSource {
  } : source;
 }
 
+export function productionModules(entry: string) {
+  const sources = new Map<string, RustSource>();
+  function visit(file: string, moduleDir = dirname(file)) {
+    if (sources.has(file)) return;
+    const source = rustSource(readFileSync(file, 'utf8'));
+    sources.set(file, source);
+    const scopes = [{ end: source.syntax.length, moduleDir, pathDir: dirname(file) }];
+    const declarations = /(?:#\s*\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?\bmod\s+(\w+)\s*([;{])|\binclude\s*!\s*\(\s*\)/g;
+    for (const item of source.syntax.matchAll(declarations)) {
+      const [declaration, name, boundary] = item;
+      const start = item.index!;
+      const code = source.code.slice(start, start + declaration.length);
+      if (!name) {
+        const included = /"([^"]+)"/.exec(code)?.[1];
+        if (included) visit(resolve(dirname(file), included));
+        continue;
+      }
+      while (scopes.at(-1)!.end <= start) scopes.pop();
+      const scope = scopes.at(-1)!;
+      const path = /#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]/.exec(code)?.[1];
+      const child = path ? resolve(scope.pathDir, path) : join(scope.moduleDir, name);
+      if (boundary === '{') {
+        const end = bracedBlockEnd(source.syntax, start + declaration.length - 1, 'Unclosed inline module');
+        scopes.push({ end, moduleDir: child, pathDir: child });
+      } else if (path) visit(child);
+      else {
+        const files = [child + '.rs', join(child, 'mod.rs')].filter(existsSync);
+        assert.equal(files.length, 1, 'Expected one module file for ' + child);
+        visit(files[0], child);
+      }
+    }
+  }
+  visit(entry);
+  return sources;
+}
+
 if (import.meta.main) {
+const { values } = parseArgs({
+  options: {
+    check: { type: 'boolean' },
+    output: { type: 'string' },
+    inventory: { type: 'string' },
+    help: { type: 'boolean', short: 'h' },
+  },
+});
+if (values.help) {
+  console.log('Usage: bun tools/audit_coverage.ts [--check] [--inventory PATH | --output PATH]\nDefault: stable inventory (v2). --output exports numbered handlers (v1).');
+  process.exit(0);
+}
+assert(values.output === undefined || values.inventory === undefined, 'Choose either --output or --inventory');
+const target = values.output ?? values.inventory ?? join(root, 'assets/coverage.json');
+assert(target, 'Expected a coverage output path');
 const { jsonDocument } = await import('./lib/python_json.ts');
 
 // Keep scanner cases not covered by the dedicated parser controls.
@@ -313,44 +372,20 @@ const labelShadow = lexicalShadow(labelFixture, false), labelDispatch = withoutF
 assert.equal(labelDispatch.length, labelShadow.length); assert.equal(labelDispatch.split('\n').length, labelShadow.split('\n').length);
 assert(!labelDispatch.includes('"oLabelOnly"') && labelDispatch.match(/"oDual"/g)?.length === 1); assert.equal(labelDispatch.indexOf('"oDual"'), labelShadow.lastIndexOf('"oDual"')); assert.equal(withoutFunctionDispatch(labelShadow, 'absent'), labelShadow);
 
-function walk(path: string): string[] { return readdirSync(path, {withFileTypes:true}).flatMap(entry => { const child = join(path, entry.name); return entry.isDirectory() ? walk(child) : entry.isSymbolicLink() && statSync(child).isDirectory() ? [] : [child]; }).sort(); }
 const pathCompare = (a: string, b: string) => { const aa = a.split(sep), bb = b.split(sep); for (let i = 0; i < Math.min(aa.length, bb.length); i++) if (aa[i] !== bb[i]) return aa[i] < bb[i] ? -1 : 1; return aa.length - bb.length; };
-const sources = new Map<string, RustSource>();
+const sources = productionModules(join(root, 'crates/core/src/lib.rs'));
+let appSources: Map<string, RustSource> | undefined;
 function readSource(path: string): RustSource {
- let source = sources.get(path);
- if (!source) {
-  source = rustSource(readFileSync(path, 'utf8'));
-  sources.set(path, source);
- }
- return source;
-}
-for (const path of walk(join(root, 'crates/core/src')).filter(p => p.endsWith('.rs')).sort(pathCompare)) {
- readSource(path);
-}
-const excluded = new Set<string>();
-for (const [p, source] of sources) for (const [start, end] of source.testRanges) {
- const item = source.original.slice(start, end), module = /\bmod\s+(\w+)\s*;/.exec(item); if (!module) continue;
- const path = /#\[path\s*=\s*"([^"]+)"\]/.exec(item);
- if (path) excluded.add(resolve(dirname(p), path[1]));
- else { const base = ['mod.rs','lib.rs','main.rs'].includes(basename(p)) ? dirname(p) : join(dirname(p), basename(p, extname(p))); excluded.add(resolve(base, module[1] + '.rs')); excluded.add(resolve(base, module[1], 'mod.rs')); }
-}
-const args = process.argv.slice(2); let check = false, output = join(root, 'assets/coverage.json');
-for (let i = 0; i < args.length; i++) {
- const arg = args[i];
- if (arg === '--check') check = true;
- else if (arg === '--output' || arg.startsWith('--output=')) {
-  const inline = arg.startsWith('--output=') ? arg.slice('--output='.length) : undefined;
-  if (inline === undefined && (!args[i + 1] || args[i + 1].startsWith('-'))) throw new Error('Missing value for --output');
-  output = resolve(inline ?? args[++i]);
- } else if (['--help','-h'].includes(arg)) { console.log('Usage: bun tools/audit_coverage.ts [--check] [--output PATH]\nConservative static object coverage; handler evidence does not establish parity.'); process.exit(0); }
- else throw new Error(`Unknown or incomplete argument: ${arg}`);
+  const source = sources.get(path) ?? (appSources ??= productionModules(join(root, 'crates/app/src/lib.rs'))).get(path);
+  assert(source, 'Unreachable production source ' + path);
+  return source;
 }
 const index = JSON.parse(readFileSync(join(root, 'references/source-index.json'), 'utf8'));
 type Handler = { module: string; line: number; kind: string };
 const handlers = new Map<string, Handler[]>();
 const add = (name: string, handler: Handler) => { if (!handlers.has(name)) handlers.set(name, []); handlers.get(name)!.push(handler); };
-for (const [p, source] of sources) {
- if (excluded.has(resolve(p))) continue;
+for (const p of [...sources.keys()].sort(pathCompare)) {
+ const source = sources.get(p)!;
  const module = relative(root, p).split(sep).join('/');
  const dispatch = module === 'crates/core/src/items/inventory.rs'
   ? withoutDispatch(source, 'source_type_for_object')
@@ -423,7 +458,6 @@ for (const o of [...index.objects].sort((a: any,b: any) => a.name < b.name ? -1 
 }
 const count = (key: string) => { const counts: Record<string,number> = {}; for (const record of records) counts[record[key]] = (counts[record[key]] ?? 0) + 1; return counts; };
 const result = {schema_version:1,reference:'Official Classic 1.1, 453 original objects',review:'Static coverage inventory; handler presence is not feature completion or executable parity. Snapshot of checked-in implementation; regenerate after dispatch changes.',method:'Direct Rust object match arms, explicit enemy/item/hazard/event-family registration, inherited rubble dispatch and manually reviewed room/state adapters; excludes comments, test code, spawn-only strings and arbitrary object mentions. Source Collision declarations establish event selection only and are not implementation evidence. Host replacements and source abstractions are separately classified. Generic callbacks and indirect behavior can require manual follow-up.',counts:{total:records.length,by_status:count('status'),by_category:count('category')},objects:records};
-const encoded = jsonDocument(result, { sortKeys: true });
 assert.equal(records.length, 453); assert.equal(new Set(records.map(r => r.object)).size, records.length); assert.equal(new Set(records.map(r => r.source_id)).size, records.length);
 const lineCounts = new Map<string, number>();
 for (const record of records) for (const handler of record.handlers) {
@@ -437,7 +471,22 @@ for (const record of records) for (const handler of record.handlers) {
  }
  assert(handler.line > 0 && handler.line <= lineCount, JSON.stringify(handler));
 }
-if (check) { if (!existsSync(output) || readFileSync(output,'utf8') !== encoded) { console.error('Coverage inventory is stale; run bun tools/audit_coverage.ts and review the changes.'); process.exitCode = 1; } else console.log('Coverage inventory matches source: 453 unique source objects; handler anchors valid.'); }
-else { writeFileSync(output, encoded); console.log(result.counts); }
-
+const report = values.output ? result : {
+  ...result,
+  schema_version: 2,
+  objects: records.map(({ handlers, ...record }) => ({
+    ...record,
+    handlers: handlers.map(({ line, ...handler }: Handler) => handler),
+  })),
+};
+const encoded = jsonDocument(report, { sortKeys: true });
+if (values.check) {
+  if (!existsSync(target) || readFileSync(target, 'utf8') !== encoded) {
+    console.error(target + ' is stale. Rerun the audit without --check and review the changes.');
+    process.exitCode = 1;
+  } else console.log('Coverage inventory matches source: 453 unique source objects; handler anchors valid.');
+} else {
+  writeFileSync(target, encoded);
+  console.log(result.counts);
+}
 }

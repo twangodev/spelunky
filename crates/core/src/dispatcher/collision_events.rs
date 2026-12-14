@@ -5,110 +5,108 @@
 //! implicitly run additional ancestors; `event_inherited()` belongs to its body.
 
 use crate::catalog;
-use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::OnceLock;
-
-#[derive(Debug, Deserialize)]
-struct Metadata {
-    events: Vec<Declaration>,
-}
-
-#[derive(Debug, Deserialize)]
-#[cfg_attr(not(test), allow(dead_code))]
-struct Declaration {
-    owner: String,
-    owner_id: i32,
-    target: String,
-    target_id: i32,
-    #[allow(dead_code)]
-    source: String,
-    action_count: usize,
-}
-
-fn declarations() -> &'static BTreeMap<&'static str, BTreeSet<&'static str>> {
-    static EVENTS: OnceLock<BTreeMap<&'static str, BTreeSet<&'static str>>> = OnceLock::new();
-    EVENTS.get_or_init(|| {
-        let metadata: Metadata =
-            serde_json::from_str(include_str!("../../../../assets/collision-events.json"))
-                .expect("bundled source Collision declarations must be valid");
-        let mut events: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
-        for event in metadata.events {
-            // The runner's local event lookup ignores events with zero actions.
-            if event.action_count == 0 {
-                continue;
-            }
-            let owner = catalog::object(&event.owner).expect("known Collision event owner");
-            let target = catalog::object(&event.target).expect("known Collision event target");
-            assert_eq!(owner.id, event.owner_id, "source resource ID must match");
-            assert_eq!(target.id, event.target_id, "source resource ID must match");
-            events
-                .entry(owner.name.as_str())
-                .or_default()
-                .insert(target.name.as_str());
-        }
-        events
-    })
-}
-
-fn resolve<'a>(
-    receiver: &'a str,
-    target: &'a str,
-    parent: impl Fn(&'a str) -> Option<&'a str>,
-    has_local: impl Fn(&'a str, &'a str) -> bool,
-) -> Option<(&'a str, &'a str)> {
-    let mut target = Some(target);
-    while let Some(other) = target {
-        let mut receiver = Some(receiver);
-        while let Some(this) = receiver {
-            if has_local(this, other) {
-                return Some((this, other));
-            }
-            receiver = parent(this);
-        }
-        target = parent(other);
-    }
-    None
-}
-
-fn selected(self_object: &str, other_object: &str) -> Option<(&'static str, &'static str)> {
-    let receiver = catalog::object(self_object)?.name.as_str();
-    let target = catalog::object(other_object)?.name.as_str();
-    let events = declarations();
-    resolve(
-        receiver,
-        target,
-        |name| {
-            let parent = &catalog::object(name)?.parent;
-            (!parent.is_empty()).then_some(parent.as_str())
-        },
-        |receiver, target| {
-            events
-                .get(receiver)
-                .is_some_and(|events| events.contains(target))
-        },
-    )
-}
 
 /// Whether this receiving object has an applicable automatic Collision event.
 pub(crate) fn has_event(self_object: &str, other_object: &str) -> bool {
-    selected(self_object, other_object).is_some()
+    catalog::selected_collision(self_object, other_object).is_some()
 }
 
 /// Resource defining the selected event, including inherited receivers.
 pub(crate) fn owner(self_object: &str, other_object: &str) -> Option<&'static str> {
-    selected(self_object, other_object).map(|event| event.0)
+    catalog::selected_collision(self_object, other_object).map(|event| event.0)
 }
 
 /// Target resource named by the selected event, before target inheritance.
 #[cfg(test)]
 pub(crate) fn event_target(self_object: &str, other_object: &str) -> Option<&'static str> {
-    selected(self_object, other_object).map(|event| event.1)
+    catalog::selected_collision(self_object, other_object).map(|event| event.1)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde::Deserialize;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    #[derive(Debug, Deserialize)]
+    struct Metadata {
+        events: Vec<Declaration>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct Declaration {
+        owner: String,
+        owner_id: i32,
+        target: String,
+        target_id: i32,
+        action_count: usize,
+    }
+
+    fn resolve<'a>(
+        receiver: &'a str,
+        target: &'a str,
+        parent: impl Fn(&'a str) -> Option<&'a str>,
+        has_local: impl Fn(&'a str, &'a str) -> bool,
+    ) -> Option<(&'a str, &'a str)> {
+        let mut target = Some(target);
+        while let Some(other) = target {
+            let mut receiver = Some(receiver);
+            while let Some(this) = receiver {
+                if has_local(this, other) {
+                    return Some((this, other));
+                }
+                receiver = parent(this);
+            }
+            target = parent(other);
+        }
+        None
+    }
+
+    #[test]
+    fn indexed_selections_match_the_source_walk_for_every_directed_pair() {
+        let metadata: Metadata =
+            serde_json::from_str(include_str!("../../../../assets/collision-events.json")).unwrap();
+        let local = metadata
+            .events
+            .iter()
+            .filter(|e| e.action_count > 0)
+            .map(|e| {
+                let owner = catalog::object(&e.owner).unwrap();
+                let target = catalog::object(&e.target).unwrap();
+                assert_eq!((owner.id, target.id), (e.owner_id, e.target_id));
+                (owner.name.as_str(), target.name.as_str())
+            })
+            .collect::<BTreeSet<_>>();
+        let mut expected_pairs = BTreeSet::new();
+        for receiver in catalog::object_names() {
+            for target in catalog::object_names() {
+                let a = catalog::object(receiver).unwrap();
+                let b = catalog::object(target).unwrap();
+                let expected = resolve(
+                    &a.name,
+                    &b.name,
+                    |name| {
+                        let parent = &catalog::object(name)?.parent;
+                        (!parent.is_empty()).then_some(parent)
+                    },
+                    |this, other| local.contains(&(this, other)),
+                );
+                assert_eq!(
+                    catalog::selected_collision(receiver, target),
+                    expected,
+                    "{receiver} -> {target}"
+                );
+                if expected.is_some() {
+                    expected_pairs.insert((a.id.min(b.id), a.id.max(b.id)));
+                }
+            }
+        }
+        assert!(
+            expected_pairs
+                .into_iter()
+                .eq(catalog::collision_pairs().iter().copied())
+        );
+    }
 
     #[test]
     fn every_nonempty_source_collision_receiver_has_a_production_family_route() {

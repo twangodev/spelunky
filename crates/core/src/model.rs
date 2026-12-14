@@ -382,6 +382,22 @@ impl Entity {
     pub(crate) fn collision_mask(&self) -> crate::catalog::CollisionMask {
         self.collision_mask_with_geometry(&self.object, &self.sprite, self.pos)
     }
+    /// Same rectangle as `collision_mask().point_bounds()` when the transform is unrotated.
+    pub(crate) fn collision_point_bounds(&self) -> Rect {
+        let (scale, angle) = self.collision_transform();
+        if angle == 0.0
+            && let Some(bounds) = crate::catalog::unit_unrotated_point_bounds(
+                &self.object,
+                &self.sprite,
+                self.pos,
+                self.animation,
+                scale,
+            )
+        {
+            return bounds;
+        }
+        self.collision_mask().point_bounds()
+    }
     /// `instance_place` changes only the queried origin, retaining the loaded
     /// sprite, animation frame and Draw transform.
     pub(crate) fn collision_mask_at(&self, pos: Vec2) -> crate::catalog::CollisionMask {

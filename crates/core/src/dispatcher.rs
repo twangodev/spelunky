@@ -17,7 +17,7 @@ pub(crate) use membership::{
 #[cfg(test)]
 use registry::resource;
 pub use registry::{changed_instance, descendant_instances};
-pub(crate) use registry::{live_entity_source_name, register_instances};
+pub(crate) use registry::{descendant_families, live_entity_source_name, register_instances};
 use registry::{remove_entity_registrations, source_name, sync_newborns};
 pub(crate) fn collision_owner(this: &str, other: &str) -> Option<&'static str> {
     collision_events::owner(this, other)
@@ -277,12 +277,54 @@ mod presentation_storage_tests {
         assert_eq!((game.previous_camera, game.camera), camera);
     }
 }
+fn partitioned_inactive_names(game: &Game) -> Vec<String> {
+    debug_assert!(
+        game.world
+            .entities
+            .iter()
+            .all(|entity| entity.engine_active)
+    );
+    debug_assert!(
+        game.world
+            .tiles
+            .iter()
+            .all(|tile| tile.engine_active || tile.object.is_empty())
+    );
+    let mut names = Vec::new();
+    for entity in game.dispatcher.hidden_entities() {
+        if !names.iter().any(|name| name == &entity.object) {
+            names.push(entity.object.clone());
+        }
+    }
+    for (_, tile) in game.dispatcher.hidden_tiles() {
+        if !tile.object.is_empty() && !names.iter().any(|name| name == &tile.object) {
+            names.push(tile.object.clone());
+        }
+    }
+    names
+}
+
+fn activate_if_deactivated(
+    game: &mut Game,
+    object: &str,
+    inactive: &[String],
+    player_inactive: bool,
+) {
+    if (player_inactive && catalog::is_a("oPlayer1", object))
+        || inactive.iter().any(|name| catalog::is_a(name, object))
+    {
+        activate_object(game, object);
+    }
+}
+
 fn level_step(game: &mut Game) {
     crate::progression::level_music_step(game);
     crate::camera_shake::level_step(game);
     let view = game.simulation_view_rect();
     let region = Rect::new(view.x - 96.0, view.y - 96.0, view.w + 192.0, view.h + 192.0);
     level_region_change(game, region);
+    let inactive = partitioned_inactive_names(game);
+    let player_inactive = !game.player.engine_active;
     for object in [
         "oCharacter",
         "oRope",
@@ -296,7 +338,7 @@ fn level_step(game: &mut Game) {
         "oGhost",
         "oFinalBoss",
     ] {
-        activate_object(game, object);
+        activate_if_deactivated(game, object, &inactive, player_inactive);
     }
     let p = game.player.pos;
     activate_region(
@@ -304,7 +346,9 @@ fn level_step(game: &mut Game) {
         Rect::new(p.x - 16.0, p.y - 16.0, p.x + 16.0, p.y + 16.0),
     );
     for (object, offset, size) in [("oBoulder", 32.0, 64.0), ("oOlmec", 16.0, 96.0)] {
-        activate_object(game, object);
+        let inactive = partitioned_inactive_names(game);
+        let player_inactive = !game.player.engine_active;
+        activate_if_deactivated(game, object, &inactive, player_inactive);
         if let Some(p) = game
             .world
             .entities
