@@ -11,7 +11,7 @@ fn room(seed: u32) -> Game {
     g
 }
 fn stored(g: &Game, id: u64) -> &Entity {
-    g.world.entities.iter().find(|e| e.id == id).unwrap()
+    g.world.stored_entity(id).unwrap()
 }
 fn smokes(g: &Game) -> Vec<Vec2> {
     g.world.stored_named("oSmokePuff").map(|e| e.pos).collect()

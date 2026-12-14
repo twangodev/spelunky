@@ -198,6 +198,12 @@ fn source_palette_keys_select_categories_and_cycle_only_that_category() {
     assert_eq!(ui.state.selected_tile, '$');
     ui.key(KeyCode::Digit1, None, false);
     assert_eq!(ui.state.selected_tile, '@');
+
+    ui.set_palette_progress(EditorPaletteProgress::from_shortcuts(false, false, false));
+    ui.key(KeyCode::PageUp, None, false);
+    assert_eq!(ui.state.selected_tile, 'k');
+    ui.key(KeyCode::PageDown, None, false);
+    assert_eq!(ui.state.selected_tile, '@');
 }
 
 #[test]
@@ -1727,6 +1733,15 @@ fn source_live_door_text_is_drawn_at_object_origin_and_survives_grid_only_erase(
             .iter()
             .any(|q| q.uv == glyph.uv && q.rect == [16.0, 44.0, 4.0, 4.0]),
         "live target Draw follows surviving preview"
+    );
+    ui.pan = [2.25, 1.25];
+    quads.clear();
+    ui.draw(&atlas, &mut quads);
+    let [u, v, w, h] = glyph.uv;
+    assert!(
+        quads.iter().any(|q| q.rect == [0.0, MAP_Y, 2.0, 2.0]
+            && q.uv == [u + w / 2.0, v + h / 2.0, w / 2.0, h / 2.0]),
+        "only the lower right quarter of the first letter remains in view"
     );
     assert!(
         ui.state

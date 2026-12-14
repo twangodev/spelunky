@@ -291,7 +291,6 @@ fn nearest_basketball_target(game: &Game, origin: Vec2, family: &str) -> Option<
     nearest
 }
 
-/// Literal oBasketball own Step, after its inherited Item action.
 // Stable port error record, not a claim about the native dialog's exact text.
 // The original interpreter aborts this code block while retaining prior writes.
 fn basketball_owner_error(game: &mut Game, field: &str) {
@@ -299,6 +298,36 @@ fn basketball_owner_error(game: &mut Game, field: &str) {
     game.events.push(GameEvent::Message(format!(
         "SOURCE RUNTIME ERROR: oBasketball Step: {field}; code block aborted."
     )));
+}
+
+pub(crate) fn deflect_from_rim(ball: &mut Entity, rim_x: f64) {
+    let center = rim_x + 8.0;
+    let distance = (center - ball.pos.x).abs();
+    if distance > 7.0 {
+        ball.vel = Vec2::new(if ball.pos.x < center { -2.0 } else { 2.0 }, -0.5);
+    } else if distance < 4.0 {
+        ball.vel = Vec2::new(if ball.pos.x < center { 1.0 } else { -0.2 }, -0.5);
+    }
+    ball.data
+        .insert("bounces".into(), ball.value("bounces") + 10.0);
+}
+
+pub(crate) fn tick_rim_bounces(ball: &mut Entity) {
+    if ball.value("bounces") > 0.0 {
+        ball.data
+            .insert("bounces".into(), ball.value("bounces") - 1.0);
+    }
+}
+
+pub(crate) fn score_basket(game: &mut Game, ball: &Entity) {
+    let points = if ball.held {
+        1.0
+    } else if ball.value("wallBounce") != 0.0 {
+        3.0
+    } else {
+        2.0
+    };
+    *game.data.entry("baskets".into()).or_default() += points;
 }
 
 fn basketball_step(game: &mut Game, ball: &mut Entity) {
@@ -321,25 +350,10 @@ fn basketball_step(game: &mut Game, ball: &mut Entity) {
             basketball_owner_error(game, "obj.x: instance_nearest(oRimDeflect) returned noone");
             return;
         };
-        {
-            ball.data.insert("obj".into(), id as f64);
-            let center = game.world.entity(id).unwrap().pos.x + 8.0;
-            let distance = (center - ball.pos.x).abs();
-            if ball.pos.x < center && distance > 7.0 {
-                ball.vel = Vec2::new(-2.0, -0.5);
-            } else if ball.pos.x > center && distance > 7.0 {
-                ball.vel = Vec2::new(2.0, -0.5);
-            } else if distance < 4.0 {
-                ball.vel = Vec2::new(if ball.pos.x < center { 1.0 } else { -0.2 }, -0.5);
-            }
-        }
-        ball.data
-            .insert("bounces".into(), ball.value("bounces") + 10.0);
+        ball.data.insert("obj".into(), id as f64);
+        deflect_from_rim(ball, game.world.entity(id).unwrap().pos.x);
     }
-    if ball.value("bounces") > 0.0 {
-        ball.data
-            .insert("bounces".into(), ball.value("bounces") - 1.0);
-    }
+    tick_rim_bounces(ball);
     if source_point_bbox(game, ball.pos, "oRim") {
         if ball.value("goingIn") == 0.0
             && (ball.vel.y > 0.0 || ball.held && crate::player::source_falling(game))
@@ -368,14 +382,7 @@ fn basketball_step(game: &mut Game, ball: &mut Entity) {
                 basketball_owner_error(game, "oMoonRoom.baskets has no active instance");
                 return;
             }
-            let points = if ball.held {
-                1.0
-            } else if ball.value("wallBounce") != 0.0 {
-                3.0
-            } else {
-                2.0
-            };
-            *game.data.entry("baskets".into()).or_default() += points;
+            score_basket(game, ball);
             if ball.held {
                 // Source writes baskets before clearing the Player backlink.
                 game.player.held = None;
@@ -782,7 +789,7 @@ mod tests {
         game.world.entity_mut(id).unwrap().vel.x = 20.0;
         game.step(&InputFrame::default());
         assert_eq!(game.world.entity(id).unwrap().pos.x, 116.0);
-        let spark = game.world.stored_named("oFlareSpark").next().unwrap();
+        let spark = game.world.first_stored("oFlareSpark").unwrap();
         assert!((93.0..=99.0).contains(&spark.pos.x));
     }
 
@@ -1299,12 +1306,7 @@ mod telefrag_blood_source_tests {
                 oracle.next_u64(),
                 "exact18 draws after teleport distance, no death-burst draws"
             );
-            let retired = callback
-                .world
-                .entities
-                .iter()
-                .find(|e| e.id == receiver)
-                .unwrap();
+            let retired = callback.world.stored_entity(receiver).unwrap();
             assert!(!retired.alive);
             assert_eq!(retired.health, before.health - 99);
             assert_eq!(retired.value("blood_left"), before.value("blood_left"));
@@ -1381,15 +1383,7 @@ mod telefrag_blood_source_tests {
                     0.0,
                     "suppression must not skip synchronous receiver Destroy"
                 );
-                assert!(
-                    !callback
-                        .world
-                        .entities
-                        .iter()
-                        .find(|e| e.id == receiver)
-                        .unwrap()
-                        .alive
-                );
+                assert!(!callback.world.stored_entity(receiver).unwrap().alive);
             }
         }
     }
@@ -1425,13 +1419,11 @@ mod lava_query_fast_path_tests {
                 Instance::Terrain(index) => game.world.tiles.get(index).is_some_and(|tile| {
                     tile.engine_active
                         && !tile.object.is_empty()
-                        && game
-                            .world
-                            .tile_collision_mask(
-                                (index % game.world.width) as i32,
-                                (index / game.world.width) as i32,
-                            )
-                            .intersects_rectangle(first, second, CollisionPrecision::BoundingBox)
+                        && game.world.tile_mask_at_index(index).intersects_rectangle(
+                            first,
+                            second,
+                            CollisionPrecision::BoundingBox,
+                        )
                 }),
                 Instance::Player => false,
             })

@@ -2984,7 +2984,7 @@ mod tests {
         assert_eq!(game.player.animation, 0.6);
         assert!(!game.world.has_live("oWhipPre"));
         game.step(&InputFrame::default());
-        let pre = game.world.live_named("oWhipPre").next().unwrap();
+        let pre = game.world.first_live("oWhipPre").unwrap();
         assert_eq!(pre.pos.x, 24.0);
         assert_eq!(pre.alarms[0], 3);
         for _ in 0..3 {
@@ -3088,7 +3088,7 @@ mod tests {
                     target_entity.engine_active,
                     "inactive ground target: {target_type}"
                 );
-                let forward = game.world.live_named("oWhip").next().unwrap();
+                let forward = game.world.first_live("oWhip").unwrap();
                 assert!(
                     forward.engine_active,
                     "inactive forward Whip: {target_type}"
@@ -3173,12 +3173,7 @@ mod tests {
                 game.world.entity(jar).is_none(),
                 "the frame-six forward Whip must break a ground jar facing {facing}"
             );
-            assert!(
-                game.world
-                    .entities
-                    .iter()
-                    .any(|entity| { entity.alive && entity.object == "oRubbleSmall" })
-            );
+            assert!(game.world.has_live("oRubbleSmall"));
             assert!(
                 game.events.iter().any(
                     |event| matches!(event, GameEvent::Sound { name, .. } if name == "sndBreak")

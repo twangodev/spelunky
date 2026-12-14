@@ -62,7 +62,7 @@ fn udjat_existence_and_with_player_body_use_separate_active_membership() {
         for legacy in [false, true] {
             for (active, alive) in [(false, true), (true, false)] {
                 let (mut g, id) = fixture(rules, legacy, 128.4, 100);
-                let e = g.world.entities.iter_mut().find(|e| e.id == id).unwrap();
+                let e = g.world.stored_entity_mut(id).unwrap();
                 e.engine_active = active;
                 e.alive = alive;
                 let rng = g.rng.state_bits();

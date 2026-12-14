@@ -1,7 +1,7 @@
 //! Shop policy from scrShopkeeperAnger, oItem Step and oPlayer1 Step.
 //! Original shop membership is a 160×128 room, not distance to the keeper.
 use crate::enemies::shop_dialogue::say;
-use crate::model::{Entity, Game, InputFrame, RunState, Vec2};
+use crate::model::{Entity, Game, InputFrame, Rng, RunState, Vec2};
 use crate::statistics::{LifetimeCounter, is_real_level};
 
 pub(crate) fn shop_room(pos: Vec2) -> (i32, i32) {
@@ -189,7 +189,7 @@ fn craps_room(game: &Game) -> bool {
     craps_keeper(game)
 }
 
-fn high_end_prize(game: &mut Game) -> &'static str {
+pub(crate) fn high_end_prize(rng: &mut Rng) -> &'static str {
     // scrGenerateItem set 1 uses sequential conditional draws.
     for (object, denominator) in [
         ("oJetpack", 40),
@@ -205,7 +205,7 @@ fn high_end_prize(game: &mut Game) -> &'static str {
         ("oPistol", 8),
         ("oMachete", 8),
     ] {
-        if game.rng.chance(1, denominator) {
+        if rng.chance(1, denominator) {
             return object;
         }
     }
@@ -247,7 +247,7 @@ fn settle_dice(game: &mut Game) {
                 let poof = game.spawn("oPoof", Vec2::new(pos.x + dx, pos.y + 6.));
                 game.world.entity_mut(poof).unwrap().vel.x = velocity;
             }
-            let object = high_end_prize(game);
+            let object = high_end_prize(&mut game.rng);
             let replacement = game.spawn(object, pos);
             game.world
                 .entity_mut(replacement)
@@ -993,9 +993,7 @@ mod tests {
         g.player.held = None;
         g.player.money = 5000;
         g.world
-            .entities
-            .iter_mut()
-            .find(|e| e.object == "oShopkeeper")
+            .first_stored_mut("oShopkeeper")
             .unwrap()
             .text
             .insert("style".into(), "Craps".into());
@@ -1165,9 +1163,7 @@ mod tests {
             .data
             .insert("inDiceHouse".into(), 1.);
         g.world
-            .entities
-            .iter_mut()
-            .find(|e| e.object == "oShopkeeper")
+            .first_stored_mut("oShopkeeper")
             .unwrap()
             .text
             .insert("style".into(), "Craps".into());
@@ -1196,7 +1192,7 @@ mod tests {
         g.world.tile_row(0..g.world.width, 4, "oTemple");
         g.player.place_at(Vec2::new(140., 56.));
         g.player.invincible = 999;
-        let keeper = g.world.stored_named("oShopkeeper").next().unwrap().id;
+        let keeper = g.world.first_stored("oShopkeeper").unwrap().id;
         g.world.entity_mut(keeper).unwrap().pos = Vec2::new(128., 48.);
         g.step(&InputFrame::default());
         assert!(!g.flags.contains("wanted"));
@@ -1315,12 +1311,7 @@ mod tests {
     fn actual_step_shop_services_still_run_while_keeper_death_animation_is_active() {
         let (mut craps, _) = stepping_shop("oRock", "Craps");
         craps.player.held = None;
-        let craps_keeper = craps
-            .world
-            .entities
-            .iter_mut()
-            .find(|entity| entity.object == "oShopkeeper")
-            .unwrap();
+        let craps_keeper = craps.world.first_stored_mut("oShopkeeper").unwrap();
         craps_keeper.health = 0;
         craps_keeper.state = 98;
         assert!(!craps.flags.contains("murderer"));
@@ -1333,12 +1324,7 @@ mod tests {
         kissing.player.held = None;
         kissing.world.entity_mut(damsel).unwrap().held = false;
         kissing.world.entity_mut(damsel).unwrap().state = 5;
-        let kissing_keeper = kissing
-            .world
-            .entities
-            .iter_mut()
-            .find(|entity| entity.object == "oShopkeeper")
-            .unwrap();
+        let kissing_keeper = kissing.world.first_stored_mut("oShopkeeper").unwrap();
         kissing_keeper.health = 0;
         kissing_keeper.state = 98;
         assert!(!kissing.flags.contains("murderer"));
@@ -1389,12 +1375,7 @@ mod tests {
     fn attacking_craps_keeper_does_not_settle_pending_wager() {
         let (mut g, _) = stepping_shop("oRock", "Craps");
         g.player.held = None;
-        let keeper = g
-            .world
-            .entities
-            .iter_mut()
-            .find(|e| e.object == "oShopkeeper")
-            .unwrap();
+        let keeper = g.world.first_stored_mut("oShopkeeper").unwrap();
         keeper.state = 2;
         keeper.data.insert("angry".into(), 1.);
         keeper.data.insert("angered".into(), 1.);

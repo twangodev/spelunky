@@ -41,7 +41,7 @@ fn configured_wave_lookup_skips_inactive_and_retired_characters_before_live_memb
             game.world = World::new(20, 16, Area::Ice, 9);
             game.player.pos = Vec2::new(200.0, 104.0);
             let id = game.spawn("oCharacter", Vec2::new(104.0, 120.0));
-            let target = game.world.entities.iter_mut().find(|e| e.id == id).unwrap();
+            let target = game.world.stored_entity_mut(id).unwrap();
             target.engine_active = state != 0;
             target.alive = state != 1;
             // Controlled native family order, authored before the callback.

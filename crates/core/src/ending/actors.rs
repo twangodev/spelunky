@@ -201,13 +201,7 @@ pub(super) fn spawn(game: &mut Game, s: &mut EndingState, object: &str, pos: Vec
 }
 
 pub(super) fn add_carry_ornaments(game: &mut Game, s: &mut EndingState) {
-    let Some(pos) = game
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oPDummy")
-        .map(|e| e.pos)
-    else {
+    let Some(pos) = game.world.first_stored("oPDummy").map(|e| e.pos) else {
         return;
     };
     if game.player.has("Cape") {
@@ -237,12 +231,7 @@ pub(super) fn actor_alarm(game: &mut Game, s: &mut EndingState, id: u64, i: usiz
         "oPDummy" => match i {
             0 => alarm(s, id, 1, 100),
             1 => {
-                if let Some(chest) = game
-                    .world
-                    .entities
-                    .iter_mut()
-                    .find(|e| e.object == "oBigChest")
-                {
+                if let Some(chest) = game.world.first_stored_mut("oBigChest") {
                     chest.sprite = "sBigChestOpen".into();
                     let pos = chest.pos;
                     let treasure = spawn(game, s, "oBigTreasure", pos);
@@ -263,25 +252,14 @@ pub(super) fn actor_alarm(game: &mut Game, s: &mut EndingState, id: u64, i: usiz
                 }
             }
             3 => {
-                if let Some(pos) = game
-                    .world
-                    .entities
-                    .iter()
-                    .find(|e| e.object == "oEndPlat")
-                    .map(|e| e.pos)
-                {
+                if let Some(pos) = game.world.first_stored("oEndPlat").map(|e| e.pos) {
                     spawn(game, s, "oLavaSpray", Vec2::new(pos.x, pos.y + 30.));
                 }
                 game.data.insert("shake".into(), 9999.);
                 alarm(s, id, 4, 10);
             }
             4 => {
-                if let Some(e) = game
-                    .world
-                    .entities
-                    .iter_mut()
-                    .find(|e| e.object == "oLavaSpray")
-                {
+                if let Some(e) = game.world.first_stored_mut("oLavaSpray") {
                     e.data.insert("y_acc".into(), -0.1);
                 }
             }
@@ -503,38 +481,17 @@ pub(super) fn actor_step(game: &mut Game, s: &mut EndingState, e: &mut Entity, i
             }
         }
         "oCape" => {
-            if let Some(dummy) = game.world.entities.iter().find(|a| a.object == "oPDummy") {
-                let exit = matches!(
-                    dummy.sprite.as_str(),
-                    "sPExit" | "sDamselExit" | "sTunnelExit"
-                );
-                e.pos = Vec2::new(
-                    dummy.pos.x + if exit { 0. } else { -4. },
-                    dummy.pos.y + if exit { 4. } else { -2. },
-                );
-                e.sprite = if exit {
-                    "sCapeBack"
-                } else if matches!(
-                    dummy.sprite.as_str(),
-                    "sRunLeft" | "sDamselRunL" | "sTunnelRunL"
-                ) {
-                    "sCapeRight"
-                } else {
-                    "sCapeDR"
-                }
-                .into();
-                e.data.insert("depth".into(), if exit { 0. } else { 100. });
+            if let Some(dummy) = game.world.first_stored("oPDummy") {
+                crate::world_events::follow_dummy_cape(e, dummy);
             } else if s.stage == EndingStage::Transition {
                 e.alive = false;
             }
         }
         "oChain2" => {
-            if let Some(ball) = game.world.entities.iter().find(|a| a.object == "oBall2") {
+            if let Some(ball) = game.world.first_stored("oBall2") {
                 let target = game
                     .world
-                    .entities
-                    .iter()
-                    .find(|a| a.object == "oPDummy")
+                    .first_stored("oPDummy")
                     .map(|a| a.pos)
                     .unwrap_or(Vec2::new(280., 184.));
                 e.pos = Vec2::new(
@@ -657,13 +614,7 @@ pub(super) fn dummy_step(game: &mut Game, s: &mut EndingState, e: &mut Entity) {
             e.state = 4;
         }
         4 => {
-            if let Some(x) = game
-                .world
-                .entities
-                .iter()
-                .find(|a| a.object == "oEndPlat")
-                .map(|a| a.pos.x)
-            {
+            if let Some(x) = game.world.first_stored("oEndPlat").map(|a| a.pos.x) {
                 let offset = game.rng.range(81) as f64;
                 spawn(game, s, "oBurn", Vec2::new(x + offset, 224.));
             }
@@ -697,9 +648,7 @@ fn landing_step(game: &mut Game, s: &mut EndingState, e: &mut Entity) {
         2 => {
             if game
                 .world
-                .entities
-                .iter()
-                .find(|a| a.object == "oBigTreasure")
+                .first_stored("oBigTreasure")
                 .is_some_and(|a| a.vel.y == 0.)
             {
                 e.vel.y = -4.;

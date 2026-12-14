@@ -21,7 +21,7 @@ fn keeper_follow_turn_latch_above_stop_and_common_friction_follow_literal_branch
         g.world.entity_mut(stock).unwrap().held = true;
         assert!(g.world.entity(stock).unwrap().value("cost") > 0.0);
         let id = g.spawn("oShopkeeper", Vec2::new(128.0, 144.0));
-        let index = g.world.entities.iter().position(|e| e.id == id).unwrap();
+        let index = g.world.stored_entity_index(id).unwrap();
         let mut keeper = g.world.entities.remove(index);
         keeper.state = 5;
         keeper.facing = 1;

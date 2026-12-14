@@ -1175,7 +1175,7 @@ mod tests {
                     )
                 );
             }
-            let skull = game.world.live_named("oSkull").next().unwrap();
+            let skull = game.world.first_live("oSkull").unwrap();
             assert_eq!(
                 skull.vel,
                 Vec2::new(
@@ -1218,15 +1218,7 @@ mod tests {
         tick(&mut game, &mut e);
         absorb_blood(&mut game, &mut e);
         assert_eq!(e.health, 13);
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .find(|e| e.id == id)
-                .unwrap()
-                .alive
-        );
+        assert!(!game.world.stored_entity(id).unwrap().alive);
     }
     #[test]
     fn bloodless_vampire_does_not_create_own_healing_blood() {

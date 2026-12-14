@@ -495,14 +495,8 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn native_target_resolver_matches_index_without_walking_unrelated_directories() {
-        let root = std::env::temp_dir().join(format!(
-            "spelunky-resolve-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
         std::fs::create_dir_all(root.join("sub")).unwrap();
         let case_sensitive = !root.join("Sub").exists();
         if case_sensitive {
@@ -512,7 +506,7 @@ mod tests {
         std::fs::write(root.join("sub/next.lvl"), "lower").unwrap();
         std::fs::write(root.join("next.lvl"), "root").unwrap();
         std::fs::write(root.join("sub/next.lvl.lvl"), "double").unwrap();
-        let catalog = index_native_level_directory(&root).unwrap();
+        let catalog = index_native_level_directory(root).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -520,25 +514,25 @@ mod tests {
             std::fs::create_dir(&unrelated).unwrap();
             std::fs::set_permissions(unrelated, std::fs::Permissions::from_mode(0o000)).unwrap();
         }
-        let target = resolve_native_level_target(&root, "SUB/NEXT")
+        let target = resolve_native_level_target(root, "SUB/NEXT")
             .unwrap()
             .unwrap();
         assert_eq!(target, catalog.paths["sub/next"]);
         assert_eq!(target, root.join("sub/next.lvl"));
         assert_eq!(
-            resolve_native_level_target(&root, "sub/next.lvl").unwrap(),
+            resolve_native_level_target(root, "sub/next.lvl").unwrap(),
             Some(root.join("sub/next.lvl.lvl"))
         );
         assert_eq!(
-            resolve_native_level_target(&root, "sub/../next").unwrap(),
+            resolve_native_level_target(root, "sub/../next").unwrap(),
             Some(root.join("next.lvl"))
         );
-        assert!(resolve_native_level_target(&root, "../next").is_err());
-        assert!(resolve_native_level_target(&root, "/next").is_err());
+        assert!(resolve_native_level_target(root, "../next").is_err());
+        assert!(resolve_native_level_target(root, "/next").is_err());
         std::fs::remove_file(root.join("sub/next.lvl")).unwrap();
         if case_sensitive {
             assert_eq!(
-                resolve_native_level_target(&root, "sub/next").unwrap(),
+                resolve_native_level_target(root, "sub/next").unwrap(),
                 Some(root.join("Sub/Next.lvl"))
             );
         }
@@ -546,12 +540,12 @@ mod tests {
         {
             std::os::unix::fs::symlink(root.join("next.lvl"), root.join("sub/next.lvl")).unwrap();
             assert_eq!(
-                resolve_native_level_target(&root, "sub/next").unwrap(),
+                resolve_native_level_target(root, "sub/next").unwrap(),
                 case_sensitive.then(|| root.join("Sub/Next.lvl"))
             );
             std::os::unix::fs::symlink(root.join("sub"), root.join("link")).unwrap();
             assert_eq!(
-                resolve_native_level_target(&root, "link/next").unwrap(),
+                resolve_native_level_target(root, "link/next").unwrap(),
                 None
             );
         }
@@ -564,7 +558,7 @@ mod tests {
             )
             .unwrap();
         }
-        std::fs::remove_dir_all(root).unwrap();
+        temp.close().unwrap();
     }
     #[test]
     fn export_uses_classic_case_folding_and_one_portable_name_policy() {
@@ -606,14 +600,8 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn native_level_directory_keeps_linkable_and_double_extension_files() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "spelunky-native-level-catalog-{}-{nonce}",
-            std::process::id()
-        ));
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
         let directory = root.join("levels");
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(directory.join("RoomA.LVL"), "first").unwrap();
@@ -647,26 +635,20 @@ mod tests {
                 .paths
                 .is_empty()
         );
-        std::fs::remove_dir_all(root).unwrap();
+        temp.close().unwrap();
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn native_level_index_enumerates_paths_without_loading_contents() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "spelunky-native-level-index-{}-{nonce}",
-            std::process::id()
-        ));
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
         std::fs::create_dir_all(root.join("nested")).unwrap();
         std::fs::write(root.join("room.lvl"), [0xff, 0xfe]).unwrap();
         std::fs::write(root.join("nested/next.lvl.lvl"), "linked").unwrap();
         std::fs::write(root.join("notes.txt"), "ignored").unwrap();
 
-        let catalog = index_native_level_directory(&root).unwrap();
+        let catalog = index_native_level_directory(root).unwrap();
         assert_eq!(
             catalog
                 .paths
@@ -679,21 +661,14 @@ mod tests {
             read_native_level_contents(catalog.paths.get("room").unwrap()).unwrap(),
             "ÿþ"
         );
-        std::fs::remove_dir_all(root).unwrap();
+        temp.close().unwrap();
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn native_level_import_accepts_long_levels_and_large_trailing_data() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "spelunky-level-size-domain-{}-{nonce}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&root).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
 
         let mut authored = spelunky_core::level::Level::default();
         authored.author = "é".repeat(400);
@@ -712,7 +687,7 @@ mod tests {
         assert_eq!(read_native_level_contents(&path).unwrap(), text);
         assert_eq!(spelunky_core::level::Level::parse(&text).unwrap(), authored);
 
-        std::fs::remove_dir_all(root).unwrap();
+        temp.close().unwrap();
     }
 
     #[test]
@@ -729,15 +704,8 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn native_catalog_indexes_names_and_reports_read_errors_only_on_open() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "spelunky-native-level-unreadable-{}-{nonce}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&root).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
         std::fs::write(root.join("valid.lvl"), "readable level").unwrap();
         std::fs::write(root.join("legacy.lvl"), [0xff, 0xfe]).unwrap();
         let unavailable = root.join("unavailable.lvl");
@@ -766,7 +734,7 @@ mod tests {
         windows_1252.splice(offset..offset + accented_e.len(), [0xc9]);
         std::fs::write(root.join("cafe.lvl"), windows_1252).unwrap();
 
-        let catalog = index_native_level_directory(&root).unwrap();
+        let catalog = index_native_level_directory(root).unwrap();
         assert_eq!(
             catalog.paths.keys().map(String::as_str).collect::<Vec<_>>(),
             ["cafe", "large", "legacy", "unavailable", "valid"]
@@ -795,20 +763,14 @@ mod tests {
             }
         };
         assert!(error.starts_with(&format!("Cannot read {}:", unavailable.display())));
-        std::fs::remove_dir_all(root).unwrap();
+        temp.close().unwrap();
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn native_editor_save_replaces_catalog_file_and_keeps_double_extension_key() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "spelunky-native-level-save-{}-{nonce}",
-            std::process::id()
-        ));
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
         let directory = root.join("levels");
         std::fs::create_dir_all(&directory).unwrap();
         std::fs::write(directory.join("room.lvl"), "old room").unwrap();
@@ -864,34 +826,27 @@ mod tests {
                 text
             );
         }
-        std::fs::remove_dir_all(root).unwrap();
+        temp.close().unwrap();
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn native_editor_save_updates_selected_mixed_case_path_without_duplicate() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "spelunky-native-level-case-save-{}-{nonce}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&root).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
         let original = root.join("RoomA.LVL");
         std::fs::write(&original, "old room").unwrap();
 
-        let catalog = index_native_level_directory(&root).unwrap();
+        let catalog = index_native_level_directory(root).unwrap();
         let key = canonical_level_path_key("RoomA.LVL");
         let selected = catalog.paths.get(&key).unwrap();
         save_native_level_at_path(selected, "edited room").unwrap();
 
         assert_eq!(std::fs::read_to_string(&original).unwrap(), "edited room");
-        let catalog = index_native_level_directory(&root).unwrap();
+        let catalog = index_native_level_directory(root).unwrap();
         assert_eq!(catalog.paths.len(), 1);
         assert_eq!(catalog.paths[&key], original);
-        std::fs::remove_dir_all(root).unwrap();
+        temp.close().unwrap();
     }
 
     #[test]

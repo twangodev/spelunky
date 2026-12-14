@@ -121,8 +121,14 @@ fn class_index(objects: &BTreeMap<String, ObjectDef>, events: &[Declaration]) ->
             grid.push(event.copied().unwrap_or(0));
         }
     }
+    let masks: Vec<_> = objects
+        .iter()
+        .filter(|(_, object)| !object.mask.is_empty())
+        .map(|(name, object)| (name, &object.mask))
+        .collect();
     let mut out = format!(
-        "const EVENTS: &[(&str, &str)] = &{declarations:?};\n\
+        "pub(super) const MASKS: &[(&str, &str)] = &{masks:?};\n\
+         const EVENTS: &[(&str, &str)] = &{declarations:?};\n\
          const TARGET_GROUPS: usize = {};\n\
          const GRID: &[u8] = &{grid:?};\n",
         targets.len()

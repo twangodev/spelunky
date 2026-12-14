@@ -72,10 +72,8 @@ fn advance(g: &mut Game) {
             .enumerate()
             .filter(|(i, t)| {
                 !t.object.is_empty()
-                    && e.sprite_bounds().intersects(
-                        g.world
-                            .tile_bounds((*i % g.world.width) as i32, (*i / g.world.width) as i32),
-                    )
+                    && e.sprite_bounds()
+                        .intersects(g.world.tile_bounds_at_index(*i))
             })
             .map(|(i, _)| i)
             .collect();
@@ -1101,7 +1099,7 @@ fn laser_wall_collision_produces_a_finite_animated_explosion() {
     let laser = g.world.spawn("oLaser", Vec2::new(104.0, 104.0));
     g.step(&InputFrame::default());
     assert!(g.world.entity(laser).is_none());
-    let explosion = g.world.stored_named("oLaserExplode").next().unwrap();
+    let explosion = g.world.first_stored("oLaserExplode").unwrap();
     assert_eq!(explosion.animation, 0.8);
     let id = explosion.id;
     assert!(g.events.iter().any(|event| {
@@ -1306,7 +1304,7 @@ fn ice_trim_creates_initialized_drips_and_requires_ceiling_support() {
         .data
         .insert("drip_alarm".into(), 1.0);
     advance(&mut g);
-    let drip = g.world.stored_named("oDrip").next().unwrap();
+    let drip = g.world.first_stored("oDrip").unwrap();
     assert_eq!(drip.pos, Vec2::new(88.0, 68.0));
     assert_eq!(drip.text.get("type").map(String::as_str), Some("Drip"));
     g.world.set_tile(5, 3, "");
@@ -1347,14 +1345,14 @@ fn parachute_visual_follows_opens_and_becomes_used() {
     for _ in 0..5 {
         advance(&mut g);
     }
-    let e = g.world.live_named("oParachute").next().unwrap();
+    let e = g.world.first_live("oParachute").unwrap();
     assert_eq!(e.sprite, "sParachute");
     assert_eq!(e.pos, Vec2::new(32.0, 24.0));
     g.player.data.insert("parachute_open".into(), 0.0);
     advance(&mut g);
     assert!(!g.world.has_live("oParachute"));
     assert!(g.world.has_live("oParaUsed"));
-    let used = g.world.live_named("oParaUsed").next().unwrap();
+    let used = g.world.first_live("oParaUsed").unwrap();
     assert_eq!(used.text.get("type").map(String::as_str), Some(""));
     assert_eq!(used.value("blinkToggle"), 0.0);
 }
@@ -1799,7 +1797,7 @@ fn source_born_lava_flame_reaches_even_period_without_motion_overrides() {
             .data
             .insert("spurt_counter".into(), 0.0);
         game.step(&InputFrame::default());
-        let flame = game.world.stored_named("oFlame").next().unwrap();
+        let flame = game.world.first_stored("oFlame").unwrap();
         let id = flame.id;
         assert_eq!(flame.pos, Vec2::new(88.0, 92.0));
         assert_eq!(flame.vel.y, -1.0);

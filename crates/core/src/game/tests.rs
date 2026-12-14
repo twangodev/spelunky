@@ -559,8 +559,7 @@ fn custom_room_terrain_and_enemy_creates_follow_source_birth_order() {
     game.load_custom(&level, "create-order", "");
     let piranha = game
         .world
-        .live_named("oPiranha")
-        .next()
+        .first_live("oPiranha")
         .expect("the custom p tile creates a Piranha");
     assert_eq!(piranha.facing, expected_facing);
     assert_ne!(
@@ -577,8 +576,7 @@ fn custom_room_terrain_and_enemy_creates_follow_source_birth_order() {
     game.step(&InputFrame::default());
     let piranha = game
         .world
-        .live_named("oPiranha")
-        .next()
+        .first_live("oPiranha")
         .expect("the Piranha remains in the pool");
     assert_eq!(
         piranha.value("bubble_timer"),
@@ -658,8 +656,7 @@ fn source_custom_room_projects_create_fields_before_custom_overrides() {
 
     let chest = game
         .world
-        .live_named("oChest")
-        .next()
+        .first_live("oChest")
         .expect("custom chest was created");
     assert_eq!(chest.text.get("type").map(String::as_str), Some("Chest"));
     assert_eq!(chest.value("active"), 1.0);
@@ -669,8 +666,7 @@ fn source_custom_room_projects_create_fields_before_custom_overrides() {
 
     let exit = game
         .world
-        .live_named("oExit")
-        .next()
+        .first_live("oExit")
         .expect("custom exit was created");
     assert_eq!(exit.text.get("type").map(String::as_str), Some("Exit"));
     assert_eq!(
@@ -680,8 +676,7 @@ fn source_custom_room_projects_create_fields_before_custom_overrides() {
 
     let keeper = game
         .world
-        .live_named("oShopkeeper")
-        .next()
+        .first_live("oShopkeeper")
         .expect("custom shopkeeper was created");
     assert_eq!(
         keeper.text.get("type").map(String::as_str),
@@ -1129,7 +1124,7 @@ fn authored_title_rope_exit_begins_climbing_dummy_before_credits() {
     assert_eq!(ending.kind, ending::EndingKind::TitleCredits);
     assert_eq!(ending.stage, ending::EndingStage::Exit);
     assert_eq!(game.world.name, "rTitle");
-    let dummy = game.world.stored_named("oPDummy5").next().unwrap();
+    let dummy = game.world.first_stored("oPDummy5").unwrap();
     assert!(dummy.pos.y < 32.);
     assert_eq!(dummy.vel.y, -1.);
     assert_eq!(game.player.data["active"], 0.);

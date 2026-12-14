@@ -153,7 +153,7 @@ fn moving_body_mantrap_leaf_has_only_two_coordinate_draws_and_no_blood() {
                 136.0 + f64::from(tape.range(17)),
             );
             body_projectile(&mut g, &donor);
-            let leaf = g.world.live_named("oLeaf").next().unwrap();
+            let leaf = g.world.first_live("oLeaf").unwrap();
             assert_eq!(leaf.pos, pos);
             assert_eq!(leaf.vel, Vec2::new(0.0, 0.4));
             assert_eq!(leaf.value("gravity"), 0.01);
@@ -215,7 +215,7 @@ fn moving_body_ufo_orders_explosion_ejection_and_destroy_without_extra_hit() {
             tape.range(2);
         }
         body_projectile(&mut g, &donor);
-        let raw = g.world.entities.iter().find(|e| e.id == id).unwrap();
+        let raw = g.world.stored_entity(id).unwrap();
         assert!(!raw.alive);
         assert_eq!(raw.health, hp);
         let births: Vec<_> = g

@@ -139,7 +139,7 @@ fn source_setup_ice_roll_and_actual_drip_birth_precede_temple_fringe() {
             GenerationRevision::SourceClassicV2,
             false,
         );
-        if let Some(child) = world.entities.iter().find(|e| e.object == "oIceBottom") {
+        if let Some(child) = world.first_stored("oIceBottom") {
             assert_eq!(child.text.get("type").map(String::as_str), Some(""));
             assert_eq!(child.value("blinkToggle"), 0.0);
         }
@@ -159,12 +159,7 @@ fn source_setup_visits_actual_exterior_boundary_parent() {
     // Use its real synchronous constructor and caller overrides, no manual
     // instance identity, sprite, initialization, or source RNG assignment.
     create_source_boundary(&mut world, &mut rng, 42, 0, "oBrick", false, true);
-    let parent = world
-        .entities
-        .iter()
-        .find(|e| e.object == "oBrick")
-        .unwrap()
-        .id;
+    let parent = world.first_stored("oBrick").unwrap().id;
     assert!(world.tile(42, 0).is_none());
     assert_eq!(world.entity(parent).unwrap().pos, Vec2::new(672., 0.));
     assert_eq!(world.entity(parent).unwrap().sprite, "sBrick");
@@ -257,22 +252,8 @@ fn source_setup_merges_actual_overlapping_entities_and_tile_births() {
             world.entity(stored).unwrap().text["terrain_sprite"],
             "sCaveUp2"
         );
-        assert_eq!(
-            world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oTerrainMetadata")
-                .count(),
-            1
-        );
-        assert_eq!(
-            world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oBrick")
-                .count(),
-            2
-        );
+        assert_eq!(world.live_named("oTerrainMetadata").count(), 1);
+        assert_eq!(world.live_named("oBrick").count(), 2);
     }
 }
 

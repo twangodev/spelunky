@@ -1,7 +1,8 @@
 //! Source resource dispatch and independent engine activation membership.
-use crate::{DeathStatsSnapshot, Entity, Game, InputFrame, Rect, Tile, Vec2, catalog};
+use crate::{DeathStatsSnapshot, Entity, Game, InputFrame, Rect, Tile, Vec2, activation, catalog};
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 mod automatic_collision;
 mod collision_events;
@@ -48,10 +49,7 @@ impl Instance {
         match self {
             Self::Player => game.player.pos,
             Self::Entity(id) => stored_entity(game, id).map_or(Vec2::default(), |e| e.pos),
-            Self::Terrain(i) => Vec2::new(
-                (i % game.world.width) as f64 * 16.0,
-                (i / game.world.width) as f64 * 16.0,
-            ),
+            Self::Terrain(i) => game.world.tile_origin(i),
         }
     }
     pub fn alarms_mut(self, game: &mut Game) -> Option<&mut [i32; 12]> {
@@ -270,7 +268,8 @@ mod presentation_storage_tests {
         assert_eq!((game.previous_camera, game.camera), camera);
     }
 }
-fn partitioned_inactive_names(game: &Game) -> Vec<String> {
+
+fn activate_hidden<const N: usize>(game: &mut Game, families: [&str; N]) {
     debug_assert!(
         game.world
             .entities
@@ -283,73 +282,44 @@ fn partitioned_inactive_names(game: &Game) -> Vec<String> {
             .iter()
             .all(|tile| tile.engine_active || tile.object.is_empty())
     );
+    let actors = game
+        .dispatcher
+        .hidden_entities()
+        .iter()
+        .map(|e| e.object.as_str());
+    let tiles = game
+        .dispatcher
+        .hidden_tiles()
+        .iter()
+        .map(|(_, t)| t.object.as_str());
+    let player = (!game.player.engine_active).then_some("oPlayer1");
     let mut names = Vec::new();
-    for entity in game.dispatcher.hidden_entities() {
-        if !names.iter().any(|name| name == &entity.object) {
-            names.push(entity.object.clone());
+    for name in actors.chain(tiles).chain(player) {
+        if !names.contains(&name) {
+            names.push(name);
         }
     }
-    for (_, tile) in game.dispatcher.hidden_tiles() {
-        if !tile.object.is_empty() && !names.iter().any(|name| name == &tile.object) {
-            names.push(tile.object.clone());
-        }
-    }
-    names
-}
-
-fn activate_if_deactivated(
-    game: &mut Game,
-    object: &str,
-    inactive: &[String],
-    player_inactive: bool,
-) {
-    if (player_inactive && catalog::is_a("oPlayer1", object))
-        || inactive.iter().any(|name| catalog::is_a(name, object))
-    {
-        activate_object(game, object);
+    let hidden = families.map(|family| {
+        names
+            .iter()
+            .any(|name| catalog::is_a(name, family))
+            .then_some(family)
+    });
+    for family in hidden.into_iter().flatten() {
+        activate_object(game, family);
     }
 }
 
 fn level_step(game: &mut Game) {
     crate::progression::level_music_step(game);
     crate::camera_shake::level_step(game);
-    let view = game.simulation_view_rect();
-    let region = Rect::new(view.x - 96.0, view.y - 96.0, view.w + 192.0, view.h + 192.0);
-    level_region_change(game, region);
-    let inactive = partitioned_inactive_names(game);
-    let player_inactive = !game.player.engine_active;
-    for object in [
-        "oCharacter",
-        "oRope",
-        "oRopeThrow",
-        "oRopeTop",
-        "oGame",
-        "oGlobals",
-        "oScreen",
-        "oGamepad",
-        "oExplosion",
-        "oGhost",
-        "oFinalBoss",
-    ] {
-        activate_if_deactivated(game, object, &inactive, player_inactive);
-    }
-    let p = game.player.pos;
-    activate_region(
-        game,
-        Rect::new(p.x - 16.0, p.y - 16.0, p.x + 16.0, p.y + 16.0),
-    );
-    for (object, offset, size) in [("oBoulder", 32.0, 64.0), ("oOlmec", 16.0, 96.0)] {
-        let inactive = partitioned_inactive_names(game);
-        let player_inactive = !game.player.engine_active;
-        activate_if_deactivated(game, object, &inactive, player_inactive);
-        if let Some(p) = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.alive && catalog::is_a(&e.object, object))
-            .map(|e| e.pos)
-        {
-            activate_region(game, Rect::new(p.x - offset, p.y - offset, size, size));
+    level_region_change(game, activation::view_region(game));
+    activate_hidden(game, activation::ALWAYS_ACTIVE);
+    activate_region(game, activation::player_region(game.player.pos));
+    for (object, area) in activation::ACTOR_REGIONS {
+        activate_hidden(game, [object]);
+        if let Some(region) = activation::actor_region(game, object, area) {
+            activate_region(game, region);
         }
     }
     crate::world_events::lighting_tick(game);
@@ -371,13 +341,7 @@ fn player_step(game: &mut Game, input: &InputFrame) {
     // oPlayer1 Step creates its independent Cape actor before the controller
     // runs. Its resource (741) follows Player (319), so the newborn receives
     // its own Step later in this same resource-ordered pass.
-    if (game.player.has("Cape") || game.player.has("cape"))
-        && !game
-            .world
-            .entities
-            .iter()
-            .any(|entity| entity.alive && entity.object == "oCape")
-    {
+    if (game.player.has("Cape") || game.player.has("cape")) && !game.world.has_live("oCape") {
         game.spawn("oCape", game.player.pos);
     }
     crate::items::pre_player_tick(game);
@@ -546,9 +510,7 @@ fn bounds(game: &Game, i: Instance) -> Rect {
             .world
             .stored_entity(id)
             .map_or(Rect::new(0.0, 0.0, 0.0, 0.0), |e| e.sprite_bounds()),
-        Instance::Terrain(n) => game
-            .world
-            .tile_bounds((n % game.world.width) as i32, (n / game.world.width) as i32),
+        Instance::Terrain(n) => game.world.tile_bounds_at_index(n),
     }
 }
 fn advance_one(game: &mut Game, i: Instance) {
@@ -589,7 +551,7 @@ fn advance_one(game: &mut Game, i: Instance) {
 }
 fn sort_draw_order(game: &mut Game) {
     fn record_first_depth(
-        depths: &mut HashMap<Instance, Option<f64>>,
+        depths: &mut FxHashMap<Instance, Option<f64>>,
         instance: Instance,
         resolve: impl FnOnce() -> f64,
     ) {
@@ -606,7 +568,7 @@ fn sort_draw_order(game: &mut Game) {
     }
     let mut order = std::mem::take(&mut game.dispatcher.active_order);
     let default_depth = |object: &str| catalog::object(object).map_or(0.0, |o| f64::from(o.depth));
-    let mut depths: HashMap<_, _> = order.iter().map(|&instance| (instance, None)).collect();
+    let mut depths: FxHashMap<_, _> = order.iter().map(|&instance| (instance, None)).collect();
     // The first physical World entry owns the override even when it is dead.
     for entity in &game.world.entities {
         record_first_depth(&mut depths, Instance::Entity(entity.id), || {
@@ -660,7 +622,7 @@ pub fn animate_entities(game: &mut Game) {
         .filter(|e| e.alive)
         .map(|e| e.id)
         .collect();
-    let removed: HashSet<_> = game
+    let removed: FxHashSet<_> = game
         .dispatcher
         .active_order
         .iter()
@@ -706,7 +668,7 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
     }
     // Membership is read-only while this grid-ordered birth list is collected.
     // Use exact terrain identities; no index survives Create callbacks below.
-    let registered_terrain: HashSet<_> = game
+    let registered_terrain: FxHashSet<_> = game
         .dispatcher
         .active_order
         .iter()
@@ -835,7 +797,7 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
         Instance::Terrain(_) => {}
     });
     crate::enemies::finish_destroy_events(game);
-    let mut destroyed = HashSet::new();
+    let mut destroyed = FxHashSet::default();
     game.world.entities.retain(|entity| {
         if !entity.alive {
             destroyed.insert(entity.id);

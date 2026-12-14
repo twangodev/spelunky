@@ -231,6 +231,16 @@ fn ascii(world: &World) -> String {
 mod tests {
     use super::*;
     use spelunky_core::replay::parse_recording_json as parse_replay;
+
+    fn execute_file(command: &str, bytes: impl AsRef<[u8]>) -> Value {
+        let input = tempfile::NamedTempFile::new().unwrap();
+        fs::write(input.path(), bytes).unwrap();
+        let path = input.path().to_str().unwrap().to_owned();
+        let output = execute(vec![command.into(), path]).unwrap();
+        input.close().unwrap();
+        serde_json::from_str(&output).unwrap()
+    }
+
     fn adaptive_recording() -> Value {
         json!({"version":2,"simulation_version":spelunky_core::SIMULATION_VERSION,
             "algorithm":"gm8_lcg32_v1","seed":"7","rules":"classic",
@@ -391,7 +401,6 @@ mod tests {
     #[test]
     fn historical_replay_file_nonempty_frames_match_manual_legacy_for_both_rules() {
         use spelunky_core::Game;
-        use std::io::Write;
 
         // These literals intentionally contain neither version nor algorithm metadata.
         // They test the old numeric-u64 JSON contract, not frozen historical physics.
@@ -466,29 +475,7 @@ mod tests {
                 assert_same_continuation(&selected, &expected);
             }
 
-            // Also cover the actual replay-file entry point, including file ingestion
-            // and its selected-algorithm replay runner and JSON diagnostic envelope.
-            let nonce = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let path = env::temp_dir().join(format!(
-                "spelunky-historical-replay-{}-{nonce}-{rules:?}.json",
-                std::process::id()
-            ));
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-                .unwrap();
-            file.write_all(literal.as_bytes()).unwrap();
-            drop(file);
-            let output = execute(vec![
-                "replay-file".to_owned(),
-                path.to_str().unwrap().to_owned(),
-            ]);
-            fs::remove_file(&path).unwrap();
-            let actual: Value = serde_json::from_str(&output.unwrap()).unwrap();
+            let actual = execute_file("replay-file", literal);
             assert_eq!(
                 actual,
                 json!({
@@ -591,38 +578,13 @@ mod tests {
                 bytes.extend_from_slice(character.encode_utf8(&mut buffer).as_bytes());
             }
         }
-        let path = env::temp_dir().join(format!(
-            "spelunky-validate-level-cp1252-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::write(&path, bytes).unwrap();
-        let result = execute(vec![
-            "validate-level".into(),
-            path.to_string_lossy().into_owned(),
-        ]);
-        fs::remove_file(path).unwrap();
-
-        let output = result.unwrap();
-        let output: Value = serde_json::from_str(&output).unwrap();
+        let output = execute_file("validate-level", bytes);
         assert_eq!(output["valid"], true);
         assert_eq!(output["author"], "CAFÉ");
     }
 
     #[test]
     fn validate_level_accepts_long_metadata_and_ignores_large_trailing_data() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = env::temp_dir().join(format!(
-            "spelunky-validate-level-size-{}-{nonce}",
-            std::process::id()
-        ));
-
         let mut authored = level::Level::default();
         authored.author = "é".repeat(400);
         authored
@@ -635,18 +597,11 @@ mod tests {
         text.push('\n');
         text.push_str(&"ignored".repeat(600_000));
         assert!(text.len() > 4 * 1024 * 1024);
-        fs::write(&path, level::encode_classic_level_bytes(&text).unwrap()).unwrap();
-
-        let output = execute(vec![
-            "validate-level".into(),
-            path.to_string_lossy().into_owned(),
-        ])
-        .unwrap();
-        let output: Value = serde_json::from_str(&output).unwrap();
+        let bytes = level::encode_classic_level_bytes(&text).unwrap();
+        let output = execute_file("validate-level", bytes);
         assert_eq!(output["valid"], true);
         assert_eq!(output["author"], authored.author);
         assert_eq!(output["exit_targets"], 1);
         assert_eq!(output["signs"], 1);
-        fs::remove_file(path).unwrap();
     }
 }

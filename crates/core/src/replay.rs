@@ -1,6 +1,9 @@
 //! Shared native/Wasm deterministic diagnostic replays.
-use crate::{Game, InputFrame, Rng, RngAlgorithm, RulesPreset, RunState};
-use serde::{Deserialize, Deserializer, Serialize, de::value::MapDeserializer};
+use crate::{
+    Game, InputFrame, Rng, RngAlgorithm, RulesPreset, RunState, SimulationView,
+    SimulationViewExtent,
+};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const MAX_REPLAY_TICKS: u32 = 100_000;
@@ -18,42 +21,30 @@ pub enum ReplayViewPolicy {
 }
 
 /// Finite validated dimensions in original game pixels, never physical pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-pub struct ReplayViewExtent {
-    width: f64,
-    height: f64,
-}
-// Private construction/deserialization excludes NaN, so equality is reflexive.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ReplayViewExtent(SimulationViewExtent);
+
 impl Eq for ReplayViewExtent {}
+
 impl ReplayViewExtent {
     pub fn new(width: f64, height: f64) -> Result<Self, String> {
-        crate::SimulationView::from_extent(width, height).map_err(|error| error.to_string())?;
-        Ok(Self { width, height })
-    }
-    pub fn dimensions(self) -> [f64; 2] {
-        [self.width, self.height]
-    }
-    fn apply(self, game: &mut Game) -> Result<(), String> {
-        let (width, height) = if game.is_level() && game.opening.is_none() && game.ending.is_none()
-        {
-            (self.width, self.height)
-        } else {
-            (320.0, 240.0)
-        };
-        game.set_simulation_view_extent(width, height)
+        SimulationViewExtent::new(width, height)
+            .map(Self)
             .map_err(|error| error.to_string())
     }
-}
-impl<'de> Deserialize<'de> for ReplayViewExtent {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Extent {
-            width: f64,
-            height: f64,
-        }
-        let extent = Extent::deserialize(deserializer)?;
-        Self::new(extent.width, extent.height).map_err(serde::de::Error::custom)
+
+    pub fn dimensions(self) -> [f64; 2] {
+        self.0.dimensions()
+    }
+
+    fn apply(self, game: &mut Game) {
+        game.simulation_view = if game.is_level() && game.opening.is_none() && game.ending.is_none()
+        {
+            self.0.into()
+        } else {
+            SimulationView::Original
+        };
     }
 }
 
@@ -246,30 +237,20 @@ pub fn parse_recording_json(text: &str) -> Result<ReplayRecording, String> {
         .and_then(Value::as_array)
         .ok_or("Replay frames must be an array")?;
     check_ticks(frames.len())?;
-    let defaults = serde_json::to_value(InputFrame::default()).map_err(|e| e.to_string())?;
-    let defaults = defaults
-        .as_object()
-        .expect("InputFrame serializes as a JSON object");
     let mut parsed = Vec::with_capacity(frames.len());
     for (i, frame) in frames.iter().enumerate() {
         let fields = frame
             .as_object()
             .ok_or_else(|| format!("Frame {i} must be an object"))?;
+        let mut input = InputFrame::default();
         for (key, value) in fields {
-            if !defaults.contains_key(key) {
-                return Err(format!("Frame {i} has unknown input {key}"));
-            }
-            if !value.is_boolean() {
-                return Err(format!("Frame {i} input {key} must be boolean"));
-            }
+            let button = input
+                .button_mut(key)
+                .ok_or_else(|| format!("Frame {i} has unknown input {key}"))?;
+            *button = value
+                .as_bool()
+                .ok_or_else(|| format!("Frame {i} input {key} must be boolean"))?;
         }
-        let complete_fields = defaults
-            .iter()
-            .map(|(key, default)| (key.as_str(), fields.get(key).unwrap_or(default)));
-        let input = InputFrame::deserialize(MapDeserializer::<_, serde_json::Error>::new(
-            complete_fields,
-        ))
-        .map_err(|e| format!("Invalid frame {i}: {e}"))?;
         parsed.push(input);
     }
     if let Some(view) = &adaptive_view {
@@ -465,24 +446,19 @@ fn run(
         Game::new_with_algorithm(seed, rules, algorithm)
     }
     .map_err(|error| error.to_string())?;
-    let mut changes = view.map(|view| view.changes.iter().peekable());
+    let mut changes = view.into_iter().flat_map(|view| &view.changes).peekable();
     let mut current_extent = view.map(|view| view.initial);
     if let Some(extent) = current_extent {
-        extent.apply(&mut game)?;
+        extent.apply(&mut game);
     }
     for (frame, input) in frames.enumerate() {
-        if let Some(changes) = &mut changes {
-            if changes
-                .peek()
-                .is_some_and(|change| change.before_frame as usize == frame)
-            {
-                current_extent = Some(changes.next().expect("peeked view change").extent);
-            }
+        if let Some(change) = changes.next_if(|change| change.before_frame as usize == frame) {
+            current_extent = Some(change.extent);
         }
         // Restore the configured extent after leaving authored room/cinematic
         // scope, just as the host supplies its current viewport before a tick.
         if let Some(extent) = current_extent {
-            extent.apply(&mut game)?;
+            extent.apply(&mut game);
         }
         game.step(&input);
     }

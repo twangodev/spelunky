@@ -152,14 +152,7 @@ fn nearest_sources(game: &Game, requested: u16) -> [Option<LightSource>; 13] {
                 };
                 let bits = family_bits(&tile.object) & requested;
                 if bits != 0 {
-                    consider(
-                        bits,
-                        Vec2::new(
-                            (index % game.world.width) as f64 * 16.,
-                            (index / game.world.width) as f64 * 16.,
-                        ),
-                        SourceRef::Tile(index),
-                    );
+                    consider(bits, game.world.tile_origin(index), SourceRef::Tile(index));
                 }
             }
             crate::dispatcher::Instance::Entity(id) => {
@@ -251,15 +244,7 @@ fn current_red_lamp_distances(game: &Game) -> [Option<f64>; 2] {
                     .enumerate()
                     .filter(|(_, t)| t.engine_active && catalog::is_a(&t.object, family))
                     .map(|(index, _)| {
-                        mask_distance(
-                            player,
-                            game.world
-                                .tile_collision_mask(
-                                    (index % game.world.width) as i32,
-                                    (index / game.world.width) as i32,
-                                )
-                                .point_bounds(),
-                        )
+                        mask_distance(player, game.world.tile_mask_at_index(index).point_bounds())
                     }),
             )
             .min_by(f64::total_cmp)
@@ -586,7 +571,7 @@ mod tests {
                 ]
             );
             assert_eq!(
-                game.world.stored_named("oLamp").next().unwrap().id,
+                game.world.first_stored("oLamp").unwrap().id,
                 if left_created_first {
                     left_id
                 } else {

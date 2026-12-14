@@ -418,6 +418,10 @@
         {
           "kind": "generic_item_body_registration",
           "module": "crates/core/src/items.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/model.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",
@@ -3789,6 +3793,10 @@
         {
           "kind": "generic_item_body_registration",
           "module": "crates/core/src/items.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/model.rs"
         }
       ],
       "note": "Direct dispatch or registered generic handler exists; source behavior and runtime acceptance are not complete.",

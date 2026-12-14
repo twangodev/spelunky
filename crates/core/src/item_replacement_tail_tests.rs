@@ -15,11 +15,7 @@ fn scene(rules: RulesPreset) -> Game {
     game
 }
 fn raw(game: &Game, id: u64) -> &Entity {
-    game.world
-        .entities
-        .iter()
-        .find(|entity| entity.id == id)
-        .unwrap()
+    game.world.stored_entity(id).unwrap()
 }
 fn sound_count(game: &Game, name: &str) -> usize {
     game.events

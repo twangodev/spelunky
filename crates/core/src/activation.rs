@@ -2,10 +2,10 @@
 //!
 //! Deactivated instances do not participate in alarms, steps, or collision
 //! queries. Temporarily removing them enforces that rule across every system.
-use crate::{Area, Entity, Game, Rect, Tile, Vec2, catalog};
+use crate::{Area, Entity, Game, Rect, Tile, Vec2, World, catalog};
 use std::collections::BTreeMap;
 
-const ALWAYS_ACTIVE: &[&str] = &[
+pub(crate) const ALWAYS_ACTIVE: [&str; 11] = [
     "oCharacter",
     "oRope",
     "oRopeThrow",
@@ -17,9 +17,37 @@ const ALWAYS_ACTIVE: &[&str] = &[
     "oExplosion",
     "oGhost",
     "oFinalBoss",
-    "oBoulder",
-    "oOlmec",
 ];
+
+pub(crate) const ACTOR_REGIONS: [(&str, Rect); 2] = [
+    ("oBoulder", Rect::new(-32.0, -32.0, 64.0, 64.0)),
+    ("oOlmec", Rect::new(-16.0, -16.0, 96.0, 96.0)),
+];
+
+pub(crate) fn view_region(game: &Game) -> Rect {
+    let view = game.simulation_view_rect();
+    Rect::new(view.x - 96.0, view.y - 96.0, view.w + 192.0, view.h + 192.0)
+}
+
+pub(crate) fn player_region(position: Vec2) -> Rect {
+    // Classic passes x+16 and y+16 as width and height.
+    let Vec2 { x, y } = position;
+    Rect::new(x - 16.0, y - 16.0, x + 16.0, y + 16.0)
+}
+
+pub(crate) fn actor_region(game: &Game, object: &str, area: Rect) -> Option<Rect> {
+    let actor = game
+        .world
+        .entities
+        .iter()
+        .find(|e| e.alive && catalog::is_a(&e.object, object))?;
+    Some(Rect::new(
+        actor.pos.x + area.x,
+        actor.pos.y + area.y,
+        area.w,
+        area.h,
+    ))
+}
 
 /// Activation regions for the current source room controller. Authored hub
 /// rooms have no oLevel, so their instances remain active.
@@ -32,37 +60,12 @@ pub struct Regions {
 
 impl Regions {
     pub fn for_game(game: &Game) -> Self {
-        let view = game.simulation_view_rect();
-        let mut rectangles = vec![Rect::new(
-            view.x - 96.0,
-            view.y - 96.0,
-            view.w + 192.0,
-            view.h + 192.0,
-        )];
-        // These last two arguments really are x+16 and y+16 in the source,
-        // rather than 32 and 32. Preserve the original behavior.
-        rectangles.push(Rect::new(
-            game.player.pos.x - 16.0,
-            game.player.pos.y - 16.0,
-            game.player.pos.x + 16.0,
-            game.player.pos.y + 16.0,
-        ));
-        // Object-qualified variables in the source select the first instance.
-        for (object, offset, size) in [("oBoulder", 32.0, 64.0), ("oOlmec", 16.0, 96.0)] {
-            if let Some(entity) = game
-                .world
-                .entities
-                .iter()
-                .find(|e| e.alive && catalog::is_a(&e.object, object))
-            {
-                rectangles.push(Rect::new(
-                    entity.pos.x - offset,
-                    entity.pos.y - offset,
-                    size,
-                    size,
-                ));
-            }
-        }
+        let mut rectangles = vec![view_region(game), player_region(game.player.pos)];
+        rectangles.extend(
+            ACTOR_REGIONS
+                .into_iter()
+                .filter_map(|(object, area)| actor_region(game, object, area)),
+        );
         Self {
             enabled: !game.flags.contains("hub"),
             rectangles,
@@ -88,13 +91,10 @@ impl Regions {
     /// functions include both endpoints of the region rectangle.
     pub fn point_active(&self, point: Vec2) -> bool {
         !self.enabled
-            || self.rectangles.iter().any(|region| {
-                region.is_valid()
-                    && point.x >= region.x
-                    && point.x <= region.x + region.w
-                    && point.y >= region.y
-                    && point.y <= region.y + region.h
-            })
+            || self
+                .rectangles
+                .iter()
+                .any(|&region| region.is_valid() && region_contains_point(region, point))
     }
 
     fn instance_active(&self, bounds: Rect, origin: Vec2) -> bool {
@@ -111,11 +111,19 @@ impl Regions {
         // instance available to restore/carry logic; its held state and hidden
         // position already exclude it from physics, rendering and interactions.
         (self.stash_id == Some(entity.id) && entity.held && entity.value("stashed") > 0.0)
-            || ALWAYS_ACTIVE
+            || catalog::is_any_a(&entity.object, &ALWAYS_ACTIVE)
+            || ACTOR_REGIONS
                 .iter()
-                .any(|parent| catalog::is_a(&entity.object, parent))
-            || self.instance_active(entity.collision_mask().point_bounds(), entity.pos)
+                .any(|(object, _)| catalog::is_a(&entity.object, object))
+            || self.instance_active(entity.collision_point_bounds(), entity.pos)
     }
+}
+
+pub(crate) fn region_contains_point(region: Rect, point: Vec2) -> bool {
+    point.x >= region.x
+        && point.x <= region.x + region.w
+        && point.y >= region.y
+        && point.y <= region.y + region.h
 }
 
 /// GM8's instance region helpers compare integer cached bbox coordinates to
@@ -158,6 +166,40 @@ fn metadata_tile(entity: &Entity, width: usize, height: usize) -> Option<usize> 
         .then(|| y as usize * width + x as usize)
 }
 
+pub(crate) fn terrain_bounds(
+    world: &World,
+    cell: impl Fn(&Entity) -> Option<usize>,
+) -> impl Iterator<Item = (&Tile, Rect, Vec2)> {
+    let mut overrides = vec![None; world.tiles.len()];
+    for entity in &world.entities {
+        if entity.alive
+            && let Some(index) = cell(entity)
+            && let Some(sprite) = entity.text.get("terrain_sprite")
+            && overrides[index].is_none()
+        {
+            overrides[index] = Some((sprite.as_str(), entity.animation));
+        }
+    }
+    world.tiles.iter().enumerate().map(move |(index, tile)| {
+        let origin = world.tile_origin(index);
+        let (sprite, frame) = match overrides[index] {
+            Some(pair) => pair,
+            None if tile.object.is_empty() => {
+                return (tile, Rect::new(origin.x, origin.y, 0.0, 0.0), origin);
+            }
+            None => (catalog::sprite(&tile.object).unwrap_or(""), 0.0),
+        };
+        let unit = Vec2::new(1.0, 1.0);
+        let bounds =
+            catalog::unit_unrotated_point_bounds(&tile.object, sprite, origin, frame, unit)
+                .unwrap_or_else(|| {
+                    catalog::instance_mask(&tile.object, sprite, origin, frame, unit, 0.0)
+                        .point_bounds()
+                });
+        (tile, bounds, origin)
+    })
+}
+
 /// Called before instance initialization, age, alarms and all simulation phases.
 pub fn begin(game: &mut Game) -> FrozenEntities {
     let regions = Regions::for_game(game);
@@ -185,61 +227,28 @@ pub fn begin(game: &mut Game) -> FrozenEntities {
         return frozen;
     }
 
-    // Resolve all sprite overrides in one pass before partitioning. The first
-    // live override wins, matching World::tile_bounds without scanning the
-    // complete entity vector for every occupied terrain cell.
-    let mut overrides = vec![None; game.world.tiles.len()];
-    for entity in &game.world.entities {
-        if entity.alive
-            && let Some(index) = metadata_tile(entity, game.world.width, game.world.height)
-            && let Some(sprite) = entity.text.get("terrain_sprite")
-            && overrides[index].is_none()
-        {
-            overrides[index] = Some((sprite.as_str(), entity.animation));
-        }
-    }
-    let mut terrain_active = vec![None; game.world.tiles.len()];
-    for index in 0..game.world.tiles.len() {
-        let tile = &game.world.tiles[index];
-        if tile.object.is_empty() {
-            continue;
-        }
-        let x = (index % game.world.width) as i32;
-        let y = (index / game.world.width) as i32;
-        let origin = Vec2::new(f64::from(x) * 16.0, f64::from(y) * 16.0);
-        let (sprite, animation) =
-            overrides[index].unwrap_or_else(|| (catalog::sprite(&tile.object).unwrap_or(""), 0.0));
-        let bounds = catalog::instance_mask(
-            &tile.object,
-            sprite,
-            origin,
-            animation,
-            Vec2::new(1.0, 1.0),
-            0.0,
-        )
-        .point_bounds();
-        let active = regions.instance_active(bounds, origin);
-        terrain_active[index] = Some(active);
-        if !active {
+    let world = &mut game.world;
+    let cell = |e: &Entity| metadata_tile(e, world.width, world.height);
+    let terrain_active: Vec<_> = terrain_bounds(world, cell)
+        .map(|(tile, bounds, origin)| {
+            (!tile.object.is_empty()).then(|| regions.instance_active(bounds, origin))
+        })
+        .collect();
+    for (index, &active) in terrain_active.iter().enumerate() {
+        if active == Some(false) {
             frozen
                 .tiles
-                .push((index, std::mem::take(&mut game.world.tiles[index])));
+                .push((index, std::mem::take(&mut world.tiles[index])));
         }
     }
-    let entities = std::mem::take(&mut game.world.entities);
-    for entity in entities {
-        // The tile and its metadata are one original instance. Its visual and
-        // collision override must follow the tile mask, not the helper's
-        // centered origin (which may lie just outside an activation edge).
-        let active = metadata_tile(&entity, game.world.width, game.world.height)
-            .and_then(|index| terrain_active[index])
-            .unwrap_or_else(|| regions.entity_active(&entity));
-        if active {
-            game.world.entities.push(entity);
-        } else {
-            frozen.entities.push(entity);
-        }
-    }
+    frozen
+        .entities
+        .extend(world.entities.extract_if(.., |entity| {
+            // Terrain metadata follows the tile's mask across the activation boundary.
+            !cell(entity)
+                .and_then(|index| terrain_active[index])
+                .unwrap_or_else(|| regions.entity_active(entity))
+        }));
     frozen
 }
 

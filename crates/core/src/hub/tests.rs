@@ -23,7 +23,7 @@ fn source_hub_poofs_run_the_drawn_sprite_create_before_velocity_overrides() {
 
     let mut historical = Game::legacy_shell(7, RulesPreset::Classic);
     spawn_horizontal_poofs(&mut historical, Vec2::new(160.0, 40.0));
-    let legacy_poof = historical.world.stored_named("oPoof").next().unwrap();
+    let legacy_poof = historical.world.first_stored("oPoof").unwrap();
     assert!(!legacy_poof.text.contains_key("type"));
     assert!(!legacy_poof.data.contains_key("blinkToggle"));
 }
@@ -587,8 +587,8 @@ fn authored_scores_block_inputs_clear_only_after_nineteen_contact_ticks() {
     g.load_hub(HubKind::Scores);
     g.data.insert("best_money".into(), 200000.);
     g.data.insert("best_mini2".into(), 42.);
-    let block = g.world.stored_named("oPushBlock").next().unwrap().id;
-    let button = g.world.stored_named("oButtonHighscore").next().unwrap().id;
+    let block = g.world.first_stored("oPushBlock").unwrap().id;
+    let button = g.world.first_stored("oButtonHighscore").unwrap().id;
     let mut contacts = 0;
     let mut clicks = 0;
     let mut thumps = 0;
@@ -779,7 +779,7 @@ fn natural_title_doors_keep_live_world_and_defer_destination_for_every_character
             assert!(!g.flags.iter().any(|f| f.starts_with("hub_destination:")));
             let exit_x = g.player.pos.x;
             let entered = g.level_tick;
-            let flare = g.world.stored_named("oFlare").next().unwrap().id;
+            let flare = g.world.first_stored("oFlare").unwrap().id;
             let age = g.world.entity(flare).unwrap().age;
             g.step(&frame!(right, jump, jump_pressed, attack, attack_pressed));
             assert!(g.player.is_exiting());
@@ -950,7 +950,7 @@ fn inactive_authored_title_portal_does_not_activate_on_game_step() {
     }
     assert!((g.player.pos.x - 440.0).abs() <= 3.0);
 
-    let scores = g.world.stored_named("oXScores").next().unwrap().id;
+    let scores = g.world.first_stored("oXScores").unwrap().id;
     g.world.entity_mut(scores).unwrap().engine_active = false;
     g.step(&frame!(up));
 
@@ -1120,8 +1120,7 @@ fn game_step_sun_portal_keeps_clean_solids_for_brick_destruction() {
     g.load_hub(HubKind::Scores);
     let portal = g
         .world
-        .live_named("oXSun")
-        .next()
+        .first_live("oXSun")
         .expect("unlocked Sun portal")
         .pos;
     // Give the actual Game::step portal check authored-style support under
@@ -1210,7 +1209,7 @@ fn moon_contact_damage_does_not_invent_a_stun() {
         g.step(&InputFrame::default());
     }
     assert_eq!(g.player.health, 8.0);
-    let target = g.world.live_named("oBatTarget").next().unwrap().id;
+    let target = g.world.first_live("oBatTarget").unwrap().id;
     for e in &mut g.world.entities {
         if e.object == "oBatTarget" && e.id != target {
             e.alive = false;
@@ -1235,7 +1234,7 @@ fn moon_arrow_collision_refreshes_targets_before_later_arrow_in_real_step() {
     for _ in 0..70 {
         g.step(&InputFrame::default());
     }
-    let id = g.world.stored_named("oBatTarget").next().unwrap().id;
+    let id = g.world.first_stored("oBatTarget").unwrap().id;
     let e = g.world.entity_mut(id).unwrap();
     e.pos = Vec2::new(160.0, 100.0);
     e.previous_pos = e.pos;
@@ -1279,12 +1278,7 @@ fn moon_death_stops_timer_without_timeout_door_replacement() {
 fn integrated_sun_protection_and_stars_kill_recording_match_source() {
     let mut sun = loaded(HubKind::Sun);
     sun.data.insert("points".into(), 42.0);
-    sun.world
-        .entities
-        .iter_mut()
-        .find(|e| e.object == "oDamsel")
-        .unwrap()
-        .health = 0;
+    sun.world.first_stored_mut("oDamsel").unwrap().health = 0;
     sun.step(&InputFrame::default());
     // The room controller follows Player Step in source object order.
     // Losing the damsel zeros health now; Player observes death next Step.
@@ -1297,7 +1291,7 @@ fn integrated_sun_protection_and_stars_kill_recording_match_source() {
     for _ in 0..100 {
         stars.step(&InputFrame::default());
     }
-    let shop = stars.world.stored_named("oShopkeeper2").next().unwrap().id;
+    let shop = stars.world.first_stored("oShopkeeper2").unwrap().id;
     assert_eq!(stars.world.entity(shop).unwrap().health, 20);
     stars.world.entity_mut(shop).unwrap().health = 0;
     stars.step(&InputFrame::default());
@@ -1312,7 +1306,7 @@ fn stars_death_score_is_snapshotted_before_later_keeper_step() {
     for _ in 0..100 {
         stars.step(&InputFrame::default());
     }
-    let shop = stars.world.live_named("oShopkeeper2").next().unwrap().id;
+    let shop = stars.world.first_live("oShopkeeper2").unwrap().id;
 
     // Player's resource (319) runs before Shopkeeper2 (702). Classic
     // snapshots the Stars score in Player Step, then the keeper's Step
@@ -1485,7 +1479,7 @@ fn record_thresholds_and_valid_win_time() {
 #[test]
 fn source_portal_requests_destination_without_advancing_campaign() {
     let mut g = challenge(HubKind::Title);
-    let door = g.world.stored_named("oXStart").next().unwrap().bounds();
+    let door = g.world.first_stored("oXStart").unwrap().bounds();
     g.player.pos = Vec2::new(door.x + door.w / 2.0, door.y + door.h / 2.0);
     g.player.grounded = true;
     g.player.state = PlayerState::Standing;
@@ -1498,12 +1492,7 @@ fn source_portal_requests_destination_without_advancing_campaign() {
 fn sun_intro_damsel_loss_records_when_player_enters_death() {
     let mut g = loaded(HubKind::Sun);
     g.data.insert("points".into(), 42.0);
-    g.world
-        .entities
-        .iter_mut()
-        .find(|e| e.object == "oDamsel")
-        .unwrap()
-        .health = 0;
+    g.world.first_stored_mut("oDamsel").unwrap().health = 0;
 
     g.step(&InputFrame::default());
     assert_eq!(g.player.health, 0.0);
@@ -1522,12 +1511,7 @@ fn sun_intro_damsel_loss_does_not_finish_before_ankh_revival() {
     let mut g = loaded(HubKind::Sun);
     g.data.insert("points".into(), 42.0);
     g.player.equipment.insert("Ankh".into());
-    g.world
-        .entities
-        .iter_mut()
-        .find(|e| e.object == "oDamsel")
-        .unwrap()
-        .health = 0;
+    g.world.first_stored_mut("oDamsel").unwrap().health = 0;
 
     // The room Step zeros life after Player Step, so no score is committed
     // until the next Player Step handles the fatal life value.
@@ -1581,12 +1565,7 @@ fn sun_damsel_loss_after_intro_still_uses_the_game_over_draw_status() {
 fn sun_damsel_loss_is_ignored_after_the_game_over_status_changes() {
     let mut g = loaded(HubKind::Sun);
     g.game_over.draw_status = 3;
-    g.world
-        .entities
-        .iter_mut()
-        .find(|entity| entity.object == "oDamsel")
-        .unwrap()
-        .health = 0;
+    g.world.first_stored_mut("oDamsel").unwrap().health = 0;
 
     g.step(&InputFrame::default());
 
@@ -1919,7 +1898,7 @@ fn healed_dead_corpse_cannot_use_portals_and_hub_return_resets_inventory() {
 #[test]
 fn held_up_binding_activates_title_portal_after_landing() {
     let mut g = loaded(HubKind::Title);
-    let door = g.world.stored_named("oXStart").next().unwrap().pos;
+    let door = g.world.first_stored("oXStart").unwrap().pos;
     let start = Vec2::new(door.x, door.y - 32.0);
     g.player.pos = start;
     g.player.previous_pos = start;
@@ -2059,7 +2038,7 @@ fn manual_authored_tutorial_does_not_consume_first_time() {
     let mut g = Game::shell(4, RulesPreset::Classic);
     g.flags.insert("first_time".into());
     g.load_hub(HubKind::Title);
-    let portal = g.world.stored_named("oXTutorial").next().unwrap().pos;
+    let portal = g.world.first_stored("oXTutorial").unwrap().pos;
     // The fresh-profile barrier covers this door in the authored title.
     // Isolate the portal policy without weakening the geometry assertion
     // in the natural first-start test above.

@@ -10,7 +10,6 @@ use crate::{
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use image::RgbaImage;
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
@@ -160,7 +159,13 @@ impl Renderer {
         };
         surface.configure(&device, &config);
 
-        let sprites = SpritePass::new(&device, &queue, render_format, &atlas.decode_pixels()?);
+        let sprites = SpritePass::new(
+            &device,
+            &queue,
+            render_format,
+            [atlas.width, atlas.height],
+            &atlas.decode_pixels()?,
+        );
         let vertex_buffer = create_vertex_buffer(&device, INITIAL_VERTEX_CAPACITY);
         Ok(Self {
             surface,
@@ -269,15 +274,16 @@ impl SpritePass {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
-        pixels: &RgbaImage,
+        [width, height]: [u32; 2],
+        pixels: &[[u8; 4]],
     ) -> Self {
         let atlas = device.create_texture_with_data(
             queue,
             &wgpu::TextureDescriptor {
                 label: Some("Classic sprite atlas"),
                 size: wgpu::Extent3d {
-                    width: pixels.width(),
-                    height: pixels.height(),
+                    width,
+                    height,
                     depth_or_array_layers: 1,
                 },
                 mip_level_count: 1,
@@ -288,7 +294,7 @@ impl SpritePass {
                 view_formats: &[],
             },
             wgpu::util::TextureDataOrder::default(),
-            pixels.as_raw(),
+            bytemuck::cast_slice(pixels),
         );
         let atlas_view = atlas.create_view(&Default::default());
         // The default sampler clamps to the edge and uses nearest-neighbor filtering.
@@ -511,8 +517,7 @@ pub(crate) mod tests {
         srgb_texture: bool,
         viewport: Viewport,
     ) -> Vec<u8> {
-        let white = RgbaImage::from_pixel(1, 1, image::Rgba([255; 4]));
-        gpu_pixels_with_atlas(quads, srgb_texture, viewport, &white)
+        gpu_pixels_with_atlas(quads, srgb_texture, viewport, &[[255; 4]])
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -520,7 +525,7 @@ pub(crate) mod tests {
         quads: &[DrawQuad],
         srgb_texture: bool,
         viewport: Viewport,
-        pixels: &RgbaImage,
+        row: &[[u8; 4]],
     ) -> Vec<u8> {
         // Keep software GPU setup and teardown from overlapping across tests.
         static GPU_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -554,7 +559,7 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
             let format = wgpu::TextureFormat::Rgba8Unorm;
-            let sprites = SpritePass::new(&device, &queue, format, pixels);
+            let sprites = SpritePass::new(&device, &queue, format, [row.len() as u32, 1], row);
             let target = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("mask readback"),
                 size: wgpu::Extent3d {
@@ -745,7 +750,7 @@ pub(crate) mod tests {
             color: [1.0, 1.0, 0.5, 1.0],
             ..DrawQuad::default()
         };
-        let atlas = RgbaImage::from_raw(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 255]).unwrap();
+        let atlas = [[255, 0, 0, 255], [0, 0, 255, 255]];
         let pixels = gpu_pixels_with_atlas(&[quad], false, Viewport::canonical(), &atlas);
         assert_eq!(pixels[0..4], [0, 0, 128, 255]);
     }

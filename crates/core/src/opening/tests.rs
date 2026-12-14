@@ -59,7 +59,7 @@ fn input_skipped_intro_captures_draw_before_animation_and_clears_old_room_view()
         }
         game.step(&InputFrame::default());
     }
-    let live = game.world.stored_named("oPDummy3").next().unwrap();
+    let live = game.world.first_stored("oPDummy3").unwrap();
     let drawn = game.presentation().world.entity(live.id).unwrap();
     assert_eq!(drawn.pos, live.pos);
     assert_eq!(drawn.animation, 0.);
@@ -90,8 +90,7 @@ fn intro_camera_uses_rintro_128px_deadzone_and_room_clamp() {
     }
     let id = game
         .world
-        .stored_named("oPDummy3")
-        .next()
+        .first_stored("oPDummy3")
         .expect("skipping the intro reveals its travelling dummy")
         .id;
 
@@ -168,7 +167,7 @@ fn title_source_alarms_precede_live_player_and_ignore_movement() {
     assert_eq!(ignites, 1);
     assert_eq!(game.world.stored_named("oPDummy4").count(), 1);
     assert_eq!(
-        game.world.stored_named("oPDummy4").next().unwrap().pos,
+        game.world.first_stored("oPDummy4").unwrap().pos,
         Vec2::new(600., -26.)
     );
     for _ in 0..150 {
@@ -241,7 +240,7 @@ fn title_skip_stops_when_alarm_three_enables_pause() {
     for _ in 0..267 {
         game.step(&InputFrame::default());
     }
-    let id = game.world.stored_named("oPDummy4").next().unwrap().id;
+    let id = game.world.first_stored("oPDummy4").unwrap().id;
     game.step(&frame!(attack_pressed));
     assert!(game.opening.is_some());
     assert_eq!(game.world.entity(id).unwrap().pos, Vec2::new(600., -30.));
@@ -287,7 +286,7 @@ fn intro_narrative_reveals_then_walks_and_climbs_into_title_without_teleport() {
                     }
                 );
             }
-            if let Some(actor) = game.world.stored_named("oPDummy3").next() {
+            if let Some(actor) = game.world.first_stored("oPDummy3") {
                 dummy_seen = true;
                 walk_start |= actor.pos == Vec2::new(-30., 184.);
                 climbed |= actor.pos.y > 184.;

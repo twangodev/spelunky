@@ -23,7 +23,7 @@ fn marked_world(area: Area, marker: u8, keeper: &str) -> World {
     world.source_room_path = Some(path);
     if keeper != "none" {
         let id = world.spawn("oShopkeeper", Vec2::new(320.0, 80.0));
-        let actor = world.entities.iter_mut().find(|e| e.id == id).unwrap();
+        let actor = world.stored_entity_mut(id).unwrap();
         match keeper {
             "destroyed" => actor.alive = false,
             "inactive" => actor.engine_active = false,
@@ -217,11 +217,7 @@ fn arrow_shop_gate_uses_persistent_marker_before_roll_and_preserves_clean_and_de
                     world.tile(19, 5).unwrap().object,
                     if shop { "oBlock" } else { "" }
                 );
-                let traps: Vec<_> = world
-                    .entities
-                    .iter()
-                    .filter(|e| e.alive && e.object == "oArrowTrapLeft")
-                    .collect();
+                let traps: Vec<_> = world.live_named("oArrowTrapLeft").collect();
                 assert_eq!(traps.len(), usize::from(!shop));
                 if !shop {
                     assert_eq!(traps[0].pos, Vec2::new(304.0, 80.0));

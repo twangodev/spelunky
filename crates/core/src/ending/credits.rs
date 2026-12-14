@@ -57,12 +57,7 @@ pub(super) fn controller_alarm(game: &mut Game, s: &mut EndingState, i: usize) {
     }
 }
 pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &InputFrame) {
-    let camel = game
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oCamel")
-        .map(|e| e.pos.x);
+    let camel = game.world.first_stored("oCamel").map(|e| e.pos.x);
     if (input.attack || input.credits_keyboard_skip_pressed) && camel.is_some() {
         if s.fade_in {
             s.fade_level = 0.;
@@ -86,15 +81,11 @@ pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &Inpu
             s.fade_in = false;
             s.alarms[0] = 20;
         }
-    } else if s.fade_out {
-        if s.fade_level < 1. {
-            s.fade_level += 0.1;
-        } else {
-            if game.world.name == "rCredits2" {
-                crate::music::stop_all(game);
-            }
-            finish(game, s);
+    } else if s.advance_fade_out() {
+        if game.world.name == "rCredits2" {
+            crate::music::stop_all(game);
         }
+        finish(game, s);
     }
 }
 fn set_credit_scroll(game: &mut Game, id: u64) {
@@ -133,9 +124,7 @@ pub(super) fn step_caravan_member(game: &mut Game, s: &mut EndingState, e: &mut 
             if e.pos.x <= limit {
                 e.state = 1;
                 if e.object == "oCamel" {
-                    s.music = "musCredits".into();
-                    s.music_looping = false;
-                    crate::music::play(game, "musCredits", false);
+                    s.play_once(game, "musCredits");
                 }
             }
         }
@@ -148,7 +137,7 @@ pub(super) fn step_caravan_member(game: &mut Game, s: &mut EndingState, e: &mut 
     }
 }
 pub(super) fn step_end_backdrop(game: &Game, s: &EndingState, e: &mut Entity) {
-    if s.stage == EndingStage::Credits && game.world.entities.iter().any(|e| e.object == "oCamel") {
+    if s.stage == EndingStage::Credits && game.world.has_stored("oCamel") {
         let offset = e.value("x_off");
         e.pos.x = game.camera.x + offset;
         e.data.insert("x_off".into(), offset + 0.02);
@@ -157,12 +146,7 @@ pub(super) fn step_end_backdrop(game: &Game, s: &EndingState, e: &mut Entity) {
 pub(super) fn step_intro_backdrop(game: &Game, e: &mut Entity) {
     // Its source Step first adjusts xOff when the view moves, except
     // in rCredits1 while the Camel exists; it then pins x to the view.
-    let has_credits_camel = game.world.name == "rCredits1"
-        && game
-            .world
-            .entities
-            .iter()
-            .any(|entity| entity.alive && entity.object == "oCamel");
+    let has_credits_camel = game.world.name == "rCredits1" && game.world.has_live("oCamel");
     let mut offset = e.value("x_off");
     if game.camera.x != 0. && !has_credits_camel {
         offset -= 0.02;

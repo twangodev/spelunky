@@ -1281,7 +1281,7 @@ mod tests {
             1,
             "the live player-enemy collision should trigger Tomb Lord's stomp branch"
         );
-        let bone = game.world.stored_named("oBone").next().unwrap();
+        let bone = game.world.first_stored("oBone").unwrap();
         assert_eq!(bone.value("world_effect_initialized"), 1.0);
         assert_eq!(bone.value("life"), 60.0);
         assert_eq!(bone.value("gravity"), gravity);
@@ -1581,7 +1581,7 @@ mod tests {
         while game.world.level < 16 {
             game.next_level();
         }
-        let boss_id = game.world.stored_named("oOlmec").next().unwrap().id;
+        let boss_id = game.world.first_stored("oOlmec").unwrap().id;
         let start = game.player.pos;
         let inventory = (game.player.bombs, game.player.ropes);
         assert_eq!(start, Vec2::new(24.0, 552.0));
@@ -2182,7 +2182,7 @@ mod tests {
         let mut previous_stage = 0.0;
         for _ in 0..260 {
             game.step(&crate::InputFrame::default());
-            let boss = game.world.stored_named("oOlmec").next().unwrap();
+            let boss = game.world.first_stored("oOlmec").unwrap();
             let stage = boss.value("intro_stage");
             if stage > previous_stage && stage <= 2.0 {
                 let fragments: Vec<_> = game
@@ -2240,7 +2240,7 @@ mod tests {
         game.world.entity_mut(id).unwrap().vel = Vec2::default();
         game.step(&crate::InputFrame::default());
         assert!(game.world.entity(id).is_none());
-        let smoke = game.world.stored_named("oSmokePuff").next().unwrap();
+        let smoke = game.world.first_stored("oSmokePuff").unwrap();
         assert_eq!(smoke.text.get("type").map(String::as_str), Some(""));
         assert_eq!(smoke.value("blinkToggle"), 0.0);
     }
@@ -2403,8 +2403,7 @@ mod tests {
 
         let trail = game
             .world
-            .live_named("oYellowTrail")
-            .next()
+            .first_live("oYellowTrail")
             .expect("YellowBall Alarm 1 creates a trail");
         assert_eq!(trail.text.get("type").map(String::as_str), Some(""));
         assert_eq!(trail.value("blinkToggle"), 0.0);
@@ -2588,7 +2587,7 @@ mod tests {
         e.data.insert("started".into(), 1.0);
         assert!(collision(&mut g, &mut e, Instance::Entity(water)));
         assert!(!e.alive);
-        let smoke = g.world.stored_named("oSmokePuff").next().unwrap();
+        let smoke = g.world.first_stored("oSmokePuff").unwrap();
         assert_eq!(smoke.text.get("type").map(String::as_str), Some(""));
         assert_eq!(smoke.value("blinkToggle"), 0.0);
     }
@@ -2956,7 +2955,7 @@ mod tests {
         g.world.set_tile(6, 9, "oTemple");
         tick(&mut g, &mut tomb);
         assert!(!tomb.alive);
-        let sceptre = g.world.stored_named("oSceptre").next().unwrap();
+        let sceptre = g.world.first_stored("oSceptre").unwrap();
         assert_eq!(sceptre.pos, Vec2::new(96.0, 144.0));
     }
     #[test]
@@ -2975,7 +2974,7 @@ mod tests {
         e.state = 3;
         e.animation = 7.0;
         tick(&mut g, &mut e);
-        let f = g.world.stored_named("oFly").next().unwrap();
+        let f = g.world.first_stored("oFly").unwrap();
         assert!((3.0..=5.0).contains(&f.vel.x));
         assert!((-2.5..=0.5).contains(&f.vel.y));
     }
@@ -3048,7 +3047,7 @@ mod tests {
         game.world.name = "rLevel".into();
         game.player.place_at(Vec2::new(500.0, 216.0));
         let id = game.spawn("oOlmec", Vec2::new(80.0, 96.0));
-        let index = game.world.entities.iter().position(|e| e.id == id).unwrap();
+        let index = game.world.stored_entity_index(id).unwrap();
         let mut boss = game.world.entities.remove(index);
         boss.data.insert("simulation_tick".into(), 3.0);
         (game, boss)
@@ -3058,13 +3057,10 @@ mod tests {
     fn configured_olmec_alarm_five_restores_player_view_and_literal_borders() {
         let mut game = Game::shell(42, crate::RulesPreset::Classic);
         let id = game.spawn("oOlmec", Vec2::new(304.0, 496.0));
-        let mut boss = game.world.entities.remove(
-            game.world
-                .entities
-                .iter()
-                .position(|actor| actor.id == id)
-                .unwrap(),
-        );
+        let mut boss = game
+            .world
+            .entities
+            .remove(game.world.stored_entity_index(id).unwrap());
         // Configured own-Alarm callback, with the exact incoming view slots.
         // This is not a full normal frame (Level later rewrites Vborder).
         game.camera = Vec2::new(17.0, 400.0);
@@ -3207,7 +3203,7 @@ mod tests {
             olmec::step(&mut game, &mut boss);
             assert!((boss.vel.y - (incoming + 0.2) * -0.8).abs() < 1e-12);
             assert_eq!(boss.pos, Vec2::new(80.0, 97.0));
-            let slam = game.world.stored_named("oOlmecSlam").next().unwrap();
+            let slam = game.world.first_stored("oOlmecSlam").unwrap();
             assert_eq!(slam.pos, Vec2::new(80.0, 80.0));
         }
     }

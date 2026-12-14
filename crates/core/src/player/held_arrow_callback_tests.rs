@@ -57,7 +57,7 @@ fn game_step_fires_normal_arrow_after_full_charge_bomb_arrow_expires() {
     // and clears Player.held (source Collision with oItem.xml:53-61). Restore
     // the retained-bow branch explicitly to exercise scrFireBow's projectile
     // selection after holdArrow has expired.
-    let bow = game.world.live_named("oBow").next().unwrap().id;
+    let bow = game.world.first_live("oBow").unwrap().id;
     game.world.entity_mut(bow).unwrap().held = true;
     game.player.held = Some(bow);
     game.player.pickup_item_type = "Bow".into();

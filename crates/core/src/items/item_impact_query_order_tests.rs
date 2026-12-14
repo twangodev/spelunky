@@ -86,10 +86,7 @@ fn item_enemy_queries_ignore_inactive_storage_and_keep_active_nearest_tie_order(
                         .insert("invincible".into(), 1.0);
                 }
                 g.world.entities.reverse();
-                assert!(
-                    g.world.entities.iter().position(|e| e.id == a)
-                        < g.world.entities.iter().position(|e| e.id == b)
-                );
+                assert!(g.world.stored_entity_index(a) < g.world.stored_entity_index(b));
                 let mut rng = g.rng.clone();
                 let expected = (!blocked).then(|| consume_blood(&mut rng));
                 crate::enemies::inherited_item_step_impacts(&mut g, item);

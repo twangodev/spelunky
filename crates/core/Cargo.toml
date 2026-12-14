@@ -10,6 +10,8 @@ serde.workspace = true
 serde_json.workspace = true
 encoding_rs.workspace = true
 indexmap = "2"
+rustc-hash = "1.1"
+strum = { version = "0.26", features = ["derive"] }
 lru = { version = "0.19", default-features = false }
 
 [build-dependencies]

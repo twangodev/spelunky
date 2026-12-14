@@ -106,11 +106,7 @@ fn source_ground_lush_all_literal_children_finish_before_next_glyph_and_no_late_
                     }
                 );
             }
-            let parent = world
-                .entities
-                .iter()
-                .find(|e| e.alive && e.object == "oTerrainMetadata")
-                .unwrap();
+            let parent = world.first_live("oTerrainMetadata").unwrap();
             assert_eq!(parent.pos, Vec2::new(104., 104.));
             assert_eq!(parent.value("n"), f64::from(n));
             assert_eq!(parent.value("terrain_initialized"), 1.);
@@ -174,11 +170,7 @@ fn source_ground_lush_gold_and_conditional_two_complete_at_actual_branch() {
                 GenerationContext::default(),
             );
             assert_eq!(actual.state_bits(), u64::from(expected));
-            let parent = world
-                .entities
-                .iter()
-                .find(|e| e.alive && e.object == "oTerrainMetadata")
-                .unwrap();
+            let parent = world.first_live("oTerrainMetadata").unwrap();
             assert_eq!(parent.value("n"), f64::from(n));
             assert_eq!(
                 parent.text.get("terrain_sprite").map(String::as_str),

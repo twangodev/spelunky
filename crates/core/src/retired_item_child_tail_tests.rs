@@ -47,7 +47,7 @@ fn configured_sticky_lava_destroy_finishes_attach_without_a_second_cleanup() {
             // does not, so that compatibility route is not this witness.
             game.dispatcher.phase = crate::dispatcher::Phase::NormalStep;
             step_instance(&mut game, bomb);
-            let receiver = game.world.entities.iter().find(|e| e.id == bomb).unwrap();
+            let receiver = game.world.stored_entity(bomb).unwrap();
             assert_eq!(receiver.alive, !lava);
             assert_eq!(receiver.pos, Vec2::new(160.0, 100.0));
             assert_eq!(receiver.vel.x, speed, "the Lava damping rectangle misses");
@@ -90,7 +90,7 @@ fn configured_sticky_lava_destroy_finishes_attach_without_a_second_cleanup() {
             .insert("bomb_id".into(), bomb as f64);
         game.dispatcher.phase = crate::dispatcher::Phase::NormalStep;
         step_instance(&mut game, bomb);
-        let receiver = game.world.entities.iter().find(|e| e.id == bomb).unwrap();
+        let receiver = game.world.stored_entity(bomb).unwrap();
         assert!(!receiver.alive);
         assert_eq!(receiver.value("bomb_destroyed"), 1.0);
         assert_eq!(
@@ -119,7 +119,7 @@ fn configured_fish_bone_own_angle_runs_after_retired_parent() {
             game.world.entity_mut(bone).unwrap().vel.x = speed;
             assert!(item_body_active(&game, game.world.entity(bone).unwrap()));
             step_instance(&mut game, bone);
-            let receiver = game.world.entities.iter().find(|e| e.id == bone).unwrap();
+            let receiver = game.world.stored_entity(bone).unwrap();
             assert_eq!(receiver.alive, !lava);
             assert_eq!(receiver.pos, Vec2::new(160.0, 100.0));
             assert_eq!(receiver.vel, Vec2::new(speed, 0.2));
@@ -162,7 +162,7 @@ fn configured_default_idol_lava_retirement_keeps_unsupported_trigger_credit() {
             }
             assert!(item_body_active(&game, game.world.entity(idol).unwrap()));
             if lava {
-                let lava = game.world.live_named("oLava").next().unwrap();
+                let lava = game.world.first_live("oLava").unwrap();
                 assert!(
                     lava.mask_contains(Vec2::new(160.0, 95.0), CollisionPrecision::BoundingBox)
                 );

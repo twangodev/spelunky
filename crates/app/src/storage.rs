@@ -105,7 +105,7 @@ pub struct Record {
     /// Shortcut wins count toward score and wins, but never fastest time.
     /// Saves predating this field cannot identify shortcut runs, so missing
     /// eligibility is conservatively excluded from fastest-time gates.
-    #[serde(default = "ineligible_legacy_record")]
+    #[serde(default)]
     pub fastest_eligible: bool,
     pub won: bool,
     #[serde(default)]
@@ -131,10 +131,6 @@ impl SourceHighscores {
         self.kills = self.kills.max(kills);
         self.saves = self.saves.max(saves);
     }
-}
-
-fn ineligible_legacy_record() -> bool {
-    false
 }
 
 fn serialize_first_time<S: serde::Serializer>(_: &bool, serializer: S) -> Result<S::Ok, S::Error> {
@@ -173,23 +169,18 @@ pub struct SaveData {
     pub settings: Settings,
     pub records: Vec<Record>,
     /// Original lifetime counters are independent of run records and unlocks.
-    #[serde(default)]
     pub lifetime_stats: spelunky_core::statistics::LifetimeStats,
     /// A Classic `stats.txt` report can be imported once; remember the choice so
     /// a later user action cannot replace newer Rust-session counters.
-    #[serde(default)]
     pub classic_stats_imported: bool,
     /// Source minigame bests: mini1 = Sun survival seconds, mini2 = Moon archery
     /// hits, mini3 = Stars shopkeeper kills. Unknown keys remain compatible.
-    #[serde(default)]
     pub challenge_records: BTreeMap<String, u32>,
     /// Profile-wide Classic money/kills/saves maxima. Challenge deaths and
     /// the Moon timeout update these without producing campaign records.
-    #[serde(default)]
     pub source_highscores: SourceHighscores,
     /// Outstanding shortcut donations, keyed by tunnel1_remaining through
     /// tunnel3_remaining. Missing keys use original costs (100k, 200k, 300k).
-    #[serde(default)]
     pub tunnel_remaining: BTreeMap<String, u32>,
     pub unlocks: BTreeSet<String>,
     /// Original .lvl text, keyed by the user-visible level name.
@@ -262,11 +253,7 @@ impl SaveData {
             ));
         }
         // An explicit lifetime_stats field, even all zeroes, belongs to this save.
-        let can_import_classic_stats = !object.contains_key("lifetime_stats")
-            && object
-                .get("classic_stats_imported")
-                .and_then(serde_json::Value::as_bool)
-                != Some(true);
+        let has_lifetime_stats = object.contains_key("lifetime_stats");
         let mut data: Self =
             serde_json::from_value(value).map_err(|error| format!("Invalid save data: {error}"))?;
         let level_keys = if version >= 2 {
@@ -288,8 +275,8 @@ impl SaveData {
             crate::controller::validated_bindings(&data.settings.controller_bindings);
         data.validate()?;
         Ok(DecodedSave {
+            can_import_classic_stats: !has_lifetime_stats && !data.classic_stats_imported,
             data,
-            can_import_classic_stats,
         })
     }
 
@@ -303,11 +290,13 @@ impl SaveData {
             return Err(format!("Cannot write save version {}", self.version));
         }
         for record in &self.records {
-            if record.rng_algorithm == RngAlgorithm::Gm8Lcg32V1 && record.simulation_version == 0 {
+            if record.rng_algorithm != RngAlgorithm::Gm8Lcg32V1 {
+                continue;
+            }
+            if record.simulation_version == 0 {
                 return Err("Canonical records require a positive simulation version".into());
             }
-            if record.rng_algorithm == RngAlgorithm::Gm8Lcg32V1 && record.seed > u64::from(u32::MAX)
-            {
+            if record.seed > u64::from(u32::MAX) {
                 return Err(format!(
                     "Canonical record seed {} exceeds {}",
                     record.seed,
@@ -319,14 +308,14 @@ impl SaveData {
             ("music", self.settings.music_volume),
             ("effects", self.settings.effects_volume),
         ] {
-            if !volume.is_finite() || !(0.0..=1.0).contains(&volume) {
+            if !(0.0..=1.0).contains(&volume) {
                 return Err(format!("{name} volume must be finite and between 0 and 1"));
             }
         }
-        if let Some(cap) = self.settings.frame_cap {
-            if !(1..=1000).contains(&cap) {
-                return Err("Frame cap must be between 1 and 1000, or unlimited".into());
-            }
+        if let Some(cap) = self.settings.frame_cap
+            && !(1..=1000).contains(&cap)
+        {
+            return Err("Frame cap must be between 1 and 1000, or unlimited".into());
         }
         for tunnel in CAMPAIGN_TUNNELS {
             let key = tunnel.progress_key;
@@ -357,15 +346,14 @@ pub struct Store {
 
 impl Store {
     pub fn load() -> Self {
-        let stored = backend::read();
-        let new_profile = is_new_profile(&stored);
         #[cfg(not(target_arch = "wasm32"))]
         let read_classic_stats = classic_config::read_classic_stats_file;
         #[cfg(target_arch = "wasm32")]
         let read_classic_stats = || Ok(None);
 
         let (mut store, imported_stats) =
-            Self::from_read_and_classic_stats(stored, read_classic_stats);
+            Self::from_read_and_classic_stats(backend::read(), read_classic_stats);
+        let new_profile = store.data.first_time;
         #[cfg(not(target_arch = "wasm32"))]
         if new_profile && let Ok(Some(settings)) = classic_config::read_classic_settings() {
             store.data.settings = settings;
@@ -395,35 +383,24 @@ impl Store {
         stored: Result<Option<String>, String>,
         read_classic_stats: impl FnOnce() -> Result<Option<String>, String>,
     ) -> (Self, bool) {
+        let first_time = matches!(stored, Ok(None));
         let decoded =
             stored.and_then(|json| json.as_deref().map(SaveData::decode_json).transpose());
-        let (data, can_import_classic_stats) = match decoded {
-            Ok(Some(mut decoded)) => {
-                // firstTime is only live in the process that resets the sentinels.
-                decoded.data.first_time = false;
-                (decoded.data, decoded.can_import_classic_stats)
-            }
-            Ok(None) => (SaveData::fresh_profile(), true),
-            Err(error) => {
-                return (
-                    Self {
-                        data: SaveData {
-                            first_time: false,
-                            ..SaveData::default()
-                        },
-                        issue: Some(SaveIssue::ReadFailed(format!(
-                            "{error}. Existing save is preserved."
-                        ))),
-                        #[cfg(test)]
-                        memory_only: false,
-                    },
-                    false,
-                );
-            }
+        let (mut data, can_import_classic_stats, issue) = match decoded {
+            Ok(Some(decoded)) => (decoded.data, decoded.can_import_classic_stats, None),
+            Ok(None) => (SaveData::fresh_profile(), true, None),
+            Err(error) => (
+                SaveData::default(),
+                false,
+                Some(SaveIssue::ReadFailed(format!(
+                    "{error}. Existing save is preserved."
+                ))),
+            ),
         };
+        data.first_time = first_time;
         let mut store = Self {
             data,
-            issue: None,
+            issue,
             #[cfg(test)]
             memory_only: false,
         };
@@ -525,18 +502,12 @@ impl Store {
     }
 }
 
-fn is_new_profile(stored: &Result<Option<String>, String>) -> bool {
-    matches!(stored, Ok(None))
-}
-
 #[cfg(test)]
 mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     use super::classic_config::{apply_classic_settings_files, read_classic_settings_from_dirs};
     #[cfg(not(target_arch = "wasm32"))]
-    use super::native::{
-        NativeDataEnvironment, NativePlatform, native_data_directory, read_native_save,
-    };
+    use super::native::{NativePlatform, native_data_directory, read_native_save};
     use super::*;
 
     #[test]
@@ -612,68 +583,55 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn native_save_directory_uses_each_platforms_user_data_location() {
-        let env = NativeDataEnvironment {
-            xdg_data_home: Some("/home/player/game-data".into()),
-            home: Some("/home/player".into()),
-            appdata: Some("/users/player/AppData/Roaming".into()),
-            local_appdata: Some("/users/player/AppData/Local".into()),
-            user_profile: Some("/users/player".into()),
-        };
-        assert_eq!(
-            native_data_directory(NativePlatform::Unix, &env).unwrap(),
-            std::path::PathBuf::from("/home/player/game-data")
-        );
-        assert_eq!(
-            native_data_directory(NativePlatform::MacOs, &env).unwrap(),
-            std::path::PathBuf::from("/home/player/Library/Application Support")
-        );
-        assert_eq!(
-            native_data_directory(NativePlatform::Windows, &env).unwrap(),
-            std::path::PathBuf::from("/users/player/AppData/Roaming")
-        );
+        use NativePlatform::{MacOs, Unix, Windows};
+        use std::path::PathBuf;
 
-        let mut windows_without_appdata = env.clone();
-        windows_without_appdata.appdata = None;
-        windows_without_appdata.local_appdata = None;
+        let root = std::env::current_dir().unwrap();
+        let mut env = BTreeMap::from([
+            ("XDG_DATA_HOME", root.join("game-data")),
+            ("HOME", root.join("home")),
+            ("APPDATA", root.join("roaming")),
+            ("LOCALAPPDATA", root.join("local")),
+            ("USERPROFILE", root.join("profile")),
+        ]);
+        let directory = |platform, vars: &BTreeMap<&str, PathBuf>| {
+            native_data_directory(platform, |name| vars.get(name).cloned())
+        };
+        assert_eq!(directory(Unix, &env).unwrap(), root.join("game-data"));
         assert_eq!(
-            native_data_directory(NativePlatform::Windows, &windows_without_appdata).unwrap(),
-            std::path::PathBuf::from("/users/player/AppData/Roaming")
+            directory(MacOs, &env).unwrap(),
+            root.join("home/Library/Application Support")
         );
-        windows_without_appdata.user_profile = None;
-        assert_eq!(
-            native_data_directory(NativePlatform::Windows, &windows_without_appdata).unwrap(),
-            std::path::PathBuf::from("/home/player/.local/share")
-        );
+        assert_eq!(directory(Windows, &env).unwrap(), root.join("roaming"));
 
-        let unix_without_xdg = NativeDataEnvironment {
-            xdg_data_home: None,
-            ..env
-        };
+        env.remove("APPDATA");
+        assert_eq!(directory(Windows, &env).unwrap(), root.join("local"));
+        env.insert("LOCALAPPDATA", PathBuf::new());
         assert_eq!(
-            native_data_directory(NativePlatform::Unix, &unix_without_xdg).unwrap(),
-            std::path::PathBuf::from("/home/player/.local/share")
+            directory(Windows, &env).unwrap(),
+            root.join("profile/AppData/Roaming")
         );
-        let relative_xdg = NativeDataEnvironment {
-            xdg_data_home: Some("relative-data".into()),
-            ..unix_without_xdg
-        };
-        assert!(native_data_directory(NativePlatform::Unix, &relative_xdg).is_err());
+        env.remove("USERPROFILE");
+        env.remove("XDG_DATA_HOME");
+        for platform in [Windows, Unix] {
+            assert_eq!(
+                directory(platform, &env).unwrap(),
+                root.join("home/.local/share")
+            );
+        }
+
+        env.insert("XDG_DATA_HOME", "relative-data".into());
+        assert_eq!(
+            directory(Unix, &env).unwrap_err(),
+            "XDG_DATA_HOME must be an absolute path"
+        );
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn native_save_reads_the_new_location_first_then_falls_back_to_the_old_path() {
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let directory = std::env::temp_dir().join(format!(
-            "spelunky-storage-migration-{}-{stamp}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&directory).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path();
         let primary = directory.join("current/save.json");
         let legacy = directory.join("legacy/save.json");
         std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
@@ -689,7 +647,7 @@ mod tests {
             read_native_save(&primary, Some(&legacy)).unwrap(),
             Some("current profile".into())
         );
-        std::fs::remove_dir_all(directory).unwrap();
+        temp.close().unwrap();
     }
 
     #[test]
@@ -1008,24 +966,16 @@ mod tests {
             Ok(Some(r#"{"version":99}"#.to_owned())),
             Err("save read failed".to_owned()),
         ] {
-            assert!(!is_new_profile(&stored));
+            assert!(!Store::from_read(stored).data.first_time);
         }
-        assert!(is_new_profile(&Ok(None)));
+        assert!(Store::from_read(Ok(None)).data.first_time);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn classic_config_search_uses_working_directory_before_save_root_and_combines_files() {
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "spelunky-classic-config-migration-{}-{stamp}",
-            std::process::id()
-        ));
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
         let working = root.join("classic-install");
         let save_root = root.join("user-data/spelunky-rust");
         std::fs::create_dir_all(&working).unwrap();
@@ -1052,7 +1002,7 @@ mod tests {
         assert!(!settings.fullscreen);
         assert_eq!(settings.bindings["jump"], "KeyZ");
         assert_eq!(settings.controller_bindings["start"], "Start");
-        std::fs::remove_dir_all(root).unwrap();
+        temp.close().unwrap();
     }
 
     #[test]

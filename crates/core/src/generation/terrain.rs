@@ -1591,13 +1591,7 @@ mod tests {
             actors(&low_before_promotion),
             "Mines enemy/treasure population precedes graphics and Block promotion"
         );
-        let decorations = |world: &World| {
-            world
-                .entities
-                .iter()
-                .filter(|entity| entity.object == "oGenerationDecoration")
-                .count()
-        };
+        let decorations = |world: &World| world.stored_named("oGenerationDecoration").count();
         assert!(decorations(&high) > decorations(&low));
     }
 
@@ -1622,12 +1616,7 @@ mod tests {
         assert_eq!(brick.text["terrain_sprite"], "sBrickGold");
         assert_eq!(brick.value("gold_chunks"), 3.0);
         assert_eq!(brick.value("terrain_setup_initialized"), 0.0);
-        assert!(
-            !world
-                .entities
-                .iter()
-                .any(|e| e.object == "oGenerationDecoration")
-        );
+        assert!(!world.has_stored("oGenerationDecoration"));
         assert_eq!(actual.next_u64(), source_rng.next_u64());
         setup_generated(&mut world, &mut actual, false);
         let brick = world.entity(id).unwrap();
@@ -1878,11 +1867,7 @@ mod tests {
     #[test]
     fn generated_olmec_lava_preserves_source_ordered_surfaces_and_spurts() {
         let world = crate::generation::generate(&mut Rng::new(42), 16, &Default::default());
-        let lava: Vec<_> = world
-            .entities
-            .iter()
-            .filter(|entity| entity.object == "oLava")
-            .collect();
+        let lava: Vec<_> = world.stored_named("oLava").collect();
         assert_eq!(lava.len(), 240);
         assert!(
             lava.iter()

@@ -47,9 +47,7 @@ impl WaterMasks {
                 .iter()
                 .enumerate()
                 .filter(|(_, tile)| crate::catalog::is_a(&tile.object, "oWater"))
-                .map(|(index, _)| {
-                    world.tile_bounds((index % world.width) as i32, (index / world.width) as i32)
-                })
+                .map(|(index, _)| world.tile_bounds_at_index(index))
                 .chain(
                     world
                         .entities
@@ -202,11 +200,7 @@ fn source_family_distance(world: &World, bounds: Rect, family: &str) -> f64 {
         .iter()
         .enumerate()
         .filter(|(_, tile)| crate::catalog::is_a(&tile.object, family))
-        .map(|(index, _)| {
-            world
-                .tile_collision_mask((index % world.width) as i32, (index / world.width) as i32)
-                .point_bounds()
-        })
+        .map(|(index, _)| world.tile_mask_at_index(index).point_bounds())
         .chain(
             world
                 .entities
@@ -219,55 +213,112 @@ fn source_family_distance(world: &World, bounds: Rect, family: &str) -> f64 {
         .fold(1_000_000.0, f64::min)
 }
 
-#[derive(Clone)]
 struct PopulationSupport {
     instance: FamilyInstance,
     x: i32,
     y: i32,
     origin: Vec2,
-    bounds: Rect,
+    source_bounds: Option<Rect>,
     object: String,
+}
+
+impl PopulationSupport {
+    fn from_receiver(world: &World, receiver: Receiver) -> Option<Self> {
+        let Receiver {
+            instance, origin, ..
+        } = receiver;
+        let x = (origin.x / 16.0).floor() as i32;
+        let y = (origin.y / 16.0).floor() as i32;
+        let (object, mask) = match instance {
+            FamilyInstance::Tile(index) => (
+                &world.tiles.get(index)?.object,
+                world.tile_collision_mask(x, y),
+            ),
+            FamilyInstance::Entity(id) => {
+                let entity = world.entity(id)?;
+                (&entity.object, entity.collision_mask())
+            }
+        };
+        Some(Self {
+            instance,
+            x,
+            y,
+            origin,
+            source_bounds: Some(mask.point_bounds()),
+            object: object.clone(),
+        })
+    }
+
+    fn in_shop(&self, world: &World) -> bool {
+        if self.source_bounds.is_some()
+            && let Some(member) = campaign_shop_membership(world, self.origin)
+        {
+            return member;
+        }
+        in_shop(world, self.x, self.y)
+    }
+
+    fn in_start_room(&self, world: &World) -> bool {
+        if self.source_bounds.is_some() {
+            source_start_room(world, self.origin)
+        } else {
+            start_room(world, self.x, self.y - 1)
+        }
+    }
+
+    fn place_treasure(
+        &self,
+        world: &mut World,
+        rng: &mut Rng,
+        water: &WaterMasks,
+        state: &mut TreasureState,
+    ) {
+        #[cfg(test)]
+        trace_population_phase(world, self.x, self.y, PopulationPhase::Treasure);
+        treasure_at(
+            world,
+            rng,
+            water,
+            state,
+            self.origin,
+            self.source_bounds,
+            self.source_bounds.is_some(),
+        );
+    }
+
+    fn sprite<'a>(&self, world: &'a World) -> Option<&'a str> {
+        match self.instance {
+            FamilyInstance::Tile(_) => world
+                .tile_sprite_metadata(self.x, self.y)
+                .and_then(|metadata| metadata.text.get("terrain_sprite"))
+                .map(String::as_str)
+                .or_else(|| crate::catalog::sprite(&self.object)),
+            FamilyInstance::Entity(id) => world.entity(id).map(|entity| entity.sprite.as_str()),
+        }
+    }
+
+    fn allows_spring_trap(&self, world: &World) -> bool {
+        if let Some(bounds) = self.source_bounds {
+            self.sprite(world) == Some("sDark")
+                && !source_rectangle_family(
+                    world,
+                    Rect::new(self.origin.x, self.origin.y - 64.0, 16.0, 64.0),
+                    "oSolid",
+                )
+                && source_family_distance(world, bounds, "oExit") > 64.0
+        } else {
+            self.object == "oDark"
+                && (2..=4).all(|dy| !solid(world, self.x, self.y - dy))
+                && at(self.x, self.y).distance(world.exit) > 64.0
+        }
+    }
 }
 
 fn population_supports(world: &World, source_classic: bool) -> Vec<PopulationSupport> {
     if source_classic {
         return family_instances(world, "oSolid")
             .into_iter()
-            .filter_map(
-                |Receiver {
-                     instance, origin, ..
-                 }| {
-                    let (object, bounds) = match instance {
-                        FamilyInstance::Tile(index) => {
-                            let tile = world.tiles.get(index)?;
-                            (
-                                tile.object.clone(),
-                                world
-                                    .tile_collision_mask(
-                                        (index % world.width) as i32,
-                                        (index / world.width) as i32,
-                                    )
-                                    .point_bounds(),
-                            )
-                        }
-                        FamilyInstance::Entity(id) => {
-                            let entity = world.entity(id)?;
-                            (
-                                entity.object.clone(),
-                                entity.collision_mask().point_bounds(),
-                            )
-                        }
-                    };
-                    Some(PopulationSupport {
-                        instance,
-                        x: (origin.x / 16.0).floor() as i32,
-                        y: (origin.y / 16.0).floor() as i32,
-                        origin,
-                        bounds,
-                        object,
-                    })
-                },
-            )
+            .filter_map(|receiver| PopulationSupport::from_receiver(world, receiver))
             .collect();
     }
 
@@ -283,22 +334,11 @@ fn population_supports(world: &World, source_classic: bool) -> Vec<PopulationSup
                 x,
                 y,
                 origin: Vec2::new(f64::from(x * 16), f64::from(y * 16)),
-                bounds: world.tile_collision_mask(x, y).point_bounds(),
+                source_bounds: None,
                 object: tile.object.clone(),
             })
         })
         .collect()
-}
-
-fn source_sprite(world: &World, support: &PopulationSupport) -> Option<String> {
-    match support.instance {
-        FamilyInstance::Tile(_) => world
-            .tile_sprite_metadata(support.x, support.y)
-            .and_then(|metadata| metadata.text.get("terrain_sprite"))
-            .cloned()
-            .or_else(|| crate::catalog::sprite(&support.object).map(str::to_owned)),
-        FamilyInstance::Entity(id) => world.entity(id).map(|entity| entity.sprite.clone()),
-    }
 }
 
 struct SolidReceiver {
@@ -337,12 +377,7 @@ fn solid_receiver(
                     source.sprite = sprite.clone();
                 }
             }
-            (
-                source,
-                world
-                    .tile_collision_mask((index % world.width) as i32, (index / world.width) as i32)
-                    .point_bounds(),
-            )
+            (source, world.tile_mask_at_index(index).point_bounds())
         }
         FamilyInstance::Entity(id) => {
             let entity = world.entity(id)?;
@@ -670,6 +705,7 @@ fn jungle_population(world: &mut World, rng: &mut Rng, cemetery: bool) {
     }
 }
 
+#[cfg(test)]
 fn treasure(
     world: &mut World,
     rng: &mut Rng,
@@ -1255,51 +1291,34 @@ fn populate_internal(
     mut campaign: Option<&mut super::GenerationState>,
     room_path: Option<&[[u8; 4]; 5]>,
 ) {
-    if world.area == Area::Boss {
-        // scrInitLevel evaluates the secret scheduling chains before its
-        // EntityGen call even on Boss 16, where population itself is authored.
-        // Preserve those eager draws for SourceClassic campaigns so the Boss
-        // setup and later live RNG continue from the source state.
-        let source_classic = campaign
-            .as_ref()
-            .is_some_and(|state| state.revision == crate::GenerationRevision::SourceClassicV2);
-        if source_classic {
-            if !flag(flags, &["made_udjat_eye", "madeUdjatEye"]) {
-                let _ = schedule(rng, world.level, 2, 4);
-            }
-            if !flag(flags, &["made_market_entrance", "madeMarketEntrance"]) {
-                let _ = schedule(rng, world.level, 5, 7);
-            }
-        }
-        return;
-    }
-    #[cfg(test)]
-    let ice_revision = campaign.as_ref().map(|state| state.revision);
     let source_classic = campaign
         .as_ref()
         .is_some_and(|state| state.revision == crate::GenerationRevision::SourceClassicV2);
+    if world.area == Area::Boss && !source_classic {
+        return;
+    }
+    // Classic still consumes both secret schedules on the authored Boss level.
+    let udjat = !flag(flags, &["made_udjat_eye", "madeUdjatEye"]) && {
+        let scheduled = schedule(rng, world.level, 2, 4);
+        world.area == Area::Mines && (flag(flags, &["gen_udjat_eye", "genUdjatEye"]) || scheduled)
+    };
+    let need_market = !flag(flags, &["made_market_entrance", "madeMarketEntrance"]) && {
+        let scheduled = schedule(rng, world.level, 5, 7);
+        world.area == Area::Jungle
+            && (flag(flags, &["gen_market_entrance", "genMarketEntrance"]) || scheduled)
+    };
+    if world.area == Area::Boss {
+        return;
+    }
+
+    #[cfg(test)]
+    let ice_revision = campaign.as_ref().map(|state| state.revision);
     world.source_create_projection = source_classic;
     let mut gold_chance = campaign.as_ref().map_or(160, |state| state.gold_chance);
     let water = WaterMasks::new(world);
     let cemetery = flag(flags, &["cemetery", "cemetary"]);
     let market = flag(flags, &["black_market", "blackMarket"]);
     let yeti = flag(flags, &["yeti_lair", "yetiLair"]);
-    // Preserve the existing InitLevel adapter location. Source performs these
-    // decisions before EntityGen; full initialization timing is a separate gap.
-    // Only each made flag suppresses its entire statement-level chain.
-    let udjat = if flag(flags, &["made_udjat_eye", "madeUdjatEye"]) {
-        false
-    } else {
-        let scheduled = schedule(rng, world.level, 2, 4);
-        world.area == Area::Mines && (flag(flags, &["gen_udjat_eye", "genUdjatEye"]) || scheduled)
-    };
-    let need_market = if flag(flags, &["made_market_entrance", "madeMarketEntrance"]) {
-        false
-    } else {
-        let scheduled = schedule(rng, world.level, 5, 7);
-        world.area == Area::Jungle
-            && (flag(flags, &["gen_market_entrance", "genMarketEntrance"]) || scheduled)
-    };
     let mut state = TreasureState {
         udjat,
         chest_chance: 8,
@@ -1334,17 +1353,8 @@ fn populate_internal(
         jungle_population(world, rng, cemetery);
         return;
     }
-    // Classic `with oSolid` captures every initial descendant, including
-    // dynamic `oMoveableSolid` instances such as generated PushBlocks. Merge
-    // tile and entity storage by source birth order for canonical campaigns.
-    let supports = population_supports(world, source_classic);
-    let source_entrance = if source_classic {
-        family_origins(world, "oEntrance").into_iter().next()
-    } else {
-        None
-    };
-    let made_gold = world.area == Area::Temple
-        && temple_population(
+    let (supports, made_gold) = if world.area == Area::Temple {
+        let made_gold = temple_population(
             world,
             rng,
             &water,
@@ -1353,6 +1363,15 @@ fn populate_internal(
             &mut gold_chance,
             source_classic,
         );
+        (Vec::new(), made_gold)
+    } else {
+        (population_supports(world, source_classic), false)
+    };
+    let source_entrance = if source_classic && world.area == Area::Ice {
+        family_origins(world, "oEntrance").into_iter().next()
+    } else {
+        None
+    };
     if let Some(campaign) = campaign.as_deref_mut() {
         campaign.gold_chance = gold_chance;
     }
@@ -1360,14 +1379,7 @@ fn populate_internal(
         let x = support.x;
         let y = support.y;
         let origin = support.origin;
-        if world.area == Area::Temple {
-            continue;
-        }
-        if if source_classic {
-            campaign_shop_membership(world, origin).unwrap_or_else(|| in_shop(world, x, y))
-        } else {
-            in_shop(world, x, y)
-        } {
+        if support.in_shop(world) {
             continue;
         }
         // scrEntityGen:38 wraps the entire Mines Solid body (including
@@ -1377,9 +1389,9 @@ fn populate_internal(
         if source_classic && world.area == Area::Mines && origin.y <= 16.0 {
             continue;
         }
-        let tile = support.object.clone();
+        let tile = support.object.as_str();
         let altar = matches!(
-            tile.as_str(),
+            tile,
             "oAltarLeft" | "oAltarRight" | "oSacAltarLeft" | "oSacAltarRight"
         );
         let tree = tile == "oTree";
@@ -1403,31 +1415,13 @@ fn populate_internal(
         // Mines/Jungle call scrTreasureGen before their enemy statements;
         // Ice/Temple call it after them (scrEntityGen.gml:376,478).
         if matches!(world.area, Area::Mines | Area::Jungle) && !altar && !tree {
-            #[cfg(test)]
-            trace_population_phase(world, x, y, PopulationPhase::Treasure);
-            if source_classic {
-                treasure_at(
-                    world,
-                    rng,
-                    &water,
-                    &mut state,
-                    origin,
-                    Some(support.bounds),
-                    true,
-                );
-            } else {
-                treasure(world, rng, &water, &mut state, x, y);
-            }
+            support.place_treasure(world, rng, &water, &mut state);
         }
         #[cfg(test)]
         trace_population_phase(world, x, y, PopulationPhase::Enemies);
         match world.area {
             Area::Mines => {
-                if if source_classic {
-                    source_start_room(world, origin)
-                } else {
-                    start_room(world, x, y - 1)
-                } {
+                if support.in_start_room(world) {
                     continue;
                 }
                 let no_enemy_below = !source_classic
@@ -1493,7 +1487,7 @@ fn populate_internal(
                     }
                 }
                 spear(world, rng, &water, x, y, altar || tree, far);
-                if start_room(world, x, y - 1) {
+                if support.in_start_room(world) {
                     continue;
                 }
                 if ceiling {
@@ -1522,11 +1516,12 @@ fn populate_internal(
                 }
             }
             Area::Ice => {
-                if !(if source_classic {
-                    source_start_room(world, origin)
+                let in_floor_band = if source_classic {
+                    origin.y > 16.0 && origin.y < 592.0
                 } else {
-                    start_room(world, x, y - 1)
-                }) {
+                    y > 1 && y < 37
+                };
+                if !support.in_start_room(world) {
                     if ceiling {
                         #[cfg(test)]
                         let ice_prefix = ice_ceiling_eager_rng_tests::observe_before(
@@ -1536,33 +1531,22 @@ fn populate_internal(
                             y,
                             ice_revision,
                         );
-                        // scrEntityGen:355 evaluates rand even on a bright Ice level.
-                        // Preserve the prior stream for Historical/None callers.
-                        let scarab = if source_classic {
-                            let roll = rng.chance(1, 40);
-                            world.dark && roll
-                        } else {
-                            world.dark && rng.chance(1, 40)
-                        };
-                        if scarab {
+                        let scarab_roll = (source_classic || world.dark) && rng.chance(1, 40);
+                        if world.dark && scarab_roll {
                             spawn(world, rng, "oScarab", x, y + 1);
                         }
                         #[cfg(test)]
                         ice_ceiling_eager_rng_tests::observe_after(world, rng, ice_prefix);
                     } else if floor
-                        && if source_classic {
-                            origin.y > 16.0 && origin.y < 592.0
-                        } else {
-                            y > 1 && y < 37 && !occupied(world, x, y - 1)
-                        }
+                        && in_floor_band
+                        && (source_classic || !occupied(world, x, y - 1))
                         && rng.chance(1, if yeti { 90 } else { 30 })
                     {
                         spawn(world, rng, "oUFO", x, y - 1);
                     }
                 }
                 let source_trap_guard = source_classic
-                    && origin.y > 16.0
-                    && origin.y < 592.0
+                    && in_floor_band
                     && source_entrance.is_some_and(|entrance| origin.distance(entrance) > 64.0)
                     && !source_point_family(world, Vec2::new(origin.x, origin.y - 16.0), "oSolid")
                     && !source_point_family(
@@ -1575,12 +1559,8 @@ fn populate_internal(
                         Vec2::new(origin.x + 8.0, origin.y - 1.0),
                         "oSpikes",
                     );
-                let historical_trap_guard = !source_classic
-                    && floor
-                    && y > 1
-                    && y < 37
-                    && far
-                    && !occupied(world, x, y - 1);
+                let historical_trap_guard =
+                    !source_classic && floor && in_floor_band && far && !occupied(world, x, y - 1);
                 #[cfg(test)]
                 let guard_trace_before = ICE_FLOOR_GUARD_TRACE.with(|trace| {
                     trace
@@ -1591,54 +1571,20 @@ fn populate_internal(
                 if source_trap_guard || historical_trap_guard {
                     #[cfg(test)]
                     let observation = ICE_FLOOR_ROLL_TRACE.with(|trace| {
-                        trace.borrow().is_some().then(|| {
-                            (
-                                rng.clone(),
-                                world.entities.len(),
-                                if source_classic {
-                                    source_sprite(world, support).as_deref() == Some("sDark")
-                                        && !source_rectangle_family(
-                                            world,
-                                            Rect::new(origin.x, origin.y - 64.0, 16.0, 64.0),
-                                            "oSolid",
-                                        )
-                                        && source_family_distance(world, support.bounds, "oExit")
-                                            > 64.0
-                                } else {
-                                    tile == "oDark"
-                                        && !solid(world, x, y - 2)
-                                        && !solid(world, x, y - 3)
-                                        && !solid(world, x, y - 4)
-                                        && at(x, y).distance(world.exit) > 64.0
-                                },
-                            )
-                        })
+                        trace
+                            .borrow()
+                            .is_some()
+                            .then(|| (rng.clone(), world.entities.len()))
                     });
-                    // Source :370 evaluates its roll before every pure guard.
                     let spring_roll = rng.chance(1, 10);
-                    let spring_allowed = if source_classic {
-                        // In a GML expression, single '=' compares rather than assigns.
-                        source_sprite(world, support).as_deref() == Some("sDark")
-                            && !source_rectangle_family(
-                                world,
-                                Rect::new(origin.x, origin.y - 64.0, 16.0, 64.0),
-                                "oSolid",
-                            )
-                            && source_family_distance(world, support.bounds, "oExit") > 64.0
-                    } else {
-                        tile == "oDark"
-                            && !solid(world, x, y - 2)
-                            && !solid(world, x, y - 3)
-                            && !solid(world, x, y - 4)
-                            && at(x, y).distance(world.exit) > 64.0
-                    };
+                    let spring_allowed = support.allows_spring_trap(world);
                     if spring_roll && spring_allowed {
                         spawn(world, rng, "oSpringTrap", x, y - 1);
                     } else if rng.chance(1, 20) {
                         spawn(world, rng, "oYeti", x, y - 1);
                     }
                     #[cfg(test)]
-                    if let Some((before, first_birth, spring_allowed)) = observation {
+                    if let Some((before, first_birth)) = observation {
                         ICE_FLOOR_ROLL_TRACE.with(|trace| {
                             trace
                                 .borrow_mut()
@@ -1646,8 +1592,7 @@ fn populate_internal(
                                 .unwrap()
                                 .push(IceFloorRollTrace {
                                     origin: Vec2::new(f64::from(x) * 16.0, f64::from(y) * 16.0),
-                                    dark_support: source_sprite(world, support).as_deref()
-                                        == Some("sDark"),
+                                    dark_support: support.sprite(world) == Some("sDark"),
                                     spring_allowed,
                                     before,
                                     after: rng.clone(),
@@ -1678,21 +1623,7 @@ fn populate_internal(
             Area::Boss => {}
         }
         if world.area == Area::Ice && !altar {
-            #[cfg(test)]
-            trace_population_phase(world, x, y, PopulationPhase::Treasure);
-            if source_classic {
-                treasure_at(
-                    world,
-                    rng,
-                    &water,
-                    &mut state,
-                    origin,
-                    Some(support.bounds),
-                    true,
-                );
-            } else {
-                treasure(world, rng, &water, &mut state, x, y);
-            }
+            support.place_treasure(world, rng, &water, &mut state);
         }
     }
     if udjat && !exists(world, "oLockedChest") {
@@ -1995,9 +1926,7 @@ mod tests {
         populate_source_fixture(&mut world, &flags);
 
         let chest = world
-            .entities
-            .iter()
-            .find(|entity| entity.alive && entity.object == "oLockedChest")
+            .first_live("oLockedChest")
             .expect("SourceClassic guarantees the forced Udjat chest");
         assert_eq!(
             chest.pos,
@@ -2036,9 +1965,7 @@ mod tests {
         populate_source_fixture(&mut world, &flags);
 
         let flare = world
-            .entities
-            .iter()
-            .find(|entity| entity.alive && entity.object == "oFlareCrate")
+            .first_live("oFlareCrate")
             .expect("SourceClassic dark level creates a flare crate");
         assert_eq!(
             flare.pos,
@@ -2201,9 +2128,7 @@ mod tests {
         let mut rng = Rng::new(seed);
         bones_at(&mut world, &mut rng, Vec2::new(160.0, 160.0), true);
         let skull = world
-            .entities
-            .iter()
-            .find(|entity| entity.alive && entity.object == "oSkull")
+            .first_live("oSkull")
             .expect("non-fake bones also create a Skull");
         assert_eq!(skull.pos, Vec2::new(172.0, 172.0));
         assert_eq!(skull.text.get("type").map(String::as_str), Some("Skull"));
@@ -2572,12 +2497,7 @@ mod tests {
                 if reason == "shop" {
                     world.spawn("oShopkeeper", Vec2::new(320.0, 80.0));
                 } else if reason == "near" {
-                    world
-                        .entities
-                        .iter_mut()
-                        .find(|e| e.object == "oEntrance")
-                        .unwrap()
-                        .pos = Vec2::new(304.0, 80.0);
+                    world.first_stored_mut("oEntrance").unwrap().pos = Vec2::new(304.0, 80.0);
                 } else if reason == "geometry" {
                     world.set_tile(21, 5, "");
                 }
@@ -2607,12 +2527,7 @@ mod tests {
     fn source_arrow_creation_order_retires_only_selected_coincident_receiver() {
         for area in [Area::Mines, Area::Temple] {
             let (mut world, _) = arrow_source_room(area, true, false);
-            let selected = world
-                .entities
-                .iter()
-                .find(|e| e.object == "oBlock")
-                .unwrap()
-                .id;
+            let selected = world.first_stored("oBlock").unwrap().id;
             // Dynamic Block was born before this coincident tile. This is the
             // opposite of storage-form iteration order, and must stay so.
             world.set_tile(20, 5, "oBlock");
@@ -2820,14 +2735,9 @@ mod tests {
             }
             arrows(&mut world, &mut actual, &[(20, 5)]);
             assert_eq!(world.tile(20, 5).unwrap().object, "");
-            assert!(
-                world
-                    .entities
-                    .iter()
-                    .any(|e| e.alive && e.object == "oArrowTrapLeft")
-            );
+            assert!(world.has_live("oArrowTrapLeft"));
             assert!(world.entity(frozen).is_some());
-            assert!(!world.entities.iter().any(|e| e.object == "oCaveman"));
+            assert!(!world.has_stored("oCaveman"));
             assert_eq!(actual.next_u64(), oracle.next_u64());
         }
     }
@@ -2836,11 +2746,7 @@ mod tests {
     fn source_arrow_uses_first_raw_entrance_and_exact_fractional_row() {
         for same_row in [false, true] {
             let (mut world, receiver) = arrow_source_room(Area::Mines, true, false);
-            let entrance = world
-                .entities
-                .iter_mut()
-                .find(|e| e.object == "oEntrance")
-                .unwrap();
+            let entrance = world.first_stored_mut("oEntrance").unwrap();
             entrance.pos = Vec2::new(200.0, 80.0);
             // Later Entrance and the convenience center must not change the
             // qualified first-instance source distance/row query.
@@ -2859,10 +2765,7 @@ mod tests {
             }
             arrows(&mut world, &mut actual, &[(20, 5)]);
             assert_eq!(world.entity(receiver.unwrap()).is_some(), same_row);
-            let trap = world
-                .entities
-                .iter()
-                .find(|e| e.alive && e.object == "oArrowTrapLeft");
+            let trap = world.first_live("oArrowTrapLeft");
             assert_eq!(trap.is_some(), !same_row);
             if let Some(trap) = trap {
                 assert_eq!(trap.pos, Vec2::new(320.0, 80.5));
@@ -3079,9 +2982,7 @@ mod tests {
         mines_ceiling(&mut world, &mut actual, false, 20, 5);
 
         let bat = world
-            .entities
-            .iter()
-            .find(|entity| entity.alive && entity.object == "oBat")
+            .first_live("oBat")
             .expect("Mines ceiling chain spawns its Bat");
         assert_eq!(bat.value("xAcc"), 0.2);
         assert_eq!(bat.value("yAcc"), 0.2);
@@ -3306,11 +3207,7 @@ mod tests {
             assert!(world.entities.iter().any(|e| e.alive
                 && e.object == "oSpearTrapBottom"
                 && e.pos == Vec2::new(192.0, 160.0)));
-            let ruby: Vec<_> = world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oRubyBig")
-                .collect();
+            let ruby: Vec<_> = world.live_named("oRubyBig").collect();
             assert_eq!(ruby.len(), usize::from(embedded));
             if embedded {
                 assert_eq!(ruby[0].pos, Vec2::new(200.0, 168.0));
@@ -3480,11 +3377,7 @@ mod tests {
                 false,
             );
             assert_eq!(actual.next_u64(), oracle.next_u64());
-            let rocks: Vec<_> = world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oRock")
-                .collect();
+            let rocks: Vec<_> = world.stored_named("oRock").collect();
             assert_eq!(rocks.len(), usize::from(!blocked));
             if !blocked {
                 assert_eq!(rocks[0].pos, Vec2::new(328.25, 316.25));
@@ -3570,14 +3463,7 @@ mod tests {
         oracle.range(100); // only the unconditional statue statement
         populate(&mut world, &mut actual, &entity_gen_only_flags());
         assert!(!exists(&world, "oTombLord"));
-        assert_eq!(
-            world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oCaveman")
-                .count(),
-            1
-        );
+        assert_eq!(world.stored_named("oCaveman").count(), 1);
         assert_eq!(actual.next_u64(), oracle.next_u64());
     }
 
@@ -3608,19 +3494,11 @@ mod tests {
         populate(&mut world, &mut actual, &entity_gen_only_flags());
         let visits = TEMPLE_RECEIVER_TRACE.with(|trace| trace.borrow_mut().take().unwrap());
         assert_eq!(visits, vec![(1, Vec2::new(160.0, 512.0))]);
-        let smash = world
-            .entities
-            .iter()
-            .find(|e| e.object == "oSmashTrap")
-            .unwrap();
+        let smash = world.first_stored("oSmashTrap").unwrap();
         assert_eq!(smash.pos, Vec2::new(160.0, 496.0));
         assert_eq!(smash.value("direction"), f64::from(direction));
         assert_eq!(smash.value("invincible"), 1.0);
-        let door = world
-            .entities
-            .iter()
-            .find(|e| e.object == "oGoldDoor")
-            .unwrap();
+        let door = world.first_stored("oGoldDoor").unwrap();
         assert_eq!(door.pos, Vec2::new(160.0, 480.0));
         assert!(smash.creation_serial < door.creation_serial);
         assert_eq!(actual.next_u64(), oracle.next_u64());
@@ -3638,14 +3516,7 @@ mod tests {
         oracle.range(100);
         populate(&mut world, &mut actual, &entity_gen_only_flags());
         assert!(world.entity(old).is_some());
-        assert_eq!(
-            world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oGoldDoor")
-                .count(),
-            2
-        );
+        assert_eq!(world.stored_named("oGoldDoor").count(), 2);
         assert!(
             world
                 .entities
@@ -3674,14 +3545,7 @@ mod tests {
         }
         populate(&mut world, &mut actual, &entity_gen_only_flags());
         assert!(world.entity(old).is_some());
-        assert_eq!(
-            world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oTombLord")
-                .count(),
-            2
-        );
+        assert_eq!(world.stored_named("oTombLord").count(), 2);
         assert!(
             world
                 .entities
@@ -3782,11 +3646,7 @@ mod tests {
             .unwrap();
         let mut world = isolated_temple_support(14);
         populate(&mut world, &mut Rng::new(seed), &entity_gen_only_flags());
-        let door = world
-            .entities
-            .iter()
-            .find(|e| e.object == "oGoldDoor")
-            .unwrap();
+        let door = world.first_stored("oGoldDoor").unwrap();
         assert_eq!(door.pos, Vec2::new(160.0, 496.0));
         assert_eq!(
             door.value("invincible"),
@@ -3869,11 +3729,7 @@ mod tests {
             source.range(100);
         }
         populate(&mut world, &mut actual, &entity_gen_only_flags());
-        let doors: Vec<_> = world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oGoldDoor")
-            .collect();
+        let doors: Vec<_> = world.stored_named("oGoldDoor").collect();
         assert_eq!(doors.len(), 1);
         assert_eq!(doors[0].pos, Vec2::new(320.0, 304.0));
         assert_eq!(actual.next_u64(), source.next_u64());
@@ -4098,10 +3954,7 @@ mod tests {
             instances.push((
                 tile.creation_serial,
                 tile.object.as_str(),
-                Vec2::new(
-                    (index % world.width) as f64 * 16.0,
-                    (index / world.width) as f64 * 16.0,
-                ),
+                world.tile_origin(index),
             ));
         }
         for entity in world.entities.iter().filter(|entity| entity.alive) {
@@ -4438,14 +4291,7 @@ mod tests {
                     .collect::<Vec<_>>(),
                 [expected_object]
             );
-            assert_eq!(
-                world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oDamsel")
-                    .count(),
-                1
-            );
+            assert_eq!(world.stored_named("oDamsel").count(), 1);
             assert!(state.damsel);
             assert_eq!(actual.next_u64(), source.next_u64());
         }
@@ -4555,16 +4401,8 @@ mod tests {
         let shift = source.range(2); // Synchronous UFO Create.
         assert_eq!(source.range(100), 0); // Following treasure Rock succeeds.
         populate(&mut world, &mut actual, &entity_gen_only_flags());
-        let ufo = world
-            .entities
-            .iter()
-            .find(|entity| entity.object == "oUFO")
-            .unwrap();
-        let rock = world
-            .entities
-            .iter()
-            .find(|entity| entity.object == "oRock")
-            .unwrap();
+        let ufo = world.first_stored("oUFO").unwrap();
+        let rock = world.first_stored("oRock").unwrap();
         assert_eq!(ufo.value("shift_toggle"), f64::from(shift));
         assert_eq!(ufo.pos, Vec2::new(160.0, 560.0));
         assert_eq!(rock.pos, Vec2::new(168.0, 572.0));
@@ -4593,16 +4431,8 @@ mod tests {
         assert_eq!(source.range(40), 0);
         assert_eq!(source.range(100), 0);
         populate(&mut world, &mut actual, &entity_gen_only_flags());
-        let enemy = world
-            .entities
-            .iter()
-            .find(|entity| entity.object == "oTombLord")
-            .unwrap();
-        let rock = world
-            .entities
-            .iter()
-            .find(|entity| entity.object == "oRock")
-            .unwrap();
+        let enemy = world.first_stored("oTombLord").unwrap();
+        let rock = world.first_stored("oRock").unwrap();
         assert_eq!(enemy.pos, Vec2::new(160.0, 480.0));
         assert_eq!(rock.pos, Vec2::new(168.0, 508.0));
         assert!(enemy.creation_serial < rock.creation_serial);
@@ -5169,11 +4999,7 @@ mod tests {
                 flags.insert("black_market".into());
             }
             populate(&mut world, &mut Rng::legacy(seed), &flags);
-            let entrances: Vec<_> = world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && entity.object == "oXMarket")
-                .collect();
+            let entrances: Vec<_> = world.live_named("oXMarket").collect();
             assert_eq!(
                 entrances.len(),
                 usize::from(expected),
@@ -5323,7 +5149,7 @@ mod tests {
                 .find(|support| support.x == 6 && support.y == 6)
                 .unwrap();
             assert_eq!(
-                source_sprite(&world, &support).as_deref(),
+                support.sprite(&world),
                 Some(if object == "oDark" { "sDark" } else { "sIce" })
             );
             assert_eq!(trace.after.next_u64(), source.next_u64());
@@ -5362,8 +5188,8 @@ mod tests {
             "oSolid"
         ));
         assert_eq!(
-            source_sprite(&world, &population_supports(&world, true)[0]),
-            Some("sDark".into())
+            population_supports(&world, true)[0].sprite(&world),
+            Some("sDark")
         );
         assert!(!source_rectangle_family(
             &world,
@@ -5420,14 +5246,7 @@ mod tests {
             populate(&mut world, &mut Rng::new(seed), &BTreeSet::new());
             assert!(exists(&world, "oLockedChest"));
             assert!(exists(&world, "oKey"));
-            assert_eq!(
-                world
-                    .entities
-                    .iter()
-                    .filter(|e| e.alive && e.object == "oLockedChest")
-                    .count(),
-                1
-            );
+            assert_eq!(world.live_named("oLockedChest").count(), 1);
         }
     }
 
@@ -5588,11 +5407,7 @@ mod tests {
             }
 
             assert!(exists(&world, "oLockedChest"));
-            let actual_key = world
-                .entities
-                .iter()
-                .find(|entity| entity.alive && entity.object == "oKey")
-                .map(|entity| entity.pos);
+            let actual_key = world.first_live("oKey").map(|entity| entity.pos);
             assert_eq!(
                 actual_key,
                 expected_key.map(|(position, _)| position),
@@ -5638,12 +5453,7 @@ mod tests {
         populate(&mut world, &mut Rng::new(9), &BTreeSet::new());
         assert!(exists(&world, "oGoldDoor"));
         assert!(exists(&world, "oFlareCrate"));
-        let crate_pos = world
-            .entities
-            .iter()
-            .find(|e| e.object == "oFlareCrate")
-            .unwrap()
-            .pos;
+        let crate_pos = world.first_stored("oFlareCrate").unwrap().pos;
         assert_eq!(
             crate_pos,
             Vec2::new(world.entrance.x - 16.0, world.entrance.y),

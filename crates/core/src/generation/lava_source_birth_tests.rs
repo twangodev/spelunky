@@ -47,11 +47,7 @@ pub(in crate::generation) fn after_birth(
             .entity(id)
             .expect("actual returned Lava parent")
             .clone();
-        let live_lava_at_return = world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oLava")
-            .count();
+        let live_lava_at_return = world.live_named("oLava").count();
         TRACE.with(|trace| {
             trace.borrow_mut().as_mut().unwrap().push(Birth {
                 before,

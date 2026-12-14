@@ -437,10 +437,7 @@ pub(crate) fn collision(game: &mut Game, self_id: u64, other: crate::dispatcher:
         Instance::Player => {} // Player hurt is a query in Player Step.
         Instance::Terrain(index) => {
             if solids_active && game.world.tiles.get(index).is_some_and(Tile::is_solid) {
-                let origin = Vec2::new(
-                    (index % game.world.width) as f64 * 16.0,
-                    (index / game.world.width) as f64 * 16.0,
-                );
+                let origin = game.world.tile_origin(index);
                 explosion_solid_decoration(game, origin);
                 if game.world.tiles[index].is_destructible() {
                     destroy_terrain(game, index % game.world.width, index / game.world.width);
@@ -988,10 +985,7 @@ pub(super) fn fire_frog_bomb_tail(game: &mut Game, bomb: &mut Entity) {
             && crate::catalog::is_a(&water.object, "oWaterSwim")
             && game
                 .world
-                .tile_collision_mask(
-                    (index % game.world.width) as i32,
-                    (index / game.world.width) as i32,
-                )
+                .tile_mask_at_index(index)
                 .contains(bomb.pos, CollisionPrecision::BoundingBox)
     }) || game.world.entities.iter().any(|water| {
         water.id != bomb.id
@@ -3175,14 +3169,7 @@ mod tests {
             tick(&mut g);
         }
         assert_eq!(g.player.ropes, 3.0);
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|entity| entity.object == "oRope" && entity.alive)
-                .count(),
-            16
-        );
+        assert_eq!(g.world.live_named("oRope").count(), 16);
         assert!(g.world.has_stored("oRopeTop"));
         assert!(
             g.world
@@ -3440,7 +3427,7 @@ mod tests {
         g.player.grounded = true;
         g.world.set_tile(9, 10, "oBlock");
         g.step(&frame!(down, rope_pressed));
-        let top = g.world.stored_named("oRopeTop").next().unwrap();
+        let top = g.world.first_stored("oRopeTop").unwrap();
         assert_eq!(top.pos, Vec2::new(168.0, 152.0));
         for _ in 0..17 {
             g.step(&InputFrame::default());
@@ -3838,8 +3825,8 @@ mod destruction_callbacks {
             assert_eq!(count(&game, "oRubbleSmall"), 2, "{dynamic}");
             assert_eq!(count(&game, "oGoldChunk"), 3, "{dynamic}");
             assert_eq!(count(&game, "oGoldNugget"), 1, "{dynamic}");
-            let rubble = game.world.stored_named("oRubble").next().unwrap();
-            let gold = game.world.stored_named("oGoldChunk").next().unwrap();
+            let rubble = game.world.first_stored("oRubble").unwrap();
+            let gold = game.world.first_stored("oGoldChunk").unwrap();
             assert!(rubble.id < gold.id);
         }
     }
@@ -4933,12 +4920,7 @@ mod rope_own_termination_state_tests {
                 }
                 let next_id = game.world.next_id;
                 step_instance(&mut game, id);
-                let retired = game
-                    .world
-                    .entities
-                    .iter()
-                    .find(|entity| entity.id == id)
-                    .unwrap();
+                let retired = game.world.stored_entity(id).unwrap();
                 assert!(!retired.alive);
                 assert!(game.world.entity(id).is_none());
                 assert_eq!(retired.value("falling"), 0.0);

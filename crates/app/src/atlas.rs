@@ -1,5 +1,5 @@
 //! Original sprite coordinates and origins, exported without resampling.
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, io::Cursor};
 
 use spelunky_core::{animation::sprite_frame_index, atlas_metadata::AtlasMetadata};
 
@@ -29,17 +29,10 @@ impl Atlas {
             }
             let mut frames = Vec::with_capacity(resource.frames.len());
             for frame in &resource.frames {
-                if frame.w == 0
-                    || frame.h == 0
-                    || frame
-                        .x
-                        .checked_add(frame.w)
-                        .is_none_or(|x| x > manifest.width)
-                    || frame
-                        .y
-                        .checked_add(frame.h)
-                        .is_none_or(|y| y > manifest.height)
-                {
+                if !fits(
+                    [frame.x, frame.y, frame.w, frame.h],
+                    [manifest.width, manifest.height],
+                ) {
                     return Err(format!("Sprite {name} extends outside its atlas"));
                 }
                 frames.push(AtlasFrame {
@@ -62,15 +55,25 @@ impl Atlas {
         })
     }
 
-    pub fn decode_pixels(&self) -> Result<image::RgbaImage, String> {
+    pub fn decode_pixels(&self) -> Result<Vec<[u8; 4]>, String> {
         let png = include_bytes!("../../../assets/atlas.png");
-        let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-            .map_err(|error| error.to_string())?
-            .into_rgba8();
-        if image.dimensions() != (self.width, self.height) {
+        let mut reader = png::Decoder::new(Cursor::new(png))
+            .read_info()
+            .map_err(|error| error.to_string())?;
+        if reader.info().size() != (self.width, self.height) {
             return Err("Sprite atlas image and manifest dimensions differ".into());
         }
-        Ok(image)
+        if reader.output_color_type() != (png::ColorType::Rgba, png::BitDepth::Eight) {
+            return Err("Sprite atlas must use 8-bit RGBA".into());
+        }
+        let bytes = reader
+            .output_buffer_size()
+            .ok_or("Sprite atlas is too large")?;
+        let mut pixels = vec![[0; 4]; bytes / 4];
+        reader
+            .next_frame(bytemuck::cast_slice_mut(&mut pixels))
+            .map_err(|error| error.to_string())?;
+        Ok(pixels)
     }
 
     pub fn frames(&self, name: &str) -> Option<&[AtlasFrame]> {
@@ -89,11 +92,7 @@ impl Atlas {
 
     pub(super) fn crop(&self, mut frame: AtlasFrame, source: [u32; 4]) -> Option<AtlasFrame> {
         let [x, y, width, height] = source;
-        if width == 0
-            || height == 0
-            || x.checked_add(width)? > frame.size[0] as u32
-            || y.checked_add(height)? > frame.size[1] as u32
-        {
+        if !fits(source, frame.size.map(|n| n as u32)) {
             return None;
         }
         frame.uv[0] += x as f32 / self.width as f32;
@@ -104,6 +103,10 @@ impl Atlas {
         frame.origin = [0.0; 2];
         Some(frame)
     }
+}
+
+fn fits([x, y, w, h]: [u32; 4], [width, height]: [u32; 2]) -> bool {
+    w > 0 && h > 0 && w <= width.saturating_sub(x) && h <= height.saturating_sub(y)
 }
 
 pub(super) fn subimage(frames: &[AtlasFrame], frame: f64) -> Option<&AtlasFrame> {
@@ -139,13 +142,10 @@ mod tests {
     fn original_atlas_loads_and_retains_origins() {
         let atlas = Atlas::load().unwrap();
         let pixels = atlas.decode_pixels().unwrap();
-        assert_eq!(
-            pixels.as_raw().len(),
-            atlas.width as usize * atlas.height as usize * 4
-        );
+        assert_eq!(pixels.len(), atlas.width as usize * atlas.height as usize);
         assert_eq!(atlas.sprite("sStandLeft", 0.0).unwrap().origin, [8.0, 8.0]);
         assert_eq!(atlas.sprite("bgCave", 0.0).unwrap().size, [64.0, 64.0]);
-        assert_eq!(&pixels.as_raw()[..4], &[255; 4]);
+        assert_eq!(pixels[0], [255; 4]);
         assert!(atlas.sprite("missing", 0.0).is_none());
     }
 

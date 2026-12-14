@@ -67,7 +67,7 @@ fn campaign_shop_markers_survive_missing_corpse_moving_and_inactive_keepers() {
                     Vec2::new(240.0, 208.0)
                 };
                 let id = g.spawn("oShopkeeper", pos);
-                let k = g.world.entities.iter_mut().find(|k| k.id == id).unwrap();
+                let k = g.world.stored_entity_mut(id).unwrap();
                 match status {
                     "corpse" => {
                         k.health = 0;
@@ -182,12 +182,7 @@ fn shop_grid_roundtrips_but_absent_historical_wire_shape_and_fallback_are_unchan
             g.world.entity_mut(id).unwrap().pos = Vec2::new(640.0, 592.0);
             assert!(in_shop(&g, Vec2::new(240.0, 208.0)));
             assert!(!in_shop(&g, Vec2::new(640.0, 592.0)));
-            g.world
-                .entities
-                .iter_mut()
-                .find(|k| k.id == id)
-                .unwrap()
-                .alive = false;
+            g.world.stored_entity_mut(id).unwrap().alive = false;
             assert!(!in_shop(&g, Vec2::new(240.0, 208.0)));
         }
     }

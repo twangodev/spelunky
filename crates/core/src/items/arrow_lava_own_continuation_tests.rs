@@ -32,7 +32,7 @@ fn fixture(rules: RulesPreset, algorithm: RngAlgorithm, lava: bool, room: &str) 
 }
 
 fn raw(game: &Game, id: u64) -> &Entity {
-    game.world.entities.iter().find(|e| e.id == id).unwrap()
+    game.world.stored_entity(id).unwrap()
 }
 
 #[test]

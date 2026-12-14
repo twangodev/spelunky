@@ -28,7 +28,7 @@ fn terrain_receiver_retains_metadata_current_frame_for_translated_query() {
     assert!(destroy_terrain_self(&mut g, 6, 9));
     assert!(g.world.entity(first).is_none());
     assert!(g.world.entity(second).is_some());
-    let item = g.world.stored_named("oLampItem").next().unwrap();
+    let item = g.world.first_stored("oLampItem").unwrap();
     assert_eq!(item.pos, Vec2::new(99., 172.));
     assert!(g.world.fluid_dirty);
 }

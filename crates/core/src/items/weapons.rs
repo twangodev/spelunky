@@ -857,10 +857,7 @@ fn mattock_sweeps(game: &mut Game) {
                     !tile.object.is_empty()
                         && game
                             .world
-                            .tile_collision_mask(
-                                (index % game.world.width) as i32,
-                                (index / game.world.width) as i32,
-                            )
+                            .tile_mask_at_index(index)
                             .contains(point, CollisionPrecision::BoundingBox)
                 }),
                 Instance::Player => false,
@@ -1942,7 +1939,7 @@ mod tests {
         assert_eq!(game.world.stored_named("oArrow").count(), 0);
         game.player.data.insert("attack_held".into(), 0.0);
         tick(&mut game);
-        let arrow = game.world.stored_named("oArrow").next().unwrap();
+        let arrow = game.world.first_stored("oArrow").unwrap();
         assert!((arrow.vel.x - 13.0).abs() < 1e-10);
         assert_eq!(game.data["arrows"], 5.0);
         tick(&mut game);
@@ -2307,12 +2304,7 @@ mod tests {
         }
         assert!(!game.world.has_stored("oMattockHit"));
         tick(&mut game);
-        assert!(
-            game.world
-                .entities
-                .iter()
-                .any(|e| e.object == "oMattockHit" && e.alive)
-        );
+        assert!(game.world.has_live("oMattockHit"));
     }
 
     #[test]
@@ -2452,7 +2444,7 @@ mod tests {
         game.player.data.insert("attack_held".into(), 0.0);
         pre_tick(&mut game);
         tick(&mut game);
-        let arrow = game.world.stored_named("oArrow").next().unwrap();
+        let arrow = game.world.first_stored("oArrow").unwrap();
         assert_eq!(arrow.sprite, "sBombArrowRight");
         assert_eq!(arrow.value("bomb_arrow"), 1.0);
         assert_eq!(arrow.alarms[1], 69);
@@ -2534,7 +2526,7 @@ mod tests {
         assert_eq!(game.player.data["bow_bomb_fuse"], 79.0);
         assert_eq!(game.player.data["bow_arrow_toggle"], 1.0);
         game.step(&InputFrame::default());
-        let arrow = game.world.stored_named("oArrow").next().unwrap();
+        let arrow = game.world.first_stored("oArrow").unwrap();
         assert_eq!(arrow.alarms[1], 78);
         assert_eq!(game.player.data["bow_arrow_toggle"], 0.0);
         assert_eq!(game.player.bombs, 4.0);
@@ -2597,7 +2589,7 @@ mod tests {
             game.step(&InputFrame::default());
         }
         assert_eq!(game.world.tile(6, 9).unwrap().object, "oBlock");
-        let hit = game.world.stored_named("oMattockHit").next().unwrap();
+        let hit = game.world.first_stored("oMattockHit").unwrap();
         assert_eq!(hit.animation, 2.5);
         game.step(&InputFrame::default());
         assert_eq!(game.world.tile(6, 9).unwrap().object, "");
@@ -2931,7 +2923,7 @@ mod tests {
         ball.animation = 4.0;
         ball.data.insert("life".into(), 50.0);
         game.step(&InputFrame::default());
-        let web = game.world.stored_named("oWeb").next().unwrap();
+        let web = game.world.first_stored("oWeb").unwrap();
         assert_eq!(web.pos, Vec2::new(192.0, 92.0));
     }
 
@@ -3246,7 +3238,7 @@ mod tests {
         let life = 20 + expected.range(81);
         let speed = f64::from(6 + expected.range(3)); // scrUseItem override
         game.step(&frame!(attack, attack_pressed));
-        let web = game.world.stored_named("oWebBall").next().unwrap();
+        let web = game.world.first_stored("oWebBall").unwrap();
         assert_eq!(web.vel.x, speed);
         assert_eq!(web.vel.y, 0.2);
         assert_eq!(web.value("life"), f64::from(life - 1));
@@ -3287,7 +3279,7 @@ mod tests {
             }
             game.step(&InputFrame::default());
         }
-        let head = game.world.stored_named("oMattockHead").next().unwrap();
+        let head = game.world.first_stored("oMattockHead").unwrap();
         let (head_id, y) = (head.id, head.pos.y);
         assert_eq!(
             head.value("canPickUp"),
@@ -3333,7 +3325,7 @@ mod tests {
                 assert_eq!(particle.text.get("type").map(String::as_str), Some(""));
                 assert_eq!(particle.value("blinkToggle"), 0.0);
             }
-            let wave = game.world.stored_named("oPsychicWaveP").next().unwrap();
+            let wave = game.world.first_stored("oPsychicWaveP").unwrap();
             assert!(particles.iter().all(|particle| particle.id < wave.id));
             assert_eq!(game.rng.next_u64(), expected.next_u64());
         }
@@ -3444,7 +3436,7 @@ mod tests {
             game.world.set_tile(8, y, "oBlock");
         }
         game.step(&frame!(attack, attack_pressed));
-        let id = game.world.stored_named("oWebBall").next().unwrap().id;
+        let id = game.world.first_stored("oWebBall").unwrap().id;
         for _ in 0..20 {
             if game.world.entity(id).unwrap().sprite == "sWebCreate" {
                 break;
@@ -3474,7 +3466,7 @@ mod tests {
         }
         game.step(&InputFrame::default());
         assert!(game.world.entity(id).is_none());
-        let web = game.world.stored_named("oWeb").next().unwrap();
+        let web = game.world.first_stored("oWeb").unwrap();
         assert_eq!(web.pos, corner);
         assert_eq!(web.value("dying"), 1.0);
     }
@@ -3587,7 +3579,7 @@ mod tests {
         game.world.entity_mut(id).unwrap().vel.x = 24.0;
         game.step(&InputFrame::default());
         assert!(game.world.entity(id).is_none());
-        let smoke = game.world.stored_named("oSmokePuff").next().unwrap();
+        let smoke = game.world.first_stored("oSmokePuff").unwrap();
         assert_eq!(
             smoke.pos.x, 94.0,
             "source Bullet Step adds velocity before Collision; no sweep or duplicate built-in motion"
@@ -3608,15 +3600,7 @@ mod tests {
             game.world.entity(arrow).is_none(),
             "inherited impact runs outside the embedded movement branch"
         );
-        assert!(
-            game.world
-                .entities
-                .iter()
-                .find(|e| e.id == snake)
-                .unwrap()
-                .health
-                < hp
-        );
+        assert!(game.world.stored_entity(snake).unwrap().health < hp);
     }
 }
 

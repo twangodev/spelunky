@@ -29,9 +29,7 @@ fn lava(world: &World, cell: Receiver) -> bool {
 
 fn bounds(world: &World, cell: Receiver) -> Rect {
     match cell.instance {
-        Instance::Tile(index) => {
-            world.tile_bounds((index % world.width) as i32, (index / world.width) as i32)
-        }
+        Instance::Tile(index) => world.tile_bounds_at_index(index),
         Instance::Entity(id) => world.entity(id).unwrap().sprite_bounds(),
     }
 }
@@ -241,11 +239,7 @@ mod tests {
 
                 let source_skips = revision == crate::GenerationRevision::SourceClassicV2;
                 if dynamic {
-                    let water = world
-                        .entities
-                        .iter()
-                        .find(|entity| entity.object == "oWaterSwim")
-                        .unwrap();
+                    let water = world.first_stored("oWaterSwim").unwrap();
                     assert_eq!(water.sprite == before, source_skips, "{revision:?}");
                 } else {
                     let metadata = world.entities.iter().find(|entity| {
