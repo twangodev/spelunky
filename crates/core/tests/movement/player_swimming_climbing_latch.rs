@@ -180,8 +180,7 @@ fn configured_climbing_snap_samples_water_at_the_late_origin_after_departure() {
         game.spawn("oWaterSwim", Vec2::new(105.0, 80.0));
         // Explicitly configured incoming controller phase, before any Step.
         // This is not a claimed naturally produced off-center Climbing pose.
-        game.player.pos = Vec2::new(105.0, 88.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(105.0, 88.0));
         game.player.state = PlayerState::Climbing;
         game.player.vel = Vec2::default();
         game.player.data.insert("swimming".into(), 1.0);

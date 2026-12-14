@@ -11,7 +11,7 @@ fn follow_stop_uses_aggregate_integer_envelope_not_current_frame_bounds() {
                 Game::shell(1, rules)
             };
             g.world = World::new(40, 20, Area::Mines, 1);
-            g.world.tile_row(0..40, 10, "oHardBlock");
+            g.world.set_tile_row(0..40, 10, "oHardBlock");
             g.player.place_at(Vec2::new(112.0, 152.0));
             g.player.sprite = "sStandLeft".into();
             g.player.data.insert("image_xscale".into(), -1.0);

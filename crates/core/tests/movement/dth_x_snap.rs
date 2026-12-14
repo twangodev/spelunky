@@ -17,9 +17,7 @@ fn fractional_head_route(rules: RulesPreset) {
     let mut game = Game::shell(42, rules);
     game.world = World::new(40, 20, Area::Temple, 14);
     game.world.name = "rLevel".into();
-    for x in 0..40 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(0..40, 10, "oHardBlock");
     // An adjacent raised original solid gives the player a stationary ledge
     // after leaving the moving head. It remains present and destructible by
     // genuine source callbacks; no floor or boss fields are rewritten later.
@@ -32,8 +30,7 @@ fn fractional_head_route(rules: RulesPreset) {
             game.spawn("oHardBlock", Vec2::new(x, f64::from(y * 16)));
         }
     }
-    game.player.pos = Vec2::new(321., 88.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(321., 88.));
     let boss_id = game.spawn("oOlmec", Vec2::new(256., 96.));
     let mut stage = 0;
     let mut jump_started = false;
@@ -152,8 +149,7 @@ fn configured_animation_end_snaps_x_before_both_hanging_offsets() {
                 ] {
                     let mut game = Game::shell(42, rules);
                     characters::apply(&mut game, character);
-                    game.player.pos = Vec2::new(x, 24.25);
-                    game.player.previous_pos = game.player.pos;
+                    game.player.place_at(Vec2::new(x, 24.25));
                     game.player.facing = facing;
                     game.player.state = PlayerState::Ducking;
                     game.player.data.insert("duck_to_hang".into(), 1.);

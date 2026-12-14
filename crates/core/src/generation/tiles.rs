@@ -1786,9 +1786,9 @@ mod tests {
         let mut room_path = [[0; 4]; 5];
         room_path[0][0] = 4;
         game.world.source_room_path = Some(room_path);
-        game.world.tile_row(0..game.world.width, 4, "oTemple");
-        game.player.pos = game.world.entity(shotgun).unwrap().pos;
-        game.player.previous_pos = game.player.pos;
+        game.world.set_tile_row(0..game.world.width, 4, "oTemple");
+        game.player
+            .place_at(game.world.entity(shotgun).unwrap().pos);
         game.player.grounded = true;
         let keeper = game.spawn("oShopkeeper", Vec2::new(128.0, 48.0));
         game.world

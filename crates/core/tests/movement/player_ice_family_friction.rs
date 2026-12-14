@@ -6,11 +6,8 @@ use spelunky_core::{Area, Game, InputFrame, PlayerState, RulesPreset, Vec2, Worl
 fn supported(rules: RulesPreset, support: &str) -> (Game, Option<u64>) {
     let mut game = Game::shell(42, rules);
     game.world = World::new(24, 20, Area::Ice, 9);
-    for x in 0..24 {
-        game.world.set_tile(x, 11, "oBrick");
-    }
-    game.player.pos = Vec2::new(88.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..24, 11, "oBrick");
+    game.player.place_at(Vec2::new(88.0, 152.0));
     let support_id = if support == "oIce" {
         game.world.set_tile(5, 10, "oIce");
         None

@@ -80,8 +80,7 @@ fn hide_player(game: &mut Game) {
     game.player.data.insert("active".into(), 0.);
     // There is no source player instance. Keep the mandatory Rust record away
     // from inherited item/contact queries until the real source Create point.
-    game.player.pos = Vec2::new(-10000., -10000.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(-10000., -10000.));
     game.player.vel = Vec2::default();
 }
 

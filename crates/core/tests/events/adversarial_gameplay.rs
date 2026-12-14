@@ -228,9 +228,8 @@ fn live_arrow_recovers_in_a_one_character_high_tunnel() {
     let mut game = flat_custom('1');
     // Preserve the loaded fixture's source-aligned floor; add a real ceiling
     // exactly one standing character above it, not an overlap at spawn.
-    for x in 1..game.world.width - 1 {
-        game.world.set_tile(x, 7, "oBrick");
-    }
+    game.world
+        .set_tile_row(1..game.world.width - 1, 7, "oBrick");
     assert!(!game.world.collides(game.player.bounds()));
     let arrow = game.world.spawn(
         "oArrow",

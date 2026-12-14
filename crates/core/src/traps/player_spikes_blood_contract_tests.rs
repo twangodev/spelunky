@@ -6,7 +6,7 @@ fn actual_fall_onto_authored_spikes_creates_three_blood_without_hurt_sound() {
         let mut g = Game::shell(7, rules);
         g.world = World::new(30, 20, Area::Mines, 1);
         g.world.name = "rLevel".into();
-        g.world.tile_row(0..30, 7, "oHardBlock");
+        g.world.set_tile_row(0..30, 7, "oHardBlock");
         g.player.place_at(Vec2::new(88.0, 40.0));
         g.spawn("oSpikes", Vec2::new(80.0, 96.0));
         let mut reached = false;

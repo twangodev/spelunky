@@ -26,9 +26,7 @@ fn room(preset: RulesPreset, player_x: f64, facing: i8) -> Game {
     game.player.grounded = true;
     game.player.facing = facing;
     game.world.entrance = game.player.pos;
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oBrick");
-    }
+    game.world.set_tile_row(0..30, 10, "oBrick");
     game
 }
 

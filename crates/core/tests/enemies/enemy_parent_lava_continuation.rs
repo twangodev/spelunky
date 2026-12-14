@@ -18,19 +18,14 @@ fn room(seed: u32, rules: RulesPreset, level: u32, upper_entrance: bool) -> Game
     let mut game = Game::shell(seed, rules);
     game.world = World::new(30, 20, Area::Temple, level);
     game.world.name = "rLevel".into();
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
-    game.player.pos = if upper_entrance {
+    game.world.set_tile_row(0..30, 10, "oBlock");
+    game.player.place_at(if upper_entrance {
         Vec2::new(200.0, 88.0)
     } else {
         Vec2::new(240.0, 152.0)
-    };
-    game.player.previous_pos = game.player.pos;
+    });
     if upper_entrance {
-        for x in 12..15 {
-            game.world.set_tile(x, 6, "oBlock");
-        }
+        game.world.set_tile_row(12..15, 6, "oBlock");
     }
     assert!(
         !game.world.fluid_dirty,

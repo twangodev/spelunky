@@ -7,8 +7,7 @@ fn scene(rules: RulesPreset) -> (Game, u64) {
     let mut g = Game::shell(1, rules);
     g.world = World::new(20, 20, Area::Ice, 9);
     g.flags.insert("custom".into());
-    g.player.pos = Vec2::new(88., 72.);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(88., 72.));
     g.player.state = PlayerState::Standing;
     g.player.grounded = true;
     let ice = g.spawn("oThinIce", Vec2::new(80., 80.));
@@ -162,11 +161,8 @@ fn ordinary_mattock_grave_query_selects_first_overlap_and_runs_unguarded_own_bod
         let mut g = Game::shell(23, rules);
         g.world = World::new(40, 20, Area::Mines, 1);
         g.flags.insert("custom".into());
-        for x in 0..40 {
-            g.world.set_tile(x, 10, "oHardBlock");
-        }
-        g.player.pos = Vec2::new(80., 152.);
-        g.player.previous_pos = g.player.pos;
+        g.world.set_tile_row(0..40, 10, "oHardBlock");
+        g.player.place_at(Vec2::new(80., 152.));
         g.player.state = PlayerState::Standing;
         g.player.grounded = true;
         g.player.facing = 1;

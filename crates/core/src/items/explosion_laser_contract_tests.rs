@@ -6,11 +6,8 @@ use crate::{Area, Game, GameEvent, InputFrame, Rng, RulesPreset, Vec2, World};
 fn source_room(rules: RulesPreset, player: Vec2, floor: usize) -> Game {
     let mut game = Game::shell(7, rules);
     game.world = World::new(40, 20, Area::Ice, 9);
-    game.player.pos = player;
-    game.player.previous_pos = player;
-    for x in 0..40 {
-        game.world.set_tile(x, floor, "oHardBlock");
-    }
+    game.player.place_at(player);
+    game.world.set_tile_row(0..40, floor, "oHardBlock");
     game
 }
 

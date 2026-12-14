@@ -10,8 +10,8 @@ fn natural_ice_game(right: bool) -> Game {
 
     // The production world is unchanged; only the player is placed at the
     // lower side-wall row where the suspected escape was reported.
-    game.player.pos = Vec2::new(if right { 651.0 } else { 21.0 }, 616.0);
-    game.player.previous_pos = game.player.pos;
+    game.player
+        .place_at(Vec2::new(if right { 651.0 } else { 21.0 }, 616.0));
     game.player.vel = Vec2::default();
     game.player.state = spelunky_core::PlayerState::Falling;
     game.player.grounded = false;

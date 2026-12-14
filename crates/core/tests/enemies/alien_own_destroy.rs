@@ -68,11 +68,8 @@ fn room(legacy: bool, rules: RulesPreset, crush: bool, cap: usize, walk: bool) -
     let mut game = shell(legacy, rules);
     game.world = World::new(30, 20, Area::Ice, 9);
     game.world.name = "rLevel".into();
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..30, 10, "oBlock");
+    game.player.place_at(Vec2::new(240.0, 152.0));
     if crush {
         game.world.set_tile(6, 9, "oBlock");
     }

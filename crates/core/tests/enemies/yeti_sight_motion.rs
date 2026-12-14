@@ -6,15 +6,12 @@ fn room(rules: RulesPreset, algorithm: RngAlgorithm, facing: i8, wall: bool) -> 
     for seed in 0..128 {
         let mut game = Game::shell_with_algorithm(seed, rules, algorithm).unwrap();
         game.world = World::new(24, 20, Area::Ice, 9);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
         if wall {
             game.world
                 .set_tile(if facing < 0 { 4 } else { 8 }, 9, "oBlock");
         }
-        game.player.pos = Vec2::new(40.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(40.0, 152.0));
         let id = game.spawn("oYeti", Vec2::new(96.0, 144.0));
         let e = game.world.entity(id).unwrap();
         assert_eq!(e.state, 0);

@@ -6,8 +6,7 @@ fn empty_room(area: Area, level: u32) -> Game {
     let mut game = Game::shell(7, RulesPreset::Classic);
     game.world = World::new(20, 20, area, level);
     game.flags.insert("custom".into());
-    game.player.pos = Vec2::new(120.0, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(120.0, 120.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game
@@ -66,13 +65,10 @@ fn generated_alien_ship_terrain_uses_solid_destroy_and_own_debris_events() {
 fn vine_and_vine_top_retain_ladder_controls_in_actual_game_steps() {
     for object in ["oVine", "oVineTop"] {
         let mut game = empty_room(Area::Jungle, 5);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
         game.world.set_tile(5, 9, object);
         game.world.set_tile(5, 8, object);
-        game.player.pos = Vec2::new(89.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(89.0, 152.0));
 
         game.step(&frame!(up));
         assert_eq!(game.player.state, PlayerState::Climbing, "{object}");

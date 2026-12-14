@@ -21,11 +21,8 @@ fn spider_contact_includes_shared_mask_pixel_at_y_336() {
     // Hold the recorded Player pose while keeping it as a live collision
     // instance; the grounded state prevents the inherited contact from taking
     // the stomp branch. Only the floor is solid, so this is not crush damage.
-    for x in 29..=32 {
-        game.world.set_tile(x, 22, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(491.0, 344.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(29..=32, 22, "oHardBlock");
+    game.player.place_at(Vec2::new(491.0, 344.0));
     game.player.vel = Vec2::new(3.038, 0.0);
     game.player.state = PlayerState::Running;
     game.player.grounded = true;

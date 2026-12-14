@@ -11,11 +11,8 @@ fn walking_into_exit_retains_source_velocity_and_historical_control() {
             Game::shell_with_algorithm(7, RulesPreset::Classic, RngAlgorithm::Gm8Lcg32V1).unwrap();
         game.generation_revision = revision;
         game.world = World::new(30, 20, Area::Mines, 1);
-        for col in 0..game.world.width {
-            game.world.set_tile(col, 10, "oBlock");
-        }
-        game.player.pos = Vec2::new(160.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
+        game.player.place_at(Vec2::new(160.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game.set_simulation_view_extent(480.0, 320.0).unwrap();

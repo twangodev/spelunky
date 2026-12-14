@@ -22,14 +22,9 @@ fn arena(rules: RulesPreset, rng: RngAlgorithm, x: f64, boots: bool, bones: usiz
     let mut game = Game::shell_with_algorithm(23, rules, rng).unwrap();
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    for x in 4..6 {
-        game.world.set_tile(x, 6, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(88.0, 88.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..30, 10, "oHardBlock");
+    game.world.set_tile_row(4..6, 6, "oHardBlock");
+    game.player.place_at(Vec2::new(88.0, 88.0));
     game.world.entrance = game.player.pos;
     // Native Create: ATTACK, hp20, no gun, deathTimer200. No actor state edit.
     let keeper = game.spawn("oShopkeeper2", Vec2::new(x, 144.0));
@@ -249,11 +244,8 @@ fn ordinary_jump_into_idle_keeper_is_ignored_by_own_guard() {
             let mut game = Game::shell_with_algorithm(23, rules, rng).unwrap();
             game.world = World::new(30, 20, Area::Mines, 1);
             game.world.name = "rLevel".into();
-            for x in 0..30 {
-                game.world.set_tile(x, 10, "oHardBlock");
-            }
-            game.player.pos = Vec2::new(88.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.world.set_tile_row(0..30, 10, "oHardBlock");
+            game.player.place_at(Vec2::new(88.0, 152.0));
             game.world.entrance = game.player.pos;
             let id = game.spawn("oShopkeeper", Vec2::new(80.0, 144.0));
             let mut overlap = false;

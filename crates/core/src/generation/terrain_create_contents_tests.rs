@@ -465,9 +465,7 @@ fn live_terrain_create_ordinary_game_step_support_explosion_does_not_clone_or_re
             .unwrap()
             .data
             .insert("cleanDeath".into(), 1.0);
-        for x in 0..20 {
-            world.set_tile(x, 13, "oHardBlock");
-        }
+        world.set_tile_row(0..20, 13, "oHardBlock");
         let mut game = Game::shell(0, RulesPreset::Classic);
         game.world = world;
         game.rng = rng;

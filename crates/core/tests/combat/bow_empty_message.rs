@@ -26,14 +26,11 @@ fn empty_bow(rules: RulesPreset) -> (Game, SourceMessage) {
     let mut game = Game::shell(29, rules);
     game.world = World::new(42, 18, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(72.0, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(72.0, 120.0));
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;
     game.player.facing = 1;
-    for x in 0..42 {
-        game.world.set_tile(x, 8, "oHardBlock");
-    }
+    game.world.set_tile_row(0..42, 8, "oHardBlock");
     // Initial authored free-item overrides are literal source editor semantics.
     // Spectacles is strictly nearer; no equal-distance nearest-family premise.
     let spectacles = game.spawn("oSpectacles", Vec2::new(73.0, 120.0));

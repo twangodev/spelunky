@@ -6,7 +6,7 @@ use crate::RulesPreset;
 
 fn adjacent_exits(rules: RulesPreset, reverse_storage: bool) -> (Game, u64, u64) {
     let mut game = Game::shell(37, rules);
-    game.world.tile_row(0..game.world.width, 4, "oTemple");
+    game.world.set_tile_row(0..game.world.width, 4, "oTemple");
     game.player.place_at(Vec2::new(98., 56.));
     let first = game.spawn("oExit", Vec2::new(80., 48.));
     let second = game.spawn("oExit", Vec2::new(96., 48.));
@@ -69,7 +69,7 @@ fn legacy_independent_exit_frame_does_not_open_door_but_up_does() {
 #[test]
 fn actual_step_held_up_binding_survives_airborne_press_until_landing() {
     let mut game = Game::shell(41, RulesPreset::Classic);
-    game.world.tile_row(0..game.world.width, 4, "oTemple");
+    game.world.set_tile_row(0..game.world.width, 4, "oTemple");
     game.world.spawn("oExit", Vec2::new(80., 48.));
     game.player.place_at(Vec2::new(88., 32.));
     game.player.vel = Vec2::default();
@@ -136,7 +136,7 @@ fn actual_step_player_mask_overlap_alone_does_not_enable_exit_or_deposit() {
 
 fn walkoff_exit_game() -> Game {
     let mut game = Game::shell(23, RulesPreset::Classic);
-    game.world.tile_row(0..5, 4, "oTemple");
+    game.world.set_tile_row(0..5, 4, "oTemple");
     game.world.spawn("oExit", Vec2::new(80., 48.));
     game.player.place_at(Vec2::new(72., 56.));
     game.player.state = crate::PlayerState::Standing;
@@ -170,7 +170,7 @@ fn actual_step_exit_accepts_classic_ground_state_after_walking_off_support() {
 #[test]
 fn actual_step_exit_waits_for_classic_landing_state_even_if_post_move_support_exists() {
     let mut game = Game::shell(29, RulesPreset::Classic);
-    game.world.tile_row(0..game.world.width, 4, "oTemple");
+    game.world.set_tile_row(0..game.world.width, 4, "oTemple");
     game.world.spawn("oExit", Vec2::new(80., 48.));
     game.player.place_at(Vec2::new(88., 55.));
     game.player.vel = Vec2::new(0., 1.);

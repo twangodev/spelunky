@@ -22,14 +22,11 @@ fn room(
     game.generation_revision = revision;
     game.world = World::new(24, 16, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(32.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(32.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;
-    for x in 0..24 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(0..24, 10, "oHardBlock");
     game
 }
 

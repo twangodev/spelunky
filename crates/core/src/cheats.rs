@@ -48,8 +48,7 @@ impl Cheats {
             // A bottomless pit has no landing to recover on. Return to the
             // actual room entrance without replaying room creation.
             if game.player.pos.y > game.world.height as f64 * 16.0 + 16.0 {
-                game.player.pos = game.world.entrance;
-                game.player.previous_pos = game.player.pos;
+                game.player.place_at(game.world.entrance);
                 game.player.vel = Vec2::default();
                 game.player.state = PlayerState::Falling;
                 game.player.stun = 0;
@@ -388,7 +387,7 @@ mod tests {
         let mut game = Game::shell(7, RulesPreset::Classic);
         game.world = World::new(30, 20, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.world.tile_row(0..game.world.width, 10, "oBrick");
+        game.world.set_tile_row(0..game.world.width, 10, "oBrick");
         game.player.place_at(Vec2::new(96.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;

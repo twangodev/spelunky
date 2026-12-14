@@ -1,4 +1,5 @@
-use std::{collections::HashMap, ops::Range};
+use rustc_hash::FxHashMap;
+use std::ops::Range;
 
 use spelunky_core::{Entity, Game, Tile, dispatcher::Instance};
 
@@ -6,71 +7,57 @@ use crate::renderer::DrawQuad;
 
 #[derive(Default)]
 pub(super) struct InstanceDrawOrder {
-    entities: HashMap<u64, u64>,
-    terrain: HashMap<usize, u64>,
-    player: Option<u64>,
+    ranks: FxHashMap<Instance, u64>,
+    pub(super) player: u64,
     unregistered_start: u64,
 }
 
 impl InstanceDrawOrder {
     pub(super) fn read_dispatcher(&mut self, game: &Game) {
-        self.entities.clear();
-        self.terrain.clear();
-        self.player = None;
-
-        // Equal depths retain the source instance-list order, including
-        // instances appended when a region reactivates.
+        self.ranks.clear();
+        self.player = 0;
+        let dispatcher = &game.dispatcher;
         let mut rank = 0_u64;
-        for instance in game
-            .dispatcher
+        for &instance in dispatcher
             .active_order
             .iter()
-            .chain(&game.dispatcher.inactive_order)
+            .chain(&dispatcher.inactive_order)
         {
-            match instance {
-                Instance::Player => self.player = Some(rank),
-                Instance::Entity(id) => {
-                    self.entities.entry(*id).or_insert(rank);
-                }
-                Instance::Terrain(index) => {
-                    self.terrain.entry(*index).or_insert(rank);
-                }
+            if instance == Instance::Player {
+                self.player = rank;
+            } else {
+                self.ranks.entry(instance).or_insert(rank);
             }
             rank = rank.saturating_add(1);
         }
         self.unregistered_start = rank.saturating_add(1);
     }
 
+    fn order(&self, instance: Instance, serial: u64) -> u64 {
+        self.ranks
+            .get(&instance)
+            .copied()
+            .unwrap_or_else(|| self.unregistered_start.saturating_add(serial))
+    }
+
     pub(super) fn entity(&self, entity: &Entity) -> u64 {
-        self.entities.get(&entity.id).copied().unwrap_or_else(|| {
-            self.unregistered_start
-                .saturating_add(entity.creation_serial)
-        })
+        self.order(Instance::Entity(entity.id), entity.creation_serial)
     }
 
     pub(super) fn terrain(&self, index: usize, tile: &Tile) -> u64 {
-        self.terrain
-            .get(&index)
-            .copied()
-            .unwrap_or_else(|| self.unregistered_start.saturating_add(tile.creation_serial))
-    }
-
-    pub(super) fn player(&self) -> u64 {
-        // Before registration, the player precedes terrain and actors.
-        self.player.unwrap_or(0)
+        self.order(Instance::Terrain(index), tile.creation_serial)
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum LayerKind {
-    Instance,
-    GeneratedGraphic,
+enum LayerOrder {
+    Instance(u64),
+    GeneratedGraphic(usize),
 }
 
 struct Layer {
     depth: f64,
-    kind: LayerKind,
-    order: u64,
+    order: LayerOrder,
     quads: Range<usize>,
 }
 
@@ -87,10 +74,12 @@ impl SceneLayers {
     }
 
     pub(super) fn finish_instance(&mut self, start: usize, depth: i32, order: u64) {
+        if start == self.sprites.len() {
+            return;
+        }
         self.layers.push(Layer {
             depth: f64::from(depth),
-            kind: LayerKind::Instance,
-            order,
+            order: LayerOrder::Instance(order),
             quads: start..self.sprites.len(),
         });
     }
@@ -100,21 +89,19 @@ impl SceneLayers {
         self.sprites.push(quad);
         self.layers.push(Layer {
             depth,
-            kind: LayerKind::GeneratedGraphic,
-            order: index as u64,
+            order: LayerOrder::GeneratedGraphic(index),
             quads: start..self.sprites.len(),
         });
     }
 
     pub(super) fn append_to(&mut self, quads: &mut Vec<DrawQuad>) {
-        // Stable descending depth sort. Treat signed zero depths as equal,
-        // then order instances before graphics and keep each layer's quads together.
-        self.layers.sort_by(|a, b| {
+        // Equal depths include signed zero. The first quad breaks ties in submission order.
+        self.layers.sort_unstable_by(|a, b| {
             b.depth
                 .partial_cmp(&a.depth)
                 .unwrap_or(std::cmp::Ordering::Equal)
-                .then(a.kind.cmp(&b.kind))
                 .then(a.order.cmp(&b.order))
+                .then(a.quads.start.cmp(&b.quads.start))
         });
         for layer in &self.layers {
             quads.extend_from_slice(&self.sprites[layer.quads.clone()]);

@@ -7,11 +7,8 @@ fn ordinary_throw(preset: RulesPreset, object: &str) -> (Game, u64, u64) {
     let mut game = Game::shell(0, preset);
     game.world = World::new(30, 20, Area::Jungle, 5);
     game.world.name = "rLevel".into();
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(64.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..30, 10, "oHardBlock");
+    game.player.place_at(Vec2::new(64.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = 1;

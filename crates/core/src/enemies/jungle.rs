@@ -544,23 +544,20 @@ mod tests {
         let mut entity = Entity::new(999, object, Vec2::default());
         super::super::init_entity(&mut entity);
         let offset = center(&entity);
-        entity.pos = Vec2::new(pos.x - offset.x, pos.y - offset.y);
-        entity.previous_pos = entity.pos;
+        entity.place_at(Vec2::new(pos.x - offset.x, pos.y - offset.y));
         entity
     }
     fn pond(game: &mut Game) {
         game.player.data.insert("swimming".into(), 1.0);
         for y in 1..10 {
-            for x in 1..10 {
-                game.world.set_tile(x, y, "oWaterSwim");
-            }
+            game.world.set_tile_row(1..10, y, "oWaterSwim");
         }
     }
 
     #[test]
     fn frog_uses_source_jump_speed_and_recovery() {
         let mut game = Game::shell(1, RulesPreset::Classic);
-        game.world.tile_row(0..10, 4, "oBlock");
+        game.world.set_tile_row(0..10, 4, "oBlock");
         game.player.pos = Vec2::new(75.0, 58.0);
         let mut e = entity("oFrog", Vec2::new(56.0, 58.0));
         tick(&mut game, &mut e);
@@ -577,7 +574,7 @@ mod tests {
         for object in ["oFrog", "oFireFrog"] {
             let mut game = Game::shell(101, RulesPreset::Classic);
             game.player.pos = Vec2::new(300.0, 300.0);
-            game.world.tile_row(4..=7, 5, "oBlock");
+            game.world.set_tile_row(4..=7, 5, "oBlock");
             let mut frog = entity(object, Vec2::new(88.0, 72.0));
             for _ in 0..50 {
                 tick(&mut game, &mut frog);
@@ -591,9 +588,7 @@ mod tests {
                 frog.vel.y
             );
 
-            for x in 4..=7 {
-                game.world.set_tile(x, 5, "");
-            }
+            game.world.set_tile_row(4..=7, 5, "");
             tick(&mut game, &mut frog);
             assert_eq!(
                 frog.pos.y, 74.0,
@@ -778,7 +773,7 @@ mod tests {
     #[test]
     fn mantrap_eating_is_lethal_and_then_sleeps() {
         let mut game = Game::shell(6, RulesPreset::Classic);
-        game.world.tile_row(0..30, 4, "oBlock");
+        game.world.set_tile_row(0..30, 4, "oBlock");
         game.player.pos = Vec2::new(50.0, 56.0);
         let id = game.world.spawn("oManTrap", Vec2::new(42.0, 48.0));
         game.world.entity_mut(id).unwrap().vel = Vec2::default();
@@ -882,7 +877,7 @@ mod tests {
         for (spikes, stun, expected_health) in [(false, 0, -99.0), (true, 0, 4.0), (true, 1, -99.0)]
         {
             let mut game = Game::shell(12, RulesPreset::Classic);
-            game.world.tile_row(0..10, 4, "oBlock");
+            game.world.set_tile_row(0..10, 4, "oBlock");
             let mut e = Entity::new(999, "oManTrap", Vec2::new(48.0, 48.0));
             super::super::init_entity(&mut e);
             e.vel.x = 0.0;
@@ -954,7 +949,7 @@ mod tests {
     fn mantrap_ground_friction_applies_to_walking_as_in_source() {
         let mut game = Game::shell(14, RulesPreset::Classic);
         game.player.pos = Vec2::new(200.0, 200.0);
-        game.world.tile_row(0..10, 4, "oBlock");
+        game.world.set_tile_row(0..10, 4, "oBlock");
         let mut e = Entity::new(999, "oManTrap", Vec2::new(48.0, 48.0));
         super::super::init_entity(&mut e);
         e.state = 1;
@@ -1059,7 +1054,7 @@ mod tests {
     fn stunned_mantrap_uses_source_bounce_and_shorter_movement_rectangle() {
         let mut game = Game::shell(19, RulesPreset::Classic);
         game.player.pos = Vec2::new(200.0, 200.0);
-        game.world.tile_row(0..10, 4, "oBlock");
+        game.world.set_tile_row(0..10, 4, "oBlock");
         let mut e = Entity::new(999, "oManTrap", Vec2::new(48.0, 48.0));
         super::super::init_entity(&mut e);
         e.state = 98;
@@ -1132,7 +1127,7 @@ mod tests {
         let mut game = Game::shell(123, RulesPreset::Classic);
         game.world = World::new(40, 30, Area::Jungle, 5);
         game.player.pos = Vec2::new(40.0, 152.0);
-        game.world.tile_row(0..40, 10, "oBlock");
+        game.world.set_tile_row(0..40, 10, "oBlock");
         game
     }
 
@@ -1221,7 +1216,7 @@ mod tests {
         game.world = World::new(50, 30, Area::Jungle, 5);
         game.player.pos = Vec2::new(228.0, 152.0);
         game.camera = Vec2::new(100.0, 0.0);
-        game.world.tile_row(0..50, 10, "oBlock");
+        game.world.set_tile_row(0..50, 10, "oBlock");
         for x in 29..42 {
             for y in 8..10 {
                 game.world.set_tile(x, y, "oWaterSwim");
@@ -1564,7 +1559,7 @@ mod tests {
             let mut game = Game::shell(42, RulesPreset::Classic);
             game.world = World::new(20, 16, Area::Jungle, 5);
             game.world.name = "rLevel".into();
-            game.world.tile_row(0..20, 10, "oBlock");
+            game.world.set_tile_row(0..20, 10, "oBlock");
             game.player.place_at(Vec2::new(80.0, 152.0));
             game.player.facing = 1;
             game.set_graphics_high(graphics_high);

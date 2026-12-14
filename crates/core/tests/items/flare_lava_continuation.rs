@@ -7,14 +7,13 @@ fn pickup_flare(rules: RulesPreset, facing: i8, fluid: Option<&str>) -> (Game, u
     let mut game = Game::shell(42, rules);
     game.world = World::new(40, 30, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world
+        .set_tile_row(0..game.world.width, 10, "oHardBlock");
     if let Some(object) = fluid {
         game.world.set_tile(7, 9, object);
     }
-    game.player.pos = Vec2::new(if facing > 0 { 104.0 } else { 136.0 }, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player
+        .place_at(Vec2::new(if facing > 0 { 104.0 } else { 136.0 }, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = facing;

@@ -9,12 +9,9 @@ fn shell(c: bool, r: RulesPreset, seed: u32) -> Game {
     };
     g.world = World::new(40, 24, Area::Boss, 16);
     g.world.name = "rLevel".into();
-    g.player.pos = Vec2::new(500., 216.);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(500., 216.));
     g.player.data.insert("active".into(), 0.);
-    for x in 0..40 {
-        g.world.set_tile(x, 14, "oBlock");
-    }
+    g.world.set_tile_row(0..40, 14, "oBlock");
     g
 }
 fn heading(e: &Entity, target: Vec2) {
@@ -270,22 +267,16 @@ fn natural_supported(c: bool, r: RulesPreset, support: bool) {
     // its late false assignment is conditional only on native rOlmec.
     // The shared helper's inactive-player controls do not apply here.
     g.player.data.insert("active".into(), 1.0);
-    for x in 0..40 {
-        g.world.set_tile(x, 22, "oHardBlock");
-    }
+    g.world.set_tile_row(0..40, 22, "oHardBlock");
     for y in 0..24 {
         g.world.set_tile(0, y, "oHardBlock");
         g.world.set_tile(39, y, "oHardBlock");
     }
-    for x in (1..6).chain(34..39) {
-        g.world.set_tile(x, 10, "oBlock");
-    }
+    g.world.set_tile_row((1..6).chain(34..39), 10, "oBlock");
     // This authored platform catches the short player drop without stopping
     // Olmec or entering its Solid-only Slam recipient family.
     if support {
-        for x in 1..39 {
-            g.world.set_tile(x, 18, "oLadderTop");
-        }
+        g.world.set_tile_row(1..39, 18, "oLadderTop");
     }
     // Original HardBlock partition separates the two moving solids; all
     // source movement, Slam-family collision and damage remain enabled.
@@ -297,8 +288,7 @@ fn natural_supported(c: bool, r: RulesPreset, support: bool) {
     // source camera follows the first boss high above the second boss.
     // Native follow itself still uses its canonical 320x240 extent.
     g.set_simulation_view_extent(640., 384.).unwrap();
-    g.player.pos = Vec2::new(128., 344.);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(128., 344.));
     let first = g.spawn("oOlmec", Vec2::new(550., 96.));
     let second = g.spawn("oOlmec", Vec2::new(16., 96.));
     for id in [first, second] {

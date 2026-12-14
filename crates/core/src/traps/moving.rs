@@ -2217,7 +2217,8 @@ mod tests {
     #[test]
     fn boulder_first_landing_rolls_toward_player() {
         let mut game = Game::shell(1, RulesPreset::Classic);
-        game.world.tile_row(0..game.world.width, 8, "oHardBlock");
+        game.world
+            .set_tile_row(0..game.world.width, 8, "oHardBlock");
         let id = game.world.spawn("oBoulder", Vec2::new(160.0, 112.0));
         game.player.pos = Vec2::new(40.0, 112.0);
         tick(&mut game);

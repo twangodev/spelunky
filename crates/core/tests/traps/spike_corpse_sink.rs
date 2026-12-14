@@ -19,12 +19,9 @@ fn natural_spike_death_sinks_only_when_its_source_point_is_unsupported() {
             game.world = World::new(30, 20, Area::Mines, 1);
             game.world.name = "rLevel".into();
             if floor {
-                for x in 0..30 {
-                    game.world.set_tile(x, 7, "oHardBlock");
-                }
+                game.world.set_tile_row(0..30, 7, "oHardBlock");
             }
-            game.player.pos = Vec2::new(88.0, 40.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(88.0, 40.0));
             let spikes = game.spawn("oSpikes", Vec2::new(80.0, 96.0));
             let mut lethal_gravity = None;
             for _ in 0..30 {

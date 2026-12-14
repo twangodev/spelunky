@@ -2078,12 +2078,9 @@ fn ordinary_fatal_collision_stops_music_at_player_death_step_but_ankh_keeps_it_p
     for has_ankh in [false, true] {
         let mut game = Game::shell(123, spelunky_core::RulesPreset::Classic);
         game.world = spelunky_core::World::new(40, 30, Area::Mines, 1);
-        for x in 0..40 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.set_tile_row(0..40, 10, "oBlock");
         game.world.entrance = spelunky_core::Vec2::new(40., 152.);
-        game.player.pos = spelunky_core::Vec2::new(88., 152.);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(spelunky_core::Vec2::new(88., 152.));
         game.player.grounded = true;
         game.player.state = spelunky_core::PlayerState::Standing;
         if has_ankh {
@@ -2749,8 +2746,7 @@ fn presentation_rates_draw_fractional_motion_with_authoritative_sprite_phase() {
     let mut fixture = camera_follow_fixture();
     // A normal walking interval below the horizontal camera-follow border.
     // Initial setup only: all later endpoints come from actual Game::step.
-    fixture.player.pos = Vec2::new(88., 472.);
-    fixture.player.previous_pos = fixture.player.pos;
+    fixture.player.place_at(Vec2::new(88., 472.));
     fixture.player.vel = Vec2::default();
     fixture.player.state = PlayerState::Standing;
     fixture.player.grounded = true;
@@ -3827,8 +3823,10 @@ fn completed_tunnel_donation_persists_and_opens_the_level_nine_hub_portal() {
         .find(|entity| entity.alive && entity.object == "oXShortcut9")
         .expect("saved donation creates the level-nine portal")
         .bounds();
-    title.player.pos = Vec2::new(portal.x + portal.w / 2.0, portal.y + portal.h / 2.0);
-    title.player.previous_pos = title.player.pos;
+    title.player.place_at(Vec2::new(
+        portal.x + portal.w / 2.0,
+        portal.y + portal.h / 2.0,
+    ));
     title.player.grounded = true;
     title.player.state = PlayerState::Standing;
     title.step(&InputFrame {
@@ -4614,11 +4612,8 @@ fn camera_follow_fixture() -> Game {
     use spelunky_core::{RulesPreset, Vec2, World};
     let mut game = Game::shell(7, RulesPreset::Classic);
     game.world = World::new(40, 40, Area::Mines, 1);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 30, "oBlock");
-    }
-    game.player.pos = Vec2::new(224., 248.);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..game.world.width, 30, "oBlock");
+    game.player.place_at(Vec2::new(224., 248.));
     game.player.vel = Vec2::new(3., 1.);
     game.player.state = spelunky_core::PlayerState::Falling;
     game.player.sprite = "sFallLeft".into();
@@ -4637,7 +4632,7 @@ fn drawn_player_anchor_in_view(
     pixel_snap: bool,
 ) -> [f64; 2] {
     let player = &game.presentation().player;
-    let animation = scene::presentation_player_animation(player, &game.player.sprite);
+    let animation = player.animation;
     let frame = atlas.sprite(&player.sprite, animation).unwrap();
     let mirrored = player.facing > 0;
     let quads = scene::game_scene_in_view(game, alpha, pixel_snap, atlas, viewport);
@@ -4708,11 +4703,8 @@ fn camera_follow_room_entry_and_teleport_keep_snap_controls() {
     }
 
     let mut game = Game::shell(11, RulesPreset::Classic);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 11, "oBlock");
-    }
-    game.player.pos = Vec2::new(160., 168.);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..game.world.width, 11, "oBlock");
+    game.player.place_at(Vec2::new(160., 168.));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     let teleporter = game.spawn("oTeleporter", game.player.pos);
@@ -4890,9 +4882,7 @@ fn source_game_over_keeps_corpse_and_world_simulating_without_automatic_return()
     use spelunky_core::{Area, InputFrame, RulesPreset, Vec2, World};
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Mines, 1);
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
+    game.world.set_tile_row(0..30, 10, "oBlock");
     game.player.pos = Vec2::new(80., 64.);
     game.player.vel = Vec2::new(3., -4.);
     game.player.health = 0.0;
@@ -5076,8 +5066,7 @@ fn gameplay_bomb_and_rope_edges_take_priority_over_escape_before_a_host_tick() {
             game.world = spelunky_core::World::new(40, 24, Area::Mines, 1);
             game.world.name = "priority_fixture".into();
             game.flags.insert("custom_level".into());
-            game.player.pos = spelunky_core::Vec2::new(160.0, 160.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(spelunky_core::Vec2::new(160.0, 160.0));
             game.player.vel = spelunky_core::Vec2::default();
             game.player.data.insert("active".into(), 1.0);
             let mut input = InputState::default();
@@ -5395,8 +5384,9 @@ fn onboarding_is_hydrated_without_overriding_explicit_campaign_or_tutorial_choic
     }
     let mut completed = Game::tutorial(42, save.settings.rules);
     hydrate_run(&mut completed, &save);
-    completed.player.pos = spelunky_core::Vec2::new(56., 248.);
-    completed.player.previous_pos = completed.player.pos;
+    completed
+        .player
+        .place_at(spelunky_core::Vec2::new(56., 248.));
     for _ in 0..5 {
         completed.step(&spelunky_core::InputFrame::default());
     }
@@ -5587,17 +5577,14 @@ fn linked_custom_exit_retains_filename_through_the_authored_transition_room() {
     game.world.name = "previous".into();
     game.flags.insert("custom".into());
     game.set_custom_previous_level("PREVIOUS");
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 4, "oBrick");
-    }
+    game.world.set_tile_row(0..game.world.width, 4, "oBrick");
     let exit = game.world.spawn("oExit", Vec2::new(128., 48.));
     game.world
         .entity_mut(exit)
         .unwrap()
         .text
         .insert("leadsTo".into(), "NEXT".into());
-    game.player.pos = Vec2::new(136., 56.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(136., 56.));
     game.player.grounded = true;
     game.step(&InputFrame {
         up: true,
@@ -6691,12 +6678,9 @@ fn campaign_win_record_waits_for_bonus_and_credits_completion() {
     use spelunky_core::{InputFrame, RulesPreset, Vec2, World};
     let mut game = Game::shell(7, RulesPreset::Classic);
     game.world = World::new(40, 20, Area::Boss, 16);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 4, "oTemple");
-    }
+    game.world.set_tile_row(0..game.world.width, 4, "oTemple");
     game.world.spawn("oXEnd", Vec2::new(128., 48.));
-    game.player.pos = Vec2::new(136., 56.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(136., 56.));
     game.player.grounded = true;
     game.player.money = 150_000;
     game.data.insert("time".into(), 549_000.);
@@ -7476,11 +7460,8 @@ fn reactivated_falling_debris() -> (Game, u64, spelunky_core::Entity) {
     use spelunky_core::{InputFrame, PlayerState, RulesPreset, Vec2, World};
     let mut game = Game::shell(5, RulesPreset::Classic);
     game.world = World::new(80, 40, Area::Mines, 1);
-    for x in 0..80 {
-        game.world.set_tile(x, 10, "oBrick");
-    }
-    game.player.pos = Vec2::new(500., 152.);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..80, 10, "oBrick");
+    game.player.place_at(Vec2::new(500., 152.));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.update_camera();
@@ -7579,9 +7560,7 @@ fn host_input_natural_ledge_climb_lands_above_wall_at_all_refresh_rates() {
         for facing in [-1, 1] {
             let mut game = Game::shell(42, RulesPreset::Classic);
             game.world = World::new(20, 20, Area::Mines, 1);
-            for x in 0..20 {
-                game.world.set_tile(x, 10, "oBlock");
-            }
+            game.world.set_tile_row(0..20, 10, "oBlock");
             for y in 0..20 {
                 game.world.set_tile(0, y, "oBlock");
                 game.world.set_tile(19, y, "oBlock");
@@ -7593,8 +7572,8 @@ fn host_input_natural_ledge_climb_lands_above_wall_at_all_refresh_rates() {
             }
             game.world
                 .set_tile(if facing > 0 { 8 } else { 15 }, 5, "oBlock");
-            game.player.pos = Vec2::new(if facing > 0 { 136. } else { 248. }, 72.);
-            game.player.previous_pos = game.player.pos;
+            game.player
+                .place_at(Vec2::new(if facing > 0 { 136. } else { 248. }, 72.));
             game.player.facing = facing;
             game.player.state = PlayerState::Falling;
             game.player.grounded = false;
@@ -7733,13 +7712,11 @@ fn ordinary_ledge_snap_and_jump_away_keep_tick_edges_and_draw_phase_at_high_refr
             for rate in [60, 120, 144, 240] {
                 let mut game = Game::shell(1, rules);
                 game.world = World::new(20, 20, Area::Mines, 1);
-                for x in 0..20 {
-                    game.world.set_tile(x, 10, "oBlock");
-                }
+                game.world.set_tile_row(0..20, 10, "oBlock");
                 game.world.set_tile(6, 7, "oBlock");
                 game.world.spawn("oPushBlock", Vec2::new(96., 96.));
-                game.player.pos = Vec2::new(if facing > 0 { 91. } else { 117. }, 101.);
-                game.player.previous_pos = game.player.pos;
+                game.player
+                    .place_at(Vec2::new(if facing > 0 { 91. } else { 117. }, 101.));
                 game.player.state = PlayerState::Falling;
                 game.player.vel.y = 1.;
                 game.player.facing = facing;

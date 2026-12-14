@@ -12,8 +12,7 @@ fn shell(canonical: bool, rules: RulesPreset) -> Game {
     };
     g.world = World::new(30, 24, Area::Mines, 1);
     g.world.name = "rLevel".into();
-    g.player.pos = Vec2::new(256.0, 152.0);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(256.0, 152.0));
     g.world.set_tile(16, 10, "oBlock");
     g
 }
@@ -23,9 +22,7 @@ fn sink(canonical: bool, rules: RulesPreset) -> (Game, u64) {
         g.world.set_tile(3, y, "oBlock");
         g.world.set_tile(9, y, "oBlock");
     }
-    for x in 3..=9 {
-        g.world.set_tile(x, 21, "oBlock");
-    }
+    g.world.set_tile_row(3..=9, 21, "oBlock");
     for y in 10..21 {
         for x in 4..9 {
             g.spawn("oLava", Vec2::new(x as f64 * 16.0, y as f64 * 16.0));

@@ -74,11 +74,10 @@ fn frog_bomb_water_point_uses_active_family_raw_edges_and_a_per_entry_latch() {
                             game.world.entity_mut(water).unwrap().engine_active = active;
                         }
                         let origin = Vec2::new(x, 88.0);
-                        game.player.pos = Vec2::new(
+                        game.player.place_at(Vec2::new(
                             x - 4.0 * f64::from(facing),
                             88.0 + if ducking { 2.0 } else { 4.0 },
-                        );
-                        game.player.previous_pos = game.player.pos;
+                        ));
                         game.player.facing = facing;
                         game.player.state = if ducking {
                             PlayerState::Ducking

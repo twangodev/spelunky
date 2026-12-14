@@ -200,8 +200,7 @@ pub(super) fn initialize(game: &mut Game, source_start: Option<u8>) {
         Some(3) => Some(Vec2::new(40.0, 120.0)),
         _ => None,
     } {
-        game.player.pos = pos;
-        game.player.previous_pos = pos;
+        game.player.place_at(pos);
     }
 }
 

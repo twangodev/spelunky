@@ -9,9 +9,9 @@ fn ghost_actual_step_coincident_target_uses_zero_degrees_then_postmove_turns() {
             let mut game = Game::shell(17, rules);
             game.world = World::new(24, 20, Area::Mines, 1);
             game.world.name = "rLevel".into();
-            game.world.tile_row(0..24, 6, "oHardBlock");
-            game.player.pos = Vec2::new(if coincident { 88.0 } else { 104.0 }, 88.0);
-            game.player.previous_pos = game.player.pos;
+            game.world.set_tile_row(0..24, 6, "oHardBlock");
+            game.player
+                .place_at(Vec2::new(if coincident { 88.0 } else { 104.0 }, 88.0));
             game.player.grounded = true;
             game.player.state = PlayerState::Standing;
             game.player.invincible = 2;

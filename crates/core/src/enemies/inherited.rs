@@ -663,7 +663,7 @@ mod tests {
 
     fn naturally_extended_spear(rules: RulesPreset) -> Game {
         let mut game = Game::shell(71, rules);
-        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
         game.player.place_at(Vec2::new(79.0, 152.0));
         game.spawn("oSpearTrapTop", Vec2::new(96.0, 144.0));
         for _ in 0..20 {
@@ -722,7 +722,7 @@ mod tests {
     fn natural_spike_fall_emits_fresh_blood_and_stains_the_selected_spike() {
         for (object, expected_drops) in [("oCaveman", 3), ("oSnake", 6), ("oSkeleton", 0)] {
             let mut game = room();
-            game.world.tile_row(0..game.world.width, 8, "oBlock");
+            game.world.set_tile_row(0..game.world.width, 8, "oBlock");
             game.player.place_at(Vec2::new(240.0, 120.0));
             for x in (64..=144).step_by(16) {
                 game.spawn("oSpikes", Vec2::new(f64::from(x), 112.0));
@@ -764,7 +764,7 @@ mod tests {
         for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = Game::shell(123, rules);
             game.world = World::new(40, 30, Area::Mines, 1);
-            game.world.tile_row(0..game.world.width, 8, "oBlock");
+            game.world.set_tile_row(0..game.world.width, 8, "oBlock");
             game.player.place_at(Vec2::new(240.0, 120.0));
             // Source Create launches a Caveman with xVel=2.5. A legal narrow
             // corridor constrains its ordinary drifting/turning AI before the
@@ -778,9 +778,7 @@ mod tests {
             // The translated receiver overlaps both neighboring spikes. Source
             // instance_place selects the first created, which is deliberately
             // different from the tile containing the feet point.
-            for x in [7, 6, 4, 5, 8, 9] {
-                game.world.set_tile(x, 7, "oSpikes");
-            }
+            game.world.set_tile_row([7, 6, 4, 5, 8, 9], 7, "oSpikes");
             let right = Instance::Terrain(7 * game.world.width + 7);
             let underfoot = Instance::Terrain(7 * game.world.width + 6);
             let source_order = vec![
@@ -1210,7 +1208,7 @@ mod tests {
     fn actual_step_stunned_bodies_bounce_and_recover_on_support() {
         for object in ["oCaveman", "oHawkman", "oShopkeeper"] {
             let mut g = room();
-            g.world.tile_row(0..30, 8, "oBlock");
+            g.world.set_tile_row(0..30, 8, "oBlock");
             let id = g.world.spawn(object, Vec2::new(96.0, 112.0));
             let e = g.world.entity_mut(id).unwrap();
             e.state = 98;
@@ -1335,7 +1333,7 @@ mod tests {
     fn actual_step_held_enemy_offsets_follow_facing_and_ducking() {
         for (facing, duck) in [(-1, false), (1, false), (-1, true), (1, true)] {
             let mut g = room();
-            g.world.tile_row(0..30, 8, "oBlock");
+            g.world.set_tile_row(0..30, 8, "oBlock");
             g.player.pos = Vec2::new(120.0, 120.0);
             g.player.facing = facing;
             let id = g.world.spawn("oCaveman", g.player.pos);
@@ -1455,7 +1453,7 @@ mod tests {
     fn actual_step_airborne_magma_stuns_kings_but_magma_man_does_not() {
         for object in ["oMagma", "oMagmaMan"] {
             let mut g = room();
-            g.world.tile_row(0..30, 8, "oBlock");
+            g.world.set_tile_row(0..30, 8, "oBlock");
             let king = g.world.spawn("oYetiKing", Vec2::new(96.0, 96.0));
             g.world.entity_mut(king).unwrap().vel = Vec2::default();
             let magma = g.world.spawn(
@@ -1481,7 +1479,7 @@ mod tests {
     fn actual_step_yeti_and_hawk_throws_preserve_existing_stun_timer() {
         for object in ["oYeti", "oHawkman"] {
             let mut g = room();
-            g.world.tile_row(0..30, 9, "oBlock");
+            g.world.set_tile_row(0..30, 9, "oBlock");
             g.player.pos = Vec2::new(136.0, 136.0);
             g.player.state = PlayerState::Stunned;
             g.player.stun = 20;
@@ -1508,7 +1506,7 @@ mod tests {
     #[test]
     fn actual_step_keeper_does_not_throw_zero_timer_stunned_player() {
         let mut g = room();
-        g.world.tile_row(0..30, 9, "oBlock");
+        g.world.set_tile_row(0..30, 9, "oBlock");
         g.player.pos = Vec2::new(136.0, 136.0);
         g.player.state = PlayerState::Stunned;
         g.player.vel = Vec2::new(1.0, 0.0);
@@ -1619,8 +1617,8 @@ mod tests {
     #[test]
     fn actual_step_natural_mantrap_meal_finishes_after_player_falls_out_of_ai_view() {
         let mut g = room();
-        g.world.tile_row(8..40, 10, "oBlock");
-        g.world.tile_row(0..8, 21, "oBlock");
+        g.world.set_tile_row(8..40, 10, "oBlock");
+        g.world.set_tile_row(0..8, 21, "oBlock");
         g.player.pos = Vec2::new(40.0, 152.0);
         g.player.state = PlayerState::Falling;
         g.player.vel.y = 10.0;
@@ -1640,7 +1638,7 @@ mod tests {
     #[test]
     fn actual_step_natural_tomb_turn_finishes_after_player_runs_out_of_ai_view() {
         let mut g = room();
-        g.world.tile_row(0..40, 10, "oBlock");
+        g.world.set_tile_row(0..40, 10, "oBlock");
         g.player.pos = Vec2::new(300.0, 152.0);
         g.update_camera();
         let tomb = g.world.spawn("oTombLord", Vec2::new(398.0, 128.0));
@@ -1701,7 +1699,7 @@ mod burning_source_tests {
         let mut game = Game::shell(seed, RulesPreset::Classic);
         game.world = World::new(40, 30, Area::Temple, 13);
         game.player.place_at(Vec2::new(240.0, 152.0));
-        game.world.tile_row(0..40, 10, "oTemple");
+        game.world.set_tile_row(0..40, 10, "oTemple");
         game
     }
 
@@ -2059,8 +2057,8 @@ mod source_spear_query_tests {
     // state or velocity. The falling Rock is an ordinary birth with zero launch.
     fn delayed_spear_room(preset: RulesPreset, near_trap: bool, falling_rock: bool) -> (Game, u64) {
         let mut game = Game::shell(71, preset);
-        game.world.tile_row(0..game.world.width, 10, "oBlock");
-        game.world.tile_row(6..=9, 9, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
+        game.world.set_tile_row(6..=9, 9, "oBlock");
         game.player.place_at(Vec2::new(88.0, 152.0));
         game.spawn("oBlock", Vec2::new(97.0, 128.0));
         game.spawn("oBlock", Vec2::new(126.0, 128.0));

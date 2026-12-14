@@ -158,7 +158,7 @@ fn source_lights_have_correct_ranges_origins_and_animation() {
 #[test]
 fn actual_damsel_help_rises_and_expires_after_its_source_alarm() {
     let mut g = room();
-    g.world.tile_row(0..g.world.width, 9, "oBlock");
+    g.world.set_tile_row(0..g.world.width, 9, "oBlock");
     g.world.spawn("oDamsel", Vec2::new(120.0, 136.0));
     let (id, initial_y) = (0..240)
         .find_map(|_| {
@@ -543,7 +543,7 @@ fn dark_rubble_outside_room_uses_complete_sprite_bounds() {
 #[test]
 fn webbed_leaf_and_lava_drip_stop_animation_and_remain_caught() {
     let mut g = room();
-    g.world.tile_row(0..20, 3, "oBrick");
+    g.world.set_tile_row(0..20, 3, "oBrick");
     g.world.spawn("oWeb", Vec2::new(76.0, 76.0));
     let leaf = g.world.spawn("oLeaf", Vec2::new(80.0, 80.0));
     let drip = g.world.spawn("oLavaDrip", Vec2::new(80.0, 80.0));
@@ -555,7 +555,7 @@ fn webbed_leaf_and_lava_drip_stop_animation_and_remain_caught() {
 }
 fn dark_room() -> Game {
     let mut g = room();
-    g.world.tile_row(0..20, 3, "oBrick");
+    g.world.set_tile_row(0..20, 3, "oBrick");
     g.world.dark = true;
     g.player.facing = -1;
     g
@@ -628,7 +628,7 @@ fn canonical_darkness_lerp_consumption_and_room_create_reset_follow_source() {
 fn title_hint_hand_loops_source_frames_without_moving_or_expiring() {
     let mut g = room();
     g.flags.insert("hub".into());
-    g.world.tile_row(0..20, 3, "oBrick");
+    g.world.set_tile_row(0..20, 3, "oBrick");
     let pos = Vec2::new(88.0, 80.0);
     let id = g.world.spawn("oHintHand", pos);
     for step in 1..=20 {
@@ -642,7 +642,7 @@ fn title_hint_hand_loops_source_frames_without_moving_or_expiring() {
 fn contained_pool(object: &str, tiles: bool) -> Game {
     let mut g = room();
     g.flags.insert("custom".into());
-    g.world.tile_row(0..20, 3, "oBrick");
+    g.world.set_tile_row(0..20, 3, "oBrick");
     for x in 5..9 {
         g.world.set_tile(x, 6, "oBrick");
         if tiles {
@@ -708,7 +708,7 @@ fn unrequested_pool_stays_intact_and_fluid_pass_keeps_source_exemptions() {
     ] {
         let mut g = room();
         g.world = World::new(20, 40, if boss { Area::Boss } else { Area::Jungle }, 5);
-        g.world.tile_row(0..20, 3, "oBrick");
+        g.world.set_tile_row(0..20, 3, "oBrick");
         if custom {
             g.flags.insert("custom".into());
             // Classic plays custom files in rLoadLevel. The Rust adapter
@@ -799,7 +799,7 @@ fn fluid_pass_uses_prior_activation_and_fixed_descendant_count() {
     let mut g = room();
     g.world = World::new(80, 20, Area::Jungle, 5);
     g.flags.insert("custom".into());
-    g.world.tile_row(0..80, 3, "oBrick");
+    g.world.set_tile_row(0..80, 3, "oBrick");
     let chain: Vec<_> = [392.0, 408.0, 424.0, 440.0]
         .into_iter()
         .map(|x| g.world.spawn("oWaterSwim", Vec2::new(x, 80.0)))
@@ -850,7 +850,7 @@ fn fluid_neighbor_query_ignores_a_cell_drained_earlier_in_the_same_pass() {
 #[test]
 fn magma_inherits_detritus_lifetime_and_instance_cap_without_replacing_launch() {
     let mut g = room();
-    g.world.tile_row(0..20, 3, "oBrick");
+    g.world.set_tile_row(0..20, 3, "oBrick");
     let id = g.world.spawn("oMagma", Vec2::new(80.0, 80.0));
     let magma = g.world.entity_mut(id).unwrap();
     magma.data.insert("started".into(), 1.0);
@@ -871,7 +871,7 @@ fn magma_inherits_detritus_lifetime_and_instance_cap_without_replacing_launch() 
     assert!(g.world.entity(rejected).is_none());
 }
 fn configured_lava(g: &mut Game, pos: Vec2, terrain: bool) -> u64 {
-    g.world.tile_row(0..20, 3, "oBrick");
+    g.world.set_tile_row(0..20, 3, "oBrick");
     let id = if terrain {
         g.world
             .set_tile((pos.x / 16.0) as usize, (pos.y / 16.0) as usize, "oLava");
@@ -1039,7 +1039,7 @@ fn game_steps_animate_and_remove_splash_burn_and_laser_explosion() {
         ("oLaserTrail", 0.8, 7),
     ] {
         let mut g = room();
-        g.world.tile_row(0..20, 3, "oBrick");
+        g.world.set_tile_row(0..20, 3, "oBrick");
         let id = spawn_effect(&mut g, object, Vec2::new(80.0, 80.0));
         assert_eq!(
             g.events
@@ -1084,7 +1084,7 @@ fn burn_uses_source_origin_point_collision_against_moving_solids() {
 #[test]
 fn burn_point_queries_see_tall_tile_masks_below_their_storage_cell() {
     let mut g = room();
-    g.world.tile_row(0..20, 3, "oBrick");
+    g.world.set_tile_row(0..20, 3, "oBrick");
     g.world.set_tile(5, 4, "oMoai");
     let id = g.world.spawn("oBurn", Vec2::new(88.0, 104.0));
     assert!(g.world.tile(5, 6).unwrap().object.is_empty());
@@ -1094,7 +1094,7 @@ fn burn_point_queries_see_tall_tile_masks_below_their_storage_cell() {
 #[test]
 fn laser_wall_collision_produces_a_finite_animated_explosion() {
     let mut g = room();
-    g.world.tile_row(0..20, 3, "oBrick");
+    g.world.set_tile_row(0..20, 3, "oBrick");
     g.world.set_tile(6, 6, "oBlock");
     let laser = g.world.spawn("oLaser", Vec2::new(104.0, 104.0));
     g.step(&InputFrame::default());
@@ -1144,7 +1144,7 @@ fn altar_flames_bounce_emit_bounded_trails_and_finish_as_smoke() {
 #[test]
 fn water_extinguishes_flame_with_collision_and_destroy_smoke_events() {
     let mut g = room();
-    g.world.tile_row(0..20, 3, "oBrick");
+    g.world.set_tile_row(0..20, 3, "oBrick");
     g.world.set_tile(5, 5, "oWaterSwim");
     let id = g.world.spawn("oFlame", Vec2::new(88.0, 88.0));
     let flame = g.world.entity_mut(id).unwrap();
@@ -1447,7 +1447,7 @@ fn moving_item_cuts_parachute_with_source_direction_condition() {
 #[test]
 fn integrated_sign_event_uses_player_sprite_mask_at_movement_edge() {
     let mut g = room();
-    g.world.tile_row(0..20, 3, "oBrick");
+    g.world.set_tile_row(0..20, 3, "oBrick");
     g.player.grounded = true;
     g.player.state = crate::PlayerState::Standing;
     let sign = g.world.spawn("oMsgSign", Vec2::new(46.0, 32.0));

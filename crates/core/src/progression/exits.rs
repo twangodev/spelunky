@@ -72,8 +72,7 @@ fn rescue_held_damsel(game: &mut Game, id: u64, door_center: Vec2, action: ExitA
         return;
     }
     damsel.state = 4;
-    damsel.pos = door_center;
-    damsel.previous_pos = door_center;
+    damsel.place_at(door_center);
     damsel.vel = Vec2::default();
     damsel.held = false;
     damsel.sprite = if game.flags.contains("character_damsel") {
@@ -201,8 +200,7 @@ fn complete_exit(game: &mut Game, door_id: u64) {
         set_custom_exit_target(&mut game.flags, Some(leads_to));
     }
     settle_exit_carry(game, center, ending);
-    game.player.pos = center;
-    game.player.previous_pos = center;
+    game.player.place_at(center);
     // The source exit snaps the player but leaves xVel/yVel intact while
     // its inactive exit animation and the rest of the room keep running.
     if game.generation_revision == crate::GenerationRevision::HistoricalV1 {

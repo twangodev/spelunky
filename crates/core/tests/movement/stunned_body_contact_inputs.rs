@@ -33,11 +33,8 @@ fn prepare(rules: RulesPreset) -> (Game, u64, u64) {
     let mut g = Game::shell(0, rules);
     g.world = World::new(30, 16, Area::Mines, 1);
     g.world.name = "rLevel".into();
-    for x in 0..30 {
-        g.world.set_tile(x, 10, "oHardBlock");
-    }
-    g.player.pos = Vec2::new(80.0, 152.0);
-    g.player.previous_pos = g.player.pos;
+    g.world.set_tile_row(0..30, 10, "oHardBlock");
+    g.player.place_at(Vec2::new(80.0, 152.0));
     // One tile farther leaves the source whip windup outside the living
     // Caveman's Character contact gate; do not chase during that windup.
     let body = g.spawn("oCaveman", Vec2::new(120.0, 144.0));

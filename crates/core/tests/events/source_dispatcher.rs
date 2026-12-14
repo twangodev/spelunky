@@ -8,11 +8,8 @@ use spelunky_core::*;
 fn flat_room() -> Game {
     let mut game = Game::shell(123, RulesPreset::Classic);
     game.world = World::new(40, 30, Area::Mines, 1);
-    for x in 0..40 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
-    game.player.pos = Vec2::new(160.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..40, 10, "oBlock");
+    game.player.place_at(Vec2::new(160.0, 152.0));
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;
     game
@@ -251,8 +248,7 @@ fn animation_callbacks_dispatch_all_expired_sprites_and_exclude_newborns() {
 fn solid_basketball_collision_rewinds_both_pair_members_before_web_ball_event() {
     let mut game = Game::shell(7, RulesPreset::Classic);
     game.world = World::new(40, 30, Area::Mines, 1);
-    game.player.pos = Vec2::new(400.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(400.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
 
@@ -283,13 +279,10 @@ fn solid_basketball_collision_rewinds_both_pair_members_before_web_ball_event() 
 fn camera_activation_includes_cached_bbox_touching_its_exact_right_edge() {
     for (web_x, expected_active) in [(415.0, true), (416.0, true), (417.0, false)] {
         let mut game = Game::shell(7, RulesPreset::Classic);
-        game.player.pos = Vec2::new(40.0, 72.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(40.0, 72.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 5, "oBlock");
-        }
+        game.world.set_tile_row(0..game.world.width, 5, "oBlock");
         let id = game.world.spawn("oWeb", Vec2::new(web_x, 64.0));
         assert_eq!(game.world.entity(id).unwrap().sprite_bounds().x, web_x);
 
@@ -408,13 +401,10 @@ fn damsel_collision_uses_previous_draw_scale_before_current_draw_updates_it() {
     let mut game = Game::shell(7, RulesPreset::Classic);
     game.world = World::new(80, 40, Area::Mines, 1);
     game.world.name = "draw mirror fixture".into();
-    game.player.pos = Vec2::new(240.0, 72.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(240.0, 72.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 5, "oBrick");
-    }
+    game.world.set_tile_row(0..game.world.width, 5, "oBrick");
     let damsel_id = game.spawn("oDamsel", Vec2::new(80.0, 72.0));
     let damsel = game.world.entity_mut(damsel_id).unwrap();
     damsel.state = 5; // SLAVE turns toward the player during Normal Step.

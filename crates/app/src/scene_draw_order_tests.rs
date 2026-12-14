@@ -10,8 +10,7 @@ fn reactivated_older_ruby_draws_over_newer_ruby_at_the_same_source_depth() {
     game.world.name = "rLevel".into();
     game.camera = Vec2::default();
     game.previous_camera = game.camera;
-    game.player.pos = Vec2::new(24.0, 24.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(24.0, 24.0));
 
     let older_ruby = game.spawn("oRuby", Vec2::new(600.0, 160.0));
     let newer_big_ruby = game.spawn("oRubyBig", Vec2::new(160.0, 160.0));
@@ -26,8 +25,7 @@ fn reactivated_older_ruby_draws_over_newer_ruby_at_the_same_source_depth() {
     // instance that reenters the active list before the next stable Draw sort.
     let return_position = game.world.entity(newer_big_ruby).unwrap().pos;
     let older = game.world.entity_mut(older_ruby).unwrap();
-    older.pos = return_position;
-    older.previous_pos = return_position;
+    older.place_at(return_position);
     game.step(&InputFrame::default());
 
     let draw = game.presentation();

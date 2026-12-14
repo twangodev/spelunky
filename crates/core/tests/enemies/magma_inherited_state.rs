@@ -22,8 +22,7 @@ fn scene() -> Game {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(24, 20, Area::Temple, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(24.0, 24.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(24.0, 24.0));
     game
 }
 

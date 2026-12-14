@@ -533,7 +533,7 @@ mod tests {
             let mut game = Game::shell(123, RulesPreset::Classic);
             game.world = World::new(80, 30, Area::Mines, 1);
             game.world.dark = true;
-            game.world.tile_row(0..80, 10, "oBlock");
+            game.world.set_tile_row(0..80, 10, "oBlock");
             game.player.place_at(Vec2::new(700., 152.));
             game.player.state = crate::PlayerState::Standing;
             game.player.grounded = true;

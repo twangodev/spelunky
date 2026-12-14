@@ -9,14 +9,12 @@ const ORIGIN: Vec2 = Vec2::new(136.0, 152.0);
 fn scene(rules: RulesPreset, keeper: bool) -> (Game, Option<u64>) {
     let mut game = Game::shell(SEED, rules);
     game.world.name = "rLevel".into();
-    game.player.pos = ORIGIN;
-    game.player.previous_pos = ORIGIN;
+    game.player.place_at(ORIGIN);
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = ORIGIN;
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world
+        .set_tile_row(0..game.world.width, 10, "oHardBlock");
     // All setup ends before the first Step; no artificial arming/shop flags.
     let keeper = keeper.then(|| game.spawn("oShopkeeper", Vec2::new(152.0, 144.0)));
     if let Some(id) = keeper {

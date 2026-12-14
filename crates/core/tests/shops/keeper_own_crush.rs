@@ -7,8 +7,7 @@ fn room(rules: RulesPreset) -> Game {
     let mut game = Game::legacy_shell(42, rules);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(40.0, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(40.0, 120.0));
     game
 }
 fn births<'a>(game: &'a Game, object: &str) -> Vec<&'a Entity> {
@@ -29,9 +28,7 @@ fn proposed_natural_dice_theft_then_falling_block_keeps_first_attack_prices() {
             let mut game = room(rules);
             // Keeper's floor ends before a separate Dice shaft. Shop row0
             // ends at y144; gravity carries the initially in-shop die across it.
-            for x in 0..=7 {
-                game.world.set_tile(x, 8, "oBlock");
-            }
+            game.world.set_tile_row(0..=7, 8, "oBlock");
             let keeper = game.spawn("oShopkeeper", Vec2::new(96.0, 112.0));
             // Source IDLE's full-height side probes are x97 and110. An
             // aligned16px block covers both before its bottom reaches the
@@ -148,9 +145,7 @@ fn authored_dead_crush_keeps_later_dead_credit_gold_and_stars_rules() {
                 game.flags.insert("hub_stars".into());
             }
             for y in 5..=6 {
-                for x in 6..=7 {
-                    game.world.set_tile(x, y, "oBlock");
-                }
+                game.world.set_tile_row(6..=7, y, "oBlock");
             }
             let keeper = game.spawn("oShopkeeper", Vec2::new(96.0, 80.0));
             // Controlled initial DEAD branch, not a natural damage journey.
@@ -207,9 +202,7 @@ fn uncrushed_idle_and_dead_controls_preserve_live_corpse_lifecycle() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         for dead in [false, true] {
             let mut game = room(rules);
-            for x in 0..30 {
-                game.world.set_tile(x, 8, "oBlock");
-            }
+            game.world.set_tile_row(0..30, 8, "oBlock");
             let keeper = game.spawn("oShopkeeper", Vec2::new(96.0, 112.0));
             if dead {
                 let actor = game.world.entity_mut(keeper).unwrap();

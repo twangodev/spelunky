@@ -6,11 +6,8 @@ use spelunky_core::{Area, Game, InputFrame, RulesPreset, Vec2, World};
 fn room(rules: RulesPreset) -> Game {
     let mut game = Game::shell(17, rules);
     game.world = World::new(24, 20, Area::Jungle, 5);
-    game.player.pos = Vec2::new(40.0, 152.0);
-    game.player.previous_pos = game.player.pos;
-    for x in 0..24 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
+    game.player.place_at(Vec2::new(40.0, 152.0));
+    game.world.set_tile_row(0..24, 10, "oBlock");
     game
 }
 

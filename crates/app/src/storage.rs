@@ -1584,11 +1584,8 @@ mod tests {
         );
 
         let mut game = spelunky_core::Game::shell(37, spelunky_core::RulesPreset::Classic);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 4, "oTemple");
-        }
-        game.player.pos = spelunky_core::Vec2::new(98.0, 56.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.set_tile_row(0..game.world.width, 4, "oTemple");
+        game.player.place_at(spelunky_core::Vec2::new(98.0, 56.0));
         game.world
             .spawn("oExit", spelunky_core::Vec2::new(88.0, 48.0));
         game.step(&legacy_exit_key);

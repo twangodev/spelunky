@@ -11,9 +11,7 @@ fn room() -> Game {
     game.player.pos = Vec2::new(40.0, 152.0);
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
-    for x in 0..80 {
-        game.world.set_tile(x, 10, "oBrick");
-    }
+    game.world.set_tile_row(0..80, 10, "oBrick");
     game
 }
 
@@ -201,9 +199,7 @@ fn hidden_inventory_bridge_requires_the_live_stash_reference_and_marker() {
 fn actual_inventory_cycle_idle_and_exit_recreate_the_remembered_weapon() {
     let mut game = room();
     game.player.pos = Vec2::new(85.0, 56.0);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 4, "oBrick");
-    }
+    game.world.set_tile_row(0..game.world.width, 4, "oBrick");
     game.world.spawn("oExit", Vec2::new(80.0, 48.0));
     let weapon = game.world.spawn("oShotgun", game.player.pos);
     let old_weapon = game.world.entity_mut(weapon).unwrap();

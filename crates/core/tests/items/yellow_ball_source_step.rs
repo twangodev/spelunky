@@ -7,11 +7,8 @@ fn room(rules: RulesPreset, velocity: Vec2) -> (Game, u64) {
     game.world = World::new(40, 20, Area::Mines, 1);
     // No Level activation controller: inactive initial actors stay inactive.
     game.world.name = "rIsolatedYellowBallStep".into();
-    for x in 0..40 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(40.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..40, 10, "oHardBlock");
+    game.player.place_at(Vec2::new(40.0, 152.0));
     let id = game.spawn("oYellowBall", Vec2::new(96.0, 96.0));
     let ball = game.world.entity_mut(id).unwrap();
     // Explicitly configured post-Create source velocity, before first input.
@@ -170,11 +167,8 @@ fn yellow_ball_create_runs_three_launch_draws_before_caller_overrides() {
         let mut game = Game::shell(42, rules);
         game.world = World::new(40, 20, Area::Mines, 1);
         game.world.name = "rIsolatedYellowBallCreate".into();
-        for x in 0..40 {
-            game.world.set_tile(x, 10, "oHardBlock");
-        }
-        game.player.pos = Vec2::new(40.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.set_tile_row(0..40, 10, "oHardBlock");
+        game.player.place_at(Vec2::new(40.0, 152.0));
         let mut state = game.rng.state_bits() as u32;
         state = state.wrapping_mul(0x08088405).wrapping_add(1);
         let vy = -4.0 - f64::from(state) / 4294967296.0 * 3.0;

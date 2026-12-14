@@ -15,11 +15,9 @@ fn room(rules: RulesPreset, facing: i8) -> Game {
     let mut game = Game::shell(42, rules);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oBrickSmooth");
-    }
-    game.player.pos = Vec2::new(152.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world
+        .set_tile_row(0..game.world.width, 10, "oBrickSmooth");
+    game.player.place_at(Vec2::new(152.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = facing;
@@ -350,8 +348,7 @@ fn dedicated_up_uses_cached_ceiling_contact_when_player_crosses_either_edge() {
                 (-1, false) => 165.0,
                 _ => unreachable!(),
             };
-            game.player.pos = Vec2::new(start_x, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(start_x, 152.0));
             game.player.vel.x = 6.0 * f64::from(facing);
             game.world.set_tile(9, 8, "oBrickSmooth");
             let next_id = game.world.next_id;

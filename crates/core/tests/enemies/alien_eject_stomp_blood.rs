@@ -24,11 +24,8 @@ fn room(rules: RulesPreset) -> (Game, u64, u64) {
     let mut game = Game::shell_with_algorithm(0, rules, RngAlgorithm::Gm8Lcg32V1).unwrap();
     game.world = World::new(30, 20, Area::Ice, 9);
     game.world.name = "rLevel".into();
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
-    game.player.pos = Vec2::new(56.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..30, 10, "oBlock");
+    game.player.place_at(Vec2::new(56.0, 152.0));
     let rock = game.spawn("oRock", game.player.pos);
     let ufo = game.spawn("oUFO", Vec2::new(80.0, 104.0));
     let actor = game.world.entity(ufo).unwrap();
@@ -252,11 +249,8 @@ fn real_ufo_eject_grounded_contact_hurts_once_without_stomp_blood_or_credit() {
         let mut game = Game::shell_with_algorithm(0, rules, RngAlgorithm::Gm8Lcg32V1).unwrap();
         game.world = World::new(30, 20, Area::Ice, 9);
         game.world.name = "rLevel".into();
-        for x in 0..30 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
-        game.player.pos = Vec2::new(56.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.set_tile_row(0..30, 10, "oBlock");
+        game.player.place_at(Vec2::new(56.0, 152.0));
         let rock = game.spawn("oRock", game.player.pos);
         let ufo = game.spawn("oUFO", Vec2::new(80.0, 104.0));
         let mut born = None;

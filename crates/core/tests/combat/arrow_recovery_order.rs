@@ -16,14 +16,11 @@ fn room(rules: RulesPreset, x: f64) -> Game {
     let mut game = Game::shell(37, rules);
     game.world = World::new(42, 18, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(x, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(x, 120.0));
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;
     game.player.facing = 1;
-    for x in 0..42 {
-        game.world.set_tile(x, 8, "oHardBlock");
-    }
+    game.world.set_tile_row(0..42, 8, "oHardBlock");
     game
 }
 fn free_bow(game: &mut Game, pos: Vec2) -> u64 {

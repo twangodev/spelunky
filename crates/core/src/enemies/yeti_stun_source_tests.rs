@@ -6,7 +6,7 @@ fn room() -> Game {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Ice, 9);
     game.player.place_at(Vec2::new(240.0, 152.0));
-    game.world.tile_row(0..30, 10, "oBlock");
+    game.world.set_tile_row(0..30, 10, "oBlock");
     game
 }
 

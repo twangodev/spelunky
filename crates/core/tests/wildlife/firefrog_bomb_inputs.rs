@@ -207,11 +207,8 @@ fn controlled_initial_fire_frog_death_creates_an_unarmed_bomb_without_changing_r
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = Game::shell(42, rules);
         game.world = World::new(30, 20, Area::Jungle, 5);
-        game.player.pos = Vec2::new(240.0, 120.0);
-        game.player.previous_pos = game.player.pos;
-        for x in 0..30 {
-            game.world.set_tile(x, 8, "oBlock");
-        }
+        game.player.place_at(Vec2::new(240.0, 120.0));
+        game.world.set_tile_row(0..30, 8, "oBlock");
         let frog = game.spawn("oFireFrog", Vec2::new(96.0, 112.0));
         let actor = game.world.entity_mut(frog).unwrap();
         actor.health = 0;

@@ -1,5 +1,5 @@
 //! Classic's light emitters and single multiply mask.
-use std::collections::HashSet;
+use rustc_hash::FxHashSet;
 
 use spelunky_core::{Entity, Game, PlayerState, Tile, Vec2};
 
@@ -155,27 +155,16 @@ pub(super) fn scene_lights_in_view(
             .filter_map(|entity| Light::from_entity(game, entity, alpha, false, tint)),
     );
     if let Some((camera, view)) = presentation_view {
-        let visible_ids: HashSet<_> = game.world.entities.iter().map(|entity| entity.id).collect();
         lights.extend(
-            game.dispatcher
-                .hidden_entities()
-                .iter()
-                .filter(|entity| {
-                    entity.alive && !entity.engine_active && !visible_ids.contains(&entity.id)
-                })
+            super::extra_entities(game, view, &mut FxHashSet::default())
+                .filter(|entity| entity.alive && !entity.engine_active)
                 .filter_map(|entity| Light::from_entity(game, entity, alpha, true, tint))
                 .filter(|light| light.intersects_view(camera, view)),
         );
         lights.extend(
-            game.dispatcher
-                .hidden_tiles()
-                .iter()
-                .filter(|(index, tile)| {
-                    !tile.engine_active
-                        && *index < game.world.tiles.len()
-                        && game.world.tiles[*index].object.is_empty()
-                })
-                .filter_map(|(index, tile)| Light::from_tile(tile, *index, world_width, tint))
+            super::extra_tiles(game, view)
+                .filter(|(_, tile)| !tile.engine_active)
+                .filter_map(|(index, tile)| Light::from_tile(tile, index, world_width, tint))
                 .filter(|light| light.intersects_view(camera, view)),
         );
     }

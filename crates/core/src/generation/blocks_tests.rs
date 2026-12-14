@@ -232,9 +232,7 @@ fn fixture(city: bool) -> World {
         .unwrap()
         .data
         .insert("invincible".into(), 1.0);
-    for x in [4, 8, 9] {
-        world.set_tile(x, 5, "oHardBlock");
-    }
+    world.set_tile_row([4, 8, 9], 5, "oHardBlock");
     // These sibling resources must neither promote nor consume Block rolls.
     world.set_tile(11, 4, "oXocBlock");
     world.spawn("oPushBlock", Vec2::new(192.0, 64.0));

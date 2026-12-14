@@ -9,11 +9,8 @@ fn ordinary_rope_launch_keeps_rising_through_web_contact() {
             let mut game = Game::shell(42, rules);
             game.world = World::new(30, 20, Area::Mines, 1);
             game.world.name = "rLevel".into();
-            for x in 0..30 {
-                game.world.set_tile(x, 10, "oHardBlock");
-            }
-            game.player.pos = Vec2::new(152.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.world.set_tile_row(0..30, 10, "oHardBlock");
+            game.player.place_at(Vec2::new(152.0, 152.0));
             game.player.state = PlayerState::Standing;
             game.player.grounded = true;
             game.player.ropes = 4.0;

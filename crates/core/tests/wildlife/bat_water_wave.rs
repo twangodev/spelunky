@@ -75,14 +75,11 @@ fn scene(rules: RulesPreset, canonical: bool, top: bool) -> (Game, u64, u64) {
     game.world.name = "rLevel".into();
     let tx = (pos.x / 16.0) as usize;
     let ty = (pos.y / 16.0) as usize;
-    for x in 0..width {
-        game.world.set_tile(x, ty + 1, "oHardBlock");
-    }
+    game.world.set_tile_row(0..width, ty + 1, "oHardBlock");
     game.world.set_tile(tx - 1, ty, "oHardBlock");
     game.world.set_tile(tx + 1, ty, "oHardBlock");
     // Authored initial dry, grounded Player48 right: clear of sidewall+16..31.
-    game.player.pos = Vec2::new(pos.x + 48.0, pos.y + 8.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(pos.x + 48.0, pos.y + 8.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = 1;

@@ -91,12 +91,9 @@ fn new_child_from_inactive_gate_has_real_supported_step_and_builtin_animation() 
     configurations(|rules, algorithm| {
         let mut g = Game::shell_with_algorithm(42, rules, algorithm).unwrap();
         g.world = World::new(40, 30, Area::Ice, 9);
-        for x in 0..40 {
-            g.world.set_tile(x, 10, "oBlock");
-        }
+        g.world.set_tile_row(0..40, 10, "oBlock");
         g.world.set_tile(10, 4, "oBlock"); // initial source support above Emitter
-        g.player.pos = Vec2::new(40.0, 152.0);
-        g.player.previous_pos = g.player.pos;
+        g.player.place_at(Vec2::new(40.0, 152.0));
         g.player.grounded = true;
         g.player.state = PlayerState::Standing;
         let old = g.spawn("oBarrier", Vec2::new(512.0, 96.0));

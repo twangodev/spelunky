@@ -2296,11 +2296,8 @@ mod tests {
         use spelunky_core::{Area, Game, PlayerState, RulesPreset, Vec2, World};
         let mut game = Game::shell(7, RulesPreset::Classic);
         game.world = World::new(40, 30, Area::Mines, 1);
-        for x in 0..40 {
-            game.world.set_tile(x, 10, "oBrick");
-        }
-        game.player.pos = Vec2::new(88.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.set_tile_row(0..40, 10, "oBrick");
+        game.player.place_at(Vec2::new(88.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game
@@ -2802,8 +2799,7 @@ mod tests {
         assert_eq!(sign(&game, 15).text["message2"], "PRESS J TO USE IT.");
 
         let jump_sign = sign(&game, 1).pos;
-        game.player.pos = jump_sign;
-        game.player.previous_pos = jump_sign;
+        game.player.place_at(jump_sign);
         game.player.vel = spelunky_core::Vec2::default();
         game.player.state = spelunky_core::PlayerState::Standing;
         game.player.grounded = true;
@@ -3404,11 +3400,8 @@ mod tests {
             input.clear_gameplay();
             let mut game = Game::shell(1, RulesPreset::Classic);
             game.world = World::new(20, 20, Area::Mines, 1);
-            for x in 0..20 {
-                game.world.set_tile(x, 10, "oBlock");
-            }
-            game.player.pos = Vec2::new(88., 152.);
-            game.player.previous_pos = game.player.pos;
+            game.world.set_tile_row(0..20, 10, "oBlock");
+            game.player.place_at(Vec2::new(88., 152.));
             game.player.state = PlayerState::Standing;
             game.player.grounded = true;
             let mut clock = crate::timing::FixedClock::new();
@@ -3632,8 +3625,7 @@ mod tests {
             let mut game = Game::shell(1, RulesPreset::Classic);
             game.world = World::new(20, 20, Area::Mines, 1);
             game.world.set_tile(6, 5, "oBlock");
-            game.player.pos = Vec2::new(92.0, 88.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(92.0, 88.0));
             game.player.state = PlayerState::Hanging;
             input.key(KeyCode::KeyZ, true, false);
             input.take_tick(); // The preceding jump press has already been used.

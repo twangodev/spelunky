@@ -22,9 +22,7 @@ fn setup(rules: RulesPreset, entity_first: bool, historical: bool) -> (Game, u64
     );
     game.world = World::new(20, 15, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..20 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(0..20, 10, "oHardBlock");
     let entity;
     if entity_first {
         entity = game.spawn("oLadderOrange", Vec2::new(82., 144.));
@@ -37,8 +35,7 @@ fn setup(rules: RulesPreset, entity_first: bool, historical: bool) -> (Game, u64
     let entity_serial = game.world.entity(entity).unwrap().creation_serial;
     let tile_serial = game.world.tiles[tile].creation_serial;
     assert_eq!(entity_serial < tile_serial, entity_first);
-    game.player.pos = Vec2::new(89., 152.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(89., 152.));
     (game, entity, tile)
 }
 

@@ -994,7 +994,7 @@ mod tests {
                 let mut game = room();
                 game.world = crate::World::new(20, 15, crate::Area::Mines, 1);
                 game.player.place_at(Vec2::new(24.0, 184.0));
-                game.world.tile_row(0..20, 12, "oBlock");
+                game.world.set_tile_row(0..20, 12, "oBlock");
                 game.spawn(trap, Vec2::new(80.0, 80.0));
                 let rock = game.spawn("oRock", Vec2::new(rock_x, rock_y));
                 game.world.entity_mut(rock).unwrap().vel.x = 1.0;
@@ -1027,7 +1027,7 @@ mod tests {
             game.player.place_at(Vec2::new(40.0, 184.0));
             game.player.state = PlayerState::Standing;
             game.player.grounded = true;
-            game.world.tile_row(0..20, 12, "oBlock");
+            game.world.set_tile_row(0..20, 12, "oBlock");
             game.spawn("oArrowTrapLeft", Vec2::new(80.0, 80.0));
             let moving = game.spawn(object, Vec2::new(50.0, 82.0));
             game.world.entity_mut(moving).unwrap().vel.x = 1.0;
@@ -1248,7 +1248,8 @@ mod tests {
 
     fn spear_room(right: bool, player_x: f64) -> (Game, u64) {
         let mut game = room();
-        game.world.tile_row(0..game.world.width, 10, "oHardBlock");
+        game.world
+            .set_tile_row(0..game.world.width, 10, "oHardBlock");
         let trap_x = if right { 64.0 } else { 96.0 };
         let trap = game.spawn("oSpearTrapTop", Vec2::new(trap_x, 144.0));
         game.data
@@ -1457,7 +1458,8 @@ mod tests {
     #[test]
     fn spear_detector_uses_enemy_origin_and_excludes_treasure() {
         let mut game = room();
-        game.world.tile_row(0..game.world.width, 6, "oHardBlock");
+        game.world
+            .set_tile_row(0..game.world.width, 6, "oHardBlock");
         game.spawn("oSpearTrapTop", Vec2::new(80.0, 80.0));
         game.spawn("oCaveman", Vec2::new(110.0, 80.0));
         game.step(&crate::InputFrame::default());
@@ -1469,7 +1471,8 @@ mod tests {
         );
 
         let mut game = room();
-        game.world.tile_row(0..game.world.width, 6, "oHardBlock");
+        game.world
+            .set_tile_row(0..game.world.width, 6, "oHardBlock");
         game.spawn("oSpearTrapTop", Vec2::new(80.0, 80.0));
         game.spawn("oGoldNugget", Vec2::new(110.0, 88.0));
         game.step(&crate::InputFrame::default());

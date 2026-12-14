@@ -151,11 +151,8 @@ fn controlled_initial_recovery_skips_stun_damping_while_positive_timer_still_set
             for timer in [0, 1] {
                 let mut game = Game::shell_with_algorithm(42, rules, algorithm).unwrap();
                 game.world = World::new(30, 20, Area::Ice, 9);
-                game.player.pos = Vec2::new(24.0, 152.0);
-                game.player.previous_pos = game.player.pos;
-                for x in 0..30 {
-                    game.world.set_tile(x, 10, "oBlock");
-                }
+                game.player.place_at(Vec2::new(24.0, 152.0));
+                game.world.set_tile_row(0..30, 10, "oBlock");
                 let yeti = game.spawn("oYeti", Vec2::new(96.0, 144.0));
                 let actor = game.world.entity_mut(yeti).unwrap();
                 actor.health = 1;

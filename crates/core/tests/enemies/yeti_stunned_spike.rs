@@ -10,11 +10,8 @@ fn room(legacy: bool, seed: u32, rules: RulesPreset) -> Game {
     };
     g.world = World::new(30, 24, Area::Ice, 9);
     g.world.name = "rLevel".into();
-    for x in 14..18 {
-        g.world.set_tile(x, 10, "oBlock");
-    }
-    g.player.pos = Vec2::new(248.0, 152.0);
-    g.player.previous_pos = g.player.pos;
+    g.world.set_tile_row(14..18, 10, "oBlock");
+    g.player.place_at(Vec2::new(248.0, 152.0));
     g
 }
 fn blood(g: &Game) -> Vec<&Entity> {

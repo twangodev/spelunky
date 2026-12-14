@@ -8,11 +8,9 @@ fn scene(preset: RulesPreset, wave_x: f64) -> (Game, u64) {
     let mut game = Game::shell(42, preset);
     game.world = World::new(20, 16, Area::Ice, 9);
     game.world.name = "rLevel".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 7, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(104.0, 104.0);
-    game.player.previous_pos = game.player.pos;
+    game.world
+        .set_tile_row(0..game.world.width, 7, "oHardBlock");
+    game.player.place_at(Vec2::new(104.0, 104.0));
     game.player.state = PlayerState::Stunned;
     game.player.stun = 40;
     game.player.sprite = "sStunL".into();
@@ -124,11 +122,9 @@ fn configured_level_reactivation_keeps_existing_character_before_player() {
         let mut game = Game::shell(42, preset);
         game.world = World::new(20, 16, Area::Ice, 9);
         game.world.name = "rLevel".into();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 7, "oHardBlock");
-        }
-        game.player.pos = Vec2::new(200.0, 104.0);
-        game.player.previous_pos = game.player.pos;
+        game.world
+            .set_tile_row(0..game.world.width, 7, "oHardBlock");
+        game.player.place_at(Vec2::new(200.0, 104.0));
         game.player.engine_active = false;
         assert_eq!(game.player.vel, Vec2::default());
         assert_eq!(game.player.health, 4.0);

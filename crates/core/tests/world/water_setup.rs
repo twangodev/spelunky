@@ -22,8 +22,7 @@ fn generated_jungle_pools_have_source_surfaces_and_allow_player_swimming() {
             let pos = Vec2::new(cell.pos.x + 8.0, cell.pos.y + 8.0);
             let mut game = Game::shell(seed, RulesPreset::Classic);
             game.world = world;
-            game.player.pos = pos;
-            game.player.previous_pos = pos;
+            game.player.place_at(pos);
             game.player.state = PlayerState::Falling;
             game.player.invincible = 100;
             game.camera = Vec2::new((pos.x - 160.0).max(0.0), (pos.y - 120.0).max(0.0));

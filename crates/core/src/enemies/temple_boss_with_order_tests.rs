@@ -14,7 +14,7 @@ fn actual_olmec_intro_reactivation_orders_worship_replacement_births() {
             let mut game = Game::shell(17, rules);
             game.world = World::new(50, 55, Area::Boss, 16);
             game.world.name = "rLevel".into();
-            game.world.tile_row(0..50, 35, "oHardBlock");
+            game.world.set_tile_row(0..50, 35, "oHardBlock");
             game.player.place_at(Vec2::new(24.0, 552.0));
             game.player.grounded = true;
             game.player.state = PlayerState::Standing;

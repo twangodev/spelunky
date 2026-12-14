@@ -195,7 +195,7 @@ fn game_step_lava_sinking_block_uses_integer_point_bbox_and_smooth_position() {
 #[test]
 fn natural_yeti_throw_keeps_source_standing_trait_for_long_fall_injury() {
     let mut game = Game::shell(7, RulesPreset::Classic);
-    game.world.tile_row(0..game.world.width, 31, "oBlock");
+    game.world.set_tile_row(0..game.world.width, 31, "oBlock");
     let pos = game.player.pos;
     game.spawn("oYeti", Vec2::new(pos.x - 8.0, pos.y - 8.0));
     game.step(&InputFrame::default());
@@ -228,9 +228,8 @@ fn natural_yeti_throw_keeps_source_standing_trait_for_long_fall_injury() {
 fn natural_long_fall_creates_source_blood_then_poofs_with_immediate_rng() {
     for (floor, injury, blood_count) in [(20, 1, 0), (31, 10, 3)] {
         let mut game = Game::shell(7, RulesPreset::Classic);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, floor, "oBlock");
-        }
+        game.world
+            .set_tile_row(0..game.world.width, floor, "oBlock");
         let mut observed = false;
         for _ in 0..120 {
             let before = game.clone();
@@ -354,7 +353,7 @@ fn natural_long_fall_creates_source_blood_then_poofs_with_immediate_rng() {
 #[test]
 fn natural_landing_in_new_water_runs_fall_injury_before_bubble_create() {
     let mut game = Game::shell(7, RulesPreset::Classic);
-    game.world.tile_row(0..game.world.width, 31, "oBlock");
+    game.world.set_tile_row(0..game.world.width, 31, "oBlock");
     for _ in 0..120 {
         if grounded_state(game.player.state)
             && game.player.vel.y == 0.0
@@ -419,7 +418,7 @@ fn natural_long_fall_and_pit_deaths_record_the_source_counter_once() {
     for pit in [false, true] {
         let mut game = Game::shell(7, RulesPreset::Classic);
         if !pit {
-            game.world.tile_row(0..game.world.width, 31, "oBlock");
+            game.world.set_tile_row(0..game.world.width, 31, "oBlock");
         }
         for _ in 0..160 {
             game.step(&InputFrame::default());
@@ -1087,7 +1086,7 @@ fn stationary_stun_expiry_accepts_jump_and_item_cycle_on_recovery_tick() {
 fn yeti_throw_expires_wall_injury_during_long_fall() {
     let mut g = Game::shell(1, RulesPreset::Classic);
     g.world = World::new(128, 100, Area::Ice, 9);
-    g.world.tile_row(0..128, 80, "oIce");
+    g.world.set_tile_row(0..128, 80, "oIce");
     g.world.set_tile(8, 9, "oIce");
     g.player.pos = Vec2::new(136.0, 136.0);
     g.player.state = PlayerState::Standing;
@@ -1342,7 +1341,7 @@ fn actual_ladder_climb_projectile_stun_releases_climb_and_recovers() {
 fn room(rules: RulesPreset) -> Game {
     let mut g = Game::shell(1, rules);
     g.world = World::new(20, 20, Area::Mines, 1);
-    g.world.tile_row(0..20, 10, "oBlock");
+    g.world.set_tile_row(0..20, 10, "oBlock");
     g.player.place_at(Vec2::new(88.0, 152.0));
     g.player.state = PlayerState::Standing;
     g.player.grounded = true;
@@ -1436,17 +1435,13 @@ fn assisted_coyote_is_opt_in_and_expires() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut g = room(rules);
         step(&mut g, InputFrame::default());
-        for x in 0..20 {
-            g.world.set_tile(x, 10, "");
-        }
+        g.world.set_tile_row(0..20, 10, "");
         step(&mut g, frame!(jump, jump_pressed));
         assert_eq!(g.player.vel.y < 0.0, rules == RulesPreset::Assisted);
     }
     let mut g = room(RulesPreset::Assisted);
     step(&mut g, InputFrame::default());
-    for x in 0..20 {
-        g.world.set_tile(x, 10, "");
-    }
+    g.world.set_tile_row(0..20, 10, "");
     for _ in 0..3 {
         step(&mut g, InputFrame::default());
     }
@@ -1697,8 +1692,8 @@ fn actual_ledge_grab_can_jump_around_corner_and_land_above_both_sides() {
                 for y in 5..10 {
                     g.world.set_tile(10, y, "oBlock");
                 }
-                g.player.pos = Vec2::new(if facing > 0 { 155.0 } else { 181.0 }, 86.0);
-                g.player.previous_pos = g.player.pos;
+                g.player
+                    .place_at(Vec2::new(if facing > 0 { 155.0 } else { 181.0 }, 86.0));
                 g.player.facing = facing;
                 g.player.state = PlayerState::Falling;
                 g.player.grounded = false;
@@ -1750,9 +1745,7 @@ fn restored_falling_head_mask_can_escape_ceiling_overlap_without_false_landing()
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         for facing in [-1, 1] {
             let mut g = room(rules);
-            for x in 0..20 {
-                g.world.set_tile(x, 10, "");
-            }
+            g.world.set_tile_row(0..20, 10, "");
             g.world.set_tile(6, 9, "oBlock");
             g.player.pos = Vec2::new(if facing > 0 { 94.0 } else { 113.0 }, 166.0);
             g.player.state = PlayerState::Falling;
@@ -2021,7 +2014,7 @@ fn actual_step_successful_push_pixels_gate_sound_at_block_origin_both_directions
     for direction in [-1.0, 1.0] {
         let mut g = Game::legacy_shell(1, RulesPreset::Classic);
         g.world = World::new(20, 20, Area::Mines, 1);
-        g.world.tile_row(0..20, 10, "oBlock");
+        g.world.set_tile_row(0..20, 10, "oBlock");
         g.player.place_at(Vec2::new(88.0, 152.0));
         g.player.state = PlayerState::Standing;
         g.player.grounded = true;

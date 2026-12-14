@@ -6,8 +6,7 @@ fn game(rules: RulesPreset) -> Game {
     let mut game = Game::shell(7, rules);
     game.world = World::new(44, 34, Area::Mines, 1);
     game.world.name = "authored-dormant-callbacks".into();
-    game.player.pos = Vec2::new(216.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(216.0, 152.0));
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;
     game.world.set_tile(13, 10, "oBrick");
@@ -339,8 +338,7 @@ fn rope_bag_passive_overlap_is_not_a_bomb_bag_family_alias() {
 fn rope_bag_deliberate_pickup_grants_bombs_with_source_display() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = game(rules);
-        game.player.pos = Vec2::new(72.0, 72.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(72.0, 72.0));
         game.world.set_tile(4, 5, "oBrick");
         game.world.set_tile(5, 5, "oBrick");
         let id = game.spawn("oRopeBag", Vec2::new(80.0, 76.0));

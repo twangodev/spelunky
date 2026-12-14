@@ -139,9 +139,7 @@ fn jaws_at_coincident_target_uses_source_zero_direction() {
     game.player.place_at(Vec2::new(88.0, 104.0));
     game.player.data.insert("swimming".into(), 1.0);
     for y in 4..9 {
-        for x in 4..10 {
-            game.world.set_tile(x, y, "oWaterSwim");
-        }
+        game.world.set_tile_row(4..10, y, "oWaterSwim");
     }
     let jaws = game.spawn("oJaws", Vec2::new(80.0, 80.0));
     let enemy = game.world.entity_mut(jaws).unwrap();

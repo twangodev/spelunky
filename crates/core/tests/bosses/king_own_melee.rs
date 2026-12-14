@@ -11,19 +11,14 @@ fn room(
     let mut game =
         Game::shell_with_algorithm(0, RulesPreset::Classic, RngAlgorithm::Gm8Lcg32V1).unwrap();
     game.world = World::new(30, 20, Area::Ice, 9);
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(0..30, 10, "oHardBlock");
     if high {
-        for x in [3, 4] {
-            game.world.set_tile(x, 9, "oHardBlock");
-        }
+        game.world.set_tile_row([3, 4], 9, "oHardBlock");
     }
-    game.player.pos = Vec2::new(
+    game.player.place_at(Vec2::new(
         if rear { 56.0 } else { 80.0 },
         if high { 136.0 } else { 152.0 },
-    );
-    game.player.previous_pos = game.player.pos;
+    ));
     let item = weapon.map(|kind| {
         let id = game.spawn(kind, game.player.pos);
         let e = game.world.entity_mut(id).unwrap();

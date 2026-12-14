@@ -5,9 +5,8 @@ fn room(seed: u32, rules: RulesPreset, player_x: f64) -> Game {
     let mut game = Game::shell(seed, rules);
     game.world = World::new(20, 16, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.world.tile_row(0..20, 10, "oBlock");
-    game.player.pos = Vec2::new(player_x, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..20, 10, "oBlock");
+    game.player.place_at(Vec2::new(player_x, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game
@@ -152,9 +151,7 @@ fn natural_fish_swimming_directions_remain_independent_of_inherited_left() {
         ] {
             let mut game = room(seed, rules, 40.0);
             for y in 4..=8 {
-                for x in 4..=10 {
-                    game.world.set_tile(x, y, "oWaterSwim");
-                }
+                game.world.set_tile_row(4..=10, y, "oWaterSwim");
             }
             let fish = game.spawn(object, Vec2::new(96.0, 96.0));
             for _ in 0..3 {

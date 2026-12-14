@@ -86,7 +86,8 @@ fn natural_bomb_input_destroys_authored_door_with_two_small_tan_pieces() {
     level.set_tile(6, 5, '@').unwrap();
     game.load_custom(&level, "door-bomb-contract.lvl", "");
     // Initial source HardBlocks isolate the Door callback from floor rubble.
-    game.world.tile_row(0..game.world.width, 7, "oHardBlock");
+    game.world
+        .set_tile_row(0..game.world.width, 7, "oHardBlock");
     let door = game.spawn("oDoor", Vec2::new(136.0, 80.0));
     for _ in 0..8 {
         game.step(&InputFrame::default());

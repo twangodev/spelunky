@@ -3,11 +3,8 @@ use spelunky_core::{Area, Game, InputFrame, RulesPreset, Vec2, World};
 fn room_with_detector(right: bool, scale: usize) -> (Game, u64, usize) {
     let mut game = Game::shell(1, RulesPreset::Classic);
     game.world = World::new(32, 15, Area::Mines, 1);
-    game.player.pos = Vec2::new(24.0, 184.0);
-    game.player.previous_pos = game.player.pos;
-    for x in 0..32 {
-        game.world.set_tile(x, 12, "oBlock");
-    }
+    game.player.place_at(Vec2::new(24.0, 184.0));
+    game.world.set_tile_row(0..32, 12, "oBlock");
     let wall_x = if right { 11 + scale } else { 9 - scale };
     game.world.set_tile(wall_x, 5, "oBlock");
     game.world.spawn(

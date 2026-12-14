@@ -5,11 +5,8 @@ fn producer(dark: bool, rules: RulesPreset) -> Game {
     game.world = World::new(42, 18, Area::Mines, 1);
     game.world.name = "rLevel".into();
     game.world.dark = dark;
-    for x in 0..42 {
-        game.world.set_tile(x, 8, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(72., 120.);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..42, 8, "oHardBlock");
+    game.player.place_at(Vec2::new(72., 120.));
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;
     let item = game.spawn("oSpectacles", Vec2::new(73., 120.));

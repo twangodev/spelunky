@@ -8,15 +8,12 @@ fn real_pickup_throw_and_grounded_recovery_reaches_source_run_wall_turns() {
         for algorithm in [RngAlgorithm::Gm8Lcg32V1, RngAlgorithm::LegacySplitMix64V1] {
             let mut g = Game::shell_with_algorithm(7, rules, algorithm).unwrap();
             g.world = World::new(30, 20, Area::Mines, 1);
-            for col in 0..g.world.width {
-                g.world.set_tile(col, 10, "oBlock");
-            }
+            g.world.set_tile_row(0..g.world.width, 10, "oBlock");
             for row in 0..10 {
                 g.world.set_tile(2, row, "oBlock");
                 g.world.set_tile(10, row, "oBlock");
             }
-            g.player.pos = Vec2::new(100.0, 152.0);
-            g.player.previous_pos = g.player.pos;
+            g.player.place_at(Vec2::new(100.0, 152.0));
             g.player.state = PlayerState::Standing;
             g.player.grounded = true;
             g.player.facing = 1;

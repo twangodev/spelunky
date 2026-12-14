@@ -46,11 +46,8 @@ fn room(rules: RulesPreset, health: i32, frame: f64) -> (Game, u64, u64, u64) {
 fn room_with_seed(rules: RulesPreset, health: i32, frame: f64, seed: u32) -> (Game, u64, u64, u64) {
     let mut game = Game::shell(seed, rules);
     game.world = World::new(60, 30, Area::Ice, 9);
-    game.player.pos = Vec2::new(40.0, 152.0);
-    game.player.previous_pos = game.player.pos;
-    for x in 0..60 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
+    game.player.place_at(Vec2::new(40.0, 152.0));
+    game.world.set_tile_row(0..60, 10, "oBlock");
     let king = game.spawn("oYetiKing", Vec2::new(96.0, 128.0));
     let receiver = game.world.entity_mut(king).unwrap();
     receiver.health = health;

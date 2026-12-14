@@ -5,11 +5,8 @@ use spelunky_core::*;
 fn room() -> Game {
     let mut game = Game::shell(123, RulesPreset::Classic);
     game.world = World::new(40, 30, Area::Mines, 1);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oBlock");
-    }
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..game.world.width, 10, "oBlock");
+    game.player.place_at(Vec2::new(240.0, 152.0));
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;
     game

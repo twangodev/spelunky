@@ -27,8 +27,7 @@ fn fire_frog_water_point_uses_bbox_for_tile_and_dynamic_source_water() {
                 game.world.name = "rTitle".into();
                 game.flags.insert("hub".into());
                 game.flags.insert("hub_title".into());
-                game.player.pos = Vec2::new(24.0, 152.0);
-                game.player.previous_pos = game.player.pos;
+                game.player.place_at(Vec2::new(24.0, 152.0));
                 game.player.state = PlayerState::Standing;
                 game.player.grounded = true;
                 game.world.set_tile(1, 10, "oHardBlock");

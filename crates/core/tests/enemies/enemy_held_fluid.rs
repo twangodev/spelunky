@@ -5,12 +5,9 @@ use spelunky_core::{Area, Game, InputFrame, RulesPreset, Vec2, World};
 fn pickup_room(rules: RulesPreset, water: bool) -> Game {
     let mut game = Game::shell(31, rules);
     game.world = World::new(24, 20, Area::Ice, 9);
-    game.player.pos = Vec2::new(154.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(154.0, 152.0));
     game.player.facing = 1;
-    for x in 0..24 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
+    game.world.set_tile_row(0..24, 10, "oBlock");
     if water {
         game.world.set_tile(10, 9, "oWaterSwim");
     }
@@ -204,8 +201,7 @@ fn natural_arrow_hit_then_ordinary_pickup_probes_the_previous_moving_body_image(
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         for object in ["oYeti", "oHawkman"] {
             let mut game = pickup_room(rules, true);
-            game.player.pos = Vec2::new(152.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(152.0, 152.0));
             let id = game.spawn(object, Vec2::new(148.0, 144.0));
             let arrow = game.spawn("oArrow", Vec2::new(151.0, 146.0));
             // Source item impact requires speed>2, Player hurt requires vx>3.
@@ -261,8 +257,7 @@ fn natural_vertical_arrow_stun_then_pickup_uses_twenty_four_pixel_image_immediat
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         for object in ["oYeti", "oHawkman"] {
             let mut game = pickup_room(rules, true);
-            game.player.pos = Vec2::new(152.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(152.0, 152.0));
             let id = game.spawn(object, Vec2::new(148.0, 144.0));
             let arrow = game.spawn("oArrow", Vec2::new(156.0, 143.0));
             game.world.entity_mut(arrow).unwrap().vel = Vec2::new(0.0, 3.0);

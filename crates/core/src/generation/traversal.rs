@@ -59,8 +59,7 @@ fn traverse_recording(mut game: Game, actions: &[u8], mode: TraversalMode) {
     let seed = game.seed;
     let level = game.world.level;
     let spawn = game.world.entrance;
-    game.player.pos = spawn;
-    game.player.previous_pos = spawn;
+    game.player.place_at(spawn);
     let full_step = !matches!(mode, TraversalMode::IsolatedController);
     let geometry = full_step.then(|| {
         game.world

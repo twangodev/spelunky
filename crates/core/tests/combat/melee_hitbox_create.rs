@@ -91,11 +91,9 @@ fn attack_room(
     }
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(88.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world
+        .set_tile_row(0..game.world.width, 10, "oHardBlock");
+    game.player.place_at(Vec2::new(88.0, 152.0));
     game.player.facing = facing;
     let held = weapon.map(|object| game.spawn(object, game.player.pos));
     for _ in 0..8 {

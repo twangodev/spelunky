@@ -15,12 +15,9 @@ fn configured_damsel_run_turns_at_literal_custom_edge_not_origin_offset() {
             ] {
                 let mut g = Game::shell_with_algorithm(7, rules, algorithm).unwrap();
                 g.world = World::new(30, 20, Area::Mines, 1);
-                for col in 0..g.world.width {
-                    g.world.set_tile(col, 10, "oBlock");
-                }
+                g.world.set_tile_row(0..g.world.width, 10, "oBlock");
                 g.world.set_tile(wall_col, 9, "oBlock");
-                g.player.pos = Vec2::new(64.0, 152.0);
-                g.player.previous_pos = g.player.pos;
+                g.player.place_at(Vec2::new(64.0, 152.0));
                 g.player.state = PlayerState::Standing;
                 g.set_simulation_view_extent(480.0, 320.0).unwrap();
                 let id = g.spawn("oDamsel", Vec2::new(x, 152.0));

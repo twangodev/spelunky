@@ -261,9 +261,7 @@ fn boss_arena(
     // The four underground rooms start at y=592, leaving a 176px arena
     // between the last upper rooms and the authored two-tile-thick floor.
     for y in 25..35 {
-        for x in 1..41 {
-            world.set_tile(x, y, "");
-        }
+        world.set_tile_row(1..41, y, "");
     }
     world.entities.retain(|entity| {
         !matches!(
@@ -280,15 +278,11 @@ fn boss_arena(
     });
     if boss_create_tape.is_none() {
         for y in [35, 36] {
-            for x in 1..41 {
-                world.set_tile(x, y, "oTemple");
-            }
+            world.set_tile_row(1..41, y, "oTemple");
         }
     }
     for y in 48..54 {
-        for x in 1..41 {
-            world.set_tile(x, y, "");
-        }
+        world.set_tile_row(1..41, y, "");
     }
     // SourceClassic follows rOlmec.xml's authored instance order so its timer
     // tape remains attached to the right positions. SetupWalls later mutates
@@ -317,9 +311,7 @@ fn boss_arena(
             }
         }
     }
-    for x in 1..41 {
-        world.set_tile(x, 54, "oLavaSolid");
-    }
+    world.set_tile_row(1..41, 54, "oLavaSolid");
     for (object, x, y, sprite) in [
         ("oEntrance", 16.0, 544.0, "sEntrance"),
         ("oEntrance", 640.0, 544.0, "sEntrance"),

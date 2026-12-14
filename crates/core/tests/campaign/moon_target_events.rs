@@ -9,11 +9,8 @@ fn room(rules: RulesPreset) -> Game {
     let mut game = Game::shell(123, rules);
     game.world = World::new(40, 24, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..40 {
-        game.world.set_tile(x, 13, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(24.0, 200.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..40, 13, "oHardBlock");
+    game.player.place_at(Vec2::new(24.0, 200.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;
@@ -328,11 +325,8 @@ fn ordinary_bow_pickup_draw_and_release_hits_a_configured_target_through_real_co
         let mut game = room(rules);
         game.world = World::new(40, 24, Area::Mines, 1);
         game.world.name = "rMoon".into();
-        for x in 0..40 {
-            game.world.set_tile(x, 10, "oHardBlock");
-        }
-        game.player.pos = Vec2::new(64.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.set_tile_row(0..40, 10, "oHardBlock");
+        game.player.place_at(Vec2::new(64.0, 152.0));
         game.world.entrance = game.player.pos;
         let bow = game.spawn("oBow", game.player.pos);
         // Initial configured dir2 exercises the source's stationary branch;

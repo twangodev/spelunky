@@ -980,7 +980,7 @@ mod tests {
             let (mut game, keeper, idol) = idol_shop(preset, "oGoldIdol", true, 96.);
             // The upward throw travels left. Author smooth floor across its
             // entire return route so missing support cannot explain rejection.
-            game.world.tile_row(0..=10, 10, "oBrickSmooth");
+            game.world.set_tile_row(0..=10, 10, "oBrickSmooth");
             for x in [136., 140.] {
                 let stock = game.spawn("oBombBag", Vec2::new(x, 156.));
                 let stock = game.world.entity_mut(stock).unwrap();
@@ -1194,7 +1194,7 @@ mod tests {
     fn natural_live_damsel_carry_throw_sacrifice_creates_ordered_reward_poofs() {
         for preset in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = Game::shell(17, preset);
-            game.world.tile_row(0..game.world.width, 10, "oBlock");
+            game.world.set_tile_row(0..game.world.width, 10, "oBlock");
             game.world.set_tile(11, 10, "oSacAltarLeft");
             game.world.set_tile(12, 10, "oSacAltarRight");
             game.world.set_tile(11, 11, "oBlock");
@@ -1324,7 +1324,7 @@ mod tests {
     fn natural_live_damsel_missing_right_favor16_aborts_sacrifice_after_prior_effects() {
         for preset in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = Game::shell(17, preset);
-            game.world.tile_row(0..game.world.width, 10, "oBlock");
+            game.world.set_tile_row(0..game.world.width, 10, "oBlock");
             // Authored partial altar: both supported surfaces are left halves;
             // no right receiver exists for the unguarded favor16 x expression.
             for x in [11, 12] {
@@ -1886,7 +1886,7 @@ mod tests {
             game.world.set_tile(6, 4, "oSacAltarLeft");
             let head = game.spawn("oKaliHead", Vec2::new(96., 32.));
             if supported {
-                game.world.tile_row(4..=6, 5, "oBlock");
+                game.world.set_tile_row(4..=6, 5, "oBlock");
             }
             game.step(&crate::InputFrame::default());
             if supported {

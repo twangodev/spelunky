@@ -4,8 +4,7 @@ use spelunky_core::{Area, Game, InputFrame, RulesPreset, Vec2, World};
 fn scene(hp: i32) -> (Game, u64) {
     let mut game = Game::shell(123, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Mines, 1);
-    game.player.pos = Vec2::new(240.0, 128.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(240.0, 128.0));
     game.spawn("oLava", Vec2::new(96.0, 96.0));
     let damsel = game.spawn("oDamsel", Vec2::new(104.0, 90.0));
     game.world.entity_mut(damsel).unwrap().health = hp;

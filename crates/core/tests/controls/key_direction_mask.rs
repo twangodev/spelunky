@@ -8,8 +8,7 @@ fn room(rules: RulesPreset) -> (Game, u64) {
     game.world.name = "rLevel".into();
     // Support the player without settling the neighboring chest onto a floor.
     game.world.set_tile(6, 10, "oHardBlock");
-    game.player.pos = Vec2::new(104.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(104.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;

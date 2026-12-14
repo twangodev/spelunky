@@ -2,10 +2,7 @@
 //! The paired old-source arm alone uses cfg(adaptive_view_baseline) to avoid
 //! requiring a new API; its Game.step implementation remains unchanged.
 //! All24 registrations are independent; a failed Classic case cannot hide Assisted.
-use crate::{
-    atlas::Atlas, scene::game_scene_in_view, scene::presentation_entity_animation,
-    viewport::Viewport,
-};
+use crate::{atlas::Atlas, scene::game_scene_in_view, viewport::Viewport};
 use spelunky_core::{Entity, Game, InputFrame, RngAlgorithm, RulesPreset, RunState, Vec2};
 
 fn configure(game: &mut Game, view: Viewport) {
@@ -84,12 +81,8 @@ fn rendered(game: &Game, id: u64, view: Viewport, alpha: f64, atlas: &Atlas) -> 
         (position.x - camera.x) as f32,
         (position.y - camera.y) as f32,
     ];
-    let animation = presentation_entity_animation(
-        entity,
-        actor(game, id).map(|current| current.sprite.as_str()),
-    );
     let rendered_frame = atlas
-        .sprite(&entity.sprite, animation)
+        .sprite(&entity.sprite, entity.animation)
         .expect("presentation source sprite");
     let hash = game.state_hash();
     let draw_hash = draw.state_hash();

@@ -1232,7 +1232,7 @@ mod tests {
     fn integrated_dead_vampire_bounces_before_disintegrating() {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.player.pos = Vec2::new(200.0, 200.0);
-        game.world.tile_row(0..12, 4, "oBlock");
+        game.world.set_tile_row(0..12, 4, "oBlock");
         let id = game.world.spawn("oVampire", Vec2::new(40.0, 48.0));
         let e = game.world.entity_mut(id).unwrap();
         e.health = 0;
@@ -1291,7 +1291,7 @@ mod tests {
     fn integrated_skeleton_reverses_at_dynamic_wall() {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.player.pos = Vec2::new(200.0, 200.0);
-        game.world.tile_row(0..12, 4, "oBlock");
+        game.world.set_tile_row(0..12, 4, "oBlock");
         game.world.spawn("oPushBlock", Vec2::new(64.0, 48.0));
         let id = game.world.spawn("oSkeleton", Vec2::new(50.0, 48.0));
         let e = game.world.entity_mut(id).unwrap();
@@ -1432,7 +1432,7 @@ mod vampire_own_destroy_tail_tests {
             game.world = World::new(30, 20, crate::Area::Mines, 1);
             game.player.place_at(Vec2::new(240.0, 152.0));
             game.world.set_tile(3, 3, "oBlock");
-            game.world.tile_row(0..30, 4, "oBlock");
+            game.world.set_tile_row(0..30, 4, "oBlock");
             let mut actor = Entity::new(99, "oVampire", Vec2::new(34.0, 48.0));
             crate::enemies::init_entity(&mut actor);
             // Initial event-scoped DEAD/held contact intentionally exposes the
@@ -1487,9 +1487,7 @@ mod vampire_own_destroy_tail_tests {
                 game.world = World::new(30, 20, crate::Area::Mines, 1);
                 game.player.pos = Vec2::new(240.0, 152.0);
                 for y in 5..=6 {
-                    for x in 6..=7 {
-                        game.world.set_tile(x, y, "oBlock");
-                    }
+                    game.world.set_tile_row(6..=7, y, "oBlock");
                 }
                 let mut actor = Entity::new(99, "oVampire", Vec2::new(96.0, 80.0));
                 crate::enemies::init_entity(&mut actor);
@@ -1572,7 +1570,7 @@ mod undead_own_destroy_tail_tests {
                 Game::legacy_shell(42, rules)
             };
             game.world = World::new(30, 20, Area::Mines, 1);
-            game.world.tile_row(0..30, 10, "oBlock");
+            game.world.set_tile_row(0..30, 10, "oBlock");
             game.player.pos = Vec2::new(240.0, 152.0);
             let id = game.spawn("oSkeleton", Vec2::new(96.0, 144.0));
             let mut actor = game.world.entity(id).unwrap().clone();

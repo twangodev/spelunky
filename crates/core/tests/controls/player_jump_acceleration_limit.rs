@@ -12,9 +12,7 @@ fn ladder_water_escape(rules: RulesPreset, jordans: bool) {
     let mut game = Game::shell(42, rules);
     game.world = World::new(20, 15, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..20 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(0..20, 10, "oHardBlock");
     // Concrete descendants have the original masks. The empty family-root
     // objects oWater/oLadder are intentionally not used as physical actors.
     game.world.set_tile(5, 7, "oWaterSwim");
@@ -24,8 +22,7 @@ fn ladder_water_escape(rules: RulesPreset, jordans: bool) {
     if jordans {
         game.spawn("oJordans", Vec2::new(88., 152.));
     }
-    game.player.pos = Vec2::new(88., 152.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(88., 152.));
 
     healthy_step(&mut game, InputFrame::default());
     healthy_step(&mut game, frame!(down, attack, attack_pressed));

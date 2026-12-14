@@ -10,8 +10,7 @@ fn held_case(rules: RulesPreset, revision: GenerationRevision, bits: u64) {
     for col in 0..30 {
         game.spawn("oHardBlock", Vec2::new(f64::from(col) * 16.0, 127.0));
     }
-    game.player.pos = Vec2::new(200.0, 119.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(200.0, 119.0));
     let arrow = game.spawn("oArrow", Vec2::new(204.0, 121.0));
     assert_eq!(game.world.entity(arrow).unwrap().vel, Vec2::default());
     assert_eq!(game.world.entity(arrow).unwrap().value("stuck"), 0.0);

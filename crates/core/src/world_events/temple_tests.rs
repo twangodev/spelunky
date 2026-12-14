@@ -8,7 +8,7 @@ fn room(seed: u32) -> Game {
     game.player.place_at(Vec2::new(40.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
-    game.world.tile_row(0..20, 10, "oBrick");
+    game.world.set_tile_row(0..20, 10, "oBrick");
     game.world.fluid_dirty = false;
     game
 }

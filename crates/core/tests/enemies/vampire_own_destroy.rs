@@ -130,16 +130,11 @@ fn contact_room(mode: OracleMode, rules: RulesPreset, crushed: bool, dead: bool)
     let mut game = mode.game(42, rules);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..30, 10, "oBlock");
+    game.player.place_at(Vec2::new(240.0, 152.0));
     if crushed {
         for y in 5..=6 {
-            for x in 6..=7 {
-                game.world.set_tile(x, y, "oBlock");
-            }
+            game.world.set_tile_row(6..=7, y, "oBlock");
         }
     }
     let id = game.spawn("oVampire", Vec2::new(96.0, 80.0));

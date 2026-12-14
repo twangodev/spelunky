@@ -62,9 +62,7 @@ fn configured_skipped_player_callback_does_not_replay_the_previous_frames_releas
             let mut game = Game::shell(42, rules);
             game.world = World::new(40, 32, Area::Mines, 1);
             game.world.name = "rLevel".into();
-            for x in 0..40 {
-                game.world.set_tile(x, 3, "oBlock");
-            }
+            game.world.set_tile_row(0..40, 3, "oBlock");
             // Initial persisted-source context: last controller and prior
             // actual input were held, but the Player starts inactive. Level553
             // reactivates Characters after the skipped Player319 callback.

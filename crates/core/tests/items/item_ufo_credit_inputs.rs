@@ -30,13 +30,10 @@ fn ordinary_rock_route(rules: RulesPreset, policy: CreditPolicy) {
     let mut game = Game::shell(16, rules);
     game.world = World::new(30, 20, Area::Ice, 9);
     game.world.name = "rLevel".into();
-    for x in 0..30 {
-        game.world.set_tile(x, 12, "oHardBlock");
-    }
+    game.world.set_tile_row(0..30, 12, "oHardBlock");
     // All authored placements/policy writes precede the first input. Default
     // Falling/zero-velocity Player must establish support naturally.
-    game.player.pos = Vec2::new(136.0, 184.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(136.0, 184.0));
     let ufo = game.spawn("oUFO", Vec2::new(184.0, 166.0));
     let target = game.world.entity_mut(ufo).unwrap();
     assert_eq!(target.health, 1);

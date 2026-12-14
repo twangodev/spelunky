@@ -179,10 +179,7 @@ pub(super) fn sprite_frame_in_view(
     // Entity rotation is applied after this helper. Cull only when even the
     // furthest rotated corner cannot reach the viewport; an unrotated AABB
     // incorrectly drops projectiles that turn into view at a screen edge.
-    let radius = frame.origin[0]
-        .abs()
-        .max((width - frame.origin[0]).abs())
-        .hypot(frame.origin[1].abs().max((height - frame.origin[1]).abs()));
+    let radius = frame.cull_radius;
     if x + radius < 0.0 || x - radius > view.width || y + radius < 0.0 || y - radius > view.height {
         return;
     }

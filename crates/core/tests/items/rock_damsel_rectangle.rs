@@ -7,11 +7,9 @@ fn first_throw_query(preset: RulesPreset, facing: i8, distance: f64) -> (Game, E
     let mut game = Game::shell(23, preset);
     game.world = World::new(24, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..24 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(if facing > 0 { 80.0 } else { 128.0 }, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..24, 10, "oHardBlock");
+    game.player
+        .place_at(Vec2::new(if facing > 0 { 80.0 } else { 128.0 }, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = facing;

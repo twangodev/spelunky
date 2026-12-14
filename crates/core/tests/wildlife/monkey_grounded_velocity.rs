@@ -10,12 +10,9 @@ fn scene(rules: RulesPreset, canonical: bool) -> (Game, u64) {
     };
     game.world = World::new(40, 20, Area::Jungle, 1);
     game.world.name = "rLevel".into();
-    for x in 0..40 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(0..40, 10, "oHardBlock");
     // Authored initial Player setup, not a claim about stock Player Create.
-    game.player.pos = Vec2::new(136.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(136.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = 1;

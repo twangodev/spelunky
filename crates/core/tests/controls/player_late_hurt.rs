@@ -346,8 +346,7 @@ fn initial_grounded_arrow(health: i32, wall_hurt: f64, bloodless: bool, debris: 
         false,
         false,
     );
-    game.player.pos = Vec2::new(184.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(184.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.health = f64::from(health);
@@ -375,8 +374,7 @@ fn first_late_floor_contact_runs_direct_wall_then_independent_script_bottom_inju
             false,
             false,
         );
-        game.player.pos = Vec2::new(184.0, 150.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(184.0, 150.0));
         game.player.vel = Vec2::new(1.0, 1.4);
         game.player.state = PlayerState::Stunned;
         game.player.stun = 20;
@@ -458,8 +456,7 @@ fn zero_health_stunned_player_uses_prior_dead_flag_for_stationary_art() {
             false,
             false,
         );
-        game.player.pos = Vec2::new(184.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(184.0, 152.0));
         game.player.health = 0.0;
         game.player.stun = 20;
         game.player.state = if already_dead {
@@ -502,8 +499,7 @@ fn fatal_own_step_hurt_consumes_all_live_parachutes_into_one_used_before_ankh_re
         .iter_mut()
         .find(|entity| entity.object == "oArrow")
         .unwrap();
-    arrow.pos = game.player.pos;
-    arrow.previous_pos = arrow.pos;
+    arrow.place_at(game.player.pos);
     game.player.equipment.insert("Ankh".into());
     let first = game.spawn("oParachute", Vec2::new(312.0, 112.0));
     let second = game.spawn("oParachute", Vec2::new(312.0, 112.0));

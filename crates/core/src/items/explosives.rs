@@ -3391,7 +3391,7 @@ mod tests {
         g.player.place_at(Vec2::new(152.0, 152.0));
         g.player.state = PlayerState::Standing;
         g.player.grounded = true;
-        g.world.tile_row(0..g.world.width, 10, "oBlock");
+        g.world.set_tile_row(0..g.world.width, 10, "oBlock");
         g.player.bombs = 0.0;
         cycle_inventory(&mut g);
         let reserved = g.player.held.unwrap();
@@ -3660,7 +3660,7 @@ mod destruction_end_step_regression {
     #[test]
     fn game_step_sticky_bomb_follows_enemys_current_end_step_position() {
         let mut g = game();
-        g.world.tile_row(0..12, 6, "oHardBlock");
+        g.world.set_tile_row(0..12, 6, "oHardBlock");
         let enemy = g.world.spawn("oSnake", Vec2::new(80.0, 80.0));
         crate::enemies::init_entity(g.world.entity_mut(enemy).unwrap());
         let bomb = g.world.spawn("oBomb", Vec2::new(88.0, 84.0));
@@ -4694,7 +4694,8 @@ mod rope_action_time_source_companions {
         let mut game = Game::shell(7, RulesPreset::Classic);
         game.world = World::new(30, 20, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.world.tile_row(0..game.world.width, 10, "oHardBlock");
+        game.world
+            .set_tile_row(0..game.world.width, 10, "oHardBlock");
         game.player.place_at(Vec2::new(88.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
@@ -4807,7 +4808,8 @@ mod held_rope_literal_clearance_companion {
     fn neither_two_pixel_point_clear_does_not_clear_source_attempt_t() {
         let mut game = Game::shell(7, RulesPreset::Classic);
         game.world = World::new(30, 20, Area::Mines, 1);
-        game.world.tile_row(0..game.world.width, 10, "oHardBlock");
+        game.world
+            .set_tile_row(0..game.world.width, 10, "oHardBlock");
         game.player.place_at(Vec2::new(152.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;

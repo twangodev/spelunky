@@ -42,12 +42,10 @@ fn arena(
     let mut game = Game::shell_with_algorithm(23, rules, algorithm).unwrap();
     game.world = World::new(42, 34, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..42 {
-        game.world.set_tile(x, scene.floor, "oHardBlock");
-    }
+    game.world.set_tile_row(0..42, scene.floor, "oHardBlock");
     let player_y = scene.floor as f64 * 16.0 - 8.0;
-    game.player.pos = Vec2::new(if scene.lava { 40.0 } else { 88.0 }, player_y);
-    game.player.previous_pos = game.player.pos;
+    game.player
+        .place_at(Vec2::new(if scene.lava { 40.0 } else { 88.0 }, player_y));
     game.world.entrance = game.player.pos;
     let keeper = scene.keeper.then(|| {
         game.spawn(

@@ -9,8 +9,7 @@ fn fixture(rules: RulesPreset, legacy: bool, player_x: f64) -> (Game, u64) {
     };
     g.world = World::new(40, 20, Area::Mines, 1);
     g.world.name = "rLevel".into();
-    g.player.pos = Vec2::new(player_x, 152.0);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(player_x, 152.0));
     g.player.sprite = "sStandLeft".into();
     g.player.data.insert("image_xscale".into(), -1.0);
     g.player.money = 10000;

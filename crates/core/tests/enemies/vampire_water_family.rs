@@ -121,12 +121,10 @@ fn run_case(rules: RulesPreset, canonical: bool, pit: Pit) {
     game.world.name = "rLevel".into();
     // Native hard-block floor ends at x128, leaving a three-cell pit. The
     // Player's separate supported floor starts at x176, beyond all contact.
-    for x in (0..8).chain(11..24) {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world
+        .set_tile_row((0..8).chain(11..24), 10, "oHardBlock");
     // Initial authored player placement; retain the shell's native Player.
-    game.player.pos = Vec2::new(184.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(184.0, 152.0));
     game.player.vel = Vec2::default();
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;

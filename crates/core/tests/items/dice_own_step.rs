@@ -13,15 +13,12 @@ fn room(preset: RulesPreset, player: Vec2, floor: usize, facing: i8) -> Game {
     let mut game = Game::shell(23, preset);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = player;
-    game.player.previous_pos = player;
+    game.player.place_at(player);
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = facing;
     game.world.entrance = player;
-    for x in 0..30 {
-        game.world.set_tile(x, floor, "oBrick");
-    }
+    game.world.set_tile_row(0..30, floor, "oBrick");
     game
 }
 

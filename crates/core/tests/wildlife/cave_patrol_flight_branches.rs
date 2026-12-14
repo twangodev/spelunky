@@ -18,8 +18,7 @@ fn room(rules: RulesPreset, algorithm: RngAlgorithm, seed: u64) -> Game {
     let mut game = Game::shell_with_algorithm(seed, rules, algorithm).unwrap();
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(240.0, 152.0));
     game.world.set_tile(15, 10, "oBlock");
     game
 }
@@ -99,19 +98,12 @@ fn configured_snake_walk_with_upper_left_wall_fixes_right_facing() {
 
 fn swimming_route(rules: RulesPreset, algorithm: RngAlgorithm, roof: bool) -> (Game, u64) {
     let mut game = room(rules, algorithm, 42);
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
-    for x in 9..=19 {
-        game.world.set_tile(x, 9, "oWaterSwim");
-    }
+    game.world.set_tile_row(0..30, 10, "oBlock");
+    game.world.set_tile_row(9..=19, 9, "oWaterSwim");
     if roof {
-        for x in 4..=15 {
-            game.world.set_tile(x, 5, "oBlock");
-        }
+        game.world.set_tile_row(4..=15, 5, "oBlock");
     }
-    game.player.pos = Vec2::new(128.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(128.0, 152.0));
     let bat = game.spawn("oBat", Vec2::new(176.0, 96.0));
     assert_eq!(game.world.entity(bat).unwrap().state, 0);
     assert_eq!(game.world.entity(bat).unwrap().vel, Vec2::default());
@@ -210,8 +202,7 @@ fn configured_wet_bat_retains_incoming_velocity_after_blocked_vertical_move() {
     for (rules, algorithm) in modes() {
         for roof in [false, true] {
             let mut game = room(rules, algorithm, 42);
-            game.player.pos = Vec2::new(128.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(128.0, 152.0));
             game.world.set_tile(8, 10, "oBlock");
             game.world.set_tile(6, 6, "oWaterSwim");
             if roof {
@@ -252,8 +243,7 @@ fn configured_wet_bat_retains_incoming_velocity_after_blocked_vertical_move() {
 fn configured_far_eligible_bat_returns_under_ceiling_without_zeroing_velocity() {
     for (rules, algorithm) in modes() {
         let mut game = room(rules, algorithm, 42);
-        game.player.pos = Vec2::new(280.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(280.0, 152.0));
         game.world.set_tile(17, 10, "oBlock");
         game.world.set_tile(6, 5, "oBlock");
         let bat = game.spawn("oBat", Vec2::new(96.0, 96.0));

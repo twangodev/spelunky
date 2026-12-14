@@ -14,8 +14,7 @@ fn picked_up(rules: RulesPreset, facing: i8, glyph: char, object: &str) -> (Game
     let mut game = Game::shell(23, rules);
     game.load_custom(&level, "damsel-throw-source", "");
     // Initial protagonist placement overlaps the glyph; no later field writes.
-    game.player.pos = Vec2::new(152.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(152.0, 152.0));
     game.world.entrance = game.player.pos;
     game.player.facing = facing;
     let actors: Vec<_> = game

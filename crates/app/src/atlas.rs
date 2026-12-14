@@ -1,5 +1,6 @@
 //! Original sprite coordinates and origins, exported without resampling.
-use std::{collections::BTreeMap, io::Cursor};
+use rustc_hash::FxHashMap;
+use std::io::Cursor;
 
 use spelunky_core::{animation::sprite_frame_index, atlas_metadata::AtlasMetadata};
 
@@ -8,12 +9,40 @@ pub struct AtlasFrame {
     pub uv: [f32; 4],
     pub size: [f32; 2],
     pub origin: [f32; 2],
+    pub cull_radius: f32,
+}
+
+impl AtlasFrame {
+    fn from_region(
+        [width, height]: [u32; 2],
+        [u, v]: [f32; 2],
+        [x, y, w, h]: [u32; 4],
+        origin: [f32; 2],
+    ) -> Self {
+        let size = [w as f32, h as f32];
+        let [ox, oy] = origin;
+        let cull_radius = ox
+            .abs()
+            .max((size[0] - ox).abs())
+            .hypot(oy.abs().max((size[1] - oy).abs()));
+        Self {
+            uv: [
+                u + x as f32 / width as f32,
+                v + y as f32 / height as f32,
+                size[0] / width as f32,
+                size[1] / height as f32,
+            ],
+            size,
+            origin,
+            cull_radius,
+        }
+    }
 }
 
 pub struct Atlas {
     pub width: u32,
     pub height: u32,
-    resources: BTreeMap<&'static str, Vec<AtlasFrame>>,
+    resources: FxHashMap<&'static str, Vec<AtlasFrame>>,
 }
 
 impl Atlas {
@@ -22,29 +51,20 @@ impl Atlas {
         if manifest.version != 1 || manifest.width == 0 || manifest.height == 0 {
             return Err("Unsupported or empty sprite atlas".into());
         }
-        let mut resources = BTreeMap::new();
+        let size = [manifest.width, manifest.height];
+        let mut resources = FxHashMap::default();
         for (name, resource) in manifest.resources() {
             if resource.frames.is_empty() {
                 return Err(format!("Sprite {name} has no frames"));
             }
+            let origin = resource.origin.map(|n| n as f32);
             let mut frames = Vec::with_capacity(resource.frames.len());
             for frame in &resource.frames {
-                if !fits(
-                    [frame.x, frame.y, frame.w, frame.h],
-                    [manifest.width, manifest.height],
-                ) {
+                let source = [frame.x, frame.y, frame.w, frame.h];
+                if !fits(source, size) {
                     return Err(format!("Sprite {name} extends outside its atlas"));
                 }
-                frames.push(AtlasFrame {
-                    uv: [
-                        frame.x as f32 / manifest.width as f32,
-                        frame.y as f32 / manifest.height as f32,
-                        frame.w as f32 / manifest.width as f32,
-                        frame.h as f32 / manifest.height as f32,
-                    ],
-                    size: [frame.w as f32, frame.h as f32],
-                    origin: resource.origin.map(|coordinate| coordinate as f32),
-                });
+                frames.push(AtlasFrame::from_region(size, [0.0; 2], source, origin));
             }
             resources.insert(name, frames);
         }
@@ -90,18 +110,15 @@ impl Atlas {
         self.crop(self.sprite(name, 0.0)?, source)
     }
 
-    pub(super) fn crop(&self, mut frame: AtlasFrame, source: [u32; 4]) -> Option<AtlasFrame> {
-        let [x, y, width, height] = source;
-        if !fits(source, frame.size.map(|n| n as u32)) {
-            return None;
-        }
-        frame.uv[0] += x as f32 / self.width as f32;
-        frame.uv[1] += y as f32 / self.height as f32;
-        frame.uv[2] = width as f32 / self.width as f32;
-        frame.uv[3] = height as f32 / self.height as f32;
-        frame.size = [width as f32, height as f32];
-        frame.origin = [0.0; 2];
-        Some(frame)
+    pub(super) fn crop(&self, frame: AtlasFrame, source: [u32; 4]) -> Option<AtlasFrame> {
+        fits(source, frame.size.map(|n| n as u32)).then(|| {
+            AtlasFrame::from_region(
+                [self.width, self.height],
+                [frame.uv[0], frame.uv[1]],
+                source,
+                [0.0; 2],
+            )
+        })
     }
 }
 

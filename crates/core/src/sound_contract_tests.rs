@@ -3,7 +3,7 @@ use crate::*;
 fn room(area: Area, level: u32) -> Game {
     let mut g = Game::legacy_shell(7, RulesPreset::Classic);
     g.world = World::new(20, 12, area, level);
-    g.world.tile_row(0..20, 9, "oBlock");
+    g.world.set_tile_row(0..20, 9, "oBlock");
     g.player.pos = Vec2::new(56.0, 136.0);
     g
 }

@@ -2038,7 +2038,7 @@ mod tests {
         let mut game = game();
         game.world = World::new(80, 40, Area::Mines, 1);
         game.world.name = "fixture".into();
-        game.world.tile_row(0..game.world.width, 5, "oBrick");
+        game.world.set_tile_row(0..game.world.width, 5, "oBrick");
         game.player.place_at(Vec2::new(72.0, 72.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
@@ -2053,7 +2053,8 @@ mod tests {
         let mut game = game();
         game.world = World::new(30, 20, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.world.tile_row(0..game.world.width, 10, "oHardBlock");
+        game.world
+            .set_tile_row(0..game.world.width, 10, "oHardBlock");
         game.player.place_at(Vec2::new(88.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
@@ -2074,7 +2075,8 @@ mod tests {
                 let mut game = game();
                 game.world = World::new(30, 20, Area::Mines, 1);
                 game.world.name = "rLevel".into();
-                game.world.tile_row(0..game.world.width, 13, "oHardBlock");
+                game.world
+                    .set_tile_row(0..game.world.width, 13, "oHardBlock");
                 game.player.place_at(Vec2::new(88.0, 200.0));
                 game.player.state = PlayerState::Standing;
                 game.player.grounded = true;
@@ -2361,8 +2363,7 @@ mod tests {
         assert_eq!(head.value("bboxTop"), -4.0);
         assert_eq!(head.value("bboxBottom"), 4.0);
 
-        game.player.pos = head.pos;
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(head.pos);
         game.player.vel = Vec2::default();
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
@@ -2499,7 +2500,7 @@ mod tests {
         for object in ["oRock", "oSkull", "oJar"] {
             let mut game = game();
             game.player.pos = Vec2::new(200.0, 200.0);
-            game.world.tile_row(0..game.world.width, 4, "oBlock");
+            game.world.set_tile_row(0..game.world.width, 4, "oBlock");
             let y = if object == "oJar" { 59.0 } else { 61.0 };
             let item = game.world.spawn(object, Vec2::new(100.0, y));
             game.step(&InputFrame::default());
@@ -2536,7 +2537,7 @@ mod tests {
     #[test]
     fn game_step_treasure_keeps_active_state_after_source_status_assignment() {
         let mut game = game();
-        game.world.tile_row(0..game.world.width, 4, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 4, "oBlock");
         game.player.pos = Vec2::new(40.0, 56.0);
         let gold = game.spawn("oGoldNugget", Vec2::new(100.0, 54.0));
         game.world.entity_mut(gold).unwrap().vel.y = 6.0;
@@ -2569,7 +2570,7 @@ mod tests {
     fn gold_bars_set_static_status_without_changing_the_active_step_state() {
         let mut game = game();
         game.generation_revision = crate::GenerationRevision::SourceClassicV2;
-        game.world.tile_row(0..game.world.width, 4, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 4, "oBlock");
         let id = game.spawn("oGoldBars", Vec2::new(100.0, 56.0));
         let mut gold = game.world.entity(id).unwrap().clone();
 
@@ -2623,7 +2624,8 @@ mod tests {
             ("oCaveman", 0, false),
         ] {
             let mut game = game();
-            game.world.tile_row(0..game.world.width, 8, "oHardBlock");
+            game.world
+                .set_tile_row(0..game.world.width, 8, "oHardBlock");
             game.player.pos = Vec2::new(100.0, 120.0);
             game.player.grounded = true;
             game.player.state = PlayerState::Standing;
@@ -2706,7 +2708,8 @@ mod tests {
         for object in ["oJar", "oSkull"] {
             let mut game = game();
             game.player.pos = Vec2::new(200.0, 200.0);
-            game.world.tile_row(0..game.world.width, 6, "oHardBlock");
+            game.world
+                .set_tile_row(0..game.world.width, 6, "oHardBlock");
             let id = game.world.spawn(object, Vec2::new(80.0, 80.0));
             game.world.entity_mut(id).unwrap().vel.y = 6.0;
             for _ in 0..3 {
@@ -2736,7 +2739,7 @@ mod tests {
     #[test]
     fn game_step_throwing_damsel_uses_source_thrown_state_and_origin_shift() {
         let mut game = game();
-        game.world.tile_row(0..game.world.width, 8, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 8, "oBlock");
         game.player.pos = Vec2::new(100.0, 120.0);
         game.player.grounded = true;
         game.player.state = PlayerState::Standing;
@@ -2775,7 +2778,7 @@ mod tests {
     #[test]
     fn game_step_held_die_uses_own_standing_and_ducking_offsets() {
         let mut game = game();
-        game.world.tile_row(0..game.world.width, 8, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 8, "oBlock");
         game.player.pos = Vec2::new(100.0, 120.0);
         game.player.grounded = true;
         game.player.state = PlayerState::Standing;
@@ -2868,7 +2871,7 @@ mod tests {
     #[test]
     fn game_step_dead_latch_blocks_item_actions_even_with_positive_life() {
         let mut game = game();
-        game.world.tile_row(0..game.world.width, 4, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 4, "oBlock");
         game.player.pos = Vec2::new(40.0, 56.0);
         game.player.state = PlayerState::Dead;
         game.state = RunState::Dead;
@@ -2944,7 +2947,7 @@ mod tests {
     #[test]
     fn game_step_stun_cancels_whip_before_forward_hit_is_created() {
         let mut game = game();
-        game.world.tile_row(0..game.world.width, 4, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 4, "oBlock");
         game.player.pos = Vec2::new(40.0, 56.0);
         game.player.grounded = true;
         game.player.state = PlayerState::Standing;
@@ -2970,7 +2973,7 @@ mod tests {
     #[test]
     fn whip_has_rear_windup_and_delayed_forward_hit() {
         let mut game = game();
-        game.world.tile_row(0..game.world.width, 4, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 4, "oBlock");
         game.player.pos = Vec2::new(40.0, 56.0);
         game.step(&frame!(attack_pressed));
         assert_eq!(game.player.sprite, "sAttackLeft");
@@ -2997,7 +3000,7 @@ mod tests {
     fn game_step_whip_only_breaks_ground_jars_among_treasure_and_containers() {
         fn attack_room(target: &str, facing: i8) -> (Game, u64) {
             let mut game = game();
-            game.world.tile_row(0..game.world.width, 4, "oBlock");
+            game.world.set_tile_row(0..game.world.width, 4, "oBlock");
             game.player.place_at(Vec2::new(32.0, 56.0));
             game.player.state = PlayerState::Standing;
             game.player.grounded = true;
@@ -3022,8 +3025,8 @@ mod tests {
                 "target {target} must rest on the floor"
             );
             assert_eq!(target_entity.vel.y, 0.0, "target {target} must be at rest");
-            game.player.pos = Vec2::new(target_pos.x - f64::from(facing) * 18.0, 56.0);
-            game.player.previous_pos = game.player.pos;
+            game.player
+                .place_at(Vec2::new(target_pos.x - f64::from(facing) * 18.0, 56.0));
             game.player.state = PlayerState::Standing;
             game.player.grounded = true;
             game.player.facing = facing;
@@ -3178,7 +3181,7 @@ mod tests {
     fn tunnel_man_innate_attack_digs_and_damages_through_game_step() {
         let mut game = game();
         crate::characters::apply(&mut game, crate::characters::Character::TunnelMan);
-        game.world.tile_row(0..game.world.width, 4, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 4, "oBlock");
         game.world.set_tile(3, 3, "oBlock");
         game.player.place_at(Vec2::new(40.0, 56.0));
         game.player.grounded = true;
@@ -3251,7 +3254,7 @@ mod tests {
     fn resting_items_apply_floor_friction_without_a_vertical_move() {
         let mut game = game();
         game.player.pos = Vec2::new(200.0, 200.0);
-        game.world.tile_row(0..game.world.width, 4, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 4, "oBlock");
         let rock = game.world.spawn("oRock", Vec2::new(100.0, 60.0));
         game.world.entity_mut(rock).unwrap().vel.x = 1.0;
         for _ in 0..4 {
@@ -3446,7 +3449,8 @@ mod tests {
         let mut game = game();
         game.world = World::new(30, 20, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.world.tile_row(0..game.world.width, 10, "oHardBlock");
+        game.world
+            .set_tile_row(0..game.world.width, 10, "oHardBlock");
         game.player.place_at(Vec2::new(88.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
@@ -4041,7 +4045,7 @@ mod teleporter_uninitialized_target_tests {
     fn free_teleporter_player_step_reaches_target_read_without_shop_query() {
         let mut game = Game::shell(7, RulesPreset::Classic);
         game.world = World::new(40, 25, Area::Mines, 1);
-        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
         game.player.place_at(Vec2::new(160.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;

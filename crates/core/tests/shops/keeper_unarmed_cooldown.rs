@@ -210,11 +210,8 @@ fn default_unarmed_zero_cooldown_remains_zero_control() {
         let mut g = Game::shell(37, rules);
         g.world = World::new(40, 24, Area::Mines, 1);
         g.world.name = "rLevel".into();
-        for x in 0..40 {
-            g.world.set_tile(x, 10, "oHardBlock");
-        }
-        g.player.pos = Vec2::new(80.0, 152.0);
-        g.player.previous_pos = g.player.pos;
+        g.world.set_tile_row(0..40, 10, "oHardBlock");
+        g.player.place_at(Vec2::new(80.0, 152.0));
         g.player.grounded = true;
         g.player.state = PlayerState::Standing;
         let id = g.spawn("oShopkeeper2", Vec2::new(160.0, 144.0));

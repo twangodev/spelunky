@@ -71,8 +71,7 @@ pub(crate) fn initialize_tree(world: &mut crate::World, x: usize, y: usize) -> u
             return world.entities[index].id;
         }
         let mut metadata = world.entities.remove(index);
-        metadata.pos = pos;
-        metadata.previous_pos = pos;
+        metadata.place_at(pos);
         initialize_tree_source_fields(&mut metadata);
         let id = metadata.id;
         world.entities.push(metadata);

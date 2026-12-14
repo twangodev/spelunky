@@ -6,8 +6,7 @@ fn dark_fall_collision_rubble_has_drawn_sprite_create_fields() {
     let mut game = Game::shell(5, RulesPreset::Classic);
     game.world = World::new(24, 18, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(200.0, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(200.0, 120.0));
     game.world.set_tile(5, 5, "oHardBlock");
     game.spawn("oDarkFall", Vec2::new(80.0, 80.0));
 

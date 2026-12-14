@@ -8,14 +8,14 @@ mod objects;
 mod source_real;
 
 pub use objects::ObjectDef;
-use objects::object_lineage;
 
 use crate::{
     CollisionPrecision, Rect, Vec2,
     atlas_metadata::{AtlasFrameMetadata, AtlasMetadata, AtlasResource},
 };
+use rustc_hash::FxHashMap;
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::{LazyLock, OnceLock};
 
 impl ObjectDef {
@@ -25,7 +25,7 @@ impl ObjectDef {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct SpriteDef {
     pub id: i32,
     pub origin: [i32; 2],
@@ -33,27 +33,18 @@ pub struct SpriteDef {
     pub bounds: [i32; 4],
 }
 
-#[derive(Debug, Deserialize)]
-struct Catalog {
-    objects: BTreeMap<String, ObjectDef>,
-    sprites: BTreeMap<String, SpriteDef>,
-}
-
-fn catalog() -> &'static Catalog {
-    static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
-        serde_json::from_str(include_str!("../../../assets/catalog.json"))
-            .expect("bundled Classic catalog must be valid")
-    });
-    &CATALOG
-}
+static OBJECTS: LazyLock<Vec<ObjectDef>> = LazyLock::new(|| {
+    postcard::from_bytes(include_bytes!(concat!(env!("OUT_DIR"), "/objects.bin")))
+        .expect("compiled Classic object definitions")
+});
 
 pub fn object(name: &str) -> Option<&'static ObjectDef> {
-    catalog().objects.get(name)
+    OBJECTS.get(classes::class_index(name)?)
 }
 
 /// Immutable bundled lookup keys; callers cannot add query-time cache entries.
 pub(crate) fn object_names() -> impl Iterator<Item = &'static str> {
-    catalog().objects.keys().map(String::as_str)
+    OBJECTS.iter().map(|object| object.name.as_str())
 }
 
 /// True for the named object itself and for all descendants of `parent`.
@@ -83,19 +74,21 @@ pub fn sprite(name: &str) -> Option<&'static str> {
 }
 
 struct SpriteGeometry {
-    def: &'static SpriteDef,
+    def: SpriteDef,
     resource: &'static AtlasResource,
     first: Rect,
     envelope: Rect,
 }
 
-static SPRITES: LazyLock<HashMap<&str, SpriteGeometry>> = LazyLock::new(|| {
-    let frames = sprite_frames();
-    catalog()
-        .sprites
+static SPRITES: LazyLock<FxHashMap<&str, SpriteGeometry>> = LazyLock::new(|| {
+    sprite_frames()
         .iter()
-        .map(|(name, def)| {
-            let resource = &frames[name];
+        .map(|(name, resource)| {
+            let def = SpriteDef {
+                id: resource.id,
+                origin: resource.origin,
+                bounds: resource.bounds.expect("bundled sprite bounds"),
+            };
             let envelope = unscaled_bounds(def.origin, Some(def.bounds));
             let first = if resource.sprite_mask().separate {
                 unscaled_bounds(def.origin, resource.frames.first().and_then(|f| f.bounds))
@@ -133,7 +126,7 @@ fn at_origin(bounds: Option<Rect>, pos: Vec2) -> Rect {
 }
 
 pub fn sprite_def(name: &str) -> Option<&'static SpriteDef> {
-    Some(SPRITES.get(name)?.def)
+    Some(&SPRITES.get(name)?.def)
 }
 
 /// Original sprite frame count used by independent Animation End events.
@@ -162,37 +155,45 @@ pub(crate) fn terrain_mask_envelope(object: &str, sprite: &str, pos: Vec2) -> Re
     at_origin(SPRITES.get(name).map(|sprite| sprite.envelope), pos)
 }
 
+fn enclosing(a: Rect, b: Rect) -> Rect {
+    let left = a.x.min(b.x);
+    let top = a.y.min(b.y);
+    let right = (a.x + a.w).max(b.x + b.w);
+    let bottom = (a.y + a.h).max(b.y + b.h);
+    Rect::new(left, top, right - left, bottom - top)
+}
+
+pub(crate) fn all_sprite_bounds() -> Rect {
+    static ALL: LazyLock<Rect> = LazyLock::new(|| {
+        SPRITES
+            .values()
+            .map(|s| s.envelope)
+            .fold(Rect::new(0.0, 0.0, 0.0, 0.0), enclosing)
+    });
+    *ALL
+}
+
 /// Envelope of default masks in a source object family, used only to select
 /// tile origins for a broad phase. Explicit per-instance sprite overrides are
 /// queried separately, so this envelope never limits their collision extent.
 pub fn group_bounds(group: &str) -> Option<Rect> {
-    static GROUPS: OnceLock<HashMap<&'static str, Rect>> = OnceLock::new();
-    GROUPS
-        .get_or_init(|| {
-            let objects = &catalog().objects;
-            let mut groups: HashMap<&str, Rect> = HashMap::new();
-            for def in objects.values() {
-                let r = bounds(&def.name, Vec2::default());
-                if !r.is_valid() {
-                    continue;
-                }
-                for (key, _) in object_lineage(objects, &def.name) {
-                    groups
-                        .entry(key)
-                        .and_modify(|envelope| {
-                            let left = envelope.x.min(r.x);
-                            let top = envelope.y.min(r.y);
-                            let right = (envelope.x + envelope.w).max(r.x + r.w);
-                            let bottom = (envelope.y + envelope.h).max(r.y + r.h);
-                            *envelope = Rect::new(left, top, right - left, bottom - top);
-                        })
-                        .or_insert(r);
-                }
+    static GROUPS: LazyLock<FxHashMap<&str, Rect>> = LazyLock::new(|| {
+        let mut groups = FxHashMap::<&str, Rect>::default();
+        for def in OBJECTS.iter() {
+            let r = bounds(&def.name, Vec2::default());
+            if !r.is_valid() {
+                continue;
             }
-            groups
-        })
-        .get(group)
-        .copied()
+            for &key in object_ancestors(&def.name).unwrap_or_default() {
+                groups
+                    .entry(key)
+                    .and_modify(|envelope| *envelope = enclosing(*envelope, r))
+                    .or_insert(r);
+            }
+        }
+        groups
+    });
+    GROUPS.get(group).copied()
 }
 
 fn sprite_frames() -> &'static BTreeMap<String, AtlasResource> {
@@ -1303,6 +1304,16 @@ mod tests {
     use crate::{Area, Game, InputFrame, RulesPreset, Vec2, World};
     use std::collections::BTreeSet;
 
+    #[derive(Deserialize)]
+    struct Catalog {
+        objects: BTreeMap<String, ObjectDef>,
+        sprites: BTreeMap<String, SpriteDef>,
+    }
+
+    static SOURCE: LazyLock<Catalog> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../../assets/catalog.json")).unwrap()
+    });
+
     #[test]
     fn unit_unrotated_point_bounds_match_the_mask_or_refuse() {
         let positions = [
@@ -1464,8 +1475,9 @@ mod tests {
     fn bundled_sprite_canvases_are_positive_and_consistent_across_frames() {
         // The API specifies the first frame. Validate the current source corpus
         // without requiring future sprite data to have uniform frame canvases.
-        assert!(catalog().sprites.keys().eq(sprite_frames().keys()));
+        assert!(SOURCE.sprites.keys().eq(sprite_frames().keys()));
         for (name, sprite) in sprite_frames() {
+            assert_eq!(sprite_def(name), SOURCE.sprites.get(name), "{name}");
             let first = sprite.frames.first().expect("bundled sprite has a frame");
             assert!(first.w > 0 && first.h > 0, "{name}");
             assert_eq!(sprite_dimensions(name), Some((first.w, first.h)), "{name}");
@@ -1534,8 +1546,10 @@ mod tests {
 
     #[test]
     fn generated_class_families_match_every_source_parent_walk() {
-        let objects = &catalog().objects;
-        for name in object_names().chain(["", "unknown"]) {
+        let objects = &SOURCE.objects;
+        assert_eq!(objects.len(), OBJECTS.len());
+        for name in objects.keys().map(String::as_str).chain(["", "unknown"]) {
+            assert_eq!(object(name), objects.get(name), "{name}");
             for parent in object_names().chain(["", "unknown"]) {
                 assert_eq!(
                     is_a(name, parent),
@@ -1561,7 +1575,7 @@ mod tests {
             def.parent = parent.into();
             objects.insert(key.into(), def);
         }
-        let cached: HashMap<_, _> = objects
+        let cached: std::collections::HashMap<_, _> = objects
             .keys()
             .map(|key| (key.as_str(), objects::ancestor_names(&objects, key)))
             .collect();
@@ -1637,7 +1651,7 @@ mod tests {
 
     #[test]
     fn catalog_has_valid_references_and_acyclic_inheritance() {
-        for def in catalog().objects.values() {
+        for def in SOURCE.objects.values() {
             assert_eq!(
                 resolved_mask_sprite(&def.name, "sRunLeft"),
                 mask_sprite(&def.mask, "sRunLeft")
@@ -2139,7 +2153,7 @@ mod tests {
         let mut game = Game::shell(5, RulesPreset::Classic);
         game.world = World::new(20, 15, Area::Mines, 1);
         game.player.place_at(Vec2::new(24.0, 184.0));
-        game.world.tile_row(0..20, 12, "oBlock");
+        game.world.set_tile_row(0..20, 12, "oBlock");
 
         let arrow = game.world.spawn("oArrow", Vec2::new(100.0, 100.0));
         game.world.entity_mut(arrow).unwrap().vel = Vec2::new(-4.0, 2.8);

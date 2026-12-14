@@ -5,11 +5,8 @@ fn room(rules: RulesPreset, object: &str) -> (Game, u64) {
     let mut game = Game::shell(71, rules);
     game.world = World::new(40, 24, Area::Jungle, 5);
     game.world.name = "rLevel".into();
-    for x in 0..40 {
-        game.world.set_tile(x, 7, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(120.0, 104.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..40, 7, "oHardBlock");
+    game.player.place_at(Vec2::new(120.0, 104.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     let trap = game.spawn(object, Vec2::new(160.0, 96.0));

@@ -8,34 +8,21 @@ fn room(seed: u32, rules: RulesPreset) -> Game {
     let mut game = Game::shell(seed, rules);
     game.world = World::new(40, 30, Area::Mines, 1);
     game.flags.insert("custom".into());
-    game.player.pos = Vec2::new(32.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(32.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
-    for x in 0..40 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
+    game.world.set_tile_row(0..40, 10, "oBlock");
     game
 }
 
 fn assert_source_body(game: &Game, id: u64, right: bool, atlas: &Atlas) {
     let draw = game.presentation();
     let actor = draw.world.entity(id).expect("visible live Draw receiver");
-    let current_sprite = game
-        .world
-        .entity(id)
-        .or_else(|| {
-            game.dispatcher
-                .hidden_entities()
-                .iter()
-                .find(|entity| entity.id == id && entity.alive)
-        })
-        .map(|entity| entity.sprite.as_str());
     let discontinuity = draw.flags.contains("render_discontinuity");
     let before = game.state_hash();
     let random = game.rng.clone().next_u64();
     for alpha in [0.0, 0.5, 1.0] {
-        let animation = scene::presentation_entity_animation(actor, current_sprite);
+        let animation = actor.animation;
         let image = atlas.sprite(&actor.sprite, animation).unwrap();
         assert_eq!(image.origin, [0.0, 0.0]);
         for snap in [false, true] {
@@ -142,8 +129,8 @@ fn bat_and_fish_directional_art_remains_independent_of_source_left() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         for right in [false, true] {
             let mut game = room(16, rules);
-            game.player.pos = Vec2::new(if right { 240.0 } else { 40.0 }, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.player
+                .place_at(Vec2::new(if right { 240.0 } else { 40.0 }, 152.0));
             let id = game.spawn("oBat", Vec2::new(112.0, 96.0));
             for _ in 0..3 {
                 game.step(&InputFrame::default());
@@ -157,9 +144,7 @@ fn bat_and_fish_directional_art_remains_independent_of_source_left() {
         for (seed, right) in [(0, false), (16, true)] {
             let mut game = room(seed, rules);
             for y in 4..=8 {
-                for x in 4..=10 {
-                    game.world.set_tile(x, y, "oWaterSwim");
-                }
+                game.world.set_tile_row(4..=10, y, "oWaterSwim");
             }
             let id = game.spawn("oPiranha", Vec2::new(96.0, 96.0));
             for _ in 0..3 {

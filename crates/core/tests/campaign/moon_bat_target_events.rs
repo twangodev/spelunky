@@ -10,11 +10,8 @@ fn configured_room(rules: RulesPreset, timer: f64) -> Game {
     game.world.name = "rMoon".into();
     game.flags.insert("hub".into());
     game.flags.insert("hub_moon".into());
-    for x in 0..40 {
-        game.world.set_tile(x, 13, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(24.0, 200.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..40, 13, "oHardBlock");
+    game.player.place_at(Vec2::new(24.0, 200.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;
@@ -238,15 +235,14 @@ fn bat_target_character_collision_executes_stomp_hurt_and_source_guards() {
         for mode in ["stomp", "hurt", "invincible", "swimming", "dead"] {
             let mut game = configured_room(rules, 60.0);
             let id = game.spawn("oBatTarget", Vec2::new(160.0, 100.0));
-            game.player.pos = Vec2::new(
+            game.player.place_at(Vec2::new(
                 168.0,
                 if matches!(mode, "hurt" | "invincible") {
                     110.0
                 } else {
                     104.0
                 },
-            );
-            game.player.previous_pos = game.player.pos;
+            ));
             game.player.state = PlayerState::Falling;
             game.player.grounded = false;
             game.player.vel = Vec2::new(0.0, 1.0);

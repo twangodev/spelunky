@@ -363,8 +363,7 @@ fn default_seed_zero_mines_exit_handoff_and_level_two_descent_use_game_steps() {
 }
 
 fn position_player(game: &mut Game, pos: Vec2) {
-    game.player.pos = pos;
-    game.player.previous_pos = pos;
+    game.player.place_at(pos);
     game.player.vel = Vec2::default();
     game.player.health = 99.0;
     game.player.invincible = 999;
@@ -374,8 +373,7 @@ fn position_player(game: &mut Game, pos: Vec2) {
     // kept it attached before the next room activation partition runs.
     if let Some(id) = game.player.held {
         let held = game.world.entity_mut(id).expect("held fixture instance");
-        held.pos = pos;
-        held.previous_pos = pos;
+        held.place_at(pos);
         held.vel = Vec2::default();
     }
     game.update_camera();
@@ -629,8 +627,7 @@ fn generated_market_ankh_moai_chain_to_temple(seed: u32) -> Game {
     assert_eq!(game.world.source_room_path.unwrap()[1][3], 2);
     position_player(&mut game, outside_shop);
     let ankh = game.world.entity_mut(ankh_id).unwrap();
-    ankh.pos = outside_shop;
-    ankh.previous_pos = outside_shop;
+    ankh.place_at(outside_shop);
     game.step(&InputFrame::default());
     assert_eq!(game.world.entity(ankh_id).unwrap().value("cost"), 50000.0);
     assert_eq!(game.world.entity(ankh_id).unwrap().value("forSale"), 0.0);
@@ -638,8 +635,7 @@ fn generated_market_ankh_moai_chain_to_temple(seed: u32) -> Game {
 
     position_player(&mut game, ankh_pos);
     let ankh = game.world.entity_mut(ankh_id).unwrap();
-    ankh.pos = ankh_pos;
-    ankh.previous_pos = ankh_pos;
+    ankh.place_at(ankh_pos);
     ankh.held = true;
     game.player.held = Some(ankh_id);
     game.player.money = 1_000_000; // Purchase affordability is not this scenario's target.

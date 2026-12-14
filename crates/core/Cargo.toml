@@ -4,16 +4,19 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+bit-vec = "0.8"
 num-bigint = "0.4"
 num-integer = "0.1"
+postcard.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 encoding_rs.workspace = true
 indexmap = "2"
-rustc-hash = "1.1"
+rustc-hash.workspace = true
 strum = { version = "0.26", features = ["derive"] }
 lru = { version = "0.19", default-features = false }
 
 [build-dependencies]
+postcard = { workspace = true, features = ["alloc"] }
 serde.workspace = true
 serde_json.workspace = true

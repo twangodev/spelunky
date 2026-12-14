@@ -93,8 +93,7 @@ fn world_and_game_births_keep_default_draw_and_explicit_scale_overrides() {
             for override_scale in [None, Some(1.0), Some(-1.0)] {
                 let mut game = Game::shell(123, RulesPreset::Classic);
                 game.world = World::new(30, 20, Area::Mines, 1);
-                game.player.pos = Vec2::new(104.0, 136.0);
-                game.player.previous_pos = game.player.pos;
+                game.player.place_at(Vec2::new(104.0, 136.0));
                 let id = if through_game {
                     game.spawn("oHawkmanWorship", Vec2::new(160.0, 96.0))
                 } else {

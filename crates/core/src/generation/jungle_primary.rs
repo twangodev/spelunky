@@ -22,46 +22,39 @@ thread_local! {
     static MARKET_TRACE: std::cell::RefCell<Option<Vec<MarketTrace>>> = const { std::cell::RefCell::new(None) };
 }
 
-fn receiver(
-    world: &World,
-    serial: u64,
-    instance: FamilyInstance,
-    origin: Vec2,
-) -> Option<SolidReceiver> {
-    let mut receiver = solid_receiver(world, serial, instance, origin, Activity::Active)?;
-    receiver.source.data.entry("cleanDeath".into()).or_default();
-    Some(receiver)
-}
-fn live_solid(world: &World) -> impl Iterator<Item = SolidReceiver> + '_ {
-    family_instances(world, "oSolid").into_iter().filter_map(
-        |Receiver {
-             serial,
-             instance,
-             origin,
-         }| receiver(world, serial, instance, origin),
-    )
+fn live_solids(world: &World) -> impl Iterator<Item = Receiver> + '_ {
+    family_instances(world, "oSolid")
+        .into_iter()
+        .filter(|support| support.is_live(world, SOLID, Activity::Active))
 }
 fn point(world: &World, position: Vec2, family: &str) -> bool {
     world.point_family_active(position, family)
 }
-fn place_solid(world: &World, source: &SolidReceiver, position: Vec2) -> Option<SolidReceiver> {
-    let mut translated = source.source.clone();
-    translated.pos = position;
-    let mask = translated.collision_mask();
-    live_solid(world).find(|target| {
-        source.instance != target.instance && mask.intersects_mask(&target.source.collision_mask())
-    })
+fn place_solid(world: &World, support: &SolidReceiver, position: Vec2) -> Option<crate::Entity> {
+    let mask = support.source.collision_mask_at(position);
+    live_solids(world)
+        .filter(|target| support.instance != target.instance)
+        .map(|support| solid_source(world, support))
+        .find(|target| mask.intersects_mask(&target.collision_mask()))
+}
+fn allows_market_entrance(support: &SolidReceiver, cover: &crate::Entity) -> bool {
+    solid_kind(cover) != "Tree"
+        && solid_kind(&support.source) != "Altar"
+        && cover.value("invincible") == 0.0
 }
 fn in_shop(path: &[[u8; 4]; 5], position: Vec2) -> bool {
     let (x, y) = source_room(position);
     matches!(path[y as usize][x as usize], 4 | 5)
 }
-fn retire(world: &mut World, rng: &mut Rng, receiver: &SolidReceiver, spectacles: bool) {
+fn retire(world: &mut World, rng: &mut Rng, receiver: &mut SolidReceiver, spectacles: bool) {
     set_receiver_data(world, receiver.instance, "cleanDeath", 1.0);
-    let mut source = receiver.source.clone();
-    source.data.insert("cleanDeath".into(), 1.0);
     // Source Destroy executes synchronously while its receiver is still live.
-    crate::items::explosives::destroy_source_jungle_support_clean(world, rng, &source, spectacles);
+    crate::items::explosives::destroy_source_jungle_support_clean(
+        world,
+        rng,
+        receiver.clean_source(),
+        spectacles,
+    );
     remove_clean_support(world, receiver);
 }
 fn spawn(world: &mut World, rng: &mut Rng, object: &str, position: Vec2, spectacles: bool) -> u64 {
@@ -107,16 +100,12 @@ pub(super) fn populate(
     // This body creates Spear Solid descendants, but source with() captures
     // its count before those births. Later original receivers are revalidated;
     // a current receiver destroyed in its body still finishes that body.
-    let receivers = family_instances(world, "oSolid");
-    for Receiver {
-        serial,
-        instance,
-        origin,
-    } in receivers
-    {
-        let Some(receiver) = receiver(world, serial, instance, origin) else {
+    for support in family_instances(world, "oSolid") {
+        let Some(mut receiver) = SolidReceiver::capture(world, support, Activity::Active) else {
             continue;
         };
+        let origin = receiver.origin;
+        let instance = receiver.instance;
         let above = Vec2::new(origin.x, origin.y - 16.0);
         let high = Vec2::new(origin.x, origin.y - 32.0);
         #[cfg(test)]
@@ -135,7 +124,7 @@ pub(super) fn populate(
         {
             let upper = place_solid(world, &receiver, above)
                 .expect("source instance_place requires a translated Solid receiver");
-            set_receiver_data(world, instance, "obj", upper.source.id as f64);
+            set_receiver_data(world, instance, "obj", upper.id as f64);
             #[cfg(test)]
             let trace_before = before_bg.map(|before_bg| {
                 (
@@ -148,11 +137,7 @@ pub(super) fn populate(
             let roll = rng
                 .source_rand(1, campaign.market_chance)
                 .expect("prevalidated normal-campaign signed marketChance domain");
-            if upper.kind != "Tree"
-                && receiver.kind != "Altar"
-                && upper.source.value("invincible") == 0.0
-                && roll <= 1
-            {
+            if allows_market_entrance(&receiver, &upper) && roll <= 1 {
                 spawn(world, rng, "oXMarket", above, spectacles);
                 set_receiver_data(world, instance, "invincible", 1.0);
                 campaign.made_market_entrance = true;
@@ -167,9 +152,9 @@ pub(super) fn populate(
                             before_bg,
                             before_roll,
                             after_roll: rng.clone(),
-                            current_kind: receiver.kind.clone(),
-                            upper_kind: upper.kind.clone(),
-                            upper_invincible: upper.source.value("invincible") != 0.0,
+                            current_kind: solid_kind(&receiver.source).to_owned(),
+                            upper_kind: solid_kind(&upper).to_owned(),
+                            upper_invincible: upper.value("invincible") != 0.0,
                             origin,
                             chance_before,
                             chance_after: campaign.market_chance,
@@ -182,8 +167,7 @@ pub(super) fn populate(
                     }
                 });
             }
-        } else if receiver.kind != "Tree"
-            && receiver.kind != "Altar"
+        } else if !matches!(solid_kind(&receiver.source), "Tree" | "Altar")
             && origin.y != 0.0
             && !source_rectangle_family_except(
                 world,
@@ -211,13 +195,15 @@ pub(super) fn populate(
                 let spear_roll = rng.range(12) == 0;
                 if spear_roll && ![160.0, 176.0, 320.0, 336.0, 480.0, 496.0].contains(&origin.x) {
                     if point(world, above, "oSolid") {
-                        let nearest = live_solid(world).min_by(|a, b| {
+                        let nearest = live_solids(world).min_by(|a, b| {
                             a.origin
                                 .distance(above)
                                 .total_cmp(&b.origin.distance(above))
                         });
-                        if let Some(upper) = nearest {
-                            retire(world, rng, &upper, spectacles);
+                        if let Some(mut upper) = nearest.and_then(|support| {
+                            SolidReceiver::capture(world, support, Activity::Active)
+                        }) {
+                            retire(world, rng, &mut upper, spectacles);
                         }
                     }
                     spawn(world, rng, "oSpearTrapBottom", origin, spectacles);
@@ -232,30 +218,13 @@ pub(super) fn populate(
                         above,
                         spectacles,
                     );
-                    retire(world, rng, &receiver, spectacles);
+                    retire(world, rng, &mut receiver, spectacles);
                 }
             }
         }
         // Deliberately use the captured frame after self Destroy. New Spears
         // and callback side effects already participate in these live queries.
-        if receiver.kind != "Altar" {
-            #[cfg(test)]
-            trace_population_phase(
-                world,
-                (origin.x / 16.0) as i32,
-                (origin.y / 16.0) as i32,
-                PopulationPhase::Treasure,
-            );
-            treasure_at(
-                world,
-                rng,
-                water,
-                treasure_state,
-                origin,
-                Some(receiver.bounds),
-                true,
-            );
-        }
+        receiver.place_treasure(world, rng, water, treasure_state);
         let destination = source_room(above);
         if destination.0 != start.0 || destination.1 != start.1 {
             #[cfg(test)]
@@ -327,24 +296,18 @@ pub(super) fn populate(
     // Outer guard only: original source deliberately keeps visiting every
     // eligible receiver after its first forced birth, including shop rooms.
     if gen_market && !campaign.made_market_entrance {
-        for Receiver {
-            serial,
-            instance,
-            origin,
-        } in family_instances(world, "oSolid")
-        {
-            let Some(receiver) = receiver(world, serial, instance, origin) else {
+        for support in family_instances(world, "oSolid") {
+            let Some(receiver) = SolidReceiver::capture(world, support, Activity::Active) else {
                 continue;
             };
+            let origin = receiver.origin;
+            let instance = receiver.instance;
             let above = Vec2::new(origin.x, origin.y - 16.0);
             if origin.y > 32.0 && point(world, above, "oSolid") {
                 let upper = place_solid(world, &receiver, above)
                     .expect("source forced instance_place translated Solid target");
-                set_receiver_data(world, instance, "obj", upper.source.id as f64);
-                if upper.kind != "Tree"
-                    && receiver.kind != "Altar"
-                    && upper.source.value("invincible") == 0.0
-                {
+                set_receiver_data(world, instance, "obj", upper.id as f64);
+                if allows_market_entrance(&receiver, &upper) {
                     spawn(world, rng, "oXMarket", above, spectacles);
                     set_receiver_data(world, instance, "invincible", 1.0);
                     campaign.made_market_entrance = true;

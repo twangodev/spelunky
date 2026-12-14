@@ -1,5 +1,7 @@
 //! Index the Classic source exports once when building the core.
-#[allow(dead_code)] // The runtime uses the remaining object defaults.
+#[path = "src/atlas_metadata/records.rs"]
+mod atlas;
+#[allow(dead_code)] // Create defaults are emitted as Rust literals.
 #[path = "src/catalog/objects.rs"]
 mod objects;
 #[allow(dead_code)] // The runtime consumes the generated room records.
@@ -10,10 +12,13 @@ mod templates;
 
 use objects::{CreateDefaults, ObjectDef, ancestor_names, object_lineage};
 use room_data::{AuthoredInstance, RoomTile};
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 use templates::{Archive, Obstacle, ObstacleRoll, RoomTemplate, Script};
 
 #[derive(Deserialize)]
@@ -42,8 +47,13 @@ fn read_export<T: DeserializeOwned>(name: &str) -> T {
     serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{path}: {error}"))
 }
 
+fn write_records(path: PathBuf, records: &impl Serialize) {
+    fs::write(path, postcard::to_allocvec(records).unwrap()).unwrap();
+}
+
 fn main() {
     for path in [
+        "src/atlas_metadata/records.rs",
         "src/catalog/objects.rs",
         "src/generation/templates.rs",
         "src/room_data.rs",
@@ -52,16 +62,17 @@ fn main() {
         println!("cargo:rerun-if-changed={path}");
     }
     let Catalog { objects } = read_export("catalog");
+    for (key, object) in &objects {
+        assert_eq!(key, &object.name, "catalog object name mismatch");
+    }
     let Collisions { events } = read_export("collision-events");
     let archive = compile_templates(read_export("generation"));
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    fs::write(
-        out.join("generation.json"),
-        serde_json::to_vec(&archive).unwrap(),
-    )
-    .unwrap();
+    let atlas: atlas::AtlasMetadata = read_export("atlas");
+    write_records(out.join("atlas.bin"), &atlas);
+    write_records(out.join("generation.bin"), &archive);
     fs::write(out.join("rooms.rs"), authored_rooms(&out)).unwrap();
-    fs::write(out.join("classes.rs"), class_index(&objects, &events)).unwrap();
+    write_classes(&out, &objects, &events);
     fs::write(out.join("canonical_classes.rs"), ledger_classes(&objects)).unwrap();
 }
 
@@ -83,7 +94,11 @@ fn ledger_classes(objects: &BTreeMap<String, ObjectDef>) -> String {
     format!("[{}]", classes.join(",\n"))
 }
 
-fn class_index(objects: &BTreeMap<String, ObjectDef>, events: &[Declaration]) -> String {
+fn write_classes(
+    destination: &Path,
+    objects: &BTreeMap<String, ObjectDef>,
+    events: &[Declaration],
+) {
     let creates: BTreeMap<String, CreateDefaults<String>> = read_export("create-events");
     assert!(
         objects.keys().eq(creates.keys()),
@@ -134,21 +149,25 @@ fn class_index(objects: &BTreeMap<String, ObjectDef>, events: &[Declaration]) ->
         targets.len()
     );
     // The runner iterates resource pairs in ascending original ID order.
-    let mut by_id: Vec<_> = objects.iter().collect();
-    by_id.sort_by_key(|(_, object)| object.id);
+    let mut by_id: Vec<_> = objects.values().collect();
+    by_id.sort_by_key(|object| object.id);
     out.push_str("const CLASSES: &[Class] = &[\n");
-    for (key, object) in &by_id {
+    for object in &by_id {
+        let key = &object.name;
         let ancestors = ancestor_names(objects, key);
-        let receiver = index_of(&receivers, &object.name);
-        let target = index_of(&targets, &object.name);
-        writeln!(out, "Class {{ id: {}, ancestors: &{ancestors:?}, receiver: {receiver}, target: {target}, create: {:?} }},", object.id, creates[*key]).unwrap();
+        let receiver = index_of(&receivers, key);
+        let target = index_of(&targets, key);
+        writeln!(out, "Class {{ id: {}, ancestors: &{ancestors:?}, receiver: {receiver}, target: {target}, create: {:?} }},", object.id, creates[key]).unwrap();
     }
-    out.push_str("];\nfn class_index(name: &str) -> Option<usize> { Some(match name {\n");
-    for (index, (key, _)) in by_id.iter().enumerate() {
-        writeln!(out, "{key:?} => {index},").unwrap();
+    out.push_str(
+        "];\npub(super) fn class_index(name: &str) -> Option<usize> { Some(match name {\n",
+    );
+    for (index, object) in by_id.iter().enumerate() {
+        writeln!(out, "{:?} => {index},", object.name).unwrap();
     }
     out.push_str("_ => return None, }) }\n");
-    out
+    write_records(destination.join("objects.bin"), &by_id);
+    fs::write(destination.join("classes.rs"), out).unwrap();
 }
 
 fn groups<'a>(names: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
@@ -174,7 +193,7 @@ struct Rooms {
     special: BTreeMap<String, Room>,
 }
 
-fn authored_rooms(dir: &std::path::Path) -> String {
+fn authored_rooms(dir: &Path) -> String {
     let mut out = String::new();
     for (function, file) in [("authored_room", "hub"), ("cinematic_room", "cinematics")] {
         let Rooms { rooms, special } = read_export(file);

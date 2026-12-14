@@ -63,7 +63,7 @@ fn natural_mattock_pickup_and_attack_breach_dynamic_wall_and_drain_pool() {
         let mut game = Game::shell(7, RulesPreset::Classic);
         game.world = World::new(20, 16, Area::Jungle, 5);
         game.flags.insert("custom".into());
-        game.world.tile_row(0..20, 6, "oBrick");
+        game.world.set_tile_row(0..20, 6, "oBrick");
         for x in 5..9 {
             game.world.spawn(fluid, Vec2::new(x as f64 * 16.0, 80.0));
         }

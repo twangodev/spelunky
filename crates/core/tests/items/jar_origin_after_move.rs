@@ -8,11 +8,8 @@ use spelunky_core::{
 fn prepared(rules: RulesPreset, relative_x: f64, vx: f64) -> (Game, u64, u64) {
     let mut game = Game::shell(123, rules);
     game.world = World::new(42, 56, Area::Boss, 16);
-    for x in 1..41 {
-        game.world.set_tile(x, 35, "oTemple");
-    }
-    game.player.pos = Vec2::new(24.0, 552.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(1..41, 35, "oTemple");
+    game.player.place_at(Vec2::new(24.0, 552.0));
     let boss = game.spawn("oOlmec", Vec2::new(304.0, 496.0));
     let jar = game.spawn("oJar", Vec2::new(304.0 + relative_x, 496.0));
     // Frozen initial launched-item velocity, not a midrun state/phase write.

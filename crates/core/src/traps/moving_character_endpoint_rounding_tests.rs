@@ -5,8 +5,7 @@ use crate::{Entity, Game, InputFrame, PlayerState, RulesPreset, Vec2};
 
 fn controlled_game(preset: RulesPreset, player: Vec2) -> Game {
     let mut game = Game::legacy_shell(7, preset);
-    game.player.pos = player;
-    game.player.previous_pos = player;
+    game.player.place_at(player);
     game.player.vel = Vec2::default();
     game.player.state = PlayerState::Standing;
     game.player.grounded = false;

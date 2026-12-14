@@ -8,8 +8,7 @@ fn scene(rules: RulesPreset, pos: Vec2) -> Game {
     g.world = World::new(20, 20, Area::Mines, 1);
     g.flags.insert("custom".into());
     g.world.dark = true;
-    g.player.pos = pos;
-    g.player.previous_pos = pos;
+    g.player.place_at(pos);
     g.player.state = PlayerState::Standing;
     g.player.grounded = true;
     g.world.entrance = pos;
@@ -25,9 +24,7 @@ fn neutral_dark_room_lamp_uses_aggregate_bounds_at_integer_and_fractional_origin
     for rules in PRESETS {
         for (px, lx, expected) in [(40., 80., 36.), (40.5, 80.25, 35.), (40.25, 80.5, 37.)] {
             let mut g = scene(rules, Vec2::new(px, 88.));
-            for x in 0..20 {
-                g.world.set_tile(x, 6, "oHardBlock");
-            }
+            g.world.set_tile_row(0..20, 6, "oHardBlock");
             let lamp = g.spawn("oLamp", Vec2::new(lx, 80.));
             assert_eq!(g.player.sprite, "sStandLeft");
             assert_eq!(g.world.entity(lamp).unwrap().animation, 0.);
@@ -103,9 +100,7 @@ fn integer_light_cache_is_sampled_in_bright_rooms_without_overwriting_darkness()
         let mut g = scene(rules, Vec2::new(40., 88.));
         g.world.dark = false;
         g.data.insert("darkness".into(), 0.7);
-        for x in 0..20 {
-            g.world.set_tile(x, 6, "oHardBlock");
-        }
+        g.world.set_tile_row(0..20, 6, "oHardBlock");
         g.spawn("oLamp", Vec2::new(80., 80.));
         let mut rng = g.rng.clone();
         g.step(&InputFrame::default());

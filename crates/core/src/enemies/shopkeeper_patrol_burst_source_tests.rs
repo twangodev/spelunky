@@ -57,7 +57,7 @@ fn room(rules: RulesPreset, legacy: bool) -> Game {
         Game::shell(1, rules)
     };
     g.world = World::new(40, 20, Area::Mines, 1);
-    g.world.tile_row(0..40, 10, "oHardBlock");
+    g.world.set_tile_row(0..40, 10, "oHardBlock");
     g.player.place_at(Vec2::new(320.0, 152.0));
     g
 }
@@ -299,8 +299,10 @@ fn source_minus_one_walk_point_flags_admit_bbox_transparent_edge_pixels() {
             g.world.entity_mut(solid).unwrap().pos.y += 144.0 - hole.y;
             hole.y = 144.0;
             let mut e = keeper();
-            e.pos = Vec2::new(hole.x + if facing < 0 { 1.0 } else { -16.0 }, 144.0);
-            e.previous_pos = e.pos;
+            e.place_at(Vec2::new(
+                hole.x + if facing < 0 { 1.0 } else { -16.0 },
+                144.0,
+            ));
             e.state = 1;
             e.facing = facing;
             e.timer = 77;

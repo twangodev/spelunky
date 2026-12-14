@@ -48,11 +48,9 @@ fn natural_spike_contact_marks_only_the_first_native_mask_target() {
             let mut game = Game::shell(7, rules);
             game.world = World::new(30, 20, Area::Mines, 1);
             game.world.name = "rLevel".into();
-            for x in 0..30 {
-                game.world.set_tile(x, 7, "oHardBlock");
-            }
-            game.player.pos = Vec2::new(88.0, if layout == 2 { 40.0 } else { 36.0 });
-            game.player.previous_pos = game.player.pos;
+            game.world.set_tile_row(0..30, 7, "oHardBlock");
+            game.player
+                .place_at(Vec2::new(88.0, if layout == 2 { 40.0 } else { 36.0 }));
             let first = game.spawn(
                 "oSpikes",
                 Vec2::new(80.0, if layout == 2 { 100.0 } else { 96.0 }),

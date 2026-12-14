@@ -49,36 +49,18 @@ fn presentation_player_frame_matches(game: &Game, quad: &DrawQuad, atlas: &Atlas
         atlas,
         quad.uv,
         &player.sprite,
-        presentation_player_animation(player, &game.player.sprite),
+        player.animation,
         player.facing > 0,
     )
 }
 
 fn presentation_entity_frame_matches(
-    game: &Game,
     entity: &Entity,
     quad: &DrawQuad,
     atlas: &Atlas,
     mirrored: bool,
 ) -> bool {
-    quad_matches_sprite_frame(
-        atlas,
-        quad.uv,
-        &entity.sprite,
-        presentation_entity_animation(
-            entity,
-            game.world
-                .entity(entity.id)
-                .or_else(|| {
-                    game.dispatcher
-                        .hidden_entities()
-                        .iter()
-                        .find(|current| current.id == entity.id && current.alive)
-                })
-                .map(|current| current.sprite.as_str()),
-        ),
-        mirrored,
-    )
+    quad_matches_sprite_frame(atlas, quad.uv, &entity.sprite, entity.animation, mirrored)
 }
 
 // Author a legal room, then use only actual tick inputs. No midrun player,
@@ -815,7 +797,7 @@ fn dying_web_alpha_interpolates_between_draw_samples_without_advancing_state() {
         let quads = game_scene(&game, alpha, false, &atlas);
         let web_quad = quads
             .iter()
-            .find(|quad| presentation_entity_frame_matches(&game, web, quad, &atlas, false))
+            .find(|quad| presentation_entity_frame_matches(web, quad, &atlas, false))
             .expect("web sprite missing from scene");
         let expected = (previous + (current - previous) * alpha) as f32;
         assert!((web_quad.color[3] - expected).abs() < 1.0e-6);
@@ -996,13 +978,10 @@ fn source_back_jetpack_draw_precedes_held_arrow_while_climbing() {
 fn adaptive_room() -> Game {
     let mut game = Game::shell(5, RulesPreset::Classic);
     game.world = spelunky_core::World::new(80, 40, Area::Mines, 1);
-    game.player.pos = Vec2::new(40.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(40.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
-    for x in 0..80 {
-        game.world.set_tile(x, 10, "oBrick");
-    }
+    game.world.set_tile_row(0..80, 10, "oBrick");
     game.camera = Vec2::new(0.0, 0.0);
     game.previous_camera = game.camera;
     game
@@ -1033,10 +1012,7 @@ fn high_refresh_keeps_source_sprite_frames_discrete_and_interpolates_motion() {
             .iter()
             .find(|quad| quad.uv == frame_zero)
             .expect("interpolated player sprite missing");
-        assert_eq!(
-            presentation_player_animation(&game.player, "sRunLeft"),
-            animation
-        );
+        assert_eq!(game.presentation().player.animation, animation);
         x_positions.push(actor.rect[0]);
     }
     assert_eq!(x_positions.len(), 8);
@@ -1649,7 +1625,7 @@ fn actual_snake_whip_kill_draws_opaque_blood_at_fractional_refresh() {
                     .iter()
                     .find(|quad| {
                         quad.rect == expected
-                            && presentation_entity_frame_matches(&game, entity, quad, &atlas, false)
+                            && presentation_entity_frame_matches(entity, quad, &atlas, false)
                     })
                     .expect("natural death blood has its own interpolated scene quad");
                 assert_eq!(quad.color, WHITE);
@@ -1685,11 +1661,8 @@ fn actual_frog_whip_death_burst_is_created_and_drawn() {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = spelunky_core::World::new(20, 16, Area::Jungle, 5);
     game.world.name = "rLevel".into();
-    for x in 0..20 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
-    game.player.pos = Vec2::new(80.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..20, 10, "oBlock");
+    game.player.place_at(Vec2::new(80.0, 152.0));
     game.player.facing = 1;
     let frog = game.spawn("oFrog", Vec2::new(104.0, 144.0));
     game.world.entity_mut(frog).unwrap().timer = 1000;
@@ -1741,7 +1714,7 @@ fn actual_frog_whip_death_burst_is_created_and_drawn() {
             .iter()
             .find(|quad| {
                 quad.rect == expected
-                    && presentation_entity_frame_matches(&game, entity, quad, &atlas, false)
+                    && presentation_entity_frame_matches(entity, quad, &atlas, false)
             })
             .expect("each real frog death drop has a scene quad");
         assert_eq!(quad.color, WHITE);
@@ -1763,9 +1736,11 @@ fn actual_animation_end_destruction_keeps_the_last_source_draw_frame() {
         let draw_hash = game.presentation().state_hash();
         for alpha in [0.0, 0.5, 1.0] {
             let quads = game_scene(&game, alpha, false, &atlas);
-            assert!(quads.iter().any(|quad| {
-                presentation_entity_frame_matches(&game, draw, quad, &atlas, false)
-            }));
+            assert!(
+                quads
+                    .iter()
+                    .any(|quad| presentation_entity_frame_matches(draw, quad, &atlas, false))
+            );
             if tick == 15 {
                 let last_frame = atlas.sprite("sPoof", 5.0).unwrap();
                 assert!(
@@ -1825,7 +1800,7 @@ fn input_skipped_intro_dummy_uses_source_draw_phase_at_fractional_refresh() {
             let quads = game_scene(&game, alpha, false, &atlas);
             let quad = quads
                 .iter()
-                .find(|quad| presentation_entity_frame_matches(&game, draw, quad, &atlas, true))
+                .find(|quad| presentation_entity_frame_matches(draw, quad, &atlas, true))
                 .unwrap();
             assert_eq!(quad.rect[0], position.x as f32 - 8.0);
             assert_eq!(game.state_hash(), hash);
@@ -1891,9 +1866,11 @@ fn input_fired_web_cannon_draws_all_source_frames_before_animation_end_birth() {
             let hash = game.state_hash();
             let draw_hash = game.presentation().state_hash();
             for alpha in [0.0, 0.5, 1.0] {
-                assert!(game_scene(&game, alpha, false, &atlas).iter().any(|quad| {
-                    presentation_entity_frame_matches(&game, draw, quad, &atlas, false)
-                }));
+                assert!(
+                    game_scene(&game, alpha, false, &atlas).iter().any(|quad| {
+                        presentation_entity_frame_matches(draw, quad, &atlas, false)
+                    })
+                );
                 assert_eq!(game.state_hash(), hash);
                 assert_eq!(game.presentation().state_hash(), draw_hash);
             }
@@ -1920,7 +1897,7 @@ fn input_fired_web_cannon_draws_all_source_frames_before_animation_end_birth() {
     assert!(
         game_scene(&game, 1.0, false, &atlas)
             .iter()
-            .any(|quad| { presentation_entity_frame_matches(&game, draw, quad, &atlas, false) })
+            .any(|quad| presentation_entity_frame_matches(draw, quad, &atlas, false))
     );
 }
 
@@ -2431,8 +2408,7 @@ fn cinematic_room_renders_interpolated_dummy_without_gameplay_player_hud_or_ligh
     let mut game = Game::shell(1, RulesPreset::Classic);
     game.world.name = "rEnd".into();
     game.world.dark = true;
-    game.player.pos = Vec2::new(250.0, 100.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(250.0, 100.0));
     game.player.sprite = "sStandLeft".into();
     game.previous_camera = Vec2::new(0.0, 16.0);
     game.camera = Vec2::new(2.0, 16.0);
@@ -2473,8 +2449,7 @@ fn cinematic_dummy_draw_preserves_jetpack_body_and_held_item_order() {
         game.world.dark = true;
         game.camera = Vec2::default();
         game.previous_camera = Vec2::default();
-        game.player.pos = Vec2::new(250.0, 100.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(250.0, 100.0));
         game.player.sprite = "sStandLeft".into();
         if jetpack {
             game.player.equipment.insert("Jetpack".into());
@@ -2664,14 +2639,11 @@ fn natural_whip_while_climbing_uses_the_cape_facing_pose() {
     let mut game = Game::shell(7, RulesPreset::Classic);
     game.world = spelunky_core::World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for column in 0..30 {
-        game.world.set_tile(column, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(0..30, 10, "oHardBlock");
     for row in 7..10 {
         game.world.set_tile(6, row, "oLadderOrange");
     }
-    game.player.pos = Vec2::new(104.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(104.0, 152.0));
     game.world.entrance = game.player.pos;
     game.player.equipment.insert("Cape".into());
 
@@ -3051,8 +3023,7 @@ fn reachable_authored_intro_and_ending_props_reach_scene_quads() {
 #[test]
 fn darkness_mask_covers_every_pixel_once_with_a_flat_union_and_exact_black_outside() {
     let mut game = Game::shell(1, RulesPreset::Classic);
-    game.player.pos = Vec2::new(80.0, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(80.0, 120.0));
     game.data.insert("darkness".into(), 0.5);
     game.world.spawn("oLamp", Vec2::new(96.0, 112.0));
     let mut quads = Vec::new();
@@ -3085,8 +3056,7 @@ fn darkness_mask_covers_every_pixel_once_with_a_flat_union_and_exact_black_outsi
 #[test]
 fn darkness_circle_edge_matches_default_source_polygon() {
     let mut game = Game::shell(1, RulesPreset::Classic);
-    game.player.pos = Vec2::new(100.0, 100.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(100.0, 100.0));
     game.data.insert("darkness".into(), 0.0);
 
     let mut quads = Vec::new();
@@ -3129,8 +3099,7 @@ fn source_mask_rgb_rounds_to_even_and_adds_overflow_before_extracting_bytes() {
 #[ignore = "requires a native or software GPU; run explicitly for renderer acceptance"]
 fn gpu_darkness_multiplies_rgb_bytes_once_and_preserves_hud_on_linear_and_srgb_targets() {
     let mut game = Game::shell(1, RulesPreset::Classic);
-    game.player.pos = Vec2::new(80.0, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(80.0, 120.0));
     game.world.spawn("oLamp", Vec2::new(96.0, 112.0));
     for (level_darkness, lit_pixel) in [(0.5, [102, 51, 51, 255]), (-0.3, [61, 31, 0, 255])] {
         game.data.insert("darkness".into(), level_darkness);
@@ -3208,8 +3177,7 @@ fn source_emitter_families_and_authored_lava_tiles_supply_their_original_circles
 fn game_step_updates_player_circle_for_crown_near_lamps_and_throwable_flares() {
     let mut game = Game::shell(1, RulesPreset::Classic);
     game.world.dark = true;
-    game.player.pos = Vec2::new(80.0, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(80.0, 120.0));
     game.step(&spelunky_core::InputFrame::default());
     assert!((scene_lights(&game, 1.0)[0].radius - 38.4).abs() < 1e-9);
     game.player.equipment.insert("Crown".into());
@@ -3241,8 +3209,7 @@ fn explosion_flash_retains_negative_source_darkness_and_expanded_player_radius()
     let mut game = Game::shell(1, RulesPreset::Classic);
     game.world.dark = true;
     game.player.health = 20.0;
-    game.player.pos = Vec2::new(80.0, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(80.0, 120.0));
     let id = game.world.spawn("oExplosion", game.player.pos);
     spelunky_core::items::init_entity(game.world.entity_mut(id).unwrap());
     game.world.entity_mut(id).unwrap().animation = 3.0;
@@ -3334,8 +3301,7 @@ fn equal_depth_terrain_entities_and_player_follow_source_instance_order() {
     let mut game = Game::shell(1, RulesPreset::Classic);
     game.world = spelunky_core::World::new(20, 20, Area::Mines, 5);
     game.world.set_tile(4, 4, "oBrick");
-    game.player.pos = Vec2::new(64.0, 64.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(64.0, 64.0));
     game.player.data.insert("depth".into(), 100.0);
     let rock = game.world.spawn("oRock", Vec2::new(64.0, 64.0));
     game.world
@@ -3699,11 +3665,8 @@ fn paid_markers_follow_source_draw_ticks_at_60_and_240_hz() {
             let mut game = Game::shell(1, RulesPreset::Classic);
             game.world = spelunky_core::World::new(40, 20, Area::Mines, 1);
             game.world.name = "price-marker-rate-test".into();
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 10, "oBrick");
-            }
-            game.player.pos = Vec2::new(32.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.world.set_tile_row(0..game.world.width, 10, "oBrick");
+            game.player.place_at(Vec2::new(32.0, 152.0));
             // oItem Step clears positive sale prices when no active
             // shopkeeper exists, so keep the stock in a valid shop flow.
             game.spawn("oShopkeeper", Vec2::new(280.0, 144.0));
@@ -3772,11 +3735,8 @@ fn newly_spawned_paid_marker_uses_its_first_source_draw_frame() {
     let mut game = Game::shell(1, RulesPreset::Classic);
     game.world = spelunky_core::World::new(40, 20, Area::Mines, 1);
     game.world.name = "price-marker-spawn-phase".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oBrick");
-    }
-    game.player.pos = Vec2::new(32.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..game.world.width, 10, "oBrick");
+    game.player.place_at(Vec2::new(32.0, 152.0));
     game.spawn("oShopkeeper", Vec2::new(280.0, 144.0));
     game.step(&spelunky_core::InputFrame::default());
     let id = game.spawn("oBombBag", Vec2::new(120.0, 144.0));
@@ -3839,11 +3799,8 @@ fn offscreen_active_paid_marker_advances_on_source_draw_and_reuses_that_sample_w
     let mut game = Game::shell(1, RulesPreset::Classic);
     game.world = spelunky_core::World::new(50, 20, Area::Mines, 1);
     game.world.name = "offscreen-price-marker-rate".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oBrick");
-    }
-    game.player.pos = Vec2::new(32.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..game.world.width, 10, "oBrick");
+    game.player.place_at(Vec2::new(32.0, 152.0));
     game.spawn("oShopkeeper", Vec2::new(280.0, 144.0));
     let id = game.spawn("oBombBag", Vec2::new(400.0, 144.0));
     game.world
@@ -3912,11 +3869,8 @@ fn offscreen_active_paid_marker_advances_on_source_draw_and_reuses_that_sample_w
 fn overriding_item_draws_omit_price_markers_and_invisible_items_do_not_tick_cimg() {
     let atlas = Atlas::load().unwrap();
     let mut game = Game::shell(1, RulesPreset::Classic);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oBrick");
-    }
-    game.player.pos = Vec2::new(32.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..game.world.width, 10, "oBrick");
+    game.player.place_at(Vec2::new(32.0, 152.0));
     let keeper = game.spawn("oShopkeeper", Vec2::new(144.0, 144.0));
     let mut ids = Vec::new();
     for object in ["oArrow", "oDice", "oBombBag"] {
@@ -3978,8 +3932,7 @@ fn dead_player_hides_gameplay_hud_while_corpse_remains_visible() {
     game.player.state = PlayerState::Dead;
     game.player.facing = -1;
     game.player.sprite = "sDieL".into();
-    game.player.pos = Vec2::new(120.0, 80.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(120.0, 80.0));
     let quads = game_scene(&game, 1.0, false, &atlas);
     assert!(
         !quads
@@ -3999,11 +3952,8 @@ fn game_step_charged_bow_displays_arrow_at_interpolated_owner_until_release() {
     for right in [false, true] {
         let mut game = Game::shell(1, RulesPreset::Classic);
         // Keep the configured render scene supported during full charging.
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 6, "oBlock");
-        }
-        game.player.pos = Vec2::new(120.0, 80.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.set_tile_row(0..game.world.width, 6, "oBlock");
+        game.player.place_at(Vec2::new(120.0, 80.0));
         game.player.facing = if right { 1 } else { -1 };
         let id = game.world.spawn("oBow", game.player.pos);
         game.player.held = Some(id);
@@ -4092,11 +4042,8 @@ fn expired_bomb_arrow_is_not_rendered_while_fully_charged_bow_stays_armed() {
     let atlas = Atlas::load().unwrap();
     let mut game = Game::shell(42, spelunky_core::RulesPreset::Classic);
     game.world = spelunky_core::World::new(20, 20, Area::Mines, 1);
-    for x in 0..20 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
-    game.player.pos = Vec2::new(80.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..20, 10, "oBlock");
+    game.player.place_at(Vec2::new(80.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     // Keep the expiry blast from interrupting the armed-bow state this
@@ -4137,11 +4084,8 @@ fn actual_enemy_contact_blinks_every_step_without_hiding_invulnerability_alone()
     let atlas = Atlas::load().unwrap();
     let mut game = Game::shell(1, RulesPreset::Classic);
     game.world = spelunky_core::World::new(20, 20, Area::Mines, 1);
-    for x in 0..20 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
-    game.player.pos = Vec2::new(88.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..20, 10, "oBlock");
+    game.player.place_at(Vec2::new(88.0, 152.0));
     game.player.facing = -1;
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
@@ -4199,8 +4143,7 @@ fn rotated_projectile_corner_at_viewport_edge_is_not_culled_before_rotation() {
 fn actual_lava_death_draws_corpse_behind_surface() {
     let atlas = Atlas::load().unwrap();
     let mut game = Game::shell(1, RulesPreset::Classic);
-    game.player.pos = Vec2::new(120.0, 75.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(120.0, 75.0));
     game.player.facing = -1;
     game.world.set_tile(7, 5, "oLava");
     game.step(&spelunky_core::InputFrame::default());
@@ -4284,7 +4227,7 @@ fn newly_created_whip_stays_at_source_offset_during_intermediate_frames() {
         let whip_entity = game.world.entity(id).unwrap();
         let whip = quads
             .iter()
-            .find(|quad| presentation_entity_frame_matches(&game, whip_entity, quad, &atlas, false))
+            .find(|quad| presentation_entity_frame_matches(whip_entity, quad, &atlas, false))
             .unwrap();
         assert_eq!(whip.rect[0] - player.rect[0], 16.0);
     }
@@ -4610,8 +4553,7 @@ fn static_and_carried_lamps_preserve_source_radius_and_center_offsets() {
 fn red_lamp_range_uses_nearest_class_and_tints_every_circle() {
     let mut game = Game::shell(1, RulesPreset::Classic);
     game.data.insert("darkness".into(), 0.9);
-    game.player.pos = Vec2::new(100.0, 100.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(100.0, 100.0));
     let item = game.world.spawn("oLampRedItem", Vec2::new(400.0, 400.0));
     let initial = scene_lights(&game, 1.0)[0].tint;
     assert_eq!(initial[0], 26.0 / 255.0);

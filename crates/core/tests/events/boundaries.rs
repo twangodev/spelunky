@@ -8,19 +8,16 @@ fn perimeter_fixture(level: u32, right: bool) -> Game {
         game.world = generation::generate(&mut game.rng, level, &game.flags);
     }
     for y in 1..game.world.height - 1 {
-        for x in 1..game.world.width - 1 {
-            game.world.set_tile(x, y, "");
-        }
+        game.world.set_tile_row(1..game.world.width - 1, y, "");
     }
     game.world.entities.retain(|entity| {
         entity.object == "oTerrainMetadata"
             || (entity.solid && (entity.pos.x == 0.0 || entity.pos.x == 656.0))
     });
-    for x in 1..game.world.width - 1 {
-        game.world.set_tile(x, 8, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(if right { 624.0 } else { 48.0 }, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.world
+        .set_tile_row(1..game.world.width - 1, 8, "oHardBlock");
+    game.player
+        .place_at(Vec2::new(if right { 624.0 } else { 48.0 }, 120.0));
     game.player.vel = Vec2::default();
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
@@ -34,9 +31,8 @@ fn generated_top_corners_stop_jumps_without_opening_the_side_wall() {
     for level in [1, 5, 9, 13, 16] {
         for right in [false, true] {
             let mut game = perimeter_fixture(level, right);
-            for x in 1..game.world.width - 1 {
-                game.world.set_tile(x, 3, "oHardBlock");
-            }
+            game.world
+                .set_tile_row(1..game.world.width - 1, 3, "oHardBlock");
             game.player.pos = Vec2::new(if right { 640.0 } else { 32.0 }, 40.0);
             for tick in 0..40 {
                 game.step(&InputFrame {
@@ -68,16 +64,13 @@ fn generated_top_boundary_stops_a_full_jump_in_every_campaign_area() {
                 candidate.world.set_tile(x, 3, "oHardBlock");
                 candidate.world.set_tile(x, 8, "");
             }
-            candidate.player.pos = Vec2::new(336.0, 40.0);
-            candidate.player.previous_pos = candidate.player.pos;
+            candidate.player.place_at(Vec2::new(336.0, 40.0));
             candidate.player.vel = Vec2::default();
             candidate.player.state = PlayerState::Standing;
             candidate.player.grounded = true;
         }
         assert!(!game.world.tile(20, 0).unwrap().object.is_empty());
-        for x in 1..open.world.width - 1 {
-            open.world.set_tile(x, 0, "");
-        }
+        open.world.set_tile_row(1..open.world.width - 1, 0, "");
 
         let mut highest_reached = game.player.pos.y;
         let mut open_highest_reached = open.player.pos.y;

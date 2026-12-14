@@ -10,8 +10,7 @@ fn room(canonical: bool, rules: RulesPreset) -> Game {
     };
     game.world = World::new(40, 24, Area::Boss, 16);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(500.0, 216.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(500.0, 216.0));
     game.player.data.insert("active".into(), 0.0);
     game.world.set_tile(31, 14, "oBlock");
     game
@@ -67,9 +66,7 @@ fn fresh_boss_at_rest_under_ceiling_emits_slam_before_downward_correction() {
     for canonical in [false, true] {
         for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = room(canonical, rules);
-            for x in 5..9 {
-                game.world.set_tile(x, 5, "oBlock");
-            }
+            game.world.set_tile_row(5..9, 5, "oBlock");
             let id = game.spawn("oOlmec", Vec2::new(80.0, 96.0));
             assert_eq!(game.world.entity(id).unwrap().vel, Vec2::default());
             game.step(&InputFrame::default());

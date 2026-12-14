@@ -66,16 +66,14 @@ fn scene(preset: RulesPreset, facing: i8, target: Target) -> Scene {
     let mut game = Game::shell(23, preset);
     game.world = World::new(80, 30, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(if facing > 0 { 136.0 } else { 168.0 }, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player
+        .place_at(Vec2::new(if facing > 0 { 136.0 } else { 168.0 }, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = facing;
     game.world.entrance = game.player.pos;
     // Protected floor is also the source failed fallback at hit.y+9=161.
-    for x in 0..80 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(0..80, 10, "oHardBlock");
     let target_id = match target {
         Target::Tile => {
             game.world.set_tile(9, 9, "oBlock");

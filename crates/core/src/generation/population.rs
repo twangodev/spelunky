@@ -345,31 +345,82 @@ struct SolidReceiver {
     instance: FamilyInstance,
     origin: Vec2,
     bounds: Rect,
-    kind: String,
     source: crate::model::Entity,
 }
 
-fn solid_receiver(
-    world: &World,
-    serial: u64,
-    instance: FamilyInstance,
-    origin: Vec2,
-    activity: Activity,
-) -> Option<SolidReceiver> {
-    let (source, bounds) = match instance {
+impl SolidReceiver {
+    fn place_treasure(
+        &self,
+        world: &mut World,
+        rng: &mut Rng,
+        water: &WaterMasks,
+        state: &mut TreasureState,
+    ) {
+        if solid_kind(&self.source) == "Altar" {
+            return;
+        }
+        #[cfg(test)]
+        trace_population_phase(
+            world,
+            (self.origin.x / 16.0) as i32,
+            (self.origin.y / 16.0) as i32,
+            PopulationPhase::Treasure,
+        );
+        treasure_at(
+            world,
+            rng,
+            water,
+            state,
+            self.origin,
+            Some(self.bounds),
+            true,
+        );
+    }
+
+    fn clean_source(&mut self) -> &crate::model::Entity {
+        self.source.data.insert("cleanDeath".into(), 1.0);
+        &self.source
+    }
+
+    fn capture(world: &World, receiver: Receiver, activity: Activity) -> Option<Self> {
+        if !receiver.is_live(world, SOLID, activity) {
+            return None;
+        }
+        let source = solid_source(world, receiver);
+        let bounds = match receiver.instance {
+            FamilyInstance::Tile(index) => world.tile_mask_at_index(index).point_bounds(),
+            FamilyInstance::Entity(_) => source.collision_mask().point_bounds(),
+        };
+        Some(Self {
+            instance: receiver.instance,
+            origin: receiver.origin,
+            source,
+            bounds,
+        })
+    }
+}
+
+const SOLID: Selection<'static> = Selection::Family("oSolid");
+
+fn solid_kind(source: &crate::Entity) -> &str {
+    if let Some(kind) = source.text.get("type") {
+        return kind;
+    }
+    match source.object.as_str() {
+        "oTree" | "oTreeTile" => "Tree",
+        "oSacAltarLeft" | "oSacAltarRight" | "oAltarLeft" | "oAltarRight" => "Altar",
+        _ => "None",
+    }
+}
+
+fn solid_source(world: &World, receiver: Receiver) -> crate::Entity {
+    let origin = receiver.origin;
+    match receiver.instance {
         FamilyInstance::Tile(index) => {
-            let tile = world.tiles.get(index)?;
-            if tile.creation_serial != serial
-                || !activity.includes(tile.engine_active)
-                || !crate::catalog::is_a(&tile.object, "oSolid")
-            {
-                return None;
-            }
+            let mut source = crate::Entity::new(0, &world.tiles[index].object, origin);
+            source.creation_serial = receiver.serial;
             let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
-            let metadata = world.terrain_metadata_at_center(center);
-            let mut source = crate::model::Entity::new(0, &tile.object, origin);
-            source.creation_serial = serial;
-            if let Some(metadata) = metadata {
+            if let Some(metadata) = world.terrain_metadata_at_center(center) {
                 source.data = metadata.data.clone();
                 source.text = metadata.text.clone();
                 source.animation = metadata.animation;
@@ -377,50 +428,10 @@ fn solid_receiver(
                     source.sprite = sprite.clone();
                 }
             }
-            (source, world.tile_mask_at_index(index).point_bounds())
+            source
         }
-        FamilyInstance::Entity(id) => {
-            let entity = world.entity(id)?;
-            if entity.creation_serial != serial
-                || !activity.includes(entity.engine_active)
-                || !crate::catalog::is_a(&entity.object, "oSolid")
-            {
-                return None;
-            }
-            (entity.clone(), entity.collision_mask().point_bounds())
-        }
-    };
-    let kind = source.text.get("type").cloned().unwrap_or_else(|| {
-        let label = if matches!(source.object.as_str(), "oTree" | "oTreeTile") {
-            "Tree"
-        } else if matches!(
-            source.object.as_str(),
-            "oSacAltarLeft" | "oSacAltarRight" | "oAltarLeft" | "oAltarRight"
-        ) {
-            "Altar"
-        } else {
-            "None"
-        };
-        label.into()
-    });
-    Some(SolidReceiver {
-        instance,
-        origin,
-        bounds,
-        kind,
-        source,
-    })
-}
-
-fn temple_receiver(
-    world: &World,
-    serial: u64,
-    instance: FamilyInstance,
-    origin: Vec2,
-) -> Option<SolidReceiver> {
-    let mut receiver = solid_receiver(world, serial, instance, origin, Activity::All)?;
-    receiver.source.data.insert("cleanDeath".into(), 1.0);
-    Some(receiver)
+        FamilyInstance::Entity(id) => world.entity(id).unwrap().clone(),
+    }
 }
 
 fn remove_clean_support(world: &mut World, receiver: &SolidReceiver) {
@@ -447,9 +458,9 @@ fn remove_clean_support(world: &mut World, receiver: &SolidReceiver) {
     world.fluid_dirty = was_dirty;
 }
 
-fn retire_temple_receiver(world: &mut World, rng: &mut Rng, receiver: &SolidReceiver) {
+fn retire_temple_receiver(world: &mut World, rng: &mut Rng, receiver: &mut SolidReceiver) {
     remove_clean_support(world, receiver);
-    crate::items::explosives::destroy_temple_support_clean(world, rng, &receiver.source);
+    crate::items::explosives::destroy_temple_support_clean(world, rng, receiver.clean_source());
 }
 
 fn family_instances(world: &World, family: &str) -> Vec<Receiver> {
@@ -1023,25 +1034,21 @@ fn temple_population(
     let receivers = family_instances(world, "oSolid");
     let entrance = family_origins(world, "oEntrance").into_iter().next();
     let start = source_room(Vec2::new(world.entrance.x - 8.0, world.entrance.y - 8.0));
-    for Receiver {
-        serial,
-        instance,
-        origin,
-    } in receivers
-    {
-        let Some(receiver) = temple_receiver(world, serial, instance, origin) else {
+    for support in receivers {
+        let Some(mut receiver) = SolidReceiver::capture(world, support, Activity::All) else {
             continue;
         };
+        let origin = receiver.origin;
         #[cfg(test)]
         TEMPLE_RECEIVER_TRACE.with(|trace| {
             if let Some(trace) = trace.borrow_mut().as_mut() {
-                trace.push((serial, origin));
+                trace.push((support.serial, origin));
             }
         });
         #[cfg(test)]
         TEMPLE_RNG_STARTS.with(|trace| {
             if let Some(trace) = trace.borrow_mut().as_mut() {
-                trace.push((serial, rng.clone()));
+                trace.push((support.serial, rng.clone()));
             }
         });
         let above = Vec2::new(origin.x, origin.y - 16.0);
@@ -1079,8 +1086,7 @@ fn temple_population(
                     *gold_chance = gold_chance.saturating_sub(1).max(1);
                 }
             }
-        } else if receiver.kind != "Tree"
-            && receiver.kind != "Altar"
+        } else if !matches!(solid_kind(&receiver.source), "Tree" | "Altar")
             && origin.y != 0.0
             && !source_point_family(world, above, "oSolid")
             && !source_point_family(world, above, "oLava")
@@ -1110,14 +1116,10 @@ fn temple_population(
                                         .distance(above)
                                         .total_cmp(&b.origin.distance(above))
                                 });
-                        if let Some(Receiver {
-                            serial,
-                            instance,
-                            origin,
-                        }) = nearest
-                            && let Some(other) = temple_receiver(world, serial, instance, origin)
-                        {
-                            retire_temple_receiver(world, rng, &other);
+                        if let Some(mut other) = nearest.and_then(|support| {
+                            SolidReceiver::capture(world, support, Activity::All)
+                        }) {
+                            retire_temple_receiver(world, rng, &mut other);
                         }
                     }
                     spawn_at(world, rng, "oSpearTrapBottom", origin);
@@ -1131,7 +1133,7 @@ fn temple_population(
                         },
                         above,
                     );
-                    retire_temple_receiver(world, rng, &receiver);
+                    retire_temple_receiver(world, rng, &mut receiver);
                 }
             }
         }
@@ -1182,24 +1184,7 @@ fn temple_population(
                 );
             }
         }
-        if receiver.kind != "Altar" {
-            #[cfg(test)]
-            trace_population_phase(
-                world,
-                (origin.x / 16.0) as i32,
-                (origin.y / 16.0) as i32,
-                PopulationPhase::Treasure,
-            );
-            treasure_at(
-                world,
-                rng,
-                water,
-                state,
-                origin,
-                Some(receiver.bounds),
-                true,
-            );
-        }
+        receiver.place_treasure(world, rng, water, state);
     }
     made_gold
 }
@@ -3248,8 +3233,16 @@ mod tests {
             let index = y * world.width + x;
             let serial = world.tiles[index].creation_serial;
             let origin = Vec2::new(x as f64 * 16.0, y as f64 * 16.0);
-            let receiver =
-                temple_receiver(&world, serial, FamilyInstance::Tile(index), origin).unwrap();
+            let mut receiver = SolidReceiver::capture(
+                &world,
+                Receiver {
+                    serial,
+                    instance: FamilyInstance::Tile(index),
+                    origin,
+                },
+                Activity::All,
+            )
+            .unwrap();
             assert_eq!(receiver.source.value("embedded_treasure"), 1.0);
             assert_eq!(receiver.source.text["treasure"], label);
             assert_eq!(
@@ -3263,7 +3256,7 @@ mod tests {
             world.fluid_dirty = false;
             let mut actual = Rng::new(17);
             let mut oracle = actual.clone();
-            retire_temple_receiver(&mut world, &mut actual, &receiver);
+            retire_temple_receiver(&mut world, &mut actual, &mut receiver);
             assert_eq!(world.tiles[index].object, "");
             assert_eq!(world.fluid_dirty, inherited);
             assert!(
@@ -3907,8 +3900,7 @@ mod tests {
             let fish_id = fish[0].id;
             let mut game = crate::Game::new(42, crate::RulesPreset::Classic);
             game.world = world;
-            game.player.pos = game.world.entrance;
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(game.world.entrance);
             game.step(&crate::InputFrame::default());
             let fish = game.world.entity(fish_id).unwrap();
             assert_eq!(fish.value("simulation_tick"), game.engine_time() as f64);

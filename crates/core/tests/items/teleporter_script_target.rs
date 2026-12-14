@@ -13,11 +13,8 @@ fn room(preset: RulesPreset, character: Character) -> Game {
     characters::apply(&mut game, character);
     game.world = World::new(30, 16, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..30 {
-        game.world.set_tile(x, 8, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(88.0, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..30, 8, "oHardBlock");
+    game.player.place_at(Vec2::new(88.0, 120.0));
     game.player.grounded = true;
     game.player.facing = -1;
     game.world.entrance = game.player.pos;
@@ -251,8 +248,7 @@ fn natural_paid_teleporter_crossing_shop_boundary_uses_current_room_coordinates(
 
             // Room zero ends at x=176. Start inside the shop with a prior
             // teleporter target there, then cross the boundary while using it.
-            game.player.pos = Vec2::new(175.0, 120.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(175.0, 120.0));
             game.player.vel = Vec2::new(2.0, 0.0);
             game.player.state = PlayerState::Standing;
             game.player.grounded = true;

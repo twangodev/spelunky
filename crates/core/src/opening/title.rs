@@ -76,8 +76,7 @@ pub(super) fn step_dummy(state: &mut OpeningState, e: &mut Entity) -> Option<Vec
 }
 
 pub(super) fn land_player(player: &mut Player, pos: Vec2, character: Character) {
-    player.pos = pos;
-    player.previous_pos = pos;
+    player.place_at(pos);
     player.vel = Vec2::default();
     player.facing = -1;
     player.state = PlayerState::Falling;

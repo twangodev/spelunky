@@ -19,11 +19,8 @@ fn table(rules: RulesPreset, lava: bool, initial_fall: bool) -> Table {
     assert_eq!(game.rng.algorithm(), RngAlgorithm::Gm8Lcg32V1);
     game.world = World::new(24, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..24 {
-        game.world.set_tile(x, 11, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(96.0, 168.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..24, 11, "oHardBlock");
+    game.player.place_at(Vec2::new(96.0, 168.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.money = 5000;

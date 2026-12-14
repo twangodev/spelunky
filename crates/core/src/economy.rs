@@ -633,7 +633,7 @@ mod tests {
         for preset in [RulesPreset::Classic, RulesPreset::Assisted] {
             for die_count in [1, 2] {
                 let mut game = Game::shell(123, preset);
-                game.world.tile_row(0..game.world.width, 10, "oBlock");
+                game.world.set_tile_row(0..game.world.width, 10, "oBlock");
                 game.player.place_at(Vec2::new(40., 152.));
                 let keeper = game.spawn("oShopkeeper", Vec2::new(96., 144.));
                 for index in 0..die_count {
@@ -701,10 +701,10 @@ mod tests {
     fn original_keeper_spacing_makes_seed123_shot_nonlethal_source_control() {
         for preset in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = Game::shell(123, preset);
-            game.world.tile_row(0..game.world.width, 6, "oBlock");
+            game.world.set_tile_row(0..game.world.width, 6, "oBlock");
             // A separate raised shop keeps the second keeper active and out
             // of the shotgun trajectory and player attack range throughout.
-            game.world.tile_row(24..=26, 2, "oBlock");
+            game.world.set_tile_row(24..=26, 2, "oBlock");
             for y in 0..2 {
                 game.world.set_tile(24, y, "oBlock");
                 game.world.set_tile(26, y, "oBlock");
@@ -778,10 +778,10 @@ mod tests {
     fn actual_step_natural_keeper_corpse_blocks_farther_keeper_anger_selection() {
         for preset in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = Game::shell(123, preset);
-            game.world.tile_row(0..game.world.width, 6, "oBlock");
+            game.world.set_tile_row(0..game.world.width, 6, "oBlock");
             // A separate raised shop keeps the second keeper active and out
             // of the shotgun trajectory and player attack range throughout.
-            game.world.tile_row(24..=26, 2, "oBlock");
+            game.world.set_tile_row(24..=26, 2, "oBlock");
             for y in 0..2 {
                 game.world.set_tile(24, y, "oBlock");
                 game.world.set_tile(26, y, "oBlock");
@@ -1001,7 +1001,7 @@ mod tests {
 
     fn craps_with_inactive_extra_die() -> (Game, u64, [u64; 2], u64) {
         let mut game = Game::shell(9, RulesPreset::Classic);
-        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
         let mut shop_path = [[0; 4]; 5];
         shop_path[1][0] = 4;
         shop_path[1][3] = 4;
@@ -1173,7 +1173,7 @@ mod tests {
     #[test]
     fn actual_step_theft_uses_original_shop_room_when_keeper_follows_outside() {
         let (mut g, id) = shop();
-        g.world.tile_row(0..g.world.width, 4, "oTemple");
+        g.world.set_tile_row(0..g.world.width, 4, "oTemple");
         g.player.place_at(Vec2::new(140., 56.));
         g.player.invincible = 999;
         let keeper = g.world.first_stored("oShopkeeper").unwrap().id;
@@ -1233,7 +1233,7 @@ mod tests {
     }
     fn stepping_shop(object: &str, style: &str) -> (Game, u64) {
         let mut g = Game::shell(19, RulesPreset::Classic);
-        g.world.tile_row(0..g.world.width, 4, "oTemple");
+        g.world.set_tile_row(0..g.world.width, 4, "oTemple");
         g.player.place_at(Vec2::new(88., 56.));
         g.player.grounded = true;
         g.player.money = 100000;

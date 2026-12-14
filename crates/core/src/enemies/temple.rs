@@ -434,6 +434,29 @@ fn spawn(game: &mut Game, object: &str, pos: Vec2) -> u64 {
     id
 }
 
+fn temple_patrol(game: &mut Game, e: &mut Entity, wall: bool) {
+    if wall {
+        e.facing = -e.facing;
+    }
+    e.vel.x = 1.5 * f64::from(e.facing);
+    let ahead = Vec2::new(
+        e.pos.x + if e.facing < 0 { -1.0 } else { 16.0 },
+        e.pos.y + 16.0,
+    );
+    let mut idle = |game: &mut Game| {
+        e.state = 0;
+        e.timer = 20 + game.rng.range(31);
+        e.vel.x = 0.0;
+    };
+    if !game.world.point_family_active(ahead, "oSolid") {
+        idle(game);
+    }
+    // The random stop can replace a timer just drawn at a ledge.
+    if game.rng.chance(1, 100) {
+        idle(game);
+    }
+}
+
 fn hawk_idle_wall(world: &World, e: &Entity) -> bool {
     // The preserved Classic 1.1 EXE registers collision_point to 0x55C044;
     // it compares `prec` and `notme` with 0.5, so source -1,-1 means bbox and
@@ -543,30 +566,7 @@ fn hawk(game: &mut Game, e: &mut Entity) {
                 e.state = 1;
             }
         }
-        1 => {
-            if wall {
-                e.facing = -e.facing;
-            }
-            e.vel.x = 1.5 * e.facing as f64;
-            if !game.world.point_family_active(
-                Vec2::new(
-                    e.pos.x + if e.facing < 0 { -1.0 } else { 16.0 },
-                    e.pos.y + 16.0,
-                ),
-                "oSolid",
-            ) {
-                e.state = 0;
-                e.timer = 20 + game.rng.range(31);
-                e.vel.x = 0.0;
-            }
-            // Source WALK still rolls after a ledge changes status to IDLE.
-            // A successful roll draws and overwrites the first counter.
-            if game.rng.chance(1, 100) {
-                e.state = 0;
-                e.timer = 20 + game.rng.range(31);
-                e.vel.x = 0.0;
-            }
-        }
+        1 => temple_patrol(game, e, wall),
         2 => {
             e.set_image_speed(1.0);
             if wall {
@@ -849,27 +849,7 @@ fn magma_man(game: &mut Game, e: &mut Entity) {
         } else {
             wall
         };
-        if wall {
-            e.facing = -e.facing;
-        }
-        e.vel.x = 1.5 * e.facing as f64;
-        if !game.world.point_family_active(
-            Vec2::new(
-                e.pos.x + if e.facing < 0 { -1.0 } else { 16.0 },
-                e.pos.y + 16.0,
-            ),
-            "oSolid",
-        ) {
-            e.state = 0;
-            e.timer = 20 + game.rng.range(31);
-            e.vel.x = 0.0;
-        }
-        // This is independent of the preceding ledge branch in the source.
-        if game.rng.chance(1, 100) {
-            e.state = 0;
-            e.timer = 20 + game.rng.range(31);
-            e.vel.x = 0.0;
-        }
+        temple_patrol(game, e, wall);
     }
     move_body(&game.world, e, 0.0);
     if super::body_overlaps_solid(&game.world, e) {
@@ -1236,7 +1216,7 @@ mod tests {
     #[test]
     fn actual_step_tomb_lord_bullet_knockback_survives_ceiling_contact() {
         let mut game = room();
-        game.world.tile_row(4..=8, 6, "oTemple");
+        game.world.set_tile_row(4..=8, 6, "oTemple");
         let lord = game.spawn("oTombLord", Vec2::new(80.0, 112.0));
         let bullet = game.spawn("oBullet", Vec2::new(100.0, 128.0));
 
@@ -1362,7 +1342,7 @@ mod tests {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.world = World::new(40, 30, Area::Mines, 1);
         game.player.pos = Vec2::new(48.0, 152.0);
-        game.world.tile_row(0..40, 10, "oBlock");
+        game.world.set_tile_row(0..40, 10, "oBlock");
         let origin = Vec2::new(160.0, 96.0);
         let boss = game.spawn("oOlmec", origin);
         let e = game.world.entity_mut(boss).unwrap();
@@ -1973,7 +1953,7 @@ mod tests {
         game.world = World::new(40, 30, Area::Mines, 1);
         game.flags.insert("custom".into());
         game.player.pos = Vec2::new(32.0, 152.0);
-        game.world.tile_row(0..40, 10, "oBlock");
+        game.world.set_tile_row(0..40, 10, "oBlock");
         for y in 0..10 {
             game.world.set_tile(4, y, "oBlock");
             game.world.set_tile(16, y, "oBlock");
@@ -2081,7 +2061,7 @@ mod tests {
         game.world = World::new(40, 30, Area::Mines, 1);
         game.flags.insert("custom".into());
         game.player.pos = Vec2::new(48.0, 152.0);
-        game.world.tile_row(0..40, 10, "oBlock");
+        game.world.set_tile_row(0..40, 10, "oBlock");
         let origin = Vec2::new(160.0, 96.0);
         let target = Vec2::new(origin.x + 32.0, origin.y + 16.0);
         let boss_id = game.spawn("oOlmec", origin);
@@ -2250,7 +2230,7 @@ mod tests {
             let mut game = Game::shell(if above { 42 } else { 2 }, RulesPreset::Classic);
             game.world = World::new(40, 30, Area::Mines, 1);
             game.flags.insert("custom".into());
-            game.world.tile_row(0..40, 10, "oBlock");
+            game.world.set_tile_row(0..40, 10, "oBlock");
             game.player.pos = if above {
                 Vec2::new(136.0, 152.0)
             } else {
@@ -2301,7 +2281,7 @@ mod tests {
     fn room() -> Game {
         let mut g = Game::shell(9, RulesPreset::Classic);
         g.world = World::new(24, 20, Area::Temple, 13);
-        g.world.tile_row(0..24, 10, "oTemple");
+        g.world.set_tile_row(0..24, 10, "oTemple");
         g.player.pos = Vec2::new(230.0, 120.0);
         g
     }
@@ -2363,7 +2343,7 @@ mod tests {
         g.world = World::new(40, 30, Area::Mines, 1);
         g.flags.insert("custom".into());
         g.player.pos = Vec2::new(136.0, 136.0);
-        g.world.tile_row(0..40, 10, "oBlock");
+        g.world.set_tile_row(0..40, 10, "oBlock");
         for y in 0..10 {
             g.world.set_tile(4, y, "oBlock");
             g.world.set_tile(16, y, "oBlock");
@@ -2652,7 +2632,7 @@ mod tests {
     // manually spawned sight. EnemySight has no source expiry timer.
     fn natural_sight_room(rules: RulesPreset, seed: u32, wall: bool) -> Game {
         let mut game = Game::shell(seed, rules);
-        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
         if wall {
             for y in 0..10 {
                 game.world.set_tile(8, y, "oBlock");
@@ -3198,7 +3178,7 @@ mod tests {
     fn configured_olmec_gravity_precedes_ceiling_rebound_and_spawn_nudge() {
         for incoming in [-1.0, -0.25] {
             let (mut game, mut boss) = configured_first_olmec_callback();
-            game.world.tile_row(5..9, 5, "oBlock");
+            game.world.set_tile_row(5..9, 5, "oBlock");
             boss.vel.y = incoming;
             olmec::step(&mut game, &mut boss);
             assert!((boss.vel.y - (incoming + 0.2) * -0.8).abs() < 1e-12);
@@ -3221,7 +3201,7 @@ mod tests {
     #[test]
     fn configured_olmec_carry_cache_uses_position_after_ceiling_correction() {
         let (mut game, mut boss) = configured_first_olmec_callback();
-        game.world.tile_row(5..9, 5, "oBlock");
+        game.world.set_tile_row(5..9, 5, "oBlock");
         game.player.place_at(Vec2::new(88.0, 169.0));
         boss.vel.y = -1.0;
         let player_before = game.player.pos;
@@ -3294,7 +3274,7 @@ mod tests {
         for lava_at_feet in [false, true] {
             let mut g = Game::legacy_shell(9, RulesPreset::Classic);
             g.world = World::new(24, 20, Area::Temple, 13);
-            g.world.tile_row(0..24, 10, "oTemple");
+            g.world.set_tile_row(0..24, 10, "oTemple");
             g.player.pos = Vec2::new(230.0, 120.0);
             if lava_at_feet {
                 g.world.set_tile(5, 9, "oLava");
@@ -3334,8 +3314,7 @@ mod configured_olmec_raw_carry {
     fn fixture(boss_y: f64, player_y: f64, velocity: f64, carry: f64) -> (Game, Entity) {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.world = World::new(42, 55, crate::Area::Boss, 16);
-        game.player.pos = Vec2::new(278.0, player_y);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(278.0, player_y));
         game.player.vel = Vec2::new(0.0, 2.0);
         game.player.state = PlayerState::Falling;
         game.player.grounded = false;

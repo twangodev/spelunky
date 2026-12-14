@@ -417,8 +417,7 @@ mod tests {
             })
             .expect("bounded natural seeds must include a quiet Bomb shop entrance");
         assert_eq!(keeper.value("welcomed"), 0.0);
-        game.player.pos = entry;
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(entry);
         game.player.grounded = true;
         game.camera = camera;
         game.previous_camera = game.camera;
@@ -447,7 +446,7 @@ mod tests {
     #[test]
     fn actual_step_first_welcome_can_enter_follow_during_same_source_frame() {
         let mut game = Game::shell(1337, RulesPreset::Classic);
-        game.world.tile_row(0..game.world.width, 4, "oTemple");
+        game.world.set_tile_row(0..game.world.width, 4, "oTemple");
         game.player.place_at(Vec2::new(24.0, 56.0));
         game.player.grounded = true;
         let keeper = game.world.spawn("oShopkeeper", Vec2::new(160.0, 48.0));

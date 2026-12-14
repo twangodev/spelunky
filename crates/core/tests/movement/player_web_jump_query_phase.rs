@@ -15,8 +15,7 @@ fn room(rules: RulesPreset, web_x: Option<f64>) -> (Game, Option<u64>) {
     let web = web_x.map(|x| game.spawn("oWeb", Vec2::new(x, 80.0)));
     // Initial phase configuration only. No claimed ordinary producer of the
     // one-pixel off-center Climbing pose; all following input is immutable.
-    game.player.pos = Vec2::new(105.0, 88.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(105.0, 88.0));
     game.player.state = PlayerState::Climbing;
     assert_eq!(game.player.vel, Vec2::default());
     assert_eq!(game.player.sprite, "sStandLeft");

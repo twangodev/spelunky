@@ -8,15 +8,13 @@ const ORIGIN: Vec2 = Vec2::new(136.0, 152.0);
 fn scene(rules: RulesPreset, facing: i8) -> (Game, u64, u64) {
     let mut game = Game::shell(0, rules);
     game.world.name = "rLevel".into();
-    game.player.pos = ORIGIN;
-    game.player.previous_pos = ORIGIN;
+    game.player.place_at(ORIGIN);
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = facing;
     game.world.entrance = ORIGIN;
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world
+        .set_tile_row(0..game.world.width, 10, "oHardBlock");
     // Authored initial source-global shop membership, not generated-shop proof.
     let mut path = [[0; 4]; 5];
     path[1][0] = 4;

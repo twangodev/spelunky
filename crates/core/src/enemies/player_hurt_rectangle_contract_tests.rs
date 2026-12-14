@@ -8,7 +8,7 @@ fn actual_default_projectile_first_step_hits_inclusive_query_edge_only() {
                 let mut g = Game::shell(7, rules);
                 g.world = World::new(30, 20, Area::Ice, 9);
                 g.world.name = "rLevel".into();
-                g.world.tile_row(0..30, 7, "oHardBlock");
+                g.world.set_tile_row(0..30, 7, "oHardBlock");
                 g.player.place_at(Vec2::new(80.0, 104.0));
                 g.player.grounded = true;
                 let actor = g.spawn(object, Vec2::new(edge_x + f64::from(outside), 104.0));

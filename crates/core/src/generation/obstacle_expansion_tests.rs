@@ -3,7 +3,7 @@
 //! The source case rows are parsed independently from the preserved GML files;
 //! expansion and the GM8 LCG step are transcribed here rather than using the
 //! production asset records or `expand` implementation.
-use super::{archive, expand};
+use super::{ARCHIVE, expand};
 use crate::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -326,7 +326,7 @@ fn compare_expansion(script_name: &str, source: &str, template: &str, seed: u32,
     let expected = expand_source_for_source(source, template, cases, &mut source_rng);
 
     let mut actual_rng = Rng::new_canonical(seed);
-    let actual = expand(&archive().scripts[script_name], &mut actual_rng, template);
+    let actual = expand(&ARCHIVE.scripts[script_name], &mut actual_rng, template);
     assert_eq!(actual, expected, "script={script_name}, seed={seed}");
     assert_eq!(
         actual_rng.state_bits(),

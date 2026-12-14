@@ -248,8 +248,7 @@ fn configured(dead: bool) -> (Game, u64) {
         }
     }
     let e = g.world.entity_mut(chosen).unwrap();
-    e.pos = Vec2::new(160.0, 100.0);
-    e.previous_pos = e.pos;
+    e.place_at(Vec2::new(160.0, 100.0));
     e.data.insert("dir".into(), 1.0);
     e.data.insert("xDiff".into(), 0.0);
     if dead {

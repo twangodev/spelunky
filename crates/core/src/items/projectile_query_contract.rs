@@ -6,7 +6,7 @@ mod projectile_query_contract {
     fn room(rules: RulesPreset) -> Game {
         let mut game = Game::shell(73, rules);
         game.world = World::new(80, 30, Area::Mines, 1);
-        game.world.tile_row(0..80, 10, "oHardBlock");
+        game.world.set_tile_row(0..80, 10, "oHardBlock");
         game.player.pos = Vec2::new(40.0, 152.0);
         game
     }
