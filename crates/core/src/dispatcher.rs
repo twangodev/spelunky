@@ -57,12 +57,7 @@ impl Instance {
     pub fn alarms_mut(self, game: &mut Game) -> Option<&mut [i32; 12]> {
         match self {
             Self::Player => Some(&mut game.player.alarms),
-            Self::Entity(id) => game
-                .world
-                .entities
-                .iter_mut()
-                .find(|e| e.id == id)
-                .map(|e| &mut e.alarms),
+            Self::Entity(id) => game.world.stored_entity_mut(id).map(|e| &mut e.alarms),
             Self::Terrain(i) => game.world.tiles.get_mut(i).map(|t| &mut t.alarms),
         }
     }
@@ -549,9 +544,7 @@ fn bounds(game: &Game, i: Instance) -> Rect {
         Instance::Player => game.player.sprite_bounds(),
         Instance::Entity(id) => game
             .world
-            .entities
-            .iter()
-            .find(|e| e.id == id)
+            .stored_entity(id)
             .map_or(Rect::new(0.0, 0.0, 0.0, 0.0), |e| e.sprite_bounds()),
         Instance::Terrain(n) => game
             .world
@@ -566,7 +559,7 @@ fn advance_one(game: &mut Game, i: Instance) {
             crate::animation::advance(&mut game.player.animation, speed, count)
         }
         Instance::Entity(id) => {
-            let Some(e) = game.world.entities.iter_mut().find(|e| e.id == id) else {
+            let Some(e) = game.world.stored_entity_mut(id) else {
                 return;
             };
             let sprite = e.text.get("terrain_sprite").unwrap_or(&e.sprite);
@@ -861,7 +854,7 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
             crate::player::draw_event(game);
         }
         if let Instance::Entity(id) = i {
-            if let Some(e) = game.world.entities.iter().find(|e| e.id == id) {
+            if let Some(e) = game.world.stored_entity(id) {
                 let visible = e.data.get("visible").map_or_else(
                     || catalog::object(&e.object).is_some_and(|o| o.visible),
                     |v| *v != 0.0,

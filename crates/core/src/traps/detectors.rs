@@ -443,22 +443,7 @@ pub(super) fn player_hurt(game: &mut Game) {
 }
 
 fn spear_support(game: &Game, point: Vec2, family: &str) -> bool {
-    crate::dispatcher::descendant_instances(game, family)
-        .into_iter()
-        .filter(|instance| crate::dispatcher::is_active(game, *instance))
-        .any(|instance| match instance {
-            Instance::Entity(id) => game.world.entity(id).is_some_and(|entity| {
-                entity.mask_contains(point, crate::CollisionPrecision::BoundingBox)
-            }),
-            Instance::Terrain(index) => game
-                .world
-                .tile_collision_mask(
-                    (index % game.world.width) as i32,
-                    (index / game.world.width) as i32,
-                )
-                .contains(point, crate::CollisionPrecision::BoundingBox),
-            Instance::Player => false,
-        })
+    crate::collision_queries::first_registered_point(game, family, point).is_some()
 }
 
 fn spear_value(game: &Game, h: &Hazard, field: &str, fallback: f64) -> f64 {
@@ -590,7 +575,7 @@ mod tests {
                     "automatic collision birth cannot receive the earlier Arrow Step"
                 );
             } else {
-                assert!(game.world.live_named("oArrowTrapTest").next().is_some());
+                assert!(game.world.has_live("oArrowTrapTest"));
             }
         }
     }
@@ -622,7 +607,7 @@ mod tests {
                     game.step(&InputFrame::default());
                 }
                 assert!(
-                    !game.world.live_named("oSpearsLeft").next().is_some(),
+                    !game.world.has_live("oSpearsLeft"),
                     "31 source frames dispatch Animation End destruction"
                 );
                 assert_eq!(game.lifetime_stats.misc_deaths[7], 0);

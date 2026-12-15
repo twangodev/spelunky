@@ -51,7 +51,7 @@ pub(crate) use vegetation::{initialize_leaves, initialize_tree};
 #[cfg(test)]
 use particles::displacement;
 #[cfg(test)]
-use source_create::{SOURCE_CREATE_SKIPS_DRAWN_SPRITE, source_uses_make_active};
+use source_create::source_uses_make_active;
 
 pub(crate) fn prepare_tick(game: &mut Game) {
     vegetation::register_raw_trees(game);
@@ -611,13 +611,9 @@ pub(crate) fn sync_parachute(game: &mut Game) {
         && game.player.health > 0.0
         && game.player.state != crate::PlayerState::Dead
         && !game.player.is_stunned();
-    let existing: Vec<_> = game
+    let existing = game
         .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.object == "oParachute")
-        .map(|e| e.id)
-        .collect();
+        .snapshot_entity_ids(|e| e.alive && e.object == "oParachute");
     if open && existing.is_empty() {
         game.world.spawn(
             "oParachute",

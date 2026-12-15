@@ -120,7 +120,8 @@ impl NativeController {
                 _ => {
                     // Use mapped button data, since is_pressed also checks a
                     // fallback native code when the mapping is absent.
-                    native_controller_button(button)
+                    button
+                        .native()
                         .and_then(|native| pad.button_data(native))
                         .or_else(|| {
                             native_extra_slot(button)
@@ -171,32 +172,6 @@ pub(super) fn native_trigger_axis(button: gilrs::Button) -> Option<controller::T
         Button::RightTrigger | Button::RightTrigger2 => Some(controller::TriggerAxis::Right),
         _ => None,
     }
-}
-
-pub(super) fn native_controller_button(button: ControllerButton) -> Option<gilrs::Button> {
-    use gilrs::Button;
-    Some(match button {
-        ControllerButton::South => Button::South,
-        ControllerButton::East => Button::East,
-        ControllerButton::West => Button::West,
-        ControllerButton::North => Button::North,
-        ControllerButton::LeftShoulder => Button::LeftTrigger,
-        ControllerButton::RightShoulder => Button::RightTrigger,
-        ControllerButton::LeftTrigger => Button::LeftTrigger2,
-        ControllerButton::RightTrigger => Button::RightTrigger2,
-        ControllerButton::Select => Button::Select,
-        ControllerButton::Start => Button::Start,
-        ControllerButton::LeftStick => Button::LeftThumb,
-        ControllerButton::RightStick => Button::RightThumb,
-        ControllerButton::DPadUp => Button::DPadUp,
-        ControllerButton::DPadDown => Button::DPadDown,
-        ControllerButton::DPadLeft => Button::DPadLeft,
-        ControllerButton::DPadRight => Button::DPadRight,
-        ControllerButton::Mode => Button::Mode,
-        ControllerButton::Extra1 | ControllerButton::Extra2 | ControllerButton::Extra3 => {
-            return None;
-        }
-    })
 }
 
 pub(super) fn native_extra_slot(button: ControllerButton) -> Option<usize> {

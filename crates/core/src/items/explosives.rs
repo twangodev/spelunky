@@ -376,25 +376,6 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
     destroy_bomb(game, id);
 }
 
-/// The Bomb own Step follows its inherited oItem Step, including the
-/// synchronous moving-item hit queries. Dispatch its shop warning only after
-/// those queries have completed.
-pub(crate) fn bomb_step_after_inherited(game: &mut Game, id: u64) {
-    // `instance_destroy()` in inherited oItem Step does not abort the entered
-    // Bomb Step event. Retain that own tail after a lava Destroy callback.
-    let Some(mut bomb) = game
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.id == id && entity.object == "oBomb")
-        .cloned()
-    else {
-        return;
-    };
-    warn_shopkeeper(game, &mut bomb);
-    game.world.replace_stored_entity(id, bomb);
-}
-
 pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {
     let Some(entity) = game.world.entity(id) else {
         return;
@@ -499,7 +480,7 @@ pub(crate) fn collision(game: &mut Game, self_id: u64, other: crate::dispatcher:
                         Vec2::new(entity.pos.x + 8.0, entity.pos.y - 4.0),
                     );
                     let y_vel = -(1.0 + f64::from(game.rng.range(3)));
-                    if let Some(magma) = game.world.entities.iter_mut().find(|e| e.id == magma) {
+                    if let Some(magma) = game.world.stored_entity_mut(magma) {
                         magma.vel.y = y_vel;
                     }
                 }
@@ -703,19 +684,13 @@ pub fn tick(game: &mut Game) {
 
 /// Legacy family loop without the separately dispatched Player Step callback.
 pub(crate) fn tick_entities(game: &mut Game) {
-    let ids: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|entity| {
-            entity.alive
-                && matches!(
-                    entity.object.as_str(),
-                    "oBomb" | "oFireFrogBomb" | "oRopeThrow" | "oExplosion" | "oRope" | "oRopeBurn"
-                )
-        })
-        .map(|entity| entity.id)
-        .collect();
+    let ids = game.world.snapshot_entity_ids(|entity| {
+        entity.alive
+            && matches!(
+                entity.object.as_str(),
+                "oBomb" | "oFireFrogBomb" | "oRopeThrow" | "oExplosion" | "oRope" | "oRopeBurn"
+            )
+    });
     for id in ids {
         let Some(mut entity) = game.world.entity(id).cloned() else {
             continue;
@@ -860,14 +835,14 @@ fn step_bomb_body(game: &mut Game, bomb: &mut Entity) {
             }
             // The receiver remains live through the synchronous effect Creates.
             bomb.alive = false;
-            if let Some(stored) = game.world.entities.iter_mut().find(|e| e.id == bomb.id) {
+            if let Some(stored) = game.world.stored_entity_mut(bomb.id) {
                 *stored = bomb.clone();
             }
             // Destroy clears the OLD backlink here. The later sticky branch is
             // still in this entered Item code block and can assign a new one.
             // Preserve the callback latch when the detached receiver is published.
             destroy_bomb(game, bomb.id);
-            if let Some(stored) = game.world.entities.iter().find(|e| e.id == bomb.id) {
+            if let Some(stored) = game.world.stored_entity(bomb.id) {
                 *bomb = stored.clone();
             }
         }
@@ -972,13 +947,9 @@ pub(crate) fn sticky_receiver_destroyed(game: &mut Game, receiver: &mut Entity) 
 
 /// Fallback for cross-system retirements; normal Bomb Alarm runs synchronously.
 pub(crate) fn finish_sticky_destroy_events(game: &mut Game) {
-    let ids: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|e| !e.alive && e.object == "oBomb" && e.value("bomb_destroyed") == 0.0)
-        .map(|e| e.id)
-        .collect();
+    let ids = game.world.snapshot_entity_ids(|e| {
+        !e.alive && e.object == "oBomb" && e.value("bomb_destroyed") == 0.0
+    });
     for id in ids {
         destroy_bomb(game, id);
     }
@@ -986,21 +957,7 @@ pub(crate) fn finish_sticky_destroy_events(game: &mut Game) {
 
 /// oFireFrogBomb's own event follows the complete inherited Item event, even
 /// when the inherited event has already retired this receiver.
-pub(super) fn fire_frog_bomb_own_step(game: &mut Game, id: u64) {
-    let Some(mut bomb) = game
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.id == id && entity.object == "oFireFrogBomb")
-        .cloned()
-    else {
-        return;
-    };
-    fire_frog_bomb_tail(game, &mut bomb);
-    game.world.replace_stored_entity(id, bomb);
-}
-
-fn fire_frog_bomb_tail(game: &mut Game, bomb: &mut Entity) {
+pub(super) fn fire_frog_bomb_tail(game: &mut Game, bomb: &mut Entity) {
     if bomb.value("armed") != 0.0 {
         crate::dispatcher::register_instances(game);
         let keepers: Vec<_> = crate::dispatcher::descendant_instances(game, "oShopkeeper")
@@ -1054,7 +1011,7 @@ fn fire_frog_bomb_tail(game: &mut Game, bomb: &mut Entity) {
     }
 }
 
-fn warn_shopkeeper(game: &mut Game, bomb: &mut Entity) {
+pub(super) fn warn_shopkeeper(game: &mut Game, bomb: &mut Entity) {
     // oBomb owns the armed-shop warning after inherited item work.
     if bomb.object != "oBomb" || bomb.value("armed") == 0.0 {
         return;
@@ -1272,21 +1229,15 @@ fn projectile_motion(world: &World, entity: &mut Entity, sticky: bool) -> bool {
 }
 
 /// Items captured the entered held branch before align_held can clear held.
-pub(super) fn rope_throw_step_after_attachment(game: &mut Game, id: u64, held_branch: bool) {
-    let Some(mut rope) = game
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.id == id && entity.object == "oRopeThrow")
-        .cloned()
-    else {
-        return;
-    };
-    init_entity(&mut rope);
+pub(super) fn rope_throw_step_after_attachment(
+    game: &mut Game,
+    rope: &mut Entity,
+    held_branch: bool,
+) {
+    init_entity(rope);
     rope.data
         .insert("simulation_tick".into(), game.engine_time() as f64);
-    tick_rope_after_attachment(game, &mut rope, held_branch);
-    game.world.replace_stored_entity(id, rope);
+    tick_rope_after_attachment(game, rope, held_branch);
 }
 
 fn tick_rope(game: &mut Game, rope: &mut Entity) {
@@ -1312,23 +1263,18 @@ fn tick_rope_after_attachment(game: &mut Game, rope: &mut Entity, held_branch: b
             // instance_destroy retires this receiver without exiting its event.
             // The child can still deploy rope; publishing must keep it dead.
             rope.alive = false;
-            if let Some(stored) = game
-                .world
-                .entities
-                .iter_mut()
-                .find(|stored| stored.id == rope.id)
-            {
+            if let Some(stored) = game.world.stored_entity_mut(rope.id) {
                 stored.alive = false;
             }
         }
     }
     // Complete inherited creature callbacks before the child can zero motion
     // or create rope parts. This also runs after parent Lava retirement.
-    if let Some(slot) = game.world.entities.iter_mut().find(|e| e.id == rope.id) {
+    if let Some(slot) = game.world.stored_entity_mut(rope.id) {
         *slot = rope.clone();
     }
     crate::enemies::inherited_item_step_impacts(game, rope.id);
-    if let Some(slot) = game.world.entities.iter().find(|e| e.id == rope.id) {
+    if let Some(slot) = game.world.stored_entity(rope.id) {
         *rope = slot.clone();
     }
     {
@@ -1437,12 +1383,7 @@ fn tick_burning_flame(game: &mut Game, flame: &mut Entity) {
     {
         // The following independent point query still runs after Destroy.
         flame.alive = false;
-        if let Some(stored) = game
-            .world
-            .entities
-            .iter_mut()
-            .find(|stored| stored.id == flame.id)
-        {
+        if let Some(stored) = game.world.stored_entity_mut(flame.id) {
             stored.alive = false;
         }
     }
@@ -1706,21 +1647,15 @@ fn apply_explosion(game: &mut Game, explosion: &Entity) {
     if solid_collision {
         // This cleanup belongs to the explosion event itself, independently
         // of whether a solid's Destroy event inherits oSolid's event.
-        let unsupported: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|entity| {
-                entity.alive
-                    && entity.object == "oSpikes"
-                    && !game.world.solid_point_active(
-                        Vec2::new(entity.pos.x, entity.pos.y + 16.0),
-                        CollisionPrecision::BoundingBox,
-                        None,
-                    )
-            })
-            .map(|entity| entity.id)
-            .collect();
+        let unsupported = game.world.snapshot_entity_ids(|entity| {
+            entity.alive
+                && entity.object == "oSpikes"
+                && !game.world.solid_point_active(
+                    Vec2::new(entity.pos.x, entity.pos.y + 16.0),
+                    CollisionPrecision::BoundingBox,
+                    None,
+                )
+        });
         for id in unsupported {
             if let Some(spikes) = game.world.entity_mut(id) {
                 spikes.alive = false;
@@ -1734,12 +1669,7 @@ fn apply_explosion(game: &mut Game, explosion: &Entity) {
         let velocity_y = -(1.0 + f64::from(game.rng.range(3)));
         // A parent detritus cap may mark the fresh instance dead. Preserve
         // existing cap continuation while still applying the caller's write.
-        if let Some(magma) = game
-            .world
-            .entities
-            .iter_mut()
-            .find(|entity| entity.id == id)
-        {
+        if let Some(magma) = game.world.stored_entity_mut(id) {
             magma.vel.y = velocity_y;
         }
     }
@@ -2704,47 +2634,15 @@ fn solid_attachment(
 ) -> Option<crate::dispatcher::Instance> {
     use crate::dispatcher::Instance;
     crate::dispatcher::register_instances(game);
-    let targets: Vec<_> = crate::dispatcher::descendant_instances(game, family)
-        .into_iter()
-        .filter(|instance| crate::dispatcher::is_active(game, *instance))
-        .collect();
-    let contains = |instance: Instance| match instance {
-        Instance::Entity(id) => game
-            .world
-            .entity(id)
-            .is_some_and(|target| target.mask_contains(gate, CollisionPrecision::BoundingBox)),
-        Instance::Terrain(index) => game
-            .world
-            .tile_collision_mask(
-                (index % game.world.width) as i32,
-                (index / game.world.width) as i32,
-            )
-            .contains(gate, CollisionPrecision::BoundingBox),
-        Instance::Player => false,
-    };
-    if !targets.iter().copied().any(contains) {
-        return None;
-    }
-    let mut translated = source.clone();
-    translated.pos = translated_origin;
-    targets.into_iter().find(|instance| match *instance {
-        Instance::Entity(id) => {
-            id != source.id
-                && game
-                    .world
-                    .entity(id)
-                    .is_some_and(|target| translated.event_intersects(target))
-        }
-        Instance::Terrain(index) => {
-            translated
-                .collision_mask()
-                .intersects_mask(&game.world.tile_collision_mask(
-                    (index % game.world.width) as i32,
-                    (index / game.world.width) as i32,
-                ))
-        }
-        Instance::Player => false,
-    })
+    crate::collision_queries::gated_registered_overlap(
+        game,
+        family,
+        gate,
+        source,
+        translated_origin,
+        Some(Instance::Entity(source.id)),
+    )
+    .map(|target| target.instance)
 }
 
 fn attachment_terrain_serial(game: &Game, target: crate::dispatcher::Instance) -> Option<u64> {
@@ -2807,13 +2705,7 @@ pub(crate) fn destroy_unsupported_tree_instance(game: &mut Game, id: u64) -> boo
 }
 
 fn destroy_solid_instance_impl(game: &mut Game, id: u64, respect_invincibility: bool) -> bool {
-    let Some(entity) = game
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.id == id)
-        .cloned()
-    else {
+    let Some(entity) = game.world.stored_entity(id).cloned() else {
         return false;
     };
     if !crate::catalog::is_a(&entity.object, "oSolid")
@@ -2849,8 +2741,28 @@ fn destroy_solid_instance_impl(game: &mut Game, id: u64, respect_invincibility: 
     true
 }
 
+static EXPLOSION_MASKS: std::sync::LazyLock<[[u64; 48]; 10]> = std::sync::LazyLock::new(|| {
+    let atlas = crate::atlas_metadata::AtlasMetadata::bundled().expect("bundled atlas");
+    let sprite = &atlas.sprites["sExplosion"];
+    std::array::from_fn(|frame| {
+        let metadata = &sprite.frames[frame];
+        let offset = metadata.mask_offset.expect("precise mask");
+        assert_eq!(metadata.mask_stride, Some(6));
+        assert_eq!(
+            (metadata.mask_width, metadata.mask_height),
+            (Some(48), Some(48))
+        );
+        std::array::from_fn(|y| {
+            let row = offset + y * 6;
+            let mut bytes = [0; 8];
+            bytes[..6].copy_from_slice(&crate::atlas_metadata::COLLISION_MASKS[row..row + 6]);
+            u64::from_le_bytes(bytes)
+        })
+    })
+});
+
 /// The source uses per-frame precise alpha collision masks with origin (24,24).
-/// Rows below are derived from the official sExplosion images, alpha > 0.
+/// Classic rounds the sprite origin before testing a half-open rectangle.
 fn mask_intersects(pos: Vec2, frame: usize, rect: Rect) -> bool {
     let left = pos.x.round() - 24.0;
     let top = pos.y.round() - 24.0;
@@ -3271,7 +3183,7 @@ mod tests {
                 .count(),
             16
         );
-        assert!(g.world.stored_named("oRopeTop").next().is_some());
+        assert!(g.world.has_stored("oRopeTop"));
         assert!(
             g.world
                 .entities
@@ -3658,11 +3570,11 @@ mod tests {
         g.world.spawn("oLava", Vec2::new(80.0, 80.0));
         g.world.spawn("oRope", Vec2::new(72.0, 84.0));
         g.step(&InputFrame::default());
-        assert!(g.world.stored_named("oRopeBurn").next().is_some());
+        assert!(g.world.has_stored("oRopeBurn"));
         for _ in 0..3 {
             g.step(&InputFrame::default());
         }
-        assert!(!g.world.stored_named("oRope").next().is_some());
+        assert!(!g.world.has_stored("oRope"));
     }
 
     #[test]
@@ -3804,7 +3716,7 @@ mod destruction_end_step_regression {
             let lamp = g.world.spawn("oLamp", Vec2::new(80.0, 96.0));
             assert!(destroy_solid_instance(&mut g, block));
             assert!(g.world.entity(lamp).is_some(), "{object}");
-            assert!(!g.world.stored_named("oLampItem").next().is_some());
+            assert!(!g.world.has_stored("oLampItem"));
             assert!(!destroy_solid_instance(&mut g, block));
         }
     }
@@ -4118,7 +4030,7 @@ mod literal_dark_and_arrow_destroy_regressions {
                 // host dispatch would leave this source sprite guard untested.
                 game.player.invincible = 999;
                 let before_velocity = game.player.vel;
-                assert!(!game.world.stored_named("oBlood").next().is_some());
+                assert!(!game.world.has_stored("oBlood"));
                 let mut expected_rng = game.rng.clone();
                 let expected_blood = if exit {
                     None
@@ -4286,7 +4198,7 @@ mod literal_dark_and_arrow_destroy_regressions {
                 game.step(&frame!(attack, attack_pressed));
                 for _ in 0..10 {
                     let target_exists = if dynamic {
-                        game.world.live_named("oArrowTrapRight").next().is_some()
+                        game.world.has_live("oArrowTrapRight")
                     } else {
                         game.world.tile(5, 5).is_some_and(Tile::is_solid)
                     };
@@ -4306,509 +4218,6 @@ mod literal_dark_and_arrow_destroy_regressions {
         }
     }
 }
-
-const EXPLOSION_MASKS: [[u64; 48]; 10] = [
-    [
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000007f00000,
-        0x00001ffc0000,
-        0x00007fff0000,
-        0x0000ffff8000,
-        0x0001ffffc000,
-        0x0003ffffe000,
-        0x0007fffff000,
-        0x0007fffff000,
-        0x0007fffff000,
-        0x000ffffff800,
-        0x000ffffff800,
-        0x000ffffff800,
-        0x000ffffff800,
-        0x000ffffff800,
-        0x000ffffff800,
-        0x0007fffff000,
-        0x0007fffff000,
-        0x0007fffff000,
-        0x0003ffffe000,
-        0x0001ffffc000,
-        0x0000ffff8000,
-        0x00007fff0000,
-        0x00001ffc0000,
-        0x000007f00000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-    ],
-    [
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000007e00000,
-        0x00007ffe0000,
-        0x0001ffff8000,
-        0x0003ffffc000,
-        0x000ffffff000,
-        0x001ffffff800,
-        0x003ffffffc00,
-        0x007ffffffe00,
-        0x007ffffffe00,
-        0x00ffffffff00,
-        0x01ffffffff80,
-        0x01ffffffff80,
-        0x03ffffffffc0,
-        0x03ffffffffc0,
-        0x03ffffffffc0,
-        0x03ffffffffc0,
-        0x07ffffffffe0,
-        0x07ffffffffe0,
-        0x07ffffffffe0,
-        0x07ffffffffe0,
-        0x07ffffffffe0,
-        0x07ffffffffe0,
-        0x03ffffffffc0,
-        0x03ffffffffc0,
-        0x03ffffffffc0,
-        0x03ffffffffc0,
-        0x01ffffffff80,
-        0x01ffffffff80,
-        0x00ffffffff00,
-        0x007ffffffe00,
-        0x007ffffffe00,
-        0x003ffffffc00,
-        0x001ffffff800,
-        0x000ffffff000,
-        0x0003ffffc000,
-        0x0001ffff8000,
-        0x00007ffe0000,
-        0x000007e00000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-    ],
-    [
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000001000000,
-        0x000001000000,
-        0x000001100000,
-        0x000001100000,
-        0x000043100000,
-        0x000043900000,
-        0x000143b00000,
-        0x000143b80000,
-        0x001043f82400,
-        0x001ce7f86400,
-        0x000fe7f8f000,
-        0x000fe7fdf040,
-        0x010ffffff0c0,
-        0x018ffffff180,
-        0x01cffffff380,
-        0x0cfffffff700,
-        0x0fffffffff00,
-        0x07ffffffff20,
-        0x07ffffffff60,
-        0x03ffffffff40,
-        0x03fffffffe00,
-        0x01fffffffe00,
-        0x01fffffffe00,
-        0x01fffffffe00,
-        0x00fffffffe00,
-        0x00fffffffe00,
-        0x03ffffffff00,
-        0x07ffffffff80,
-        0x07ffffffff80,
-        0x07ffffffff80,
-        0x07ffffffff80,
-        0x03ffffffff00,
-        0x00fffffffc00,
-        0x003ffffff000,
-        0x003ffffff000,
-        0x001ffffff000,
-        0x001fffffe000,
-        0x000fffffe000,
-        0x0007ffffc000,
-        0x0003ffff8000,
-        0x0000fffe0000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-    ],
-    [
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x00003fe07000,
-        0x0000fff8f800,
-        0x0063fffc1c00,
-        0x0067ffffc400,
-        0x000ffffff000,
-        0x003ffffffc00,
-        0x00fffffffe00,
-        0x01ffffffff00,
-        0x01ffffffff00,
-        0x03ffffffff80,
-        0x07ffffffff80,
-        0x0fffffffffc0,
-        0x0fffffffffe0,
-        0x1ffffffffff8,
-        0x3ffffffffffc,
-        0x7ffffffffffe,
-        0xffffffffffff,
-        0xffffffffffff,
-        0xffffffffffff,
-        0xffffffffffff,
-        0xffffffffffff,
-        0xffffffffffff,
-        0xffffffffffff,
-        0xffffffffffff,
-        0x7fffffffffff,
-        0x7ffffffffffe,
-        0x3ffffffffffc,
-        0x1ffffffffff8,
-        0x1ffffffffff8,
-        0x0ffffffffff0,
-        0x07fffffffff0,
-        0x03ffffffffe0,
-        0x03ffffffffe0,
-        0x03ffffffffc0,
-        0x03ffffffff80,
-        0x01ffffffff00,
-        0x00fffffffce0,
-        0x007ffffff1e0,
-        0x033fffffc1e0,
-        0x039fffff80c0,
-        0x010efffe0000,
-        0x00003ffc0000,
-        0x00000fe00000,
-        0x000000000000,
-        0x000000000000,
-    ],
-    [
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000033e00000,
-        0x0000fff80000,
-        0x0001fffe0000,
-        0x0003ffff0000,
-        0x0007ffff8000,
-        0x000fffffc000,
-        0x000fffffd800,
-        0x003ffffffc00,
-        0x003ffffffc00,
-        0x007ffffffc00,
-        0x007ffffffc00,
-        0x00fffffffc00,
-        0x00ffffffff00,
-        0x00ffffffff80,
-        0x007fffffff80,
-        0x00ffffffff80,
-        0x01ffffffff00,
-        0x01fffffff800,
-        0x01fffffffc00,
-        0x01fffffffc00,
-        0x007ffffff800,
-        0x001ffffff000,
-        0x001fffffc000,
-        0x000fffffc000,
-        0x0003ffff8000,
-        0x0000fffe0000,
-        0x00007ffc0000,
-        0x00003ff80000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-    ],
-    [
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x00003ff80000,
-        0x00007ffe0000,
-        0x0001ffff8000,
-        0x0003ffffc000,
-        0x0007ffffe000,
-        0x000fffffe000,
-        0x001ffffff800,
-        0x003ffffffc00,
-        0x00fffffffe00,
-        0x01ffffffff00,
-        0x03ffffffff80,
-        0x03ffffffffc0,
-        0x03ffffffffc0,
-        0x07ffffffffc0,
-        0x07ffffffffe0,
-        0x07ffffffffe0,
-        0x07ffffffffe0,
-        0x07ffffffffe0,
-        0x07ffffffffe0,
-        0x03ffffffffe0,
-        0x03ffffffffe0,
-        0x01ffffffffc0,
-        0x03ffffffffc0,
-        0x03ffffffffc0,
-        0x03ffffffffc0,
-        0x01ffffffffc0,
-        0x00ffffffff80,
-        0x007ffffffc00,
-        0x027ffffffe00,
-        0x003ffffffe00,
-        0x001ffffffe00,
-        0x00cffffffe00,
-        0x00c7fffffc00,
-        0x0003ffff8000,
-        0x0001ffff6000,
-        0x0000fffef000,
-        0x00006ff8f000,
-        0x000007f06000,
-        0x000003e00000,
-        0x000001c00000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-    ],
-    [
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x00003ff00000,
-        0x0000fffe0000,
-        0x0003ffff8000,
-        0x0007ffffc000,
-        0x000fffffe000,
-        0x001fffffe000,
-        0x001ffffff0c0,
-        0x007ffffff0c0,
-        0x01fffffff800,
-        0x03fffffffe00,
-        0x03ffffffff00,
-        0x07ffffffff80,
-        0x07ffffffff98,
-        0x07fffffffffc,
-        0x07fffffffffc,
-        0x0ffffffffffc,
-        0x0ffffffffffc,
-        0x0ffffffffffc,
-        0x0ffffffffffc,
-        0x0ffffffffff8,
-        0x0ffffffffff0,
-        0x0ffffffffff0,
-        0x0ffffffffff0,
-        0x07ffffffffe0,
-        0x07ffffffffe0,
-        0x03ffffffffc0,
-        0x03ffffffffc0,
-        0x01ffffffff80,
-        0x00ffffffff00,
-        0x00fffffffc00,
-        0x021ffffffe00,
-        0x000ffffffe00,
-        0x000ffffffe00,
-        0x00c6fffffe00,
-        0x00c67fff9c00,
-        0x00031ffe0000,
-        0x00010ff86000,
-        0x00000fe0e000,
-        0x000007c0c000,
-        0x000002000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-    ],
-    [
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x0183e7f80000,
-        0x01cffffe0000,
-        0x01dffffff0c0,
-        0x019ffffff8c0,
-        0x001ffffff800,
-        0x03fffffffb00,
-        0x07ffffffffc0,
-        0x0fffffffffe0,
-        0x1ffffffffff8,
-        0x1ffffffffffc,
-        0x1ffffffffffc,
-        0x1ffffffffffc,
-        0x1ffffffffffc,
-        0x0ffffffffffc,
-        0x1ffffffffff8,
-        0x1ffffffffff0,
-        0x1ffffffffff0,
-        0x1ffffffffff0,
-        0x0ffffffffff0,
-        0x07ffffffffe0,
-        0x07ffffffffe0,
-        0x03ffffffffc0,
-        0x03efffffffc0,
-        0x01efffffff80,
-        0x00e7ffffff00,
-        0x00f7fffffc00,
-        0x0003fffffe00,
-        0x020dfffffe00,
-        0x000c7ffffe00,
-        0x00040ffffc00,
-        0x000007ff8000,
-        0x000003f84000,
-        0x000000c00000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-    ],
-    [
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000080000,
-        0x0000441c0000,
-        0x0000060e0000,
-        0x0003e00e0000,
-        0x000fcff40000,
-        0x001ffff98000,
-        0x001fffffc000,
-        0x003fffffe400,
-        0x003fffffe000,
-        0x007ffffff000,
-        0x007ffffff000,
-        0x00fffffff800,
-        0x00fffffffc00,
-        0x00fffffffe00,
-        0x00ffffffff00,
-        0x00ffffffff00,
-        0x00ffffffff00,
-        0x00fffffffe00,
-        0x007ffffffe00,
-        0x007ffffffe00,
-        0x007ffffffc00,
-        0x007ffffff000,
-        0x003ffffff000,
-        0x001fffffe000,
-        0x001fffffe000,
-        0x0007ffffc000,
-        0x0003ffff8000,
-        0x0001ffff0000,
-        0x00007ffe0000,
-        0x00003ffc0000,
-        0x00001ff80000,
-        0x00004e000000,
-        0x000000900000,
-        0x000001800000,
-        0x000000800000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-    ],
-    [
-        0x000000000000,
-        0x000000000000,
-        0x000000c00000,
-        0x000001c00000,
-        0x000021f00000,
-        0x000031f80000,
-        0x000033fc0000,
-        0x00004bfd0000,
-        0x00005ffe0000,
-        0x00001ffe0000,
-        0x0003fffe0000,
-        0x000fdffc0000,
-        0x001fffff8000,
-        0x001fffff8000,
-        0x003fffffc000,
-        0x003fffffe000,
-        0x003fffffc000,
-        0x001fffffc000,
-        0x001fffffc000,
-        0x001fffffe000,
-        0x001ffffff000,
-        0x000ffffff000,
-        0x000ffffff000,
-        0x0007fffff000,
-        0x0003fffff000,
-        0x0001fffff000,
-        0x0001ffffe000,
-        0x0000ffff8000,
-        0x0000fffc0000,
-        0x00007ff80000,
-        0x00000ff00000,
-        0x00000fe00000,
-        0x000007800000,
-        0x000003000000,
-        0x000003000000,
-        0x000002400000,
-        0x000008400000,
-        0x000001400000,
-        0x000001000000,
-        0x000000000000,
-        0x000002000000,
-        0x000001000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-        0x000000000000,
-    ],
-];
 
 #[cfg(test)]
 mod source_player_explosion_step {
@@ -5327,7 +4736,7 @@ mod spear_destroy_source_oracle {
                         assert!(game.world.entity(torch).is_some());
                         assert!(game.world.entity(lamp).is_some());
                         assert!(!game.flags.contains("shopkeepers_angry"));
-                        assert!(!game.world.stored_named("oLampItem").next().is_some());
+                        assert!(!game.world.has_stored("oLampItem"));
                         assert_eq!(game.rng.clone().next_u64(), oracle.next_u64());
                         let count = game.world.entities.len();
                         let mut repeat_oracle = game.rng.clone();
@@ -5420,7 +4829,7 @@ mod rope_action_time_source_companions {
         }
         assert_eq!(fallback.age, 0);
         assert_eq!(fallback.alarms, [-1; 12]);
-        assert!(!game.world.live_named("oRopeTop").next().is_some());
+        assert!(!game.world.has_live("oRopeTop"));
         assert_eq!(game.player.ropes, 3.0);
         let restored = game.world.entity(game.player.held.unwrap()).unwrap();
         assert_eq!(restored.id, attempt + 2);
@@ -5450,7 +4859,7 @@ mod rope_action_time_source_companions {
         assert_eq!(still_held.value("armed"), 0.0);
         assert_eq!(game.player.ropes, 3.0);
         assert_eq!(game.player.pickup_item_type, "Rock");
-        assert!(!game.world.live_named("oRopeTop").next().is_some());
+        assert!(!game.world.has_live("oRopeTop"));
         assert_eq!(game.rng.next_u64(), expected_rng.next_u64());
     }
 }

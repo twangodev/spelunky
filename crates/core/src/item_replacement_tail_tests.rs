@@ -199,7 +199,7 @@ fn configured_dice_enemy_switch_uses_direct_creates_and_literal_default_branches
                 Vec2::new(position.x + offset.x, position.y + offset.y)
             );
             assert_eq!(sound_count(&game, "sndHit"), 1);
-            assert!(!game.world.stored_named("oExplosion").next().is_some());
+            assert!(!game.world.has_stored("oExplosion"));
             let mut expected = before;
             for _ in 0..4 {
                 expected.unit();
@@ -365,7 +365,7 @@ fn configured_dice_own_switch_keeps_guarded_recoil_leaf_and_explicit_type() {
         assert_eq!(leaves.len(), 1);
         assert!((154.0..=170.0).contains(&leaves[0].pos.x));
         assert!((88.0..=104.0).contains(&leaves[0].pos.y));
-        assert!(!game.world.stored_named("oBlood").next().is_some());
+        assert!(!game.world.has_stored("oBlood"));
         assert_eq!(sound_count(&game, "sndHit"), 1);
         let mut game = scene(rules);
         let caveman = game.spawn("oCaveman", Vec2::new(154.0, 96.0));
@@ -591,7 +591,7 @@ fn configured_parent_nearest_error_still_allows_separate_bow_and_rope_actions() 
             step_instance(&mut game, item);
             assert_eq!(error_count(&game), 1.0);
             assert_eq!(game.rng.state_bits(), before);
-            assert!(!game.world.stored_named("oBlood").next().is_some());
+            assert!(!game.world.has_stored("oBlood"));
             assert!(raw(&game, item).alive);
             if object == "oBow" {
                 assert_eq!(
@@ -602,7 +602,7 @@ fn configured_parent_nearest_error_still_allows_separate_bow_and_rope_actions() 
             } else {
                 assert_eq!(raw(&game, item).value("armed"), 0.0);
                 assert_eq!(raw(&game, item).value("falling"), 1.0);
-                assert!(game.world.live_named("oRopeTop").next().is_some());
+                assert!(game.world.has_live("oRopeTop"));
             }
         }
     }

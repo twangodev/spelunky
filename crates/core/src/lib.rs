@@ -31,6 +31,7 @@ pub mod simulation_view;
 pub use simulation_view::{SimulationView, SimulationViewError, SimulationViewExtent};
 
 pub mod replay;
+mod room_data;
 
 pub mod world_events;
 

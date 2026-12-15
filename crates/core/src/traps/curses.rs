@@ -47,15 +47,9 @@ pub(super) fn step_instance(game: &mut Game, instance: crate::dispatcher::Instan
     let crate::dispatcher::Instance::Entity(id) = instance else {
         return;
     };
-    let Some(index) = game
-        .world
-        .entities
-        .iter()
-        .position(|e| e.id == id && e.alive)
-    else {
+    let Some(mut entity) = game.world.entity(id).cloned() else {
         return;
     };
-    let mut entity = game.world.entities[index].clone();
     match entity.object.as_str() {
         "oBall" | "oBall2" => {
             init(&mut entity);
@@ -487,7 +481,7 @@ mod tests {
         game.load_hub(crate::hub::HubKind::Title);
         game.data.insert("kali_punish".into(), 2.0);
         game.step(&crate::InputFrame::default());
-        assert!(!game.world.stored_named("oBall").next().is_some());
+        assert!(!game.world.has_stored("oBall"));
     }
     #[test]
     fn links_interpolate_all_four_quarters_and_vanish_with_ball() {

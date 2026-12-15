@@ -474,14 +474,34 @@ fn merge_input_frames(mut keyboard: InputFrame, controller: InputFrame) -> Input
     keyboard
 }
 
+struct Bindings {
+    keyboard: BTreeMap<String, Vec<KeyCode>>,
+    controller: BTreeMap<&'static str, controller::Binding>,
+}
+
+impl Bindings {
+    fn primary_key(&self, action: &str) -> Option<KeyCode> {
+        self.keyboard.get(action)?.first().copied()
+    }
+}
+
+impl Default for Bindings {
+    fn default() -> Self {
+        Self {
+            keyboard: keyboard_bindings(&BTreeMap::new()),
+            controller: controller::resolved_bindings(&BTreeMap::new()).collect(),
+        }
+    }
+}
+
+#[derive(Default)]
 pub struct InputState {
     keys: HashSet<KeyCode>,
-    bindings: BTreeMap<String, Vec<KeyCode>>,
+    bindings: Bindings,
     gamepad_actions: Actions,
     controller_enabled: bool,
     controller_initialized: bool,
     pending_startup_controller_sample: Option<(Actions, u8, u8)>,
-    controller_bindings: BTreeMap<&'static str, controller::Binding>,
     gamepad_available: bool,
     primary_gamepad_connected: bool,
     #[cfg(any(test, target_arch = "wasm32"))]
@@ -503,52 +523,11 @@ pub struct InputState {
     source_gamepad_start_held: bool,
     source_gamepad_frame: InputFrame,
     gamepad_ui: u8,
-    // Cardinal joystick directions before Classic's diagonal holds are added.
-    gamepad_direction_press_allowed: u8,
+    allowed_direction_presses: u8,
     blocked_gamepad_ui: u8,
     ui_edges: Vec<UiButton>,
     #[cfg(not(target_arch = "wasm32"))]
     native_controller: native::NativeController,
-}
-
-impl Default for InputState {
-    fn default() -> Self {
-        Self {
-            keys: HashSet::new(),
-            bindings: keyboard_bindings(&BTreeMap::new()),
-            gamepad_actions: Actions::default(),
-            controller_enabled: false,
-            controller_initialized: false,
-            pending_startup_controller_sample: None,
-            controller_bindings: controller::resolved_bindings(&BTreeMap::new()).collect(),
-            gamepad_available: false,
-            primary_gamepad_connected: false,
-            #[cfg(any(test, target_arch = "wasm32"))]
-            controller_activity_stroke: StrokeLatch::default(),
-            #[cfg(any(test, target_arch = "wasm32"))]
-            controller_activity_pending: false,
-            controller_capture_sample: ControllerButtons::default(),
-            source_controller_capture_stroke: StrokeLatch::default(),
-            browser_direction_bindings: controller::BrowserDirectionBindings::default(),
-            #[cfg(any(test, target_arch = "wasm32"))]
-            browser_direction_stroke: StrokeLatch::default(),
-            browser_direction_pending: None,
-            blocked_gamepad_actions: Actions::default(),
-            keyboard_held: Actions::default(),
-            gamepad_held: Actions::default(),
-            frame: InputFrame::default(),
-            keyboard_frame: InputFrame::default(),
-            source_gamepad_held: Actions::default(),
-            source_gamepad_start_held: false,
-            source_gamepad_frame: InputFrame::default(),
-            gamepad_ui: 0,
-            gamepad_direction_press_allowed: UiButton::DIRECTION_MASK,
-            blocked_gamepad_ui: 0,
-            ui_edges: Vec::new(),
-            #[cfg(not(target_arch = "wasm32"))]
-            native_controller: native::NativeController::default(),
-        }
-    }
 }
 
 impl InputState {
@@ -599,7 +578,7 @@ impl InputState {
         } else {
             self.keys.remove(&key);
         }
-        self.refresh();
+        self.refresh(self.keyboard_actions());
     }
 
     /// Comma-separated keys are alternatives for the same action. An empty
@@ -607,19 +586,20 @@ impl InputState {
     /// when a nonempty value contains no valid keys. Omitted actions default.
     /// Rebinding clears held input so changing bindings cannot fire an action.
     pub fn set_bindings(&mut self, bindings: &BTreeMap<String, String>) {
-        self.bindings = keyboard_bindings(bindings);
+        self.bindings.keyboard = keyboard_bindings(bindings);
         self.clear();
     }
 
     /// Query the validated keyboard alternatives, including default fallbacks.
     pub fn action_key(&self, action: &str, key: KeyCode) -> bool {
         self.bindings
+            .keyboard
             .get(action)
             .is_some_and(|keys| keys.contains(&key))
     }
 
     pub fn set_controller_bindings(&mut self, bindings: &BTreeMap<String, String>) {
-        self.controller_bindings = controller::resolved_bindings(bindings).collect();
+        self.bindings.controller = controller::resolved_bindings(bindings).collect();
         self.clear();
     }
 
@@ -704,7 +684,7 @@ impl InputState {
     }
 
     fn controller_binding(&self, action: &str) -> controller::Binding {
-        self.controller_bindings[action]
+        self.bindings.controller[action]
     }
 
     fn binding_pressed(binding: controller::Binding, held: u32, trigger_axes: [bool; 2]) -> bool {
@@ -726,7 +706,7 @@ impl InputState {
     fn mapped_controller_actions(&self, held: u32, trigger_axes: [bool; 2]) -> Actions {
         let mut actions = Actions::default();
         for (action, name, _) in ACTIONS {
-            if let Some(&binding) = self.controller_bindings.get(name) {
+            if let Some(&binding) = self.bindings.controller.get(name) {
                 actions.set(action, Self::binding_pressed(binding, held, trigger_axes));
             }
         }
@@ -860,7 +840,7 @@ impl InputState {
     pub fn action_label(&self, action: &str) -> String {
         if self.controller_enabled {
             let controller_action = if action == "pause" { "start" } else { action };
-            if let Some(binding) = self.controller_bindings.get(controller_action) {
+            if let Some(binding) = self.bindings.controller.get(controller_action) {
                 return binding.label().into();
             }
             match action {
@@ -871,10 +851,10 @@ impl InputState {
                 _ => {}
             }
         }
-        let Some(key) = self.bindings.get(action).and_then(|keys| keys.first()) else {
+        let Some(key) = self.bindings.primary_key(action) else {
             return "UNBOUND".into();
         };
-        if let Some(modifier) = classic_modifier(*key) {
+        if let Some(modifier) = classic_modifier(key) {
             return modifier.label.into();
         }
         use KeyCode::*;
@@ -897,14 +877,14 @@ impl InputState {
 
     pub(crate) fn source_action_label(&self, action: &str) -> String {
         if self.controller_enabled {
-            if let Some(binding) = self.controller_bindings.get(action) {
+            if let Some(binding) = self.bindings.controller.get(action) {
                 return binding.source_label();
             }
         }
-        let Some(key) = self.bindings.get(action).and_then(|keys| keys.first()) else {
+        let Some(key) = self.bindings.primary_key(action) else {
             return "UNBOUND".into();
         };
-        source_keyboard_key_label(*key)
+        source_keyboard_key_label(key)
     }
 
     /// Classic's tutorial sign Create event embeds the active control labels in
@@ -1009,7 +989,7 @@ impl InputState {
         ActionTransition::between(
             self.source_gamepad_held,
             self.gamepad_actions,
-            self.gamepad_direction_press_allowed,
+            self.allowed_direction_presses,
         )
         .accumulate(&mut frame);
         self.source_gamepad_held = self.gamepad_actions;
@@ -1122,22 +1102,27 @@ impl InputState {
         self.gamepad_ui & button.mask() != 0
     }
 
-    fn refresh(&mut self) {
+    fn keyboard_actions(&self) -> Actions {
         let mut keyboard = Actions::default();
         for (action, name, _) in ACTIONS {
             keyboard.set(
                 action,
                 self.bindings
+                    .keyboard
                     .get(name)
                     .is_some_and(|keys| keys.iter().any(|key| self.keys.contains(key))),
             );
         }
+        keyboard
+    }
+
+    fn refresh(&mut self, keyboard: Actions) {
         let keyboard_transition =
             ActionTransition::between(self.keyboard_held, keyboard, UiButton::DIRECTION_MASK);
         let gamepad_transition = ActionTransition::between(
             self.gamepad_held,
             self.gamepad_actions,
-            self.gamepad_direction_press_allowed,
+            self.allowed_direction_presses,
         );
         keyboard_transition.accumulate(&mut self.keyboard_frame);
         // A fresh edge survives even while the other device holds the action.
@@ -1183,8 +1168,8 @@ impl InputState {
         self.blocked_gamepad_actions.0 &= actions.0;
         self.gamepad_actions = Actions(actions.0 & !self.blocked_gamepad_actions.0);
         self.gamepad_ui = ui;
-        self.gamepad_direction_press_allowed = press_allowed;
-        self.refresh();
+        self.allowed_direction_presses = press_allowed;
+        self.refresh(self.keyboard_held);
     }
 
     #[cfg(test)]
@@ -1264,37 +1249,107 @@ fn source_keyboard_key_label(key: KeyCode) -> String {
         .to_ascii_uppercase()
 }
 
+const CLASSIC_CFG_KEYS: &[(u32, KeyCode)] = {
+    use KeyCode::*;
+    &[
+        (8, Backspace),
+        (9, Tab),
+        (13, Enter),
+        (16, ShiftLeft),
+        (17, ControlLeft),
+        (18, AltLeft),
+        (19, Pause),
+        (20, CapsLock),
+        (27, Escape),
+        (32, Space),
+        (33, PageUp),
+        (34, PageDown),
+        (35, End),
+        (36, Home),
+        (37, ArrowLeft),
+        (38, ArrowUp),
+        (39, ArrowRight),
+        (40, ArrowDown),
+        (44, PrintScreen),
+        (45, Insert),
+        (46, Delete),
+        (91, SuperLeft),
+        (92, SuperRight),
+        (93, ContextMenu),
+        (96, Numpad0),
+        (97, Numpad1),
+        (98, Numpad2),
+        (99, Numpad3),
+        (100, Numpad4),
+        (101, Numpad5),
+        (102, Numpad6),
+        (103, Numpad7),
+        (104, Numpad8),
+        (105, Numpad9),
+        (106, NumpadMultiply),
+        (107, NumpadAdd),
+        (109, NumpadSubtract),
+        (110, NumpadDecimal),
+        (111, NumpadDivide),
+        (112, F1),
+        (113, F2),
+        (114, F3),
+        (115, F4),
+        (116, F5),
+        (117, F6),
+        (118, F7),
+        (119, F8),
+        (120, F9),
+        (121, F10),
+        (122, F11),
+        (123, F12),
+        (124, F13),
+        (125, F14),
+        (126, F15),
+        (127, F16),
+        (128, F17),
+        (129, F18),
+        (130, F19),
+        (131, F20),
+        (132, F21),
+        (133, F22),
+        (134, F23),
+        (135, F24),
+        (144, NumLock),
+        (145, ScrollLock),
+        (186, Semicolon),
+        (187, Equal),
+        (188, Comma),
+        (189, Minus),
+        (190, Period),
+        (191, Slash),
+        (192, Backquote),
+        (219, BracketLeft),
+        (220, Backslash),
+        (221, BracketRight),
+        (222, Quote),
+        (226, IntlBackslash),
+    ]
+};
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn classic_key_binding(code: i32) -> Option<String> {
+    let code = u32::try_from(code).ok()?;
+    let key = match code {
+        0 => return Some(String::new()),
+        48..=57 => DIGIT_KEYS[(code - 48) as usize],
+        65..=90 => LETTER_KEYS[(code - 65) as usize],
+        _ => CLASSIC_CFG_KEYS.iter().find(|(value, _)| *value == code)?.1,
+    };
+    Some(classic_key_binding_value(key))
+}
+
 fn source_virtual_key_code(key: KeyCode) -> Option<u32> {
     use KeyCode::*;
     Some(match key {
-        Backspace | NumpadBackspace => 8,
-        Tab => 9,
-        Pause => 19,
-        CapsLock => 20,
-        Escape => 27,
-        PageUp => 33,
-        PageDown => 34,
-        End => 35,
-        Home => 36,
-        Insert => 45,
-        Delete => 46,
-        Backquote => 192,
-        Backslash => 220,
-        BracketLeft => 219,
-        BracketRight => 221,
-        Comma => 188,
-        Equal => 187,
-        Minus => 189,
-        Period => 190,
-        Quote => 222,
-        Semicolon => 186,
-        Slash => 191,
-        IntlBackslash => 226,
+        NumpadBackspace => 8,
         IntlRo => 226,
         IntlYen => 220,
-        ContextMenu => 93,
-        SuperLeft => 91,
-        SuperRight => 92,
         Meta => 91,
         Convert => 28,
         KanaMode | Lang1 => 21,
@@ -1303,27 +1358,9 @@ fn source_virtual_key_code(key: KeyCode) -> Option<u32> {
         Lang4 | Hiragana => 242,
         Lang5 => 240,
         NonConvert => 29,
-        NumLock => 144,
-        Numpad0 => 96,
-        Numpad1 => 97,
-        Numpad2 => 98,
-        Numpad3 => 99,
-        Numpad4 => 100,
-        Numpad5 => 101,
-        Numpad6 => 102,
-        Numpad7 => 103,
-        Numpad8 => 104,
-        Numpad9 => 105,
-        NumpadAdd => 107,
         NumpadClear => 12,
         NumpadComma => 108,
-        NumpadDecimal => 110,
-        NumpadDivide => 111,
         NumpadEqual => 187,
-        NumpadMultiply => 106,
-        NumpadSubtract => 109,
-        PrintScreen => 44,
-        ScrollLock => 145,
         Power => 94,
         BrowserBack => 166,
         BrowserFavorites => 171,
@@ -1344,31 +1381,7 @@ fn source_virtual_key_code(key: KeyCode) -> Option<u32> {
         AudioVolumeDown => 174,
         AudioVolumeMute => 173,
         AudioVolumeUp => 175,
-        F1 => 112,
-        F2 => 113,
-        F3 => 114,
-        F4 => 115,
-        F5 => 116,
-        F6 => 117,
-        F7 => 118,
-        F8 => 119,
-        F9 => 120,
-        F10 => 121,
-        F11 => 122,
-        F12 => 123,
-        F13 => 124,
-        F14 => 125,
-        F15 => 126,
-        F16 => 127,
-        F17 => 128,
-        F18 => 129,
-        F19 => 130,
-        F20 => 131,
-        F21 => 132,
-        F22 => 133,
-        F23 => 134,
-        F24 => 135,
-        _ => return None,
+        _ => CLASSIC_CFG_KEYS.iter().find(|(_, k)| *k == key)?.0,
     })
 }
 
@@ -1376,10 +1389,7 @@ fn source_virtual_key_code(key: KeyCode) -> Option<u32> {
 mod tests {
     use super::browser::BrowserButtonSample;
     #[cfg(not(target_arch = "wasm32"))]
-    use super::native::{
-        fill_native_extra_button_slots, native_controller_button, native_extra_slot,
-        native_trigger_axis,
-    };
+    use super::native::{fill_native_extra_button_slots, native_extra_slot, native_trigger_axis};
     use super::trigger::{
         analog_trigger_button_values, classic_trigger_axis_values,
         classic_trigger_axis_values_with_buttons, classic_trigger_routes,
@@ -1388,9 +1398,9 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn native_extra_controller_slots_map_to_gilrs_extra_buttons() {
-        assert_eq!(native_controller_button(ControllerButton::Extra1), None);
-        assert_eq!(native_controller_button(ControllerButton::Extra2), None);
-        assert_eq!(native_controller_button(ControllerButton::Extra3), None);
+        assert_eq!(ControllerButton::Extra1.native(), None);
+        assert_eq!(ControllerButton::Extra2.native(), None);
+        assert_eq!(ControllerButton::Extra3.native(), None);
         assert_eq!(native_extra_slot(ControllerButton::Extra1), Some(0));
         assert_eq!(native_extra_slot(ControllerButton::Extra2), Some(1));
         assert_eq!(native_extra_slot(ControllerButton::Extra3), Some(2));

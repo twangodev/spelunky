@@ -1,7 +1,3 @@
-use std::{collections::BTreeMap, sync::OnceLock};
-
-use serde::Deserialize;
-
 pub(super) use crate::hub::AuthoredInstance;
 use crate::{
     generation::GenerationContext,
@@ -13,18 +9,6 @@ use super::{
     actors::{add_carry_ornaments, init_actor, spawn},
     transition,
 };
-
-#[derive(Deserialize)]
-struct CinematicAssets {
-    rooms: BTreeMap<String, AuthoredRoom>,
-}
-
-#[derive(Deserialize)]
-struct AuthoredRoom {
-    width: u64,
-    height: u64,
-    instances: Vec<AuthoredInstance>,
-}
 
 fn generation_context(game: &Game) -> GenerationContext {
     GenerationContext {
@@ -42,7 +26,7 @@ pub(super) fn initialize_room_terrain_creates(game: &mut Game, instances: &[Auth
 
     let context = generation_context(game);
     for instance in instances {
-        let object = instance.object.as_str();
+        let object = instance.object;
         if object == "oLava" {
             let position = instance.position();
             if let Some(id) = game
@@ -84,25 +68,17 @@ pub(super) fn initialize_room_terrain_creates(game: &mut Game, instances: &[Auth
 /// Load authored instances in file order and retain the gameplay counters the
 /// host reads when recording the run.
 pub fn load_room(game: &mut Game, name: &str) {
-    static CINEMATICS: OnceLock<CinematicAssets> = OnceLock::new();
-    let assets = CINEMATICS.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../../assets/cinematics.json"))
-            .expect("checked cinematic assets")
-    });
-    let room = assets
-        .rooms
-        .get(name)
-        .unwrap_or_else(|| panic!("unknown cinematic room {name}"));
+    let room = crate::hub::cinematic_room(name);
     let mut world = World::new(
-        room.width as usize / 16,
-        (room.height as usize).div_ceil(16),
+        room.width / 16,
+        room.height.div_ceil(16),
         game.world.area,
         game.world.level,
     );
     world.name = name.into();
-    for instance in &room.instances {
+    for instance in room.instances {
         let position = instance.position();
-        let object = instance.object.as_str();
+        let object = instance.object;
         if object == "oEndPlat" {
             // This authored oSolid is an eighty-pixel moving platform. A
             // sixteen-pixel terrain cell loses both its mask and carry motion.
@@ -112,7 +88,7 @@ pub fn load_room(game: &mut Game, name: &str) {
         }
     }
     game.world = world;
-    initialize_room_terrain_creates(game, &room.instances);
+    initialize_room_terrain_creates(game, room.instances);
     let context = generation_context(game);
     if !crate::generation::initialize_authored_setup_walls(
         &mut game.world,

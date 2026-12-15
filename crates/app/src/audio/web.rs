@@ -18,7 +18,7 @@ use wasm_bindgen_futures::{JsFuture, spawn_local};
 use web_sys::{AudioBuffer, AudioContext, Blob, BlobPropertyBag, Url};
 
 mod voice;
-use voice::{PlaybackSource, Voice};
+use voice::Voice;
 
 fn browser_now_ms() -> f64 {
     web_sys::window()
@@ -113,7 +113,7 @@ impl Audio {
     }
     fn record_rejected_streams(&mut self) {
         for track in &self.tracks {
-            if track.voice.source.rejected() {
+            if track.voice.rejected() {
                 self.failed_stream_music.insert(track.name);
                 if self.last_started_music == Some(track.name) {
                     self.last_started_music = None;
@@ -149,7 +149,7 @@ impl Audio {
         let retryable: HashSet<_> = self.failed_stream_music.drain().collect();
         if !retryable.is_empty() {
             self.tracks.retain(|track| {
-                let rejected = retryable.contains(&track.name) && track.voice.source.rejected();
+                let rejected = retryable.contains(&track.name) && track.voice.rejected();
                 if rejected {
                     track.voice.stop();
                 }
@@ -206,15 +206,15 @@ impl Audio {
         self.music_urls.insert(asset.name, url.clone());
         Some(url)
     }
-    fn create_streamed_source(
+    fn create_streamed_voice(
         &mut self,
         asset: &AudioAsset,
         looping: bool,
         rate: f32,
-    ) -> Option<PlaybackSource> {
+    ) -> Option<Voice> {
         let url = self.music_object_url(asset)?;
         let context = self.context.as_ref()?;
-        PlaybackSource::streamed(context, &url, looping, rate)
+        voice::stream(context, &url, looping, rate).ok()
     }
     pub fn play(&mut self, name: &str, position: f32) {
         if self.shutdown || self.paused {
@@ -270,11 +270,11 @@ impl Audio {
             || self
                 .effects
                 .iter()
-                .any(|effect| effect.asset.name == name && !effect.voice.source.is_finished(now))
+                .any(|effect| effect.asset.name == name && !effect.voice.is_finished(now))
             || self
                 .tracks
                 .iter()
-                .any(|track| track.name == name && !track.voice.source.is_finished(now))
+                .any(|track| track.name == name && !track.voice.is_finished(now))
     }
     /// Clearing queued playback prevents a pending decode from resurrecting
     /// the effect. Decode completion only populates the reusable buffer cache.
@@ -311,13 +311,13 @@ impl Audio {
     pub(super) fn apply_music_rate(&self, name: &str, rate: f32, include_literal_music: bool) {
         for track in &self.tracks {
             if track.name == name {
-                track.voice.source.set_stream_rate(rate);
+                track.voice.set_stream_rate(rate);
             }
         }
         if include_literal_music {
             for effect in &self.effects {
                 if effect.asset.name == name {
-                    effect.voice.source.set_stream_rate(rate);
+                    effect.voice.set_stream_rate(rate);
                 }
             }
         }
@@ -397,16 +397,16 @@ impl Audio {
             return;
         }
         self.paused = paused;
-        for source in self
+        for voice in self
             .effects
             .iter()
-            .map(|effect| &effect.voice.source)
-            .chain(self.tracks.iter().map(|track| &track.voice.source))
+            .map(|effect| &effect.voice)
+            .chain(self.tracks.iter().map(|track| &track.voice))
         {
             if paused {
-                source.pause();
+                voice.pause();
             } else {
-                source.resume();
+                voice.resume();
             }
         }
         if let Some(context) = &self.context {
@@ -431,31 +431,27 @@ impl Audio {
         let name = asset.name;
         self.stop_named_track(name);
         self.stop_effect_voice(name);
-        let source = if asset.kind == AssetKind::Music {
+        let voice = if asset.kind == AssetKind::Music {
             let rate = self.mix.playback_rate(name);
-            self.create_streamed_source(asset, false, rate)
+            self.create_streamed_voice(asset, false, rate)
         } else {
-            let now = context.current_time();
             match self.cache.borrow().get(name) {
                 Some(DecodeState::Ready(buffer)) => {
-                    PlaybackSource::buffered(&context, buffer, now, offset_seconds)
+                    voice::buffered(&context, buffer, offset_seconds).ok()
                 }
                 _ => None,
             }
         };
-        let Some(source) = source else {
-            return;
-        };
-        let (Ok(gain), Ok(panner)) = (context.create_gain(), context.create_stereo_panner()) else {
+        let Some(voice) = voice else {
             return;
         };
         let position = self.mix.position(name, position);
-        let (panner_position, _) = web_panner_controls(position);
-        let voice = Voice::new(source, gain, panner);
-        voice.set_gain(self.mix.web_effect_gain(asset, position));
-        voice.set_pan(panner_position);
-        if voice.connect(&context).is_err() || voice.source.start().is_err() {
-            voice.disconnect();
+        let (pan, _) = web_panner_controls(position);
+        if voice
+            .start(self.mix.web_effect_gain(asset, position), pan)
+            .is_err()
+        {
+            voice.stop();
             return;
         }
         self.effects.push(Effect {
@@ -505,35 +501,22 @@ impl Audio {
     }
 
     fn start_music(&mut self, name: &'static str, looping: bool) {
-        let Some(context) = self.context.clone() else {
-            return;
-        };
         let Some(asset) = asset(name) else {
             return;
         };
         let rate = self.mix.playback_rate(name);
-        let Some(source) = self.create_streamed_source(asset, looping, rate) else {
+        let Some(voice) = self.create_streamed_voice(asset, looping, rate) else {
             return;
         };
-        let Ok(gain_node) = context.create_gain() else {
-            return;
-        };
-        let Ok(panner) = context.create_stereo_panner() else {
-            return;
-        };
-        let position = self.mix.position(name, 0.0);
-        let (panner_position, _) = web_panner_controls(position);
-        let voice = Voice::new(source, gain_node, panner);
-        voice.set_pan(panner_position);
-        voice.set_gain(self.mix.music_gain());
-        if voice.connect(&context).is_err() || voice.source.start().is_err() {
-            if voice.source.rejected() {
+        let (pan, _) = web_panner_controls(self.mix.position(name, 0.0));
+        if voice.start(self.mix.music_gain(), pan).is_err() {
+            if voice.rejected() {
                 self.failed_stream_music.insert(name);
                 if self.last_started_music == Some(name) {
                     self.last_started_music = None;
                 }
             }
-            voice.disconnect();
+            voice.stop();
             return;
         }
         while self.tracks.len() >= 3 {
@@ -590,7 +573,7 @@ impl Audio {
             return;
         }
         self.effects.retain(|effect| {
-            if !effect.voice.source.is_finished(now) {
+            if !effect.voice.is_finished(now) {
                 true
             } else {
                 effect.voice.stop();
@@ -600,7 +583,7 @@ impl Audio {
         self.start_requested_music();
         self.drain_effect_queue();
         self.tracks.retain(|track| {
-            let finished = track.voice.source.is_finished(now);
+            let finished = track.voice.is_finished(now);
             if finished {
                 track.voice.stop();
             }

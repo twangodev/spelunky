@@ -635,7 +635,7 @@ mod tests {
             // It reactivates this nearby Temple even if initially inactive.
             assert!(game.world.entity(temple).unwrap().engine_active);
             assert!(game.world.entity(debris).is_none());
-            assert_eq!(game.world.live_named("oSmokePuff").next().is_some(), true);
+            assert_eq!(game.world.has_live("oSmokePuff"), true);
         }
     }
 
@@ -1611,7 +1611,7 @@ mod tests {
             );
             if matches!(object, "oJar" | "oSkull") {
                 assert!(g.world.entity(item).is_none());
-                assert!(g.world.stored_named("oSmokePuff").next().is_some());
+                assert!(g.world.has_stored("oSmokePuff"));
             }
         }
     }
@@ -1783,7 +1783,7 @@ mod burning_source_tests {
                         .world
                         .entity(id)
                         .is_some_and(|e| e.value("burning") > 0.0);
-                    produced |= game.world.stored_named("oBurn").next().is_some();
+                    produced |= game.world.has_stored("oBurn");
                 }
                 assert!(
                     ignited,
@@ -1795,7 +1795,7 @@ mod burning_source_tests {
                     game.step(&InputFrame::default());
                 }
                 assert!(
-                    !game.world.stored_named("oBurn").next().is_some(),
+                    !game.world.has_stored("oBurn"),
                     "finite burn animation, {object} seed {seed}"
                 );
             }
@@ -2130,7 +2130,7 @@ mod source_spear_query_tests {
             );
             assert_ne!(enemy.state, 98);
             assert!(counts_as_kill(enemy));
-            assert!(!game.world.live_named("oBlood").next().is_some());
+            assert!(!game.world.has_live("oBlood"));
             assert!(!game.events.iter().any(|event| {
                 matches!(event, GameEvent::Sound { name, .. } if name == "sndHit")
             }));

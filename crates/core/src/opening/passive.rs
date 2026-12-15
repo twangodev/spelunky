@@ -20,13 +20,9 @@ impl Receiver {
 }
 
 pub(super) fn initialize(game: &mut Game) {
-    let ids: Vec<_> = game
+    let ids = game
         .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.value("opening_created") == 0.)
-        .map(|e| e.id)
-        .collect();
+        .snapshot_entity_ids(|e| e.alive && e.value("opening_created") == 0.);
     for id in ids {
         let receiver = Receiver::for_object(&game.world.entity(id).unwrap().object);
         match receiver {
@@ -43,13 +39,7 @@ pub(super) fn initialize(game: &mut Game) {
 }
 pub(super) fn alarms(game: &mut Game) {
     for index in 0..12 {
-        let ids: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.alive)
-            .map(|e| e.id)
-            .collect();
+        let ids = game.world.snapshot_entity_ids(|e| e.alive);
         for id in ids {
             let Some(e) = game.world.entity_mut(id) else {
                 continue;

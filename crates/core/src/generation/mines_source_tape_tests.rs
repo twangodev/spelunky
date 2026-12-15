@@ -297,22 +297,20 @@ fn source_seed0_mines_route_first_room_and_create_tape_match_fixed_values() {
     let mut world = mines_world_with_source_boundaries();
     let mut features = Features::default();
     let script = &archive().scripts["scrRoomGen"];
-    let (template, shop) = choose_room(
-        script,
-        "scrRoomGen",
-        &mut production_rng,
-        production_path.rooms[0][0],
-        0,
-        false,
-        false,
-        0,
-        0,
-        1,
-        &selected_flags,
-        &mut features,
-        &world,
-        true,
-    );
+    let room = selectors::Context {
+        revision: crate::GenerationRevision::SourceClassicV2,
+        script_name: "scrRoomGen",
+        path: production_path.rooms[0][0],
+        above: 0,
+        start: false,
+        end: false,
+        col: 0,
+        row: 0,
+        level: 1,
+        flags: &selected_flags,
+        world: &world,
+    };
+    let (template, shop) = choose_room(script, &mut production_rng, room, &mut features);
     assert_eq!(template, MINES_SIDE_ROOM_6);
     assert_eq!(shop, "General");
     assert_eq!(features, Features::default());

@@ -41,10 +41,11 @@ impl CheatUi {
     }
 
     pub fn draw(&self, atlas: &Atlas, quads: &mut Vec<DrawQuad>) {
+        let mut ui = scene::Panel::new(quads, atlas);
         let gold = [1.0, 0.81, 0.32, 1.0];
         let white = [0.94, 0.95, 0.98, 1.0];
-        scene::rect(quads, [8.0, 8.0, 304.0, 224.0], [0.03, 0.04, 0.07, 0.97]);
-        scene::text(quads, atlas, "CHEATS", 120.0, 20.0, 1.5, gold);
+        ui.rect([8.0, 8.0, 304.0, 224.0], [0.03, 0.04, 0.07, 0.97]);
+        ui.scaled("CHEATS", [120.0, 20.0], 1.5, gold);
         let c = &self.cheats;
         let rows = [
             ("INFINITE HEALTH", Some(c.infinite_health)),
@@ -59,48 +60,26 @@ impl CheatUi {
         for (index, (label, enabled)) in rows.into_iter().enumerate() {
             let y = 50.0 + index as f32 * 17.0;
             let color = if index == self.selected {
-                scene::rect(quads, [16.0, y - 3.0, 288.0, 14.0], [0.18, 0.2, 0.27, 1.0]);
+                ui.rect([16.0, y - 3.0, 288.0, 14.0], [0.18, 0.2, 0.27, 1.0]);
                 gold
             } else {
                 white
             };
-            scene::text(quads, atlas, label, 24.0, y, 0.9, color);
+            ui.scaled(label, [24.0, y], 0.9, color);
             if let Some(on) = enabled {
-                scene::text(
-                    quads,
-                    atlas,
-                    if on { "ON" } else { "OFF" },
-                    265.0,
-                    y,
-                    0.9,
-                    color,
-                );
+                ui.scaled(if on { "ON" } else { "OFF" }, [265.0, y], 0.9, color);
             }
         }
-        scene::text(
-            quads,
-            atlas,
+        ui.scaled(
             "ARROWS: SELECT   ENTER: TOGGLE / APPLY",
-            20.0,
-            197.0,
+            [20.0, 197.0],
             0.75,
             white,
         );
-        scene::text(
-            quads,
-            atlas,
-            "ESC / F6: BACK   SESSION ONLY",
-            20.0,
-            211.0,
-            0.75,
-            white,
-        );
-        scene::text(
-            quads,
-            atlas,
+        ui.scaled("ESC / F6: BACK   SESSION ONLY", [20.0, 211.0], 0.75, white);
+        ui.scaled(
             "CHEATED RUNS DO NOT SET HIGH SCORES",
-            20.0,
-            223.0,
+            [20.0, 223.0],
             0.7,
             gold,
         );

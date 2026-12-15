@@ -451,7 +451,7 @@ fn live_terrain_create_own_ruby_label_coexists_and_clean_support_removal_keeps_c
         assert_eq!(survivor.alarms, child.alarms);
         assert_eq!(survivor.state, child.state);
         assert_eq!(survivor.creation_serial, child.creation_serial);
-        assert!(!game.world.live_named("oRubyBig").next().is_some());
+        assert!(!game.world.has_live("oRubyBig"));
     }
 }
 
@@ -496,7 +496,7 @@ fn live_terrain_create_ordinary_game_step_support_explosion_does_not_clone_or_re
             "Create alarm advances; removal cannot restart it"
         );
         assert_eq!(game.world.live_named("oSapphireBig").count(), 1);
-        assert!(!game.world.live_named("oRubyBig").next().is_some());
+        assert!(!game.world.has_live("oRubyBig"));
     }
 }
 

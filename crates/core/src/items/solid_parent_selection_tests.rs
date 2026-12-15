@@ -53,6 +53,6 @@ fn inactive_point_gate_cannot_enable_a_query_on_active_adjacent_lamp() {
     assert!(destroy_solid_self(&mut g, source));
     assert!(g.world.entity(first).is_some());
     assert!(g.world.entity(gate).is_some());
-    assert!(!g.world.stored_named("oLampItem").next().is_some());
+    assert!(!g.world.has_stored("oLampItem"));
     assert!(g.world.fluid_dirty);
 }

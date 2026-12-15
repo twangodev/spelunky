@@ -9,17 +9,21 @@ use super::{
 use crate::atlas::quad_matches_sprite_frame;
 use spelunky_core::RulesPreset;
 
-fn opaque_sprite_quad_overlaps_rect(quad: &DrawQuad, atlas: &Atlas, obstacle: [f32; 4]) -> bool {
+fn opaque_sprite_quad_overlaps_rect(
+    quad: &DrawQuad,
+    atlas: &image::RgbaImage,
+    obstacle: [f32; 4],
+) -> bool {
     let width = quad.rect[2].round() as usize;
     let height = quad.rect[3].round() as usize;
     for y in 0..height {
         for x in 0..width {
             let u = quad.uv[0] + (x as f32 + 0.5) / width as f32 * quad.uv[2];
             let v = quad.uv[1] + (y as f32 + 0.5) / height as f32 * quad.uv[3];
-            let atlas_x = (u * atlas.width as f32).floor() as usize;
-            let atlas_y = (v * atlas.height as f32).floor() as usize;
-            let offset = (atlas_y * atlas.width as usize + atlas_x) * 4 + 3;
-            if atlas.rgba().get(offset).copied().unwrap_or(0) == 0 {
+            let atlas_x = (u * atlas.width() as f32).floor() as usize;
+            let atlas_y = (v * atlas.height() as f32).floor() as usize;
+            let offset = (atlas_y * atlas.width() as usize + atlas_x) * 4 + 3;
+            if atlas.as_raw().get(offset).copied().unwrap_or(0) == 0 {
                 continue;
             }
             let left = quad.rect[0] + x as f32 * quad.rect[2] / width as f32;
@@ -1567,6 +1571,7 @@ fn actual_snake_whip_kill_draws_opaque_blood_at_fractional_refresh() {
     use spelunky_core::InputFrame;
 
     let atlas = Atlas::load().unwrap();
+    let pixels = atlas.decode_pixels().unwrap();
     let mut level = spelunky_core::level::Level::default();
     level.tiles[8 * 40 + 4] = '@';
     level.tiles[8 * 40 + 6] = 'n';
@@ -1618,7 +1623,7 @@ fn actual_snake_whip_kill_draws_opaque_blood_at_fractional_refresh() {
             for y in atlas_y..atlas_y + frame.size[1] as usize {
                 for x in atlas_x..atlas_x + frame.size[0] as usize {
                     let offset = (y * atlas.width as usize + x) * 4;
-                    let pixel = &atlas.rgba()[offset..offset + 4];
+                    let pixel = &pixels.as_raw()[offset..offset + 4];
                     if pixel[3] != 0 {
                         assert_eq!(pixel[3], 255);
                         assert!(pixel[0] > pixel[1] && pixel[0] > pixel[2]);
@@ -4904,6 +4909,7 @@ fn camera_interpolates_diagonal_follow_in_source_axis_order() {
 #[test]
 fn high_refresh_player_interpolation_follows_collision_safe_axis_order() {
     let atlas = Atlas::load().unwrap();
+    let pixels = atlas.decode_pixels().unwrap();
     let mut game = Game::shell(1, RulesPreset::Classic);
     game.world.set_tile(7, 6, "oBlock");
     game.player.state = PlayerState::Falling;
@@ -4925,7 +4931,7 @@ fn high_refresh_player_interpolation_follows_collision_safe_axis_order() {
             .find(|quad| quad.uv == mirrored_uv)
             .expect("falling player sprite");
         assert!(
-            !opaque_sprite_quad_overlaps_rect(player, &atlas, [112.0, 96.0, 16.0, 16.0]),
+            !opaque_sprite_quad_overlaps_rect(player, &pixels, [112.0, 96.0, 16.0, 16.0]),
             "player sprite clips the block at alpha {alpha}: {:?}",
             player.rect
         );
@@ -4935,6 +4941,7 @@ fn high_refresh_player_interpolation_follows_collision_safe_axis_order() {
 #[test]
 fn move_to_entity_families_follow_source_axis_order_around_block_corners() {
     let atlas = Atlas::load().unwrap();
+    let pixels = atlas.decode_pixels().unwrap();
     let mut game = Game::shell(1, RulesPreset::Classic);
     game.world.set_tile(7, 6, "oBlock");
     let previous = Vec2::new(106.0, 80.0);
@@ -4974,7 +4981,7 @@ fn move_to_entity_families_follow_source_axis_order_around_block_corners() {
     );
     assert!(opaque_sprite_quad_overlaps_rect(
         &linear_quads[0],
-        &atlas,
+        &pixels,
         [112.0, 96.0, 16.0, 16.0]
     ));
 
@@ -4987,7 +4994,7 @@ fn move_to_entity_families_follow_source_axis_order_around_block_corners() {
     assert_eq!(caveman.rect, [132.0, 80.0, 16.0, 16.0]);
     assert!(!opaque_sprite_quad_overlaps_rect(
         caveman,
-        &atlas,
+        &pixels,
         [112.0, 96.0, 16.0, 16.0]
     ));
 }

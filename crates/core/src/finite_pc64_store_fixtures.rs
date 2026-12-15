@@ -1,5 +1,7 @@
 use super::*;
 
+pub(super) type StoreCase<Bits> = (&'static str, F128, [(Bits, u16); ROUNDING_MODES.len()]);
+
 pub(super) fn status_bits<T>(result: StoreRounded<T>) -> u16 {
     [
         result.inexact,
@@ -22,7 +24,7 @@ pub(super) fn status_bits<T>(result: StoreRounded<T>) -> u16 {
 }
 
 pub(super) fn check_store_cases<T: Copy + std::fmt::Debug + Eq>(
-    cases: &[(&str, F128, [(T, u16); 4])],
+    cases: &[StoreCase<T>],
     store: fn(F128, Ext80Rounding) -> Result<StoreRounded<T>, ArithmeticError>,
 ) {
     for &(label, input, expected) in cases {

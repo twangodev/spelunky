@@ -52,14 +52,14 @@ fn game_step_mines_idol_pickup_runs_full_100_frame_tiki_alarm() {
     assert_eq!(game.data.get("idols_grabbed").copied(), Some(1.0));
     assert_eq!(game.world.entity(head).unwrap().alarms[0], 100);
     assert_eq!(game.world.entity(head).unwrap().sprite, "sGiantTikiHead");
-    assert!(!game.world.live_named("oBoulder").next().is_some());
+    assert!(!game.world.has_live("oBoulder"));
 
     for _ in 0..99 {
         game.step(&InputFrame::default());
     }
     assert_eq!(game.world.entity(head).unwrap().alarms[0], 1);
     assert_eq!(game.world.entity(head).unwrap().sprite, "sGiantTikiHead");
-    assert!(!game.world.live_named("oBoulder").next().is_some());
+    assert!(!game.world.has_live("oBoulder"));
 
     game.step(&InputFrame::default());
 

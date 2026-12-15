@@ -180,22 +180,20 @@ fn source_rectangle_family_except(
             && target.y + target.h > rectangle.y
             && target.y <= rectangle.y + rectangle.h - 1.0
     };
-    world.tiles.iter().enumerate().any(|(index, tile)| {
-        excluded_caller != Some(FamilyInstance::Tile(index))
-            && tile.engine_active
-            && crate::catalog::is_a(&tile.object, family)
-            && hits(
-                world
-                    .tile_collision_mask((index % world.width) as i32, (index / world.width) as i32)
-                    .point_bounds(),
-            )
-    }) || world.entities.iter().any(|entity| {
-        excluded_caller != Some(FamilyInstance::Entity(entity.id))
-            && entity.alive
-            && entity.engine_active
-            && crate::catalog::is_a(&entity.object, family)
-            && hits(entity.collision_mask().point_bounds())
-    })
+    let excluded_entity = match excluded_caller {
+        Some(FamilyInstance::Entity(id)) => Some(id),
+        _ => None,
+    };
+    world.any_tile_mask(
+        rectangle,
+        family,
+        crate::model::TileMaskScope::Active,
+        |index, mask| {
+            excluded_caller != Some(FamilyInstance::Tile(index)) && hits(mask.point_bounds())
+        },
+    ) || world
+        .active_family_entities(family, excluded_entity)
+        .any(|entity| hits(entity.collision_mask().point_bounds()))
 }
 
 fn source_family_distance(world: &World, bounds: Rect, family: &str) -> f64 {
@@ -2260,27 +2258,26 @@ mod tests {
     #[test]
     fn source_rectangle_can_exclude_the_calling_solid_instance() {
         let mut world = World::new(8, 8, Area::Temple, 5);
+        let tile_index = 3 * world.width + 2;
+        world.next_id = tile_index as u64;
         let id = world.spawn("oPushBlock", Vec2::new(32.0, 48.0));
-        let rectangle = Rect::new(32.0, 32.0, 16.0, 32.0);
+        let actor = FamilyInstance::Entity(id);
+        let tile = FamilyInstance::Tile(tile_index);
+        let hits_except = |world: &World, rect, caller| {
+            source_rectangle_family_except(world, rect, "oSolid", Some(caller))
+        };
 
+        let rectangle = Rect::new(32.0, 32.0, 16.0, 32.0);
         assert!(source_rectangle_family(&world, rectangle, "oSolid"));
-        assert!(!source_rectangle_family_except(
-            &world,
-            rectangle,
-            "oSolid",
-            Some(FamilyInstance::Entity(id)),
-        ));
+        assert!(!hits_except(&world, rectangle, actor));
+        assert!(hits_except(&world, rectangle, tile));
 
         world.entity_mut(id).unwrap().alive = false;
         world.set_tile(2, 3, "oBrick");
         let tile_rect = Rect::new(32.0, 48.0, 16.0, 16.0);
         assert!(source_rectangle_family(&world, tile_rect, "oSolid"));
-        assert!(!source_rectangle_family_except(
-            &world,
-            tile_rect,
-            "oSolid",
-            Some(FamilyInstance::Tile(3 * world.width + 2)),
-        ));
+        assert!(!hits_except(&world, tile_rect, tile));
+        assert!(hits_except(&world, tile_rect, actor));
     }
 
     fn literal_jungle_column_statement(

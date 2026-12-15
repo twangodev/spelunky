@@ -2,7 +2,7 @@
 use crate::{
     atlas::Atlas,
     renderer::DrawQuad,
-    scene::{rect, text},
+    scene::{Panel, text},
 };
 use spelunky_core::{
     Vec2,
@@ -655,32 +655,24 @@ impl EditorUi {
     }
 
     pub fn draw(&self, atlas: &Atlas, quads: &mut Vec<DrawQuad>) {
-        rect(quads, [0.0, 0.0, 320.0, 240.0], [0.025, 0.025, 0.035, 1.0]);
-        text(
-            quads,
-            atlas,
+        let mut ui = Panel::new(quads, atlas);
+        ui.rect([0.0, 0.0, 320.0, 240.0], [0.025, 0.025, 0.035, 1.0]);
+        ui.scaled(
             &format!("EDITOR: {}", self.source_display_name()),
-            3.0,
-            2.0,
+            [3.0, 2.0],
             0.75,
             GOLD,
         );
         if self.pan[1] == 0.0 {
-            text(
-                quads,
-                atlas,
+            ui.scaled(
                 "CTRL N NEW  CTRL S SAVE  CTRL+E EXPORT  CTRL+I IMPORT  CTRL+D FOLDER",
-                3.0,
-                12.0,
+                [3.0, 12.0],
                 0.5,
                 WHITE,
             );
-            text(
-                quads,
-                atlas,
+            ui.scaled(
                 "F5 PLAY  1-4 GROUP  A/S TILE  E TEXT  L LINK",
-                3.0,
-                21.0,
+                [3.0, 21.0],
                 0.5,
                 WHITE,
             );
@@ -692,7 +684,7 @@ impl EditorUi {
                 let x = sx as f32 * CELL - fractional_x;
                 let y = MAP_Y + sy as f32 * CELL - fractional_y;
                 map_rect(
-                    quads,
+                    ui.quads,
                     [x, y, CELL - 0.25, CELL - 0.25],
                     [0.12, 0.11, 0.10, 1.0],
                 );
@@ -702,7 +694,7 @@ impl EditorUi {
         // The modern viewport is half-size; artwork keeps its original footprint.
         for instance in self.state.previews.draw_instances() {
             draw_map_sprite(
-                quads,
+                ui.quads,
                 atlas,
                 instance.sprite,
                 instance.animation(),
@@ -710,18 +702,21 @@ impl EditorUi {
                 MAP_Y + ((instance.pos.y - 16.0) / 16.0 - f64::from(self.pan[1])) as f32 * CELL,
             );
             if !instance.text.is_empty() {
-                let start = quads.len();
-                text(
-                    quads,
-                    atlas,
+                let start = ui.quads.len();
+                ui.scaled(
                     &instance.text,
-                    ((instance.pos.x - 16.0) / 16.0 - f64::from(self.pan[0])) as f32 * CELL,
-                    MAP_Y + ((instance.pos.y - 16.0) / 16.0 - f64::from(self.pan[1])) as f32 * CELL,
+                    [
+                        ((instance.pos.x - 16.0) / 16.0 - f64::from(self.pan[0])) as f32 * CELL,
+                        MAP_Y
+                            + ((instance.pos.y - 16.0) / 16.0 - f64::from(self.pan[1])) as f32
+                                * CELL,
+                    ],
                     CELL / 16.0,
                     WHITE,
                 );
-                let labels: Vec<_> = quads.drain(start..).collect();
-                quads.extend(labels.into_iter().filter_map(clip_map_quad));
+                let labels: Vec<_> = ui.quads.drain(start..).collect();
+                ui.quads
+                    .extend(labels.into_iter().filter_map(clip_map_quad));
             }
         }
         if self.is_source_edit_mode() {
@@ -736,12 +731,12 @@ impl EditorUi {
                     let x = (world_x - self.pan[0]) * CELL;
                     let y = MAP_Y + (world_y - self.pan[1]) * CELL;
                     if let Some(sprite) = editor_icon(self.state.selected_tile) {
-                        draw_map_sprite(quads, atlas, sprite, 0.0, x, y);
+                        draw_map_sprite(ui.quads, atlas, sprite, 0.0, x, y);
                     }
-                    map_rect(quads, [x, y, CELL, 0.5], GOLD);
-                    map_rect(quads, [x, y, 0.5, CELL], GOLD);
-                    map_rect(quads, [x, y + CELL - 0.5, CELL, 0.5], GOLD);
-                    map_rect(quads, [x + CELL - 0.5, y, 0.5, CELL], GOLD);
+                    map_rect(ui.quads, [x, y, CELL, 0.5], GOLD);
+                    map_rect(ui.quads, [x, y, 0.5, CELL], GOLD);
+                    map_rect(ui.quads, [x, y + CELL - 0.5, CELL, 0.5], GOLD);
+                    map_rect(ui.quads, [x + CELL - 0.5, y, 0.5, CELL], GOLD);
                 }
             }
         }
@@ -749,10 +744,10 @@ impl EditorUi {
             let x = 244.0 + (index % 7) as f32 * 10.0;
             let y = MAP_Y + (index / 7) as f32 * 10.0;
             if tile == self.state.selected_tile {
-                rect(quads, [x - 1.0, y - 1.0, 10.0, 10.0], GOLD);
+                ui.rect([x - 1.0, y - 1.0, 10.0, 10.0], GOLD);
             }
-            rect(quads, [x, y, 8.0, 8.0], [0.15, 0.15, 0.16, 1.0]);
-            draw_tile(quads, atlas, tile, x, y, 8.0);
+            ui.rect([x, y, 8.0, 8.0], [0.15, 0.15, 0.16, 1.0]);
+            draw_tile(ui.quads, atlas, tile, x, y, 8.0);
         }
         let label = tile_spawn_specs(self.state.selected_tile)
             .first()
@@ -761,7 +756,7 @@ impl EditorUi {
             let button_y = self.button_y();
             for button in ToolbarButton::DRAW_ORDER {
                 draw_ui_sprite(
-                    quads,
+                    ui.quads,
                     atlas,
                     button.sprite(self.armed_button == Some(button)),
                     button.horizontal_bounds().start,
@@ -769,42 +764,33 @@ impl EditorUi {
                 );
             }
         }
-        text(
-            quads,
-            atlas,
+        ui.scaled(
             &format!("{}  PAN {:.2},{:.2}", label, self.pan[0], self.pan[1]),
-            38.0,
-            207.0,
+            [38.0, 207.0],
             0.5,
             GOLD,
         );
-        text(
-            quads,
-            atlas,
+        ui.scaled(
             "CTRL Z/Y UNDO/REDO  PGUP/DN TILE  ESC EXIT",
-            38.0,
-            218.0,
+            [38.0, 218.0],
             0.5,
             WHITE,
         );
-        text(
-            quads,
-            atlas,
+        ui.scaled(
             &self.status.chars().take(62).collect::<String>(),
-            3.0,
-            229.0,
+            [3.0, 229.0],
             0.5,
             WHITE,
         );
         if let Some(confirmation) = self.confirmation {
-            rect(quads, [6.0, 88.0, 308.0, 88.0], [0.02, 0.02, 0.03, 0.98]);
-            text(quads, atlas, "SAVE LEVEL? (Y/N)", 92.0, 103.0, 1.0, WHITE);
+            ui.rect([6.0, 88.0, 308.0, 88.0], [0.02, 0.02, 0.03, 0.98]);
+            ui.label("SAVE LEVEL? (Y/N)", [92.0, 103.0], WHITE);
             let escape = if confirmation == Confirmation::Exit {
                 "ESC CANCEL"
             } else {
                 "ESC RETURN TO TITLE"
             };
-            text(quads, atlas, escape, 72.0, 119.0, 0.75, WHITE);
+            ui.scaled(escape, [72.0, 119.0], 0.75, WHITE);
             let mut y = 134.0;
             for (tile, warning) in [('@', "WARNING: NO ENTRANCE!"), ('X', "WARNING: NO EXIT!")] {
                 let object = if tile == '@' { "oEntrance" } else { "oExit" };
@@ -814,14 +800,14 @@ impl EditorUi {
                     .draw_instances()
                     .any(|instance| instance.object == object)
                 {
-                    text(quads, atlas, warning, 72.0, y, 0.75, GOLD);
+                    ui.scaled(warning, [72.0, y], 0.75, GOLD);
                     y += 10.0;
                 }
             }
         }
         if let Some(entry) = &self.entry {
-            rect(quads, [4.0, 70.0, 312.0, 94.0], [0.02, 0.02, 0.04, 1.0]);
-            text(quads, atlas, entry.field.label(), 10.0, 78.0, 0.65, GOLD);
+            ui.rect([4.0, 70.0, 312.0, 94.0], [0.02, 0.02, 0.04, 1.0]);
+            ui.scaled(entry.field.label(), [10.0, 78.0], 0.65, GOLD);
             let value: String = entry
                 .value
                 .chars()
@@ -831,8 +817,7 @@ impl EditorUi {
                 .into_iter()
                 .rev()
                 .collect();
-            rect(
-                quads,
+            ui.rect(
                 [9.0, 95.0, 301.0, 21.0],
                 if entry.replace {
                     [0.12, 0.22, 0.3, 1.0]
@@ -840,22 +825,11 @@ impl EditorUi {
                     [0.1, 0.1, 0.13, 1.0]
                 },
             );
-            text(
-                quads,
-                atlas,
-                &format!("{}|", value),
-                11.0,
-                100.0,
-                0.6,
-                WHITE,
-            );
-            text(quads, atlas, entry.help(), 10.0, 126.0, 0.5, WHITE);
-            text(
-                quads,
-                atlas,
+            ui.scaled(&format!("{}|", value), [11.0, 100.0], 0.6, WHITE);
+            ui.scaled(entry.help(), [10.0, 126.0], 0.5, WHITE);
+            ui.scaled(
                 &self.status.chars().take(60).collect::<String>(),
-                10.0,
-                145.0,
+                [10.0, 145.0],
                 0.5,
                 GOLD,
             );

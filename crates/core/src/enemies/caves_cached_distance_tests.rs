@@ -142,7 +142,7 @@ fn spider_bounce_uses_cached_gap_and_preserves_literal_launch_rng() {
                     let post_right = if giant { 95.0 } else { 80.0 };
                     g.player.pos =
                         Vec2::new(post_right + gap + 7.0, if giant { 88.0 } else { 72.0 });
-                    assert!(bottom(&g.world, &e));
+                    assert!(solid_below(&g.world, &e));
                     assert!(!crushed(
                         &g,
                         &e,

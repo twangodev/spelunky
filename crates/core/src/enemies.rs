@@ -3,6 +3,7 @@
 use crate::model::*;
 
 mod caves;
+mod contact;
 #[cfg(test)]
 mod destroy_lifecycle_tests;
 mod fragile_item;
@@ -506,21 +507,13 @@ pub(crate) fn destroy_barrier_emitter(game: &mut Game, id: u64) {
 pub(crate) fn finish_destroy_events(game: &mut Game) {
     // Most actor callbacks finish Destroy through with_actor. Preserve the
     // backlink callback for deaths written by another family before cleanup.
-    let dead: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|e| {
-            !e.alive
-                && ((is_enemy(&e.object)
-                    && e.object != "oScarab"
-                    && e.value("enemy_destroyed") == 0.0)
-                    || (e.object == "oDamsel" && e.value("sticky_destroyed") == 0.0))
-        })
-        .map(|e| e.id)
-        .collect();
+    let dead = game.world.snapshot_entity_ids(|e| {
+        !e.alive
+            && ((is_enemy(&e.object) && e.object != "oScarab" && e.value("enemy_destroyed") == 0.0)
+                || (e.object == "oDamsel" && e.value("sticky_destroyed") == 0.0))
+    });
     for id in dead {
-        if let Some(mut receiver) = game.world.entities.iter().find(|e| e.id == id).cloned() {
+        if let Some(mut receiver) = game.world.stored_entity(id).cloned() {
             destroyed(game, &mut receiver);
             game.world.replace_stored_entity(id, receiver);
         }
@@ -563,12 +556,7 @@ pub(crate) fn projectile_collision(game: &mut Game, projectile_id: u64, target_i
             let _discarded = game.rng.range(3) as i32 - (1 + game.rng.range(2)) as i32;
             target.vel = Vec2::new(-1., -6.);
             if damsel {
-                if let Some(wave) = game
-                    .world
-                    .entities
-                    .iter_mut()
-                    .find(|w| w.id == projectile_id)
-                {
+                if let Some(wave) = game.world.stored_entity_mut(projectile_id) {
                     wave.state = 2;
                 }
             }
@@ -669,13 +657,7 @@ pub(crate) fn item_step_impacts(game: &mut Game, item_id: u64) {
 /// Destroy. This receiver is not returned to query membership or dispatched
 /// again, and the live-only direct adapter above keeps its existing contract.
 pub(crate) fn inherited_item_step_impacts(game: &mut Game, item_id: u64) {
-    let Some(item) = game
-        .world
-        .entities
-        .iter()
-        .find(|item| item.id == item_id)
-        .cloned()
-    else {
+    let Some(item) = game.world.stored_entity(item_id).cloned() else {
         return;
     };
     if !crate::catalog::is_a(&item.object, "oItem")
@@ -689,13 +671,7 @@ pub(crate) fn inherited_item_step_impacts(game: &mut Game, item_id: u64) {
 /// Dice replaces the parent Step; its entered own block continues after Lava
 /// Destroy, through both creature bodies and then the rolling action.
 pub(crate) fn dice_step_impacts(game: &mut Game, item_id: u64) -> bool {
-    let Some(item) = game
-        .world
-        .entities
-        .iter()
-        .find(|item| item.id == item_id && item.object == "oDice")
-        .cloned()
-    else {
+    let Some(item) = game.world.stored_object(item_id, "oDice").cloned() else {
         return false;
     };
     item_impacts_from_receiver(game, &item)
@@ -851,7 +827,7 @@ fn item_impacts_from_receiver(game: &mut Game, item: &Entity) -> bool {
                 }
             }
             if matches!(item.object.as_str(), "oArrow" | "oFishBone") {
-                if let Some(projectile) = game.world.entities.iter_mut().find(|e| e.id == item_id) {
+                if let Some(projectile) = game.world.stored_entity_mut(item_id) {
                     projectile.alive = false;
                 }
             }
@@ -962,6 +938,48 @@ pub(super) fn touches_player(game: &Game, e: &Entity) -> bool {
 
 pub(super) fn player_alive(game: &Game) -> bool {
     game.player.state != PlayerState::Dead && game.state != RunState::Dead
+}
+
+fn player_available(game: &Game) -> bool {
+    player_alive(game) && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0
+}
+
+fn random_facing(game: &mut Game) -> i8 {
+    if game.rng.range(2) == 0 { -1 } else { 1 }
+}
+
+fn countdown(e: &mut Entity, key: &str) {
+    let count = e.value(key);
+    if count > 0.0 {
+        e.data.insert(key.into(), count - 1.0);
+    }
+}
+
+// A destroyed receiver can still finish its Step and query active targets.
+fn distance_to_object(game: &Game, e: &Entity, family: &str) -> f64 {
+    let receiver = e.collision_mask().point_bounds();
+    let mut distance = 1_000_000.0_f64;
+    if game.player.engine_active && crate::catalog::is_a("oPlayer1", family) {
+        distance = distance.min(crate::world_events::mask_distance(
+            receiver,
+            game.player.collision_mask().point_bounds(),
+        ));
+    }
+    for target in game.world.active_family_entities(family, Some(e.id)) {
+        distance = distance.min(crate::world_events::mask_distance(
+            receiver,
+            target.collision_mask().point_bounds(),
+        ));
+    }
+    distance
+}
+
+fn distance_to_player(game: &Game, e: &Entity) -> f64 {
+    // Native distance_to_object uses inclusive cached aggregate integer bounds.
+    crate::world_events::mask_distance(
+        e.collision_mask().point_bounds(),
+        game.player.collision_mask().point_bounds(),
+    )
 }
 
 fn contact_gate(e: &Entity) -> (f64, f64, f64) {
@@ -1123,13 +1141,7 @@ fn base_character_collision(game: &mut Game, e: &mut Entity) {
             create_blood(game, e, Vec2::new(e.pos.x + 4.0, e.pos.y + 4.0), 1);
         }
         game.sound("sndHurt", game.player.pos);
-        game.player.invincible = 30;
-        game.player.data.insert("blink".into(), 30.0);
-        game.player.vel.x = if game.player.pos.x < e.pos.x {
-            -6.0
-        } else {
-            6.0
-        };
+        contact::push_sideways(game, e);
         if e.object == "oMagmaMan" || e.object == "oMagma" {
             game.player.vel.y = -4.0;
             game.player.stun = 20;
@@ -2219,7 +2231,7 @@ mod tests {
                         "inherited rear has no front cooldown"
                     );
                     assert!(
-                        game.world.live_named("oWhipPre").next().is_some(),
+                        game.world.has_live("oWhipPre"),
                         "real input must create rear whip"
                     );
                     assert_eq!(
@@ -2409,7 +2421,7 @@ mod tests {
         assert_eq!(game.data.get("kills"), None);
         game.step(&InputFrame::default());
         assert!(game.world.entity(ufo).is_none());
-        assert!(game.world.stored_named("oUFOCrash").next().is_some());
+        assert!(game.world.has_stored("oUFOCrash"));
         assert_eq!(
             game.lifetime_stats.enemy_kills[crate::statistics::EnemyKill::Ufo as usize],
             1
@@ -3086,7 +3098,7 @@ mod tests {
                 assert_eq!(target.state, 1);
                 assert_eq!(target.timer, 0);
                 assert_eq!(target.vel, Vec2::new(-1.0, -6.0));
-                assert!(game.world.stored_named("oPsychicWaveP").next().is_some());
+                assert!(game.world.has_stored("oPsychicWaveP"));
                 hit = true;
                 break;
             }

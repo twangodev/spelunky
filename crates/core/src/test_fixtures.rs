@@ -17,6 +17,14 @@ impl World {
         self.stored_named(name).filter(|actor| actor.alive)
     }
 
+    pub(crate) fn has_stored(&self, name: &str) -> bool {
+        self.stored_named(name).next().is_some()
+    }
+
+    pub(crate) fn has_live(&self, name: &str) -> bool {
+        self.live_named(name).next().is_some()
+    }
+
     pub(crate) fn tile_row(
         &mut self,
         columns: impl IntoIterator<Item = usize>,

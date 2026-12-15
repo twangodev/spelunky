@@ -12,7 +12,7 @@ pub(crate) fn spawn_effect(game: &mut Game, object: &str, pos: Vec2) -> u64 {
     let id = spawn_runtime_object(game, object, pos);
     let mut e = game.world.entity(id).unwrap().clone();
     initialize_effect(game, &mut e);
-    let index = game.world.entities.iter().position(|e| e.id == id).unwrap();
+    let index = game.world.stored_entity_index(id).unwrap();
     game.world.entities[index] = e;
     id
 }
@@ -94,12 +94,7 @@ pub(super) fn destroy_detritus(game: &mut Game, e: &mut Entity) {
         spawn_effect(game, "oSmokePuff", e.pos);
     }
     e.alive = false;
-    if let Some(stored) = game
-        .world
-        .entities
-        .iter_mut()
-        .find(|stored| stored.id == e.id)
-    {
+    if let Some(stored) = game.world.stored_entity_mut(e.id) {
         stored.alive = false;
     }
 }
@@ -168,7 +163,7 @@ pub(crate) fn spawn_detritus(game: &mut Game, object: &str, pos: Vec2) -> u64 {
     {
         initialize_source_motion_fields(&mut e);
     }
-    let index = game.world.entities.iter().position(|e| e.id == id).unwrap();
+    let index = game.world.stored_entity_index(id).unwrap();
     game.world.entities[index] = e;
     id
 }

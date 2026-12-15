@@ -1510,13 +1510,13 @@ fn hub_started_moai_suppresses_a_second_moai_at_level_ten() {
     let mut game = Game::shell(11, RulesPreset::Classic);
     game.start_from_hub(false, 9);
     assert_eq!(game.world.level, 9);
-    assert!(game.world.live_named("oMoai").next().is_some());
+    assert!(game.world.has_live("oMoai"));
     assert!(game.flags.contains("made_moai"));
 
     game.data.insert("next_level".into(), 10.0);
     game.next_level();
     assert_eq!(game.world.level, 10);
-    assert!(!game.world.live_named("oMoai").next().is_some());
+    assert!(!game.world.has_live("oMoai"));
 }
 
 #[test]
@@ -1528,7 +1528,7 @@ fn forced_moai_request_is_consumed_after_its_room_generation() {
     game.next_level();
 
     assert_eq!(game.world.level, 9);
-    assert!(game.world.live_named("oMoai").next().is_some());
+    assert!(game.world.has_live("oMoai"));
     assert!(game.flags.contains("made_moai"));
     assert!(!game.flags.contains("moai"));
 
@@ -1536,7 +1536,7 @@ fn forced_moai_request_is_consumed_after_its_room_generation() {
     game.next_level();
 
     assert_eq!(game.world.level, 10);
-    assert!(!game.world.live_named("oMoai").next().is_some());
+    assert!(!game.world.has_live("oMoai"));
 }
 
 #[test]

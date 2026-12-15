@@ -2,6 +2,78 @@ use crate::catalog::{self, CollisionMask};
 use crate::dispatcher::{Instance, descendant_instances, register_instances};
 use crate::{CollisionPrecision, Entity, Game, Vec2};
 
+pub(crate) struct RegisteredMask {
+    pub(crate) instance: Instance,
+    pub(crate) origin: Vec2,
+    pub(crate) mask: CollisionMask,
+}
+
+/// Activity can come from any slot with the ID. Geometry and position
+/// always use the first live slot, including when that slot is inactive.
+fn registered_mask(game: &Game, instance: Instance) -> Option<RegisteredMask> {
+    if !crate::dispatcher::is_active(game, instance) {
+        return None;
+    }
+    let world = &game.world;
+    let (origin, mask) = match instance {
+        Instance::Entity(id) => {
+            let entity = world.entity(id)?;
+            (entity.pos, entity.collision_mask())
+        }
+        Instance::Terrain(index) => (
+            instance.position(game),
+            world.tile_collision_mask((index % world.width) as i32, (index / world.width) as i32),
+        ),
+        Instance::Player => return None,
+    };
+    Some(RegisteredMask {
+        instance,
+        origin,
+        mask,
+    })
+}
+
+/// Registered terrain and actors only. No Create or compatibility births.
+pub(crate) fn registered_family_masks(
+    game: &Game,
+    family: &str,
+) -> impl Iterator<Item = RegisteredMask> {
+    descendant_instances(game, family)
+        .into_iter()
+        .filter_map(move |instance| registered_mask(game, instance))
+}
+
+pub(crate) fn first_registered_point(game: &Game, family: &str, point: Vec2) -> Option<Instance> {
+    registered_family_masks(game, family)
+        .find(|target| target.mask.contains(point, CollisionPrecision::BoundingBox))
+        .map(|target| target.instance)
+}
+
+/// The point gate and first overlapping receiver can be different instances.
+/// Excluding a caller affects only the overlap, never the point gate.
+pub(crate) fn gated_registered_overlap(
+    game: &Game,
+    family: &str,
+    gate: Vec2,
+    source: &Entity,
+    position: Vec2,
+    excluded: Option<Instance>,
+) -> Option<RegisteredMask> {
+    let targets = descendant_instances(game, family);
+    let masks = || {
+        targets
+            .iter()
+            .filter_map(|&instance| registered_mask(game, instance))
+    };
+    if !masks().any(|target| target.mask.contains(gate, CollisionPrecision::BoundingBox)) {
+        return None;
+    }
+    let source_mask = source.collision_mask_at(position);
+    masks().find(|target| {
+        Some(target.instance) != excluded && source_mask.intersects_mask(&target.mask)
+    })
+}
+
 pub(crate) fn ordered_family_candidates(game: &Game, family: &str) -> Vec<Instance> {
     let mut candidates = descendant_instances(game, family);
     if !game.dispatcher.running {
@@ -106,4 +178,68 @@ pub(crate) fn player_door_contact<'a>(
         origin,
         receiver,
     })
+}
+
+#[cfg(test)]
+mod registered_mask_tests {
+    use super::*;
+    use crate::{Area, RulesPreset, World};
+
+    #[test]
+    fn registration_activity_and_live_geometry_can_come_from_different_slots() {
+        let mut game = Game::shell(7, RulesPreset::Classic);
+        game.world = World::new(8, 8, Area::Mines, 1);
+        let active = Vec2::new(48.0, 56.0);
+        let mut retired = Entity::new(1, "oRock", Vec2::default());
+        retired.alive = false;
+        let mut live = Entity::new(1, "oRock", active);
+        live.engine_active = false;
+        game.world.entities = vec![retired, live, Entity::new(2, "oRock", active)];
+        game.world.set_tile(2, 3, "oRock");
+        game.dispatcher.registration_order = vec![
+            Instance::Entity(1),
+            Instance::Terrain(26),
+            Instance::Entity(1),
+            Instance::Player,
+        ];
+        let hits = |g: &Game| {
+            registered_family_masks(g, "oRock")
+                .map(|target| (target.instance, target.origin))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            hits(&game),
+            vec![
+                (Instance::Entity(1), active),
+                (Instance::Terrain(26), Vec2::new(32.0, 48.0)),
+                (Instance::Entity(1), active),
+            ]
+        );
+        game.world.entities[0].engine_active = false;
+        game.world.tiles[26].engine_active = false;
+        assert!(hits(&game).is_empty());
+    }
+
+    #[test]
+    fn point_gate_can_be_an_excluded_caller_while_a_different_target_receives_overlap() {
+        let mut game = Game::shell(7, RulesPreset::Classic);
+        game.world = World::new(16, 12, Area::Mines, 1);
+        let here = Vec2::new(64.0, 64.0);
+        let there = Vec2::new(160.0, 64.0);
+        game.world.entities = vec![
+            Entity::new(1, "oRock", here),
+            Entity::new(2, "oRock", there),
+        ];
+        game.dispatcher.registration_order = vec![Instance::Entity(1), Instance::Entity(2)];
+        let caller = &game.world.entities[1];
+        let gate = caller.collision_mask().point_bounds();
+        let point = Vec2::new(gate.x + gate.w / 2.0, gate.y + gate.h / 2.0);
+        let hit = |p, id| {
+            gated_registered_overlap(&game, "oRock", p, caller, here, Some(Instance::Entity(id)))
+                .map(|target| target.instance)
+        };
+        assert_eq!(hit(point, 2), Some(Instance::Entity(1)));
+        assert_eq!(hit(point, 1), None);
+        assert_eq!(hit(Vec2::default(), 2), None);
+    }
 }

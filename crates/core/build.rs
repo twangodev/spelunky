@@ -1,13 +1,20 @@
-//! Index the two Classic source exports once when building the core.
+//! Index the Classic source exports once when building the core.
 #[allow(dead_code)] // The runtime uses the remaining object defaults.
 #[path = "src/catalog/objects.rs"]
 mod objects;
+#[allow(dead_code)] // The runtime consumes the generated room records.
+#[path = "src/room_data.rs"]
+mod room_data;
+#[path = "src/generation/templates.rs"]
+mod templates;
 
-use objects::{ObjectDef, ancestor_names, object_lineage};
-use serde::Deserialize;
+use objects::{CreateDefaults, ObjectDef, ancestor_names, object_lineage};
+use room_data::{AuthoredInstance, RoomTile};
+use serde::{Deserialize, de::DeserializeOwned};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::{env, fs, path::PathBuf};
+use templates::{Archive, Obstacle, ObstacleRoll, RoomTemplate, Script};
 
 #[derive(Deserialize)]
 struct Catalog {
@@ -28,15 +35,32 @@ struct Declaration {
     action_count: usize,
 }
 
+fn read_export<T: DeserializeOwned>(name: &str) -> T {
+    let path = format!("../../assets/{name}.json");
+    println!("cargo:rerun-if-changed={path}");
+    let bytes = fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
+    serde_json::from_slice(&bytes).unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
 fn main() {
-    const CATALOG: &str = "../../assets/catalog.json";
-    const COLLISIONS: &str = "../../assets/collision-events.json";
-    for path in [CATALOG, COLLISIONS, "src/catalog/objects.rs", "build.rs"] {
+    for path in [
+        "src/catalog/objects.rs",
+        "src/generation/templates.rs",
+        "src/room_data.rs",
+        "build.rs",
+    ] {
         println!("cargo:rerun-if-changed={path}");
     }
-    let Catalog { objects } = serde_json::from_slice(&fs::read(CATALOG).unwrap()).unwrap();
-    let Collisions { events } = serde_json::from_slice(&fs::read(COLLISIONS).unwrap()).unwrap();
+    let Catalog { objects } = read_export("catalog");
+    let Collisions { events } = read_export("collision-events");
+    let archive = compile_templates(read_export("generation"));
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    fs::write(
+        out.join("generation.json"),
+        serde_json::to_vec(&archive).unwrap(),
+    )
+    .unwrap();
+    fs::write(out.join("rooms.rs"), authored_rooms(&out)).unwrap();
     fs::write(out.join("classes.rs"), class_index(&objects, &events)).unwrap();
     fs::write(out.join("canonical_classes.rs"), ledger_classes(&objects)).unwrap();
 }
@@ -60,6 +84,11 @@ fn ledger_classes(objects: &BTreeMap<String, ObjectDef>) -> String {
 }
 
 fn class_index(objects: &BTreeMap<String, ObjectDef>, events: &[Declaration]) -> String {
+    let creates: BTreeMap<String, CreateDefaults<String>> = read_export("create-events");
+    assert!(
+        objects.keys().eq(creates.keys()),
+        "Create events must match the catalog"
+    );
     let mut declarations = Vec::new();
     let mut local = BTreeMap::new();
     for event in events.iter().filter(|event| event.action_count > 0) {
@@ -106,7 +135,7 @@ fn class_index(objects: &BTreeMap<String, ObjectDef>, events: &[Declaration]) ->
         let ancestors = ancestor_names(objects, key);
         let receiver = index_of(&receivers, &object.name);
         let target = index_of(&targets, &object.name);
-        writeln!(out, "Class {{ id: {}, ancestors: &{ancestors:?}, receiver: {receiver}, target: {target} }},", object.id).unwrap();
+        writeln!(out, "Class {{ id: {}, ancestors: &{ancestors:?}, receiver: {receiver}, target: {target}, create: {:?} }},", object.id, creates[*key]).unwrap();
     }
     out.push_str("];\nfn class_index(name: &str) -> Option<usize> { Some(match name {\n");
     for (index, (key, _)) in by_id.iter().enumerate() {
@@ -122,4 +151,182 @@ fn groups<'a>(names: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()
+}
+
+#[derive(Deserialize)]
+struct Room {
+    width: usize,
+    height: usize,
+    instances: Vec<AuthoredInstance<String>>,
+    #[serde(default)]
+    tiles: Vec<RoomTile<String>>,
+}
+#[derive(Deserialize)]
+struct Rooms {
+    rooms: BTreeMap<String, Room>,
+    #[serde(default)]
+    special: BTreeMap<String, Room>,
+}
+
+fn authored_rooms(dir: &std::path::Path) -> String {
+    let mut out = String::new();
+    for (function, file) in [("authored_room", "hub"), ("cinematic_room", "cinematics")] {
+        let Rooms { rooms, special } = read_export(file);
+        if file == "hub" {
+            fs::write(dir.join("special_rooms.rs"), special_rooms(&special)).unwrap();
+        }
+        writeln!(
+            out,
+            "pub(crate) fn {function}(name:&str) -> Room {{ match name {{"
+        )
+        .unwrap();
+        for (
+            name,
+            Room {
+                width,
+                height,
+                instances,
+                tiles,
+            },
+        ) in rooms
+        {
+            writeln!(out, "{name:?} => Room {{ width:{width}, height:{height}, instances:&{instances:?}, tiles:&{tiles:?} }},").unwrap();
+        }
+        out.push_str(r#"_ => panic!("unknown room {name}"), } }"#);
+    }
+    out
+}
+
+// Only the tutorial grid is row-major. Create callbacks run in XML order.
+fn special_rooms(special: &BTreeMap<String, Room>) -> String {
+    let mut tiles = BTreeMap::new();
+    let mut bricks = Vec::new();
+    let mut actors = Vec::new();
+    let tutorial = &special["rTutorial"];
+    let columns = tutorial.width.div_ceil(16);
+    for actor in &tutorial.instances {
+        let object = actor.object.as_str();
+        match object {
+            "oGame" | "oLevel" | "oPlayer1" => {}
+            "oBrick" | "oHardBlock" | "oLadderOrange" | "oLadderTop" => {
+                let index = (actor.y as usize / 16) * columns + actor.x as usize / 16;
+                assert!(tiles.insert(index, object).is_none());
+                if object == "oBrick" {
+                    bricks.push(index);
+                }
+            }
+            _ => actors.push((object, actor.x, actor.y)),
+        }
+    }
+    let tiles: Vec<_> = tiles.into_iter().collect();
+    let mut lava = Vec::new();
+    let mut temples = Vec::new();
+    let mut rooms = Vec::new();
+    for actor in &special["rOlmec"].instances {
+        let (x, y) = (actor.x as usize / 16, actor.y as usize / 16);
+        match actor.object.as_str() {
+            "oTemple" => temples.push((y - 35) * 40 + x - 1),
+            "oLava" => lava.push((y - 48) * 40 + x - 1),
+            "oRoom" => rooms.push((if y == 37 { 3 } else { (y - 1) / 8 }, (x - 1) / 10)),
+            _ => {}
+        }
+    }
+    format!(
+        "
+        pub(super) const BOSS_TEMPLE_CREATE_ORDER: [u8; 80] = {temples:?};
+        pub(super) const BOSS_LAVA_CREATE_ORDER: [u8; 240] = {lava:?};
+        pub(super) const BOSS_ROOM_ORDER: [(usize, usize); 16] = {rooms:?};
+        const TUTORIAL_TILES: &[(usize, &str)] = &{tiles:?};
+        const TUTORIAL_BRICK_CREATE_ORDER: [u16; 246] = {bricks:?};
+        const TUTORIAL_ENTITIES: &[(&str, f64, f64)] = &{actors:?};
+    "
+    )
+}
+
+#[derive(Deserialize)]
+struct TemplateSource {
+    scripts: BTreeMap<String, ScriptSource>,
+}
+
+#[derive(Deserialize)]
+struct ScriptSource {
+    records: Vec<Literal>,
+}
+
+#[derive(Deserialize)]
+struct Literal {
+    variable: String,
+    kind: String,
+    #[serde(default)]
+    case: u32,
+    context: Vec<String>,
+    value: String,
+}
+
+fn compile_templates(original: TemplateSource) -> Archive {
+    let mut archive = Archive::default();
+    for (name, script) in original.scripts {
+        let mut program = Script::default();
+        for record in script.records {
+            assert!(record.value.is_ascii());
+            if record.variable == "strTemp" {
+                assert_eq!(record.value.len(), 80);
+                program
+                    .rooms
+                    .entry(record.kind)
+                    .or_default()
+                    .push(RoomTemplate {
+                        case: record.case,
+                        value: record.value,
+                        rightmost_shop: record.context.iter().any(|c| c.contains("x == 496")),
+                    });
+                continue;
+            }
+            if record.kind == "obstacle_default" {
+                continue;
+            }
+            let marker: char = record
+                .kind
+                .strip_prefix("obstacle_")
+                .unwrap()
+                .parse()
+                .unwrap();
+            let obstacle = program.obstacles.entry(marker).or_insert_with(|| {
+                // Olmec's air switch includes two intentionally empty cases.
+                let bound = record
+                    .context
+                    .iter()
+                    .find_map(|s| s.strip_prefix("switch(rand(1,"))
+                    .map(|s| s.split_once(')').unwrap().0.parse().unwrap())
+                    .unwrap_or(0);
+                Obstacle {
+                    width: record.value.len(),
+                    height: if marker == 'V' { 4 } else { 3 },
+                    roll: ObstacleRoll::Switch(bound),
+                    rows: BTreeMap::new(),
+                }
+            });
+            if marker == '5' && record.case == 100 {
+                obstacle.roll = ObstacleRoll::SpecialGround;
+            }
+            if let ObstacleRoll::Switch(bound) = &mut obstacle.roll {
+                *bound = (*bound).max(record.case);
+            }
+            assert_eq!(record.value.len(), obstacle.width);
+            let rows = obstacle.rows.entry(record.case).or_default();
+            assert_eq!(record.variable, format!("strObs{}", rows.len() + 1));
+            rows.push(record.value);
+        }
+        for obstacle in program.obstacles.values() {
+            assert!((1..=5).contains(&obstacle.width));
+            assert!(
+                obstacle
+                    .rows
+                    .values()
+                    .all(|rows| rows.len() == obstacle.height)
+            );
+        }
+        archive.scripts.insert(name, program);
+    }
+    archive
 }

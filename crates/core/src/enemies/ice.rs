@@ -3,7 +3,9 @@
 //! The engine owns automatic collision, alarms, and sprite playback phases.
 //! Decorative blood remains approximate.
 //! Source contains no oAlienUFO object; this module does not invent that alias.
-use super::move_body;
+
+use super::contact::{self, Stomp};
+use super::{distance_to_player, motion, move_body};
 use crate::{CollisionPrecision, Entity, Game, GameEvent, PlayerState, Rect, Vec2};
 
 #[cfg(test)]
@@ -196,14 +198,6 @@ fn enter(e: &mut Entity, state: i32) {
     e.state = state;
 }
 
-fn distance_to_player(game: &Game, e: &Entity) -> f64 {
-    // Native distance_to_object uses inclusive cached aggregate integer bounds.
-    crate::world_events::mask_distance(
-        e.collision_mask().point_bounds(),
-        game.player.collision_mask().point_bounds(),
-    )
-}
-
 pub(super) fn animation_end(game: &mut Game, e: &mut Entity, ended_sprite: &str) {
     match (e.object.as_str(), ended_sprite) {
         ("oYeti", "sYetiThrowL") => {
@@ -278,17 +272,9 @@ pub fn tick(game: &mut Game, e: &mut Entity) {
 fn yeti(game: &mut Game, e: &mut Entity) {
     // moveTo stops displacement without changing stored yVel. Recovery leaves
     // STUNNED before the source scrCheckCollisions guard, so retain that value.
-    let gravity = if e.held {
-        0.0
-    } else {
-        super::inherited::gravity(e, 0.6)
-    };
-    let recovery_y = (e.vel.y + gravity).min(10.0);
+    let (_, contacts) = motion::move_walker(&game.world, e, 10.0);
+    let recovery_y = e.vel.y;
     let mut impact_y = recovery_y;
-    move_body(&game.world, e, gravity);
-    let contacts = super::body_contacts(&game.world, e);
-    // The source moveTo resolves displacement without clearing stored yVel.
-    e.vel.y = impact_y;
     let wall = contacts.left || contacts.right;
     let floor = contacts.bottom;
     // Source clears supported non-STUNNED yVel before testing hp/status.
@@ -299,14 +285,7 @@ fn yeti(game: &mut Game, e: &mut Entity) {
     if e.state != 99 && e.state != 98 && e.health < 1 {
         e.state = 99;
     }
-    let crush_y = if e.state >= 98 { 12.0 } else { 8.0 };
-    if (e.state >= 98 || !e.held)
-        && game.world.solid_point_active(
-            Vec2::new(e.pos.x + 8.0, e.pos.y + crush_y),
-            CollisionPrecision::BoundingBox,
-            None,
-        )
-    {
+    if motion::walker_crushed(&game.world, e) {
         super::create_blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 3);
         game.sound("sndCavemanDie", e.pos);
         e.alive = false;
@@ -383,18 +362,8 @@ fn yeti(game: &mut Game, e: &mut Entity) {
         }
         // Source recovery runs while carried or supported, including a
         // carried Yeti in midair; horizontal settling is independent below.
-        if e.held || floor {
-            if e.timer > 0 {
-                e.timer -= 1;
-            } else if e.health > 0 {
-                enter(e, 0);
-                e.data.insert("counter".into(), 0.0);
-                if e.held {
-                    e.held = false;
-                    game.player.held = None;
-                    game.player.pickup_item_type.clear();
-                }
-            }
+        if motion::wake_when_supported(game, e, floor) {
+            e.data.insert("counter".into(), 0.0);
         }
         if e.state >= 98 {
             settle_yeti(e, contacts, impact_y);
@@ -405,14 +374,7 @@ fn yeti(game: &mut Game, e: &mut Entity) {
             // Source status now IDLE skips scrCheckCollisions, then performs
             // only the ordinary friction and normal sprite epilogue.
             e.vel.y = recovery_y;
-            if e.vel.x > 0.0 {
-                e.vel.x -= 0.1;
-            } else if e.vel.x < 0.0 {
-                e.vel.x += 0.1;
-            }
-            if e.vel.x.abs() < 0.5 {
-                e.vel.x = 0.0;
-            }
+            motion::apply_walking_friction(e);
             e.set_sprite(if e.vel.x == 0.0 {
                 "sYetiLeft"
             } else {
@@ -521,14 +483,7 @@ fn yeti(game: &mut Game, e: &mut Entity) {
     } else if matches!(e.state, 0 | 1) {
         counter(e, "sight");
     }
-    if e.vel.x > 0.0 {
-        e.vel.x -= 0.1;
-    } else if e.vel.x < 0.0 {
-        e.vel.x += 0.1;
-    }
-    if e.vel.x.abs() < 0.5 {
-        e.vel.x = 0.0;
-    }
+    motion::apply_walking_friction(e);
     if e.state != 3 {
         let sprite = if e.vel.x == 0.0 {
             "sYetiLeft"
@@ -1189,12 +1144,7 @@ pub(super) fn player_hurt(game: &mut Game) {
         if object == "oLaser" {
             crate::player::script_player_blood(game, 3);
             crate::world_events::spawn_effect(game, "oLaserExplode", pos);
-            if let Some(target) = game
-                .world
-                .entities
-                .iter_mut()
-                .find(|entity| entity.id == id)
-            {
+            if let Some(target) = game.world.stored_entity_mut(id) {
                 target.alive = false;
             }
         }
@@ -1264,7 +1214,7 @@ pub(super) fn collision(
             }
         }
         Instance::Entity(id) => {
-            let Some(target) = game.world.entities.iter().find(|target| target.id == id) else {
+            let Some(target) = game.world.stored_entity(id) else {
                 return false;
             };
             let object = target.object.clone();
@@ -1311,12 +1261,7 @@ pub(super) fn collision(
                         // though the following xVel=-1 overwrites their result.
                         let _ = game.rng.range(3);
                         let _ = game.rng.range(2);
-                        if let Some(target) = game
-                            .world
-                            .entities
-                            .iter_mut()
-                            .find(|target| target.id == id)
-                        {
+                        if let Some(target) = game.world.stored_entity_mut(id) {
                             target.health -= 3;
                             target.vel = Vec2::new(-1.0, -6.0);
                         }
@@ -1431,67 +1376,24 @@ fn yeti_player_collision(game: &mut Game, e: &mut Entity) {
         } else {
             game.player.stun == 0 && game.player.state != PlayerState::Stunned
         }
-        && crate::player::source_airborne(game)
-        && game.player.pos.y < e.pos.y + 5.0
-        && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0
+        && contact::airborne_above(game, e.pos.y + 5.0)
     {
         if e.state < 98 {
-            let damage =
-                (game.player.data.get("fall_timer").copied().unwrap_or(0.0) / 16.0).ceil() as i32;
-            game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-            if game.player.has("SpikeShoes") {
-                e.health -= damage * 3;
-                game.spawn(
-                    "oBlood",
-                    Vec2::new(game.player.pos.x, game.player.pos.y + 8.0),
-                );
-            } else {
-                e.health -= damage;
-            }
-            game.player.data.insert("fall_timer".into(), 0.0);
-            e.state = 98;
-            e.timer = e.value("stun_time") as u32;
-            e.vel.y = -6.0;
-            e.vel.x += if game.player.pos.x < e.pos.x + 8.0 {
-                1.0
-            } else {
-                -1.0
-            };
-            e.set_image_speed(0.5);
+            contact::stomp(game, e, Stomp::CeilDirect);
+            contact::stun_from_stomp(game, e);
             // Unlike inherited stomps, Yeti's override does not set countsAsKill.
             game.sound("sndHit", e.pos);
         }
         return;
     }
     if game.player.invincible == 0 && e.state < 98 {
-        if game.world.solid_point_active(
-            Vec2::new(e.pos.x + 8.0, e.pos.y - 4.0),
-            CollisionPrecision::BoundingBox,
-            None,
-        ) {
-            game.player.invincible = 30;
-            game.player.data.insert("blink".into(), 30.0);
-            game.player.vel.x = if game.player.pos.x < e.pos.x {
-                -6.0
-            } else {
-                6.0
-            };
+        if contact::throw_blocked(game, e) {
+            contact::push_sideways(game, e);
             game.spawn("oBlood", game.player.pos);
             hurt_player_cause(game, 1, crate::statistics::EnemyDeath::Yeti);
         } else if e.state != 3 {
-            e.facing = if game.player.pos.x > e.pos.x + 8.0 {
-                1
-            } else {
-                -1
-            };
-            game.player.pos = Vec2::new(e.pos.x + if e.facing > 0 { 0.0 } else { 16.0 }, e.pos.y);
-            game.player.previous_pos = game.player.pos;
-            enter(e, 3);
-            e.vel.x = 0.0;
-            game.player.vel = Vec2::new(f64::from(e.facing) * 6.0, -6.0);
-            crate::player::enter_stunned(game);
+            contact::throw_player(game, e);
             game.player.data.insert("wall_hurt".into(), 1.0);
-            game.player.data.insert("bounced".into(), 0.0);
             super::drop_from_throw(game);
             e.set_sprite("sYetiThrowL");
             return;
@@ -1521,38 +1423,13 @@ fn king_player_collision(game: &mut Game, e: &mut Entity) {
     if (game.player.pos.x - (e.pos.x + 16.0)).abs() > 16.0 {
         return;
     }
-    if super::player_alive(game)
-        && crate::player::source_airborne(game)
-        && game.player.pos.y < e.pos.y + 8.0
-        && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0
-    {
-        game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-        let damage =
-            (game.player.data.get("fall_timer").copied().unwrap_or(0.0) / 16.0).ceil() as i32;
-        if game.player.has("SpikeShoes") {
-            e.health -= 3 * damage;
-            game.spawn(
-                "oBlood",
-                Vec2::new(game.player.pos.x, game.player.pos.y + 8.0),
-            );
-        } else {
-            e.health -= damage;
-        }
-        game.player.data.insert("fall_timer".into(), 0.0);
+    if contact::jumping_on(game, e.pos.y + 8.0) {
+        contact::stomp(game, e, Stomp::CeilDirect);
         super::set_counts_as_kill(e, true);
         game.spawn("oBlood", Vec2::new(e.pos.x + 16.0, e.pos.y + 8.0));
         game.sound("sndHit", e.pos);
     } else if game.player.invincible == 0 {
-        game.player.data.insert("blink".into(), 30.0);
-        game.player.invincible = 30;
-        if game.player.pos.y < e.pos.y {
-            game.player.vel.y = -6.0;
-        }
-        game.player.vel.x = if game.player.pos.x < e.pos.x {
-            -6.0
-        } else {
-            6.0
-        };
+        contact::knock_back(game, e);
         if crate::statistics::is_real_level(game) {
             hurt_player_cause(game, 2, crate::statistics::EnemyDeath::YetiKing);
         } else {
@@ -1564,50 +1441,19 @@ fn king_player_collision(game: &mut Game, e: &mut Entity) {
 // AlienBoss owns Character collision: its floor+1 damage, player Blood guard,
 // and hurt/dead-state gate differ from the King's independent callback.
 fn alien_boss_player_collision(game: &mut Game, e: &mut Entity) {
-    if super::player_alive(game)
-        && crate::player::source_airborne(game)
-        && game.player.pos.y < e.pos.y + 8.0
-        && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0
-    {
-        game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-        let damage = ((game.player.data.get("fall_timer").copied().unwrap_or(0.0) / 16.0).floor()
-            + 1.0) as i32;
-        if game.player.has("SpikeShoes") {
-            e.health -= 3 * damage;
-            if e.value("bloodless") == 0.0 {
-                game.spawn(
-                    "oBlood",
-                    Vec2::new(game.player.pos.x, game.player.pos.y + 8.0),
-                );
-            }
-        } else {
-            e.health -= damage;
-        }
-        game.player.data.insert("fall_timer".into(), 0.0);
+    if contact::jumping_on(game, e.pos.y + 8.0) {
+        contact::stomp(game, e, Stomp::AlienBoss);
         super::set_counts_as_kill(e, true);
         game.spawn("oBlood", Vec2::new(e.pos.x + 16.0, e.pos.y + 8.0));
         game.sound("sndHit", e.pos);
     } else if game.player.invincible == 0 && e.state != 99 {
-        game.player.data.insert("blink".into(), 30.0);
-        game.player.invincible = 30;
-        if game.player.pos.y < e.pos.y {
-            game.player.vel.y = -6.0;
-        }
-        game.player.vel.x = if game.player.pos.x < e.pos.x {
-            -6.0
-        } else {
-            6.0
-        };
+        contact::knock_back(game, e);
         hurt_player_cause(game, 1, crate::statistics::EnemyDeath::AlienBoss);
     }
 }
 
 fn eject_player_collision(game: &mut Game, e: &mut Entity) {
-    if super::player_alive(game)
-        && crate::player::source_airborne(game)
-        && game.player.pos.y < e.pos.y - 3.0
-        && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0
-    {
+    if contact::jumping_on(game, e.pos.y - 3.0) {
         game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
         game.player.data.insert("fall_timer".into(), 0.0);
         game.sound("sndHit", e.pos);
@@ -1620,16 +1466,7 @@ fn eject_player_collision(game: &mut Game, e: &mut Entity) {
         super::record_death(game, e);
         e.alive = false;
     } else if game.player.invincible == 0 {
-        game.player.invincible = 30;
-        game.player.data.insert("blink".into(), 30.0);
-        if game.player.pos.y < e.pos.y {
-            game.player.vel.y = -6.0;
-        }
-        game.player.vel.x = if game.player.pos.x < e.pos.x {
-            -6.0
-        } else {
-            6.0
-        };
+        contact::knock_back(game, e);
         // AlienEject's override subtracts life without an enemyDeaths write.
         hurt_player(game, 1);
     }
@@ -2363,7 +2200,7 @@ mod tests {
             g.world.entity(gold_id).is_some_and(|gold| gold.alive),
             "collision_point(..., oGold, 0, 0) ignores a deactivated instance"
         );
-        assert!(!g.world.stored_named("oGoldChunk").next().is_some());
+        assert!(!g.world.has_stored("oGoldChunk"));
 
         g.world.entity_mut(gold_id).unwrap().engine_active = true;
         remove_embedded_gold(&mut g, &source);

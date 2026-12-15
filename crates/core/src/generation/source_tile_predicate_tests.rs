@@ -157,6 +157,20 @@ fn wrong_symbol_zero_reaches_every_random_predicate_without_births() {
 fn reached_predicates_preserve_body_order_clearance_failures_and_independent_chains() {
     for (dialect, area, name, source) in sources() {
         let groups = literal_groups(source);
+        let room = RoomStamp {
+            options: StampOptions {
+                origin: (3, 3),
+                is_start: false,
+                shop_type: "General",
+                source: Some(SourceClassicStamp {
+                    damsel: false,
+                    context: GenerationContext::default(),
+                }),
+            },
+            yeti: dialect == TileDialect::Yeti,
+            market: dialect == TileDialect::Market,
+            dialect,
+        };
         let mut alphabet = groups
             .iter()
             .flatten()
@@ -185,19 +199,9 @@ fn reached_predicates_preserve_body_order_clearance_failures_and_independent_cha
                                 stamp_tile_body(
                                     &mut expected_world,
                                     &mut body_rng,
-                                    symbol,
-                                    3,
-                                    3,
-                                    Vec2::new(48., 48.),
-                                    false,
-                                    "General",
-                                    dialect == TileDialect::Yeti,
-                                    dialect == TileDialect::Market,
+                                    &room,
+                                    TemplateTile { symbol, x: 3, y: 3 },
                                     blocked,
-                                    Some(SourceClassicStamp {
-                                        damsel: false,
-                                        context: GenerationContext::default(),
-                                    }),
                                 );
                                 state = body_rng.state_bits() as u32;
                                 break;

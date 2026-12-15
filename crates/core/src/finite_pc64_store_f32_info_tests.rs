@@ -1,4 +1,4 @@
-use super::store_fixtures::{check_store_cases, status_bits};
+use super::store_fixtures::{StoreCase, check_store_cases, status_bits};
 use super::*;
 include!("finite_pc64_store_f32_info_fraction_cases.rs");
 

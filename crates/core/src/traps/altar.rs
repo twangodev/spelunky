@@ -732,7 +732,7 @@ pub(crate) fn idol_step(game: &mut Game, id: u64) {
     let view = game.simulation_view_rect();
     // Own Code follows action_inherited, including a parent Lava Destroy.
     // Read only the entered receiver; do not restore it to live membership.
-    let Some(entity) = game.world.entities.iter().find(|entity| entity.id == id) else {
+    let Some(entity) = game.world.stored_entity(id) else {
         return;
     };
     let pos = entity.pos;
@@ -775,21 +775,14 @@ pub(crate) fn idol_step(game: &mut Game, id: u64) {
         game.sound("sndCoin", pos);
         game.spawn("oBigCollect", Vec2::new(pos.x, pos.y - 8.));
         crate::enemies::shop_dialogue::say(game, "PLEASURE DOING BUSINESS!", "", 100);
-        game.world
-            .entities
-            .iter_mut()
-            .find(|entity| entity.id == id)
-            .unwrap()
-            .alive = false;
+        game.world.stored_entity_mut(id).unwrap().alive = false;
     }
     // instance_destroy does not stop the remainder of the current source event.
     if !unsupported {
         return;
     }
     game.world
-        .entities
-        .iter_mut()
-        .find(|entity| entity.id == id)
+        .stored_entity_mut(id)
         .unwrap()
         .data
         .insert("trigger".into(), 0.);
@@ -922,7 +915,7 @@ mod tests {
                 assert_eq!(game.data.get("skulls").copied().unwrap_or(0.), 0.);
                 assert_eq!(game.lifetime_stats.idols_converted, 0);
                 assert_eq!(game.data.get("idolsConverted").copied().unwrap_or(0.), 0.);
-                assert!(game.world.stored_named("oBigCollect").next().is_some());
+                assert!(game.world.has_stored("oBigCollect"));
                 assert_eq!(
                     messages
                         .iter()
@@ -1677,11 +1670,8 @@ mod tests {
                     bombs
                 }
             );
-            assert!(!game.world.stored_named("oPoof").next().is_some());
-            assert_eq!(
-                game.world.stored_named("oKapala").next().is_some(),
-                favor == 16. && gift == 0.
-            );
+            assert!(!game.world.has_stored("oPoof"));
+            assert_eq!(game.world.has_stored("oKapala"), favor == 16. && gift == 0.);
             assert_eq!(game.rng.clone().next_u64(), expected_rng.next_u64());
         }
     }
@@ -1718,7 +1708,7 @@ mod tests {
 
         assert!(game.world.entity(left).is_none());
         assert!(game.world.entity(right).is_none());
-        assert!(!game.world.stored_named("oGhost").next().is_some());
+        assert!(!game.world.has_stored("oGhost"));
         assert_eq!(game.world.entity(head).unwrap().alarms[0], 1);
         assert_eq!(game.data["kali_punish"], 3.0);
     }
@@ -1940,7 +1930,7 @@ mod tests {
                 12,
                 "origin emits outer and finite defile=false inner bodies; two siblings emit one each"
             );
-            assert!(!game.world.stored_named("oSpider").next().is_some());
+            assert!(!game.world.has_stored("oSpider"));
             game.step(&crate::InputFrame::default());
             assert_eq!(game.world.entity(head).unwrap().alarms[0], 0);
             assert_eq!(game.world.stored_named("oSpider").count(), 6);

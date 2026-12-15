@@ -23,64 +23,52 @@ pub enum Ext80Rounding {
     ToZero,
 }
 
-/// Conservative normal-Ext80 arithmetic domain. Both input magnitudes have
-/// top exponents in[-8190,8190] and at most64 significant bits. Products and
-/// ratios are normal Ext80; even exact cancellation has quantum >=-8253.
-/// Consequently this capability needs no Ext80 underflow/overflow result or
-/// status emulation. Wider/denormal-Ext80/non-register inputs fail explicitly.
-fn arithmetic_info_operand(value: F128) -> Result<(), ArithmeticError> {
-    let n = value.number()?;
-    if n.significand == 0 {
-        return Ok(());
-    }
-    let top = n.exponent + (128 - n.significand.leading_zeros()) as i32 - 1;
-    if !(-8190..=8190).contains(&top) {
-        return Err(ArithmeticError::ExponentDomain);
-    }
-    if to_ext80_nearest_info(value)?.inexact {
-        return Err(ArithmeticError::UnsupportedEncoding);
-    }
-    Ok(())
-}
-fn arithmetic_info_result(value: F128) -> Result<(), ArithmeticError> {
-    let n = value.number()?;
-    if n.significand == 0 {
-        return Ok(());
-    }
-    let top = n.exponent + (128 - n.significand.leading_zeros()) as i32 - 1;
-    if !(-16382..=16383).contains(&top) {
-        return Err(ArithmeticError::ExponentDomain);
-    }
-    if to_ext80_nearest_info(value)?.inexact {
-        return Err(ArithmeticError::UnsupportedEncoding);
-    }
-    Ok(())
-}
-fn arithmetic_info_increment(
-    mode: Ext80Rounding,
-    negative: bool,
-    inexact: bool,
-    half_order: Ordering,
-    odd: bool,
-) -> bool {
-    inexact
-        && match mode {
-            Ext80Rounding::NearestEven => {
-                half_order == Ordering::Greater || half_order == Ordering::Equal && odd
-            }
-            Ext80Rounding::Down => negative,
-            Ext80Rounding::Up => !negative,
-            Ext80Rounding::ToZero => false,
+impl Ext80Rounding {
+    fn round_inexact(self, negative: bool, half: Ordering, odd: bool) -> bool {
+        match self {
+            Self::NearestEven => nearest_even_increment(half, odd),
+            Self::Down => negative,
+            Self::Up => !negative,
+            Self::ToZero => false,
         }
+    }
 }
+
+fn checked_ext80(
+    value: F128,
+    top_range: std::ops::RangeInclusive<i32>,
+) -> Result<Number, ArithmeticError> {
+    let n = value.number()?;
+    if n.significand != 0 {
+        let top = n.exponent + 127 - n.significand.leading_zeros() as i32;
+        if !top_range.contains(&top) {
+            return Err(ArithmeticError::ExponentDomain);
+        }
+        if to_ext80_nearest_info(value)?.inexact {
+            return Err(ArithmeticError::UnsupportedEncoding);
+        }
+    }
+    Ok(n)
+}
+
+// Bounding operand exponents to ±8190 keeps products and ratios normal in Ext80.
+fn arithmetic_info_operand(value: F128) -> Result<Number, ArithmeticError> {
+    checked_ext80(value, -8190..=8190)
+}
+
+fn arithmetic_info_result(rounded: Rounded<F128>) -> Result<Rounded<F128>, ArithmeticError> {
+    checked_ext80(rounded.value, -16382..=16383)?;
+    Ok(rounded)
+}
+
 fn arithmetic_info_quantize(
     negative: bool,
-    magnitude: Nat,
+    magnitude: BigUint,
     exponent: i32,
     precision: Ext80Precision,
     mode: Ext80Rounding,
 ) -> Result<Rounded<F128>, ArithmeticError> {
-    let quantum = if magnitude.is_zero() {
+    let quantum = if magnitude == BigUint::ZERO {
         MIN_QUAD_QUANTUM
     } else {
         exponent + magnitude.bits() as i32 - precision.bits() as i32
@@ -89,46 +77,43 @@ fn arithmetic_info_quantize(
         return Err(ArithmeticError::ExponentDomain);
     }
     let shift = quantum - exponent;
-    let q = if magnitude.is_zero() {
+    let q = if magnitude == BigUint::ZERO {
         Quantized {
-            magnitude,
+            magnitude: 0,
             exponent: quantum,
             inexact: false,
             incremented: false,
         }
     } else if shift <= 0 {
         Quantized {
-            magnitude: magnitude.shl((-shift) as usize)?,
+            magnitude: to_u128(magnitude << (-shift) as u32)?,
             exponent: quantum,
             inexact: false,
             incremented: false,
         }
     } else {
-        let shift = shift as usize;
-        let mut integer = magnitude.shr(shift);
-        let inexact = magnitude.any_below(shift);
+        let shift = shift as u64;
+        let mut integer = &magnitude >> shift;
+        let inexact = any_below(&magnitude, shift);
         let half_order = if !magnitude.bit(shift - 1) {
             Ordering::Less
-        } else if magnitude.any_below(shift - 1) {
+        } else if any_below(&magnitude, shift - 1) {
             Ordering::Greater
         } else {
             Ordering::Equal
         };
-        let incremented =
-            arithmetic_info_increment(mode, negative, inexact, half_order, integer.bit(0));
+        let incremented = inexact && mode.round_inexact(negative, half_order, integer.bit(0));
         if incremented {
-            integer = integer.add(&Nat::from_u128(1));
+            integer += 1u32;
         }
         Quantized {
-            magnitude: integer,
+            magnitude: to_u128(integer)?,
             exponent: quantum,
             inexact,
             incremented,
         }
     };
-    let rounded = pack_quad(negative, q)?;
-    arithmetic_info_result(rounded.value)?;
-    Ok(rounded)
+    arithmetic_info_result(pack_quad(negative, q)?)
 }
 
 /// `inexact` reports this addition's discarded nonzero exact tail.
@@ -140,23 +125,9 @@ pub fn ext80_add_info(
     precision: Ext80Precision,
     mode: Ext80Rounding,
 ) -> Result<Rounded<F128>, ArithmeticError> {
-    arithmetic_info_operand(a)?;
-    arithmetic_info_operand(b)?;
-    let a = a.number()?;
-    let b = b.number()?;
-    let exponent = a.exponent.min(b.exponent);
-    let x = Nat::from_u128(a.significand).shl((a.exponent - exponent) as usize)?;
-    let y = Nat::from_u128(b.significand).shl((b.exponent - exponent) as usize)?;
-    let (negative, magnitude) = if a.negative == b.negative {
-        (a.negative, x.add(&y))
-    } else {
-        match x.cmp(&y) {
-            Ordering::Greater => (a.negative, x.sub(&y)),
-            Ordering::Less => (b.negative, y.sub(&x)),
-            // Exact cancellation has negative zero only for round-down.
-            Ordering::Equal => (mode == Ext80Rounding::Down, Nat::from_u128(0)),
-        }
-    };
+    let a = arithmetic_info_operand(a)?;
+    let b = arithmetic_info_operand(b)?;
+    let (negative, magnitude, exponent) = exact_sum(a, b, mode == Ext80Rounding::Down)?;
     arithmetic_info_quantize(negative, magnitude, exponent, precision, mode)
 }
 pub fn ext80_sub_info(
@@ -173,13 +144,11 @@ pub fn ext80_mul_info(
     precision: Ext80Precision,
     mode: Ext80Rounding,
 ) -> Result<Rounded<F128>, ArithmeticError> {
-    arithmetic_info_operand(a)?;
-    arithmetic_info_operand(b)?;
-    let a = a.number()?;
-    let b = b.number()?;
+    let a = arithmetic_info_operand(a)?;
+    let b = arithmetic_info_operand(b)?;
     arithmetic_info_quantize(
         a.negative ^ b.negative,
-        Nat::from_u128(a.significand).mul(&Nat::from_u128(b.significand)),
+        BigUint::from(a.significand) * b.significand,
         a.exponent + b.exponent,
         precision,
         mode,
@@ -191,67 +160,12 @@ pub fn ext80_div_info(
     precision: Ext80Precision,
     mode: Ext80Rounding,
 ) -> Result<Rounded<F128>, ArithmeticError> {
-    arithmetic_info_operand(a)?;
-    arithmetic_info_operand(b)?;
-    let a = a.number()?;
-    let b = b.number()?;
-    if b.significand == 0 {
-        return Err(ArithmeticError::DivisionByZero);
-    }
-    let negative = a.negative ^ b.negative;
-    if a.significand == 0 {
-        return Ok(Rounded {
-            value: F128::zero(negative),
-            inexact: false,
-            magnitude_rounded_up: false,
-        });
-    }
-    let x = Nat::from_u128(a.significand);
-    let y = Nat::from_u128(b.significand);
-    let mut log_ratio = x.bits() as i32 - y.bits() as i32;
-    let comparison = if log_ratio >= 0 {
-        x.cmp(&y.shl(log_ratio as usize)?)
-    } else {
-        x.shl((-log_ratio) as usize)?.cmp(&y)
-    };
-    if comparison == Ordering::Less {
-        log_ratio -= 1;
-    }
-    let exponent = a.exponent - b.exponent;
-    let quantum = exponent + log_ratio - precision.bits() as i32 + 1;
-    if quantum < MIN_QUAD_QUANTUM {
-        return Err(ArithmeticError::ExponentDomain);
-    }
-    let shift = exponent - quantum;
-    let numerator = if shift >= 0 {
-        x.shl(shift as usize)?
-    } else {
-        x
-    };
-    let denominator = if shift < 0 {
-        y.shl((-shift) as usize)?
-    } else {
-        y
-    };
-    let (mut quotient, remainder) = numerator.div_rem(&denominator)?;
-    let inexact = !remainder.is_zero();
-    let half_order = remainder.shl(1)?.cmp(&denominator);
-    let incremented =
-        arithmetic_info_increment(mode, negative, inexact, half_order, quotient.bit(0));
-    if incremented {
-        quotient = quotient.add(&Nat::from_u128(1));
-    }
-    let rounded = pack_quad(
-        negative,
-        Quantized {
-            magnitude: quotient,
-            exponent: quantum,
-            inexact,
-            incremented,
-        },
-    )?;
-    arithmetic_info_result(rounded.value)?;
-    Ok(rounded)
+    let a = arithmetic_info_operand(a)?;
+    let b = arithmetic_info_operand(b)?;
+    let rounded = rounded_division(a, b, precision.bits(), |half, odd| {
+        mode.round_inexact(a.negative ^ b.negative, half, odd)
+    })?;
+    arithmetic_info_result(rounded)
 }
 
 #[cfg(test)]

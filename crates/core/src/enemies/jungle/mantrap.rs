@@ -1,4 +1,5 @@
 //! ManTrap movement, eating, and its own collision callbacks.
+use super::super::contact;
 use super::super::{
     BodyContacts, body_overlaps_solid, center, create_blood, finish_actor_destroy, init_entity,
     move_body, player_alive, record_death, set_counts_as_kill, settle_body,
@@ -218,13 +219,7 @@ fn mantrap_whip_collision(game: &mut Game, e: &mut Entity, attack: &Entity) {
     if e.state == STUNNED {
         return;
     }
-    let machete = attack.text.get("type").map_or_else(
-        || {
-            crate::catalog::is_a(&attack.object, "oSlash")
-                || crate::catalog::is_a(&attack.object, "oMachetePre")
-        },
-        |kind| kind == "Machete",
-    );
+    let machete = contact::is_machete(attack);
     let damage = attack.value("damage") as i32;
     e.health -= damage * if machete { 2 } else { 1 };
     set_counts_as_kill(e, true);
@@ -257,9 +252,7 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
             } else {
                 game.player.stun == 0
             }
-            && crate::player::source_airborne(game)
-            && game.player.pos.y < e.pos.y + 5.0
-            && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0;
+            && contact::airborne_above(game, e.pos.y + 5.0);
         if stomp {
             let shoes = game.player.has("SpikeShoes");
             let falls = game.player.data.get("fall_timer").copied().unwrap_or(0.0);
@@ -276,15 +269,7 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
             }
             e.data.insert("counts_as_kill".into(), 1.0);
             e.data.insert("environmental_death".into(), 0.0);
-            e.state = STUNNED;
-            e.timer = e.value("stun_time") as u32;
-            e.vel.y = -6.0;
-            e.vel.x += if game.player.pos.x < e.pos.x + 8.0 {
-                1.0
-            } else {
-                -1.0
-            };
-            e.data.insert("animation_speed".into(), 0.5);
+            contact::stun_from_stomp(game, e);
             game.sound("sndHit", e.pos);
         } else if !game.player.cheat_invulnerable
             && game.player.data.get("hidden").copied().unwrap_or(0.0) == 0.0

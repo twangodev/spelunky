@@ -679,9 +679,10 @@ pub struct World {
     pub(crate) source_create_projection: bool,
 }
 
-enum TileMaskRows {
-    Declared,
-    FullyStored,
+pub(crate) enum TileMaskScope {
+    All,
+    Active,
+    ActiveCompleteRows,
 }
 
 impl World {
@@ -845,7 +846,7 @@ impl World {
         group: &str,
         precision: CollisionPrecision,
     ) -> bool {
-        self.any_tile_mask(r, group, TileMaskRows::Declared, false, |mask| {
+        self.any_tile_mask(r, group, TileMaskScope::All, |_, mask| {
             mask.intersects(r, precision)
         })
     }
@@ -857,7 +858,7 @@ impl World {
         group: &str,
         precision: CollisionPrecision,
     ) -> bool {
-        self.any_tile_mask(r, group, TileMaskRows::Declared, true, |mask| {
+        self.any_tile_mask(r, group, TileMaskScope::Active, |_, mask| {
             mask.intersects(r, precision)
         })
     }
@@ -874,21 +875,34 @@ impl World {
         excluded: Option<u64>,
         precision: CollisionPrecision,
     ) -> bool {
-        self.tiles.iter().enumerate().any(|(index, tile)| {
-            tile.engine_active
-                && self.width > 0
-                && crate::catalog::is_a(&tile.object, family)
-                && self
-                    .tile_collision_mask((index % self.width) as i32, (index / self.width) as i32)
-                    .intersects_rectangle(first, second, precision)
-        }) || self.entities.iter().any(|entity| {
+        // Clamp only the broad phase to the signed bounds of source tile masks.
+        // Keep both original endpoints for the raw-inclusive pixel comparison.
+        let axis = |x: f64| x.clamp(i32::MIN as f64, i32::MAX as f64);
+        let bounds = Rect::new(
+            axis(first.x.min(second.x)),
+            axis(first.y.min(second.y)),
+            (axis(first.x) - axis(second.x)).abs() + 1.0,
+            (axis(first.y) - axis(second.y)).abs() + 1.0,
+        );
+        self.any_tile_mask(bounds, family, TileMaskScope::Active, |_, mask| {
+            mask.intersects_rectangle(first, second, precision)
+        }) || self.active_family_entities(family, excluded).any(|entity| {
+            entity
+                .collision_mask()
+                .intersects_rectangle(first, second, precision)
+        })
+    }
+
+    pub(crate) fn active_family_entities<'a>(
+        &'a self,
+        family: &'a str,
+        excluded: Option<u64>,
+    ) -> impl Iterator<Item = &'a Entity> {
+        self.entities.iter().filter(move |entity| {
             Some(entity.id) != excluded
                 && entity.alive
                 && entity.engine_active
                 && crate::catalog::is_a(&entity.object, family)
-                && entity
-                    .collision_mask()
-                    .intersects_rectangle(first, second, precision)
         })
     }
 
@@ -900,7 +914,7 @@ impl World {
         group: &str,
         precision: CollisionPrecision,
     ) -> bool {
-        self.tiles_line_precision_with_activity(first, second, group, precision, false)
+        self.tiles_line_in_scope(first, second, group, precision, TileMaskScope::All)
     }
 
     /// Source collision_line query over active stored family members.
@@ -911,16 +925,16 @@ impl World {
         group: &str,
         precision: CollisionPrecision,
     ) -> bool {
-        self.tiles_line_precision_with_activity(first, second, group, precision, true)
+        self.tiles_line_in_scope(first, second, group, precision, TileMaskScope::Active)
     }
 
-    fn tiles_line_precision_with_activity(
+    fn tiles_line_in_scope(
         &self,
         first: Vec2,
         second: Vec2,
         group: &str,
         precision: CollisionPrecision,
-        active_only: bool,
+        scope: TileMaskScope,
     ) -> bool {
         if !first.x.is_finite()
             || !first.y.is_finite()
@@ -938,9 +952,8 @@ impl World {
                 (first.y - second.y).abs() + 1.0,
             ),
             group,
-            TileMaskRows::Declared,
-            active_only,
-            |mask| mask.intersects_axis_line(first, second, precision),
+            scope,
+            |_, mask| mask.intersects_axis_line(first, second, precision),
         )
     }
 
@@ -949,23 +962,24 @@ impl World {
     /// instances; the engine solid flag does not select the queried family.
     /// Callers round each complete source endpoint expression before querying.
     pub fn solid_line_except(&self, first: Vec2, second: Vec2, excluded: u64) -> bool {
-        self.tiles_line_precision_with_activity(
-            first,
-            second,
-            "oSolid",
-            CollisionPrecision::Precise,
-            true,
-        ) || self.entities.iter().any(|entity| {
-            entity.id != excluded
-                && entity.alive
-                && entity.engine_active
-                && crate::catalog::is_a(&entity.object, "oSolid")
-                && entity.collision_mask().intersects_axis_line(
+        self.line_family_except(first, second, "oSolid", Some(excluded))
+    }
+
+    pub(crate) fn line_family_except(
+        &self,
+        first: Vec2,
+        second: Vec2,
+        family: &str,
+        excluded: Option<u64>,
+    ) -> bool {
+        self.tiles_line_active_precision(first, second, family, CollisionPrecision::Precise)
+            || self.active_family_entities(family, excluded).any(|entity| {
+                entity.collision_mask().intersects_axis_line(
                     first,
                     second,
                     CollisionPrecision::Precise,
                 )
-        })
+            })
     }
 
     /// Source instance-place overlap against an active object family. Unlike
@@ -981,15 +995,14 @@ impl World {
         if !bounds.is_valid() {
             return false;
         }
-        self.entities.iter().any(|entity| {
-            Some(entity.id) != excluded
-                && entity.alive
-                && entity.engine_active
-                && crate::catalog::is_a(&entity.object, family)
-                && mask.intersects_mask(&entity.collision_mask())
-        }) || self.any_tile_mask(bounds, family, TileMaskRows::FullyStored, true, |tile| {
-            mask.intersects_mask(tile)
-        })
+        self.active_family_entities(family, excluded)
+            .any(|entity| mask.intersects_mask(&entity.collision_mask()))
+            || self.any_tile_mask(
+                bounds,
+                family,
+                TileMaskScope::ActiveCompleteRows,
+                |_, tile| mask.intersects_mask(tile),
+            )
     }
 
     /// Point form of the same tile-instance mask query, with exact half-open
@@ -1004,7 +1017,7 @@ impl World {
         group: &str,
         precision: CollisionPrecision,
     ) -> bool {
-        self.tiles_point_precision_with_activity(point, group, precision, false)
+        self.tiles_point_in_scope(point, group, precision, TileMaskScope::All)
     }
 
     /// Source collision_point(..., family, 0, 0) only sees active instances.
@@ -1019,22 +1032,21 @@ impl World {
         group: &str,
         precision: CollisionPrecision,
     ) -> bool {
-        self.tiles_point_precision_with_activity(point, group, precision, true)
+        self.tiles_point_in_scope(point, group, precision, TileMaskScope::Active)
     }
 
-    fn tiles_point_precision_with_activity(
+    fn tiles_point_in_scope(
         &self,
         point: Vec2,
         group: &str,
         precision: CollisionPrecision,
-        active_only: bool,
+        scope: TileMaskScope,
     ) -> bool {
         self.any_tile_mask(
             Rect::new(point.x, point.y, 0.001, 0.001),
             group,
-            TileMaskRows::Declared,
-            active_only,
-            |mask| mask.contains(point, precision),
+            scope,
+            |_, mask| mask.contains(point, precision),
         )
     }
 
@@ -1043,32 +1055,30 @@ impl World {
     /// are excluded; held state and the engine `solid` flag are irrelevant.
     pub fn point_family_active(&self, point: Vec2, family: &str) -> bool {
         self.tiles_point_active(point, family)
-            || self.entities.iter().any(|entity| {
-                entity.alive
-                    && entity.engine_active
-                    && crate::catalog::is_a(&entity.object, family)
-                    && entity.mask_contains(point, CollisionPrecision::BoundingBox)
-            })
+            || self
+                .active_family_entities(family, None)
+                .any(|entity| entity.mask_contains(point, CollisionPrecision::BoundingBox))
     }
 
-    fn any_tile_mask(
+    pub(crate) fn any_tile_mask(
         &self,
         bounds: Rect,
         group: &str,
-        default_rows: TileMaskRows,
-        active_only: bool,
-        matches: impl Fn(&crate::catalog::CollisionMask) -> bool,
+        scope: TileMaskScope,
+        matches: impl Fn(usize, &crate::catalog::CollisionMask) -> bool,
     ) -> bool {
         if !bounds.is_valid() || self.width == 0 {
             return false;
         }
         let tile_eligible = |tile: &Tile| {
-            (!active_only || tile.engine_active) && crate::catalog::is_a(&tile.object, group)
+            (matches!(scope, TileMaskScope::All) || tile.engine_active)
+                && crate::catalog::is_a(&tile.object, group)
         };
-        let last_row = match default_rows {
-            TileMaskRows::Declared => (self.height as i32).saturating_sub(1),
-            TileMaskRows::FullyStored => (self.tiles.len() / self.width) as i32 - 1,
+        let rows = match scope {
+            TileMaskScope::ActiveCompleteRows => self.tiles.len() / self.width,
+            _ => self.height,
         };
+        let last_row = (rows as i32).saturating_sub(1);
         let envelope = crate::catalog::group_bounds(group).unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
         let x0 = (((bounds.x - envelope.x - envelope.w) / TILE_SIZE).floor() as i32).max(0);
         let y0 = (((bounds.y - envelope.y - envelope.h) / TILE_SIZE).floor() as i32).max(0);
@@ -1120,26 +1130,29 @@ impl World {
                 Vec2::new(1.0, 1.0),
                 0.0,
             );
-            if matches(&mask) {
+            if matches(index, &mask) {
                 return true;
             }
         }
         for y in y0..=y1 {
             for x in x0..=x1 {
                 let index = y as usize * self.width + x as usize;
-                if overrides[index / 64] & (1_u64 << (index % 64)) != 0 {
-                    continue;
-                }
-                if let Some(tile) = self.tile(x, y)
+                let Some(tile) = self.tile(x, y) else {
+                    return false;
+                };
+                if overrides[index / 64] & (1_u64 << (index % 64)) == 0
                     && tile_eligible(tile)
-                    && matches(&crate::catalog::instance_mask(
-                        &tile.object,
-                        crate::catalog::sprite(&tile.object).unwrap_or(""),
-                        Vec2::new(f64::from(x) * TILE_SIZE, f64::from(y) * TILE_SIZE),
-                        0.0,
-                        Vec2::new(1.0, 1.0),
-                        0.0,
-                    ))
+                    && matches(
+                        index,
+                        &crate::catalog::instance_mask(
+                            &tile.object,
+                            crate::catalog::sprite(&tile.object).unwrap_or(""),
+                            Vec2::new(f64::from(x) * TILE_SIZE, f64::from(y) * TILE_SIZE),
+                            0.0,
+                            Vec2::new(1.0, 1.0),
+                            0.0,
+                        ),
+                    )
                 {
                     return true;
                 }
@@ -1170,13 +1183,9 @@ impl World {
             return false;
         }
         self.tiles_point_active_precision(point, "oSolid", precision)
-            || self.entities.iter().any(|entity| {
-                Some(entity.id) != excluded_caller
-                    && entity.alive
-                    && entity.engine_active
-                    && crate::catalog::is_a(&entity.object, "oSolid")
-                    && entity.mask_contains(point, precision)
-            })
+            || self
+                .active_family_entities("oSolid", excluded_caller)
+                .any(|entity| entity.mask_contains(point, precision))
     }
     /// Legacy BBox occupancy query retained for existing callers. Source
     /// collision_point adapters should use `solid_point_active` and provide
@@ -1231,10 +1240,40 @@ impl World {
         self.entities.iter_mut().find(|e| e.id == id && e.alive)
     }
 
+    /// Read the first local record, including one retired by a nested callback.
+    /// The dispatcher handles actors partitioned into hidden storage.
+    pub(crate) fn stored_entity(&self, id: u64) -> Option<&Entity> {
+        self.entities.iter().find(|entity| entity.id == id)
+    }
+
+    /// Match both keys during selection. An earlier duplicate may have another object.
+    pub(crate) fn stored_object(&self, id: u64, object: &str) -> Option<&Entity> {
+        self.entities
+            .iter()
+            .find(|entity| entity.id == id && entity.object == object)
+    }
+
+    pub(crate) fn stored_entity_mut(&mut self, id: u64) -> Option<&mut Entity> {
+        self.entities.iter_mut().find(|entity| entity.id == id)
+    }
+
+    pub(crate) fn stored_entity_index(&self, id: u64) -> Option<usize> {
+        self.entities.iter().position(|entity| entity.id == id)
+    }
+
+    /// Freeze this pass's recipients in physical order before callbacks can spawn or retire actors.
+    pub(crate) fn snapshot_entity_ids(&self, mut select: impl FnMut(&Entity) -> bool) -> Vec<u64> {
+        self.entities
+            .iter()
+            .filter(|entity| select(entity))
+            .map(|entity| entity.id)
+            .collect()
+    }
+
     /// Publish a callback's receiver into the first stored slot matching `id`,
     /// including a retired slot.
     pub(crate) fn replace_stored_entity(&mut self, id: u64, receiver: Entity) {
-        if let Some(slot) = self.entities.iter_mut().find(|entity| entity.id == id) {
+        if let Some(slot) = self.stored_entity_mut(id) {
             *slot = receiver;
         }
     }
@@ -1934,6 +1973,38 @@ impl Game {
 }
 
 #[cfg(test)]
+mod storage_tests {
+    use super::*;
+
+    #[test]
+    fn raw_selection_follows_edited_storage_and_snapshots_keep_duplicate_ids() {
+        let mut world = World::new(4, 4, Area::Mines, 1);
+        let mut retired = Entity::new(5, "oBow", Vec2::default());
+        retired.alive = false;
+        world.entities = vec![
+            retired,
+            Entity::new(2, "oRock", Vec2::default()),
+            Entity::new(5, "oBomb", Vec2::default()),
+        ];
+
+        assert_eq!(world.entity(5).unwrap().object, "oBomb");
+        assert_eq!(world.stored_entity(5).unwrap().object, "oBow");
+        assert!(world.stored_object(5, "oBomb").is_some());
+        let ids = world.snapshot_entity_ids(|_| true);
+        world.stored_entity_mut(5).unwrap().state = 7;
+        assert_eq!(world.entities[0].state, 7);
+        world.entities.swap(0, 2);
+        assert_eq!(world.stored_entity(5).unwrap().object, "oBomb");
+        world.entities[0].id = 8;
+        assert_eq!(world.stored_entity_index(5), Some(2));
+        assert!(world.entity(5).is_none());
+        world.entities.clear();
+        assert_eq!(ids, [5, 2, 5]);
+        assert!(world.stored_entity(5).is_none());
+    }
+}
+
+#[cfg(test)]
 mod geometry_tests {
     use super::*;
 
@@ -2325,6 +2396,15 @@ mod geometry_tests {
                                 mask.intersects_axis_line(point, end, precision),
                                 "line {sprite}/{frame}/{point:?}"
                             );
+                            for second in [point, Vec2::new(x - 2.5, y + 0.25)] {
+                                assert_eq!(
+                                    world.rectangle_family_except(
+                                        point, second, "oSolid", None, precision
+                                    ),
+                                    mask.intersects_rectangle(point, second, precision),
+                                    "raw {sprite}/{frame}/{point:?}/{second:?}"
+                                );
+                            }
                             let rect = Rect::new(x, y, 3.0, 2.0);
                             assert_eq!(
                                 world.tiles_collide_precision(rect, "oSolid", precision),
@@ -2336,6 +2416,19 @@ mod geometry_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn raw_rectangle_conservatively_filters_extreme_endpoints_and_short_storage() {
+        let mut world = World::new(10, 10, Area::Mines, 1);
+        world.set_tile(1, 1, "oBlock");
+        world.tiles.truncate(12);
+        let prec = CollisionPrecision::BoundingBox;
+        let a = Vec2::new(f64::MAX, f64::MAX);
+        let b = Vec2::new(-f64::MAX, -f64::MAX);
+        assert!(world.rectangle_family_except(a, b, "oSolid", None, prec));
+        world.tiles[11].engine_active = false;
+        assert!(!world.rectangle_family_except(a, b, "oSolid", None, prec));
     }
 
     #[test]

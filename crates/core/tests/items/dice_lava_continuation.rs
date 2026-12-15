@@ -232,14 +232,12 @@ fn final_step(table: &mut Table, lava: bool, rerolled: bool) {
         (before.value("rolled"), before.value("rolling")),
         (f64::from(rerolled), 1.0)
     );
-    // Literal source oracle:1.2 moves1 or2 (period5), floor176 clips center to168;
-    // vx5 reaches115. Lava rectangle and y-5 point both hit [115,130]x[160,175].
-    // Source bb=168+8=176, horizontal bottom line109..120 hits full initial floor.
+    // The floor clips the die's center to y=168 on either phase of the five-tick roll.
     let next_clock = (table.game.level_tick + 2) % 100_000_001;
     let source_dy = 1 + i32::from(next_clock.is_multiple_of(5));
-    let body_y = (167.0 + f64::from(source_dy)).min(168.0);
+    let body_y = (before.pos.y + f64::from(source_dy)).min(168.0);
     assert_eq!(body_y, 168.0);
-    assert_eq!(110.0 + 5.0, 115.0);
+    assert_eq!(before.pos.x + before.vel.x, 115.0);
     assert_eq!(
         (body_y + if lava { 0.05 } else { 0.0 } + 8.0).round_ties_even(),
         176.0

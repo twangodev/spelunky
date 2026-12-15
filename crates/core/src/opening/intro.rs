@@ -52,19 +52,13 @@ fn intro_camera_x(old: f64, actor: f64, room_width: f64) -> f64 {
 }
 
 fn setup_intro_walls(game: &mut Game) {
-    let ids: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|e| {
-            e.object == "oTerrainMetadata"
-                && game
-                    .world
-                    .tile((e.pos.x / 16.) as i32, (e.pos.y / 16.) as i32)
-                    .is_some_and(|t| t.object == "oDark")
-        })
-        .map(|e| e.id)
-        .collect();
+    let ids = game.world.snapshot_entity_ids(|e| {
+        e.object == "oTerrainMetadata"
+            && game
+                .world
+                .tile((e.pos.x / 16.) as i32, (e.pos.y / 16.) as i32)
+                .is_some_and(|t| t.object == "oDark")
+    });
     for id in ids {
         let pos = game.world.entity(id).unwrap().pos;
         let x = (pos.x / 16.) as i32;
@@ -261,13 +255,7 @@ pub(super) fn step_dummy(state: &mut OpeningState, e: &mut Entity) {
 
 fn intro_props(game: &mut Game) {
     let camera = game.camera.x;
-    let ids: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.alive)
-        .map(|e| e.id)
-        .collect();
+    let ids = game.world.snapshot_entity_ids(|e| e.alive);
     for id in ids {
         let Some(mut e) = game.world.entity(id).cloned() else {
             continue;

@@ -1,7 +1,7 @@
 //! Finite value arithmetic for a proposed, versioned Bochs-compatible profile.
 //! This is a derivative semantic port of f128_67.cc and the finite rounding
 //! paths of Bochs/SoftFloat, commit 1ae392db40302bcfc89a1dc331a05e8cef43eaa4.
-//! Integer magnitude arithmetic below is independently implemented Rust.
+//! Integer magnitude arithmetic uses BigUint. The rounding policy remains local.
 //! Upstream attribution and unmodified notices accompany this file in
 //! UPSTREAM-NOTICES.txt, COPYING-Bochs, and LICENSE-SoftFloat.txt.
 //! No host floating arithmetic, C/C++ runtime, hardware FPU, or table of
@@ -44,6 +44,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 =============================================================================*/
 
 use core::cmp::Ordering;
+use num_bigint::BigUint;
+use num_integer::Integer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct F128 {
@@ -89,169 +91,23 @@ struct Number {
 
 // A finite binary128 addition spans at most 32,879 significant bit positions.
 // A fixed maximum also bounds the public scaled-integer constructor.
-const MAX_SHIFT: usize = 66_000;
+const MAX_SHIFT: u32 = 66_000;
 const MIN_QUAD_QUANTUM: i32 = -16_494;
 const MIN_EXT_QUANTUM: i32 = -16_445;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Nat(Vec<u64>);
+fn shifted_significand(value: u128, count: u32) -> Result<BigUint, ArithmeticError> {
+    if count > MAX_SHIFT {
+        return Err(ArithmeticError::ExponentDomain);
+    }
+    Ok(BigUint::from(value) << count)
+}
 
-impl Nat {
-    fn from_u128(value: u128) -> Self {
-        let mut n = Self(vec![value as u64, (value >> 64) as u64]);
-        n.trim();
-        n
-    }
-    fn trim(&mut self) {
-        while self.0.last() == Some(&0) {
-            self.0.pop();
-        }
-    }
-    fn is_zero(&self) -> bool {
-        self.0.is_empty()
-    }
-    fn bits(&self) -> usize {
-        self.0.last().map_or(0, |last| {
-            (self.0.len() - 1) * 64 + 64 - last.leading_zeros() as usize
-        })
-    }
-    fn bit(&self, index: usize) -> bool {
-        self.0
-            .get(index / 64)
-            .is_some_and(|word| word & (1u64 << (index % 64)) != 0)
-    }
-    fn any_below(&self, count: usize) -> bool {
-        let whole = (count / 64).min(self.0.len());
-        if self.0[..whole].iter().any(|&word| word != 0) {
-            return true;
-        }
-        count % 64 != 0
-            && self
-                .0
-                .get(count / 64)
-                .is_some_and(|word| word & ((1u64 << (count % 64)) - 1) != 0)
-    }
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.0
-            .len()
-            .cmp(&other.0.len())
-            .then_with(|| self.0.iter().rev().cmp(other.0.iter().rev()))
-    }
-    fn shl(&self, count: usize) -> Result<Self, ArithmeticError> {
-        if count > MAX_SHIFT {
-            return Err(ArithmeticError::ExponentDomain);
-        }
-        if self.is_zero() {
-            return Ok(Self(vec![]));
-        }
-        let words = count / 64;
-        let bits = count % 64;
-        let mut out = vec![0u64; words + self.0.len() + usize::from(bits != 0)];
-        for (i, &word) in self.0.iter().enumerate() {
-            out[words + i] |= word << bits;
-            if bits != 0 {
-                out[words + i + 1] |= word >> (64 - bits);
-            }
-        }
-        let mut result = Self(out);
-        result.trim();
-        Ok(result)
-    }
-    fn shr(&self, count: usize) -> Self {
-        let words = count / 64;
-        if words >= self.0.len() {
-            return Self(vec![]);
-        }
-        let bits = count % 64;
-        let mut out = Vec::with_capacity(self.0.len() - words);
-        for i in words..self.0.len() {
-            let mut word = self.0[i] >> bits;
-            if bits != 0 && i + 1 < self.0.len() {
-                word |= self.0[i + 1] << (64 - bits);
-            }
-            out.push(word);
-        }
-        let mut result = Self(out);
-        result.trim();
-        result
-    }
-    fn add(&self, other: &Self) -> Self {
-        let mut out = Vec::with_capacity(self.0.len().max(other.0.len()) + 1);
-        let mut carry = 0u128;
-        for i in 0..self.0.len().max(other.0.len()) {
-            let sum = u128::from(*self.0.get(i).unwrap_or(&0))
-                + u128::from(*other.0.get(i).unwrap_or(&0))
-                + carry;
-            out.push(sum as u64);
-            carry = sum >> 64;
-        }
-        if carry != 0 {
-            out.push(carry as u64);
-        }
-        Self(out)
-    }
-    fn sub(&self, other: &Self) -> Self {
-        debug_assert!(self.cmp(other) != Ordering::Less);
-        let mut out = Vec::with_capacity(self.0.len());
-        let mut borrow = false;
-        for (i, &word) in self.0.iter().enumerate() {
-            let (first, b1) = word.overflowing_sub(*other.0.get(i).unwrap_or(&0));
-            let (second, b2) = first.overflowing_sub(u64::from(borrow));
-            out.push(second);
-            borrow = b1 || b2;
-        }
-        debug_assert!(!borrow);
-        let mut result = Self(out);
-        result.trim();
-        result
-    }
-    fn mul(&self, other: &Self) -> Self {
-        if self.is_zero() || other.is_zero() {
-            return Self(vec![]);
-        }
-        let mut out = vec![0u64; self.0.len() + other.0.len()];
-        for (i, &a) in self.0.iter().enumerate() {
-            let mut carry = 0u128;
-            for (j, &b) in other.0.iter().enumerate() {
-                let product = u128::from(a) * u128::from(b) + u128::from(out[i + j]) + carry;
-                out[i + j] = product as u64;
-                carry = product >> 64;
-            }
-            out[i + other.0.len()] = carry as u64;
-        }
-        let mut result = Self(out);
-        result.trim();
-        result
-    }
-    fn div_rem(&self, divisor: &Self) -> Result<(Self, Self), ArithmeticError> {
-        if divisor.is_zero() {
-            return Err(ArithmeticError::DivisionByZero);
-        }
-        if self.cmp(divisor) == Ordering::Less {
-            return Ok((Self(vec![]), self.clone()));
-        }
-        let mut quotient = Self(vec![0; self.0.len()]);
-        let mut remainder = Self(vec![]);
-        for bit in (0..self.bits()).rev() {
-            remainder = remainder.shl(1)?;
-            if self.bit(bit) {
-                remainder = remainder.add(&Self::from_u128(1));
-            }
-            if remainder.cmp(divisor) != Ordering::Less {
-                remainder = remainder.sub(divisor);
-                quotient.0[bit / 64] |= 1u64 << (bit % 64);
-            }
-        }
-        quotient.trim();
-        Ok((quotient, remainder))
-    }
-    fn to_u128(&self) -> Result<u128, ArithmeticError> {
-        if self.0.len() > 2 {
-            return Err(ArithmeticError::ExponentDomain);
-        }
-        Ok(u128::from(*self.0.first().unwrap_or(&0))
-            | (u128::from(*self.0.get(1).unwrap_or(&0)) << 64))
-    }
+fn to_u128(value: BigUint) -> Result<u128, ArithmeticError> {
+    u128::try_from(value).map_err(|_| ArithmeticError::ExponentDomain)
+}
+
+fn any_below(value: &BigUint, count: u64) -> bool {
+    value.trailing_zeros().is_some_and(|bits| bits < count)
 }
 
 impl F128 {
@@ -292,90 +148,75 @@ impl F128 {
 }
 
 struct Quantized {
-    magnitude: Nat,
+    magnitude: u128,
     exponent: i32,
     inexact: bool,
     incremented: bool,
 }
 
+impl Quantized {
+    /// Return the biased exponent and the significand including its integer bit.
+    fn fields(&self, precision: i32, bias: i32) -> Result<(u16, u128), ArithmeticError> {
+        if self.magnitude == 0 {
+            return Ok((0, 0));
+        }
+        let top = self.exponent + 127 - self.magnitude.leading_zeros() as i32;
+        if top > bias {
+            return Err(ArithmeticError::Overflow);
+        }
+        // Align a carry, a narrower intermediate or a subnormal to the format.
+        let quantum = top.max(1 - bias) - precision + 1;
+        let shift = self.exponent - quantum;
+        let significand = if shift < 0 {
+            self.magnitude >> -shift
+        } else {
+            self.magnitude << shift
+        };
+        Ok(((top + bias).max(0) as u16, significand))
+    }
+}
+
 fn quantize(
-    magnitude: Nat,
+    magnitude: u128,
     exponent: i32,
     precision: u32,
     min_quantum: i32,
     mode: Rounding,
-) -> Result<Quantized, ArithmeticError> {
-    if magnitude.is_zero() {
-        return Ok(Quantized {
-            magnitude,
-            exponent: min_quantum,
-            inexact: false,
-            incremented: false,
-        });
-    }
-    let quantum = (exponent + magnitude.bits() as i32 - precision as i32).max(min_quantum);
+) -> Quantized {
+    let bits = 128 - magnitude.leading_zeros();
+    let quantum = (exponent + bits as i32 - precision as i32).max(min_quantum);
     let shift = quantum - exponent;
-    if shift <= 0 {
-        return Ok(Quantized {
-            magnitude: magnitude.shl((-shift) as usize)?,
-            exponent: quantum,
+    if magnitude == 0 || shift <= 0 {
+        return Quantized {
+            magnitude,
+            exponent,
             inexact: false,
             incremented: false,
-        });
+        };
     }
-    let shift = shift as usize;
-    let mut rounded = magnitude.shr(shift);
-    let inexact = magnitude.any_below(shift);
+    let shift = shift as u32;
+    let integer = magnitude.checked_shr(shift).unwrap_or(0);
+    let zeros = magnitude.trailing_zeros();
     let incremented = mode == Rounding::NearestEven
-        && magnitude.bit(shift - 1)
-        && (magnitude.any_below(shift - 1) || rounded.bit(0));
-    if incremented {
-        rounded = rounded.add(&Nat::from_u128(1));
-    }
-    Ok(Quantized {
-        magnitude: rounded,
+        && magnitude.checked_shr(shift - 1).is_some_and(|v| v & 1 != 0)
+        && (zeros < shift - 1 || integer & 1 != 0);
+    Quantized {
+        magnitude: integer + u128::from(incremented),
         exponent: quantum,
-        inexact,
+        inexact: zeros < shift,
         incremented,
-    })
+    }
 }
 
 fn pack_quad(negative: bool, q: Quantized) -> Result<Rounded<F128>, ArithmeticError> {
-    let bits = q.magnitude.bits();
-    let value = if bits == 0 {
-        F128::zero(negative)
-    } else {
-        let top = q.exponent + bits as i32 - 1;
-        if top > 16383 {
-            return Err(ArithmeticError::Overflow);
-        }
-        if top >= -16382 {
-            // A rounded carry can produce 114 bits, with a known zero tail.
-            let sig = if bits > 113 {
-                q.magnitude.shr(bits - 113).to_u128()?
-            } else {
-                q.magnitude.shl(113 - bits)?.to_u128()?
-            };
-            F128 {
-                hi: (u64::from(negative) << 63)
-                    | (((top + 16383) as u64) << 48)
-                    | (((sig >> 64) as u64) & 0x0000_ffff_ffff_ffff),
-                lo: sig as u64,
-            }
-        } else {
-            let shift = q.exponent - MIN_QUAD_QUANTUM;
-            if shift < 0 {
-                return Err(ArithmeticError::ExponentDomain);
-            }
-            let sig = q.magnitude.shl(shift as usize)?.to_u128()?;
-            F128 {
-                hi: (u64::from(negative) << 63) | ((sig >> 64) as u64),
-                lo: sig as u64,
-            }
-        }
-    };
+    let (field, sig) = q.fields(113, 16383)?;
     Ok(Rounded {
-        value,
+        value: F128 {
+            hi: (u64::from(negative) << 63)
+                | (u64::from(field) << 48)
+                | ((sig >> 64) as u64 & 0x0000_ffff_ffff_ffff),
+            lo: sig as u64,
+        },
         inexact: q.inexact,
         magnitude_rounded_up: q.incremented,
     })
@@ -383,18 +224,24 @@ fn pack_quad(negative: bool, q: Quantized) -> Result<Rounded<F128>, ArithmeticEr
 
 fn rounded_quad(
     negative: bool,
-    magnitude: Nat,
+    magnitude: BigUint,
     exponent: i32,
     precision: u32,
     mode: Rounding,
 ) -> Result<F128, ArithmeticError> {
-    // Internal67 clamping is BEFORE the physical binary128 subnormal shift.
-    // Its minimum quantum is therefore binary128's, not a 67-bit float's.
-    Ok(pack_quad(
-        negative,
-        quantize(magnitude, exponent, precision, MIN_QUAD_QUANTUM, mode)?,
-    )?
-    .value)
+    // At most 113 bits survive. Retain the top 128 and fold any
+    // discarded nonzero tail into the low bit for nearest-even ties.
+    let shift = magnitude.bits().saturating_sub(128);
+    let sticky = any_below(&magnitude, shift);
+    let head = to_u128(magnitude >> shift)? | u128::from(sticky);
+    let q = quantize(
+        head,
+        exponent + shift as i32,
+        precision,
+        MIN_QUAD_QUANTUM,
+        mode,
+    );
+    Ok(pack_quad(negative, q)?.value)
 }
 
 pub fn from_scaled_u128(
@@ -405,13 +252,14 @@ pub fn from_scaled_u128(
     if !(-33_000..=33_000).contains(&exponent) {
         return Err(ArithmeticError::ExponentDomain);
     }
-    rounded_quad(
-        negative,
-        Nat::from_u128(significand),
+    let q = quantize(
+        significand,
         exponent,
         113,
+        MIN_QUAD_QUANTUM,
         Rounding::NearestEven,
-    )
+    );
+    Ok(pack_quad(negative, q)?.value)
 }
 
 pub fn from_ext80(value: Ext80) -> Result<F128, ArithmeticError> {
@@ -444,6 +292,26 @@ pub fn from_f64(value: f64) -> Result<F128, ArithmeticError> {
     )
 }
 
+fn exact_sum(
+    a: Number,
+    b: Number,
+    negative_cancellation: bool,
+) -> Result<(bool, BigUint, i32), ArithmeticError> {
+    let exponent = a.exponent.min(b.exponent);
+    let x = shifted_significand(a.significand, (a.exponent - exponent) as u32)?;
+    let y = shifted_significand(b.significand, (b.exponent - exponent) as u32)?;
+    let (negative, magnitude) = if a.negative == b.negative {
+        (a.negative, x + y)
+    } else {
+        match x.cmp(&y) {
+            Ordering::Greater => (a.negative, x - y),
+            Ordering::Less => (b.negative, y - x),
+            Ordering::Equal => (negative_cancellation, BigUint::ZERO),
+        }
+    };
+    Ok((negative, magnitude, exponent))
+}
+
 fn add_at(a: F128, b: F128, precision: u32, mode: Rounding) -> Result<F128, ArithmeticError> {
     // s_addMagsF128 returns the exact raw fraction sum before roundPack
     // when BOTH exponent fields are zero and the signs agree. In particular
@@ -458,20 +326,7 @@ fn add_at(a: F128, b: F128, precision: u32, mode: Rounding) -> Result<F128, Arit
             lo: sum as u64,
         });
     }
-    let a = a.number()?;
-    let b = b.number()?;
-    let exponent = a.exponent.min(b.exponent);
-    let x = Nat::from_u128(a.significand).shl((a.exponent - exponent) as usize)?;
-    let y = Nat::from_u128(b.significand).shl((b.exponent - exponent) as usize)?;
-    let (negative, magnitude) = if a.negative == b.negative {
-        (a.negative, x.add(&y))
-    } else {
-        match x.cmp(&y) {
-            Ordering::Greater => (a.negative, x.sub(&y)),
-            Ordering::Less => (b.negative, y.sub(&x)),
-            Ordering::Equal => (false, Nat(vec![])),
-        }
-    };
+    let (negative, magnitude, exponent) = exact_sum(a.number()?, b.number()?, false)?;
     rounded_quad(negative, magnitude, exponent, precision, mode)
 }
 
@@ -480,63 +335,65 @@ fn mul_at(a: F128, b: F128, precision: u32, mode: Rounding) -> Result<F128, Arit
     let b = b.number()?;
     rounded_quad(
         a.negative ^ b.negative,
-        Nat::from_u128(a.significand).mul(&Nat::from_u128(b.significand)),
+        BigUint::from(a.significand) * b.significand,
         a.exponent + b.exponent,
         precision,
         mode,
     )
 }
 
-fn div_at(a: F128, b: F128, precision: u32, mode: Rounding) -> Result<F128, ArithmeticError> {
-    let a = a.number()?;
-    let b = b.number()?;
+fn ratio_exponent(numerator: u128, denominator: u128) -> i32 {
+    let numerator_shift = numerator.leading_zeros();
+    let denominator_shift = denominator.leading_zeros();
+    let below_one = (numerator << numerator_shift) < (denominator << denominator_shift);
+    denominator_shift as i32 - numerator_shift as i32 - i32::from(below_one)
+}
+
+fn nearest_even_increment(half: Ordering, odd: bool) -> bool {
+    half == Ordering::Greater || half == Ordering::Equal && odd
+}
+
+fn rounded_division(
+    a: Number,
+    b: Number,
+    precision: u32,
+    round_inexact: impl FnOnce(Ordering, bool) -> bool,
+) -> Result<Rounded<F128>, ArithmeticError> {
     if b.significand == 0 {
         return Err(ArithmeticError::DivisionByZero);
     }
     if a.significand == 0 {
-        return Ok(F128::zero(a.negative ^ b.negative));
+        return Ok(Rounded {
+            value: F128::zero(a.negative ^ b.negative),
+            inexact: false,
+            magnitude_rounded_up: false,
+        });
     }
-    let x = Nat::from_u128(a.significand);
-    let y = Nat::from_u128(b.significand);
-    let mut log_ratio = x.bits() as i32 - y.bits() as i32;
-    let comparison = if log_ratio >= 0 {
-        x.cmp(&y.shl(log_ratio as usize)?)
-    } else {
-        x.shl((-log_ratio) as usize)?.cmp(&y)
-    };
-    if comparison == Ordering::Less {
-        log_ratio -= 1;
-    }
+    let log_ratio = ratio_exponent(a.significand, b.significand);
     let exponent = a.exponent - b.exponent;
     let quantum = (exponent + log_ratio - precision as i32 + 1).max(MIN_QUAD_QUANTUM);
-    let shift = exponent - quantum;
-    let numerator = if shift >= 0 {
-        x.shl(shift as usize)?
-    } else {
-        x
-    };
-    let denominator = if shift < 0 {
-        y.shl((-shift) as usize)?
-    } else {
-        y
-    };
-    let (mut quotient, remainder) = numerator.div_rem(&denominator)?;
-    let comparison = remainder.shl(1)?.cmp(&denominator);
-    if mode == Rounding::NearestEven
-        && (comparison == Ordering::Greater || comparison == Ordering::Equal && quotient.bit(0))
-    {
-        quotient = quotient.add(&Nat::from_u128(1));
-    }
-    Ok(pack_quad(
+    let numerator = shifted_significand(a.significand, (exponent - quantum).max(0) as u32)?;
+    let denominator = shifted_significand(b.significand, (quantum - exponent).max(0) as u32)?;
+    let (quotient, remainder) = numerator.div_rem(&denominator);
+    let inexact = remainder != BigUint::ZERO;
+    let incremented =
+        inexact && round_inexact((&remainder << 1u32).cmp(&denominator), quotient.bit(0));
+    pack_quad(
         a.negative ^ b.negative,
         Quantized {
-            magnitude: quotient,
+            magnitude: to_u128(quotient)? + u128::from(incremented),
             exponent: quantum,
-            inexact: !remainder.is_zero(),
-            incremented: false,
+            inexact,
+            incremented,
         },
-    )?
-    .value)
+    )
+}
+
+fn div_at(a: F128, b: F128, precision: u32, mode: Rounding) -> Result<F128, ArithmeticError> {
+    let rounded = rounded_division(a.number()?, b.number()?, precision, |half, odd| {
+        mode == Rounding::NearestEven && nearest_even_increment(half, odd)
+    })?;
+    Ok(rounded.value)
 }
 
 pub fn add113_nearest(a: F128, b: F128) -> Result<F128, ArithmeticError> {
@@ -568,13 +425,7 @@ pub fn narrow64(a: F128, mode: Rounding) -> Result<F128, ArithmeticError> {
     let n = a.number()?;
     Ok(pack_quad(
         n.negative,
-        quantize(
-            Nat::from_u128(n.significand),
-            n.exponent,
-            64,
-            MIN_EXT_QUANTUM,
-            mode,
-        )?,
+        quantize(n.significand, n.exponent, 64, MIN_EXT_QUANTUM, mode),
     )?
     .value)
 }
@@ -597,37 +448,17 @@ pub fn div64_ne(a: F128, b: F128) -> Result<F128, ArithmeticError> {
 pub fn to_ext80_nearest_info(a: F128) -> Result<Rounded<Ext80>, ArithmeticError> {
     let n = a.number()?;
     let q = quantize(
-        Nat::from_u128(n.significand),
+        n.significand,
         n.exponent,
         64,
         MIN_EXT_QUANTUM,
         Rounding::NearestEven,
-    )?;
-    let bits = q.magnitude.bits();
-    let top = q.exponent + bits as i32 - 1;
-    let (field, significand) = if bits == 0 {
-        (0, 0)
-    } else if top > 16383 {
-        return Err(ArithmeticError::Overflow);
-    } else if top >= -16382 {
-        let sig = if bits > 64 {
-            q.magnitude.shr(bits - 64)
-        } else {
-            q.magnitude.shl(64 - bits)?
-        };
-        ((top + 16383) as u16, sig.to_u128()? as u64)
-    } else {
-        (
-            0,
-            q.magnitude
-                .shl((q.exponent - MIN_EXT_QUANTUM) as usize)?
-                .to_u128()? as u64,
-        )
-    };
+    );
+    let (field, significand) = q.fields(64, 16383)?;
     Ok(Rounded {
         value: Ext80 {
             sign_exp: (u16::from(n.negative) << 15) | field,
-            significand,
+            significand: significand as u64,
         },
         inexact: q.inexact,
         magnitude_rounded_up: q.incremented,
@@ -639,32 +470,11 @@ pub fn to_ext80_nearest(a: F128) -> Result<Ext80, ArithmeticError> {
 
 pub fn to_f64_nearest_info(a: F128) -> Result<Rounded<f64>, ArithmeticError> {
     let n = a.number()?;
-    let q = quantize(
-        Nat::from_u128(n.significand),
-        n.exponent,
-        53,
-        -1074,
-        Rounding::NearestEven,
-    )?;
-    let bits = q.magnitude.bits();
-    let top = q.exponent + bits as i32 - 1;
-    let raw = if bits == 0 {
-        u64::from(n.negative) << 63
-    } else if top > 1023 {
-        return Err(ArithmeticError::Overflow);
-    } else if top >= -1022 {
-        let sig = if bits > 53 {
-            q.magnitude.shr(bits - 53)
-        } else {
-            q.magnitude.shl(53 - bits)?
-        };
-        (u64::from(n.negative) << 63)
-            | (((top + 1023) as u64) << 52)
-            | (sig.to_u128()? as u64 & 0x000f_ffff_ffff_ffff)
-    } else {
-        (u64::from(n.negative) << 63)
-            | q.magnitude.shl((q.exponent + 1074) as usize)?.to_u128()? as u64
-    };
+    let q = quantize(n.significand, n.exponent, 53, -1074, Rounding::NearestEven);
+    let (field, significand) = q.fields(53, 1023)?;
+    let raw = (u64::from(n.negative) << 63)
+        | (u64::from(field) << 52)
+        | (significand as u64 & 0x000f_ffff_ffff_ffff);
     Ok(Rounded {
         value: f64::from_bits(raw),
         inexact: q.inexact,

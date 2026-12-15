@@ -145,7 +145,7 @@ impl ApplicationHandler<UserEvent> for App {
         };
         if let Some(proxy) = self.proxy.clone() {
             let task = async move {
-                let result = Renderer::new(window, atlas.rgba(), atlas.width, atlas.height)
+                let result = Renderer::new(window, &atlas)
                     .await
                     .map(|renderer| Graphics { renderer, atlas });
                 let _ = proxy.send_event(UserEvent::Ready(result));
@@ -189,18 +189,20 @@ impl ApplicationHandler<UserEvent> for App {
             #[cfg(target_arch = "wasm32")]
             UserEvent::BrowserWindowFocusChanged(focused) => self.set_focused(focused),
             #[cfg(target_arch = "wasm32")]
-            UserEvent::Imported(name, text) => self.import_level(name, text),
-            #[cfg(target_arch = "wasm32")]
-            UserEvent::ImportedDirectory(files) => self.import_level_directory(files),
-            #[cfg(target_arch = "wasm32")]
-            UserEvent::ImportError(error) => {
-                self.editor.message(error.clone());
-                self.toast(error)
+            UserEvent::Import(picker, result) => {
+                use crate::editor_io::{Import, Picker};
+                match result {
+                    Ok(Import::Level(name, text)) => self.import_level(name, text),
+                    Ok(Import::Folder(files)) => self.import_level_directory(files),
+                    Ok(Import::Stats(report)) => self.import_classic_stats(&report),
+                    Err(error) => {
+                        if !matches!(picker, Picker::Stats) {
+                            self.editor.message(error.clone());
+                        }
+                        self.toast(error);
+                    }
+                }
             }
-            #[cfg(target_arch = "wasm32")]
-            UserEvent::StatsImported(report) => self.import_classic_stats(&report),
-            #[cfg(target_arch = "wasm32")]
-            UserEvent::StatsImportError(error) => self.toast(error),
         }
     }
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
@@ -248,6 +250,8 @@ impl ApplicationHandler<UserEvent> for App {
                 self.occluded = occluded;
                 if occlusion_changed {
                     self.reset_timing_for_suspension();
+                    #[cfg(target_arch = "wasm32")]
+                    self.publish_lifecycle_diagnostics();
                 }
                 self.apply_audio_policy();
             }

@@ -1,4 +1,4 @@
-//! Authored Classic room placement, transcribed from the distributed 1.1 XML.
+//! Authored Classic room placement from the distributed 1.1 XML.
 //!
 //! rTutorial.xml is 672x304; rOlmec.xml is 672x880. The Olmec room
 //! combines generated upper/underground rooms with this authored arena, floor,
@@ -10,34 +10,7 @@ use super::BuriedTreasure;
 use crate::model::{Area, Rng, Vec2, World};
 use std::collections::BTreeSet;
 
-/// rOlmec's static Create calls run before oGame.Create starts route
-/// generation. The first draw is oOlmec.facing, followed by each authored
-/// oLava.spurtTime in the resource's instance order. Positions encode
-/// `row * 40 + column`, with row 0 at y=768 and column 0 at x=16.
-pub(super) const BOSS_LAVA_CREATE_ORDER: [u8; 240] = [
-    200, 160, 120, 80, 40, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
-    20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 79, 78, 77, 76,
-    112, 110, 107, 106, 104, 102, 101, 98, 97, 96, 95, 94, 93, 92, 91, 90, 89, 88, 87, 86, 85, 41,
-    42, 43, 52, 55, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 75, 74, 111,
-    109, 108, 105, 103, 100, 99, 57, 56, 54, 53, 51, 50, 49, 48, 47, 46, 45, 44, 84, 83, 82, 81,
-    121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 179, 180, 181, 182, 183,
-    184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195, 156, 155, 140, 135, 136, 137, 138,
-    139, 141, 145, 149, 154, 153, 152, 150, 148, 142, 143, 144, 146, 147, 151, 113, 114, 115, 116,
-    117, 118, 119, 159, 158, 157, 196, 197, 198, 199, 239, 238, 237, 236, 235, 234, 233, 232, 231,
-    230, 229, 228, 227, 226, 225, 224, 223, 222, 221, 220, 219, 218, 178, 177, 176, 175, 174, 173,
-    172, 171, 170, 169, 168, 167, 166, 165, 164, 161, 162, 163, 201, 202, 203, 204, 205, 206, 207,
-    208, 209, 210, 211, 212, 213, 214, 215, 216, 217,
-];
-
-/// rOlmec's 80 authored oTemple instances, in room-resource order. Each value
-/// stores `(row * 40 + column)` where row 0/1 maps to y=560/576 and column 0
-/// maps to x=16. Their Create events run before Olmec, Lava, and oGame.Create.
-pub(super) const BOSS_TEMPLE_CREATE_ORDER: [u8; 80] = [
-    0, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
-    33, 34, 35, 36, 37, 38, 39, 79, 78, 77, 76, 75, 74, 73, 72, 71, 70, 69, 68, 67, 66, 65, 64, 63,
-    62, 61, 60, 59, 58, 57, 56, 55, 54, 53, 52, 51, 50, 5, 6, 7, 9, 8, 49, 48, 47, 46, 45, 4, 3, 2,
-    1, 40, 41, 42, 43, 44,
-];
+include!(concat!(env!("OUT_DIR"), "/special_rooms.rs"));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct BossTempleCreate {
@@ -128,86 +101,6 @@ pub(super) fn create_source_boss_temples(world: &mut World, rng: &mut Rng, tape:
     }
 }
 
-// b = destructible brick, h = invincible hard block, l/L = ladder/top.
-const TUTORIAL_TERRAIN: [&str; 19] = [
-    "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
-    "h0000000000000000000000000000000000000000h",
-    "h000000000000000000000000000000000000000lh",
-    "h000000000000000000000000000000bbbbbbbbbLh",
-    "h000000000000000000000000000000000000000lh",
-    "hbb00000000000bbbbbbbbb00000000000000000lh",
-    "bbb00000b00000bbbbbbbbb000000000000000000h",
-    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0000bbbh",
-    "hbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0000bh",
-    "hbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb00bh",
-    "hbbb00000000b000000000000bbbbbbb000000000h",
-    "hbb000000000b0000000000000000000000000000h",
-    "hb0000000000b0000000000000bbbb00000000000h",
-    "h00000000000b0000000000000bbbb00000000000h",
-    "h00000000000bbbbb0000bbbb0bbbb00000000000h",
-    "h0000000000bbbbbb000000000bbbb00000000000h",
-    "h0bhb00000bbbbbbb00000000bbbbb00000000000h",
-    "hbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbh",
-    "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
-];
-
-/// The 246 `oBrick` instances from `Rooms/rTutorial.xml`, in source instance
-/// order. Each value is `row * 42 + column`; row-major terrain decoding does
-/// not preserve the room resource's Create sequence.
-const TUTORIAL_BRICK_CREATE_ORDER: [u16; 246] = [
-    383, 384, 385, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401,
-    402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 299, 300, 301, 302, 303, 304, 305, 306, 307,
-    308, 309, 310, 311, 312, 313, 314, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 327, 326,
-    325, 324, 323, 322, 321, 320, 319, 318, 317, 316, 315, 348, 347, 344, 342, 341, 343, 345, 346,
-    349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 212, 211, 260, 266, 224, 225, 226, 227,
-    228, 229, 230, 231, 232, 274, 273, 272, 271, 270, 269, 268, 267, 370, 371, 415, 414, 413, 412,
-    418, 376, 334, 754, 753, 752, 751, 750, 749, 748, 747, 746, 745, 744, 743, 742, 741, 740, 739,
-    738, 737, 736, 735, 734, 733, 732, 731, 715, 716, 717, 718, 719, 720, 721, 722, 723, 724, 725,
-    726, 727, 728, 729, 730, 532, 533, 575, 574, 616, 617, 659, 658, 700, 701, 601, 643, 685, 463,
-    464, 505, 674, 676, 165, 164, 163, 162, 161, 160, 159, 158, 157, 699, 657, 615, 573, 531, 612,
-    611, 604, 603, 602, 644, 686, 687, 645, 646, 688, 600, 642, 684, 641, 683, 682, 610, 333, 332,
-    451, 450, 449, 448, 447, 446, 445, 609, 698, 530, 572, 614, 656, 697, 558, 516, 474, 432, 294,
-    252, 421, 422, 423, 382, 381, 380, 379, 337, 338, 339, 340, 298, 297, 296, 295, 253, 254,
-];
-
-// Object positions retain GameMaker sprite origins, not assumed tile centers.
-const TUTORIAL_ENTITIES: &[(&str, f64, f64, &str)] = &[
-    ("oXTitle", 16.0, 64.0, "sExit"),
-    ("oExit", 48.0, 240.0, "sExit"),
-    ("oMsgSign", 80.0, 96.0, "sMsgSign"),
-    ("oMsgSign", 176.0, 96.0, "sMsgSign"),
-    ("oMsgSign", 576.0, 128.0, "sMsgSign"),
-    ("oMsgSign", 640.0, 96.0, "sMsgSign"),
-    ("oMsgSign", 608.0, 256.0, "sMsgSign"),
-    ("oMsgSign", 496.0, 256.0, "sMsgSign"),
-    ("oMsgSign", 384.0, 208.0, "sMsgSign"),
-    ("oMsgSign", 256.0, 208.0, "sMsgSign"),
-    ("oMsgSign", 96.0, 256.0, "sMsgSign"),
-    ("oMsgSign", 384.0, 96.0, "sMsgSign"),
-    ("oMsgSign", 240.0, 64.0, "sMsgSign"),
-    ("oMsgSign", 32.0, 64.0, "sMsgSign"),
-    ("oMsgSign", 512.0, 32.0, "sMsgSign"),
-    ("oMsgSign", 544.0, 112.0, "sMsgSign"),
-    ("oMsgSign", 576.0, 256.0, "sMsgSign"),
-    ("oMsgSign", 432.0, 176.0, "sMsgSign"),
-    ("oMsgSign", 224.0, 208.0, "sMsgSign"),
-    ("oCrate", 216.0, 216.0, "sCrate"),
-    ("oChest", 504.0, 40.0, "sChest"),
-    ("oEmeraldBig", 568.0, 44.0, "sEmeraldBig"),
-    ("oSapphireBig", 552.0, 44.0, "sSapphireBig"),
-    ("oRubyBig", 536.0, 44.0, "sRubyBig"),
-    ("oRock", 648.0, 264.0, "sRock"),
-    ("oGoldBar", 416.0, 108.0, "sGoldBar"),
-    ("oGoldBar", 432.0, 108.0, "sGoldBar"),
-    ("oGoldBar", 448.0, 108.0, "sGoldBar"),
-    ("oGoldBar", 464.0, 108.0, "sGoldBar"),
-    ("oGoldBar", 480.0, 108.0, "sGoldBar"),
-    ("oGoldBar", 496.0, 108.0, "sGoldBar"),
-    ("oGoldBars", 512.0, 104.0, "sGoldBars"),
-    ("oSnake", 352.0, 64.0, "sSnakeLeft"),
-    ("oBat", 480.0, 176.0, "sBatHang"),
-];
-
 /// Replace the normal layout only for the authored tutorial cave.
 pub(super) fn generate_special(
     world: &mut World,
@@ -226,21 +119,13 @@ fn tutorial() -> World {
     world.name = "Tutorial Cave".into();
     world.entrance = Vec2::new(24.0, 72.0);
     world.exit = Vec2::new(56.0, 248.0);
-    for (y, row) in TUTORIAL_TERRAIN.iter().enumerate() {
-        for (x, tile) in row.bytes().enumerate() {
-            match tile {
-                b'b' => world.set_tile(x, y, "oBrick"),
-                b'h' => world.set_tile(x, y, "oHardBlock"),
-                b'l' => world.set_tile(x, y, "oLadderOrange"),
-                b'L' => world.set_tile(x, y, "oLadderTop"),
-                _ => {}
-            }
-        }
+    for &(index, object) in TUTORIAL_TILES {
+        world.set_tile(index % world.width, index / world.width, object);
     }
-    for &(object, x, y, sprite) in TUTORIAL_ENTITIES {
+    for &(object, x, y) in TUTORIAL_ENTITIES {
         let id = world.spawn(object, Vec2::new(x, y));
         let entity = world.entity_mut(id).expect("new tutorial entity");
-        entity.sprite = sprite.into();
+        entity.sprite = crate::catalog::sprite(object).unwrap().into();
         if object == "oMsgSign" {
             let (index, message, message2) = tutorial_sign(x as i32, y as i32);
             entity.data.insert("tutorial_sign".into(), index as f64);
@@ -636,7 +521,7 @@ mod tests {
     #[test]
     fn tutorial_routes_project_authored_brick_create_and_continue_the_game_rng() {
         // The first authored oBrick in rTutorial.xml is at (80,144), unlike
-        // the first row-major brick in TUTORIAL_TERRAIN.
+        // the first row-major brick in TUTORIAL_TILES.
         assert_eq!(TUTORIAL_BRICK_CREATE_ORDER[0], 9 * 42 + 5);
 
         let mut brick_only = Rng::new(13);

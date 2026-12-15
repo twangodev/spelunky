@@ -177,7 +177,7 @@ fn hurt(g: &mut Game, obj: &str, chosen: u64, marker: &str) {
         "QUERY_DOES_NOT_REGISTER_OR_REPARTITION"
     );
     assert_eq!(g.level_tick, 0);
-    assert!(!g.world.stored_named("oBlood").next().is_some());
+    assert!(!g.world.has_stored("oBlood"));
     if obj == "oLaser" {
         assert!(g.world.entities.iter().any(|e| e.id == chosen && !e.alive));
         let effects: Vec<_> = g.world.live_named("oLaserExplode").collect();

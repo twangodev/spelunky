@@ -116,7 +116,7 @@ pub(super) fn tree(game: &mut Game, e: &mut Entity, metadata: bool) {
     if destroyed {
         // Preserve the canonical callback's bookkeeping when the dispatcher
         // writes its local clone back to storage.
-        if let Some(updated) = game.world.entities.iter().find(|other| other.id == e.id) {
+        if let Some(updated) = game.world.stored_entity(e.id) {
             *e = updated.clone();
         }
         e.alive = false;

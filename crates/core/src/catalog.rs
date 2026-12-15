@@ -15,7 +15,7 @@ use crate::{
     atlas_metadata::{AtlasFrameMetadata, AtlasMetadata, AtlasResource},
 };
 use serde::Deserialize;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
 impl ObjectDef {
@@ -70,7 +70,7 @@ pub(crate) fn object_ancestors(name: &str) -> Option<&'static [&'static str]> {
     Some(classes::class(name)?.ancestors)
 }
 
-pub(crate) use classes::{class_resource_id, collision_pairs, selected_collision};
+pub(crate) use classes::{class_resource_id, collision_pairs, create_defaults, selected_collision};
 
 /// Classic tests collisions against the oSolid family, including moving blocks.
 pub fn is_solid(name: &str) -> bool {
@@ -616,7 +616,7 @@ impl CollisionMask {
             return false;
         }
         let index = offset + image_y as usize * stride + image_x as usize / 8;
-        include_bytes!("../../../assets/collision.bin")
+        crate::atlas_metadata::COLLISION_MASKS
             .get(index)
             .is_some_and(|byte| byte & (1 << (image_x as usize % 8)) != 0)
     }
@@ -1154,41 +1154,10 @@ fn source_rotated_event_geometry(
 
 type SourceTrigKey = (u8, u64);
 
-#[derive(Default)]
-struct SourceTrigCache {
-    values: HashMap<SourceTrigKey, (f64, f64)>,
-    insertion_order: VecDeque<SourceTrigKey>,
-}
+type SourceTrigCache = lru::LruCache<SourceTrigKey, (f64, f64)>;
 
-impl SourceTrigCache {
-    fn touch(&mut self, key: SourceTrigKey) {
-        if let Some(position) = self.insertion_order.iter().position(|entry| *entry == key) {
-            self.insertion_order.remove(position);
-        }
-        self.insertion_order.push_back(key);
-    }
-
-    fn get(&mut self, key: SourceTrigKey) -> Option<(f64, f64)> {
-        let coefficients = self.values.get(&key).copied()?;
-        self.touch(key);
-        Some(coefficients)
-    }
-
-    fn insert(&mut self, key: SourceTrigKey, coefficients: (f64, f64)) {
-        const CAPACITY: usize = 256;
-        if self.values.contains_key(&key) {
-            self.values.insert(key, coefficients);
-            self.touch(key);
-            return;
-        }
-        if self.values.len() == CAPACITY {
-            if let Some(oldest) = self.insertion_order.pop_front() {
-                self.values.remove(&oldest);
-            }
-        }
-        self.insertion_order.push_back(key);
-        self.values.insert(key, coefficients);
-    }
+fn source_trig_cache() -> SourceTrigCache {
+    SourceTrigCache::new(std::num::NonZeroUsize::new(256).unwrap())
 }
 
 /// Reconstruct degrees only when the source image angle is unavailable, then
@@ -1211,15 +1180,15 @@ fn source_event_trig(
         (1, degrees.to_bits())
     });
     static CACHE: OnceLock<std::sync::Mutex<SourceTrigCache>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(SourceTrigCache::default()));
+    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(source_trig_cache()));
     if let Ok(mut cache) = cache.lock() {
-        if let Some(coefficients) = cache.get(key) {
+        if let Some(coefficients) = cache.get(&key).copied() {
             return Some(coefficients);
         }
     }
     let coefficients = source_degree_trig(source_degrees)?;
     if let Ok(mut cache) = cache.lock() {
-        cache.insert(key, coefficients);
+        cache.put(key, coefficients);
     }
     Some(coefficients)
 }
@@ -2136,15 +2105,12 @@ mod tests {
 
     #[test]
     fn deterministic_source_trig_rounds_generic_quadrant_and_nonquadrant_vectors() {
-        // The retained source vector and quadrantal residual exercise the
-        // pinned standalone-FSIN/FCOS profile; the other values cover generic
-        // angles in every quadrant and check the QWORD coefficients passed to
-        // mask sampling.
+        use std::f64::consts::FRAC_1_SQRT_2;
         let vectors: [(f64, f64, f64); 7] = [
-            (45.0, -0.7071067811865476, 0.7071067811865476),
-            (135.0, -0.7071067811865476, -0.7071067811865476),
-            (225.0, 0.7071067811865476, -0.7071067811865476),
-            (315.0, 0.7071067811865476, 0.7071067811865476),
+            (45.0, -FRAC_1_SQRT_2, FRAC_1_SQRT_2),
+            (135.0, -FRAC_1_SQRT_2, -FRAC_1_SQRT_2),
+            (225.0, FRAC_1_SQRT_2, -FRAC_1_SQRT_2),
+            (315.0, FRAC_1_SQRT_2, FRAC_1_SQRT_2),
             (30.0, -0.5, 0.8660254037844386),
             (90.0, -1.0, f64::from_bits(0xbbe0_0000_0000_0000)),
             (216.86989764584402, 0.6, -0.8),
@@ -2219,19 +2185,19 @@ mod tests {
 
     #[test]
     fn source_trig_cache_evicts_least_recently_used_and_keeps_new_keys_warm() {
-        let mut cache = SourceTrigCache::default();
+        let mut cache = source_trig_cache();
         for index in 0_u64..256 {
             let coefficients = (index as f64, -(index as f64));
-            cache.insert((0, index), coefficients);
-            assert_eq!(cache.get((0, index)), Some(coefficients));
+            cache.put((0, index), coefficients);
+            assert_eq!(cache.get(&(0, index)).copied(), Some(coefficients));
         }
-        assert_eq!(cache.get((0, 0)), Some((0.0, -0.0)));
+        assert_eq!(cache.get(&(0, 0)).copied(), Some((0.0, -0.0)));
         let coefficients = (256.0, -256.0);
-        cache.insert((0, 256), coefficients);
-        assert_eq!(cache.get((0, 256)), Some(coefficients));
-        assert_eq!(cache.values.len(), 256);
-        assert_eq!(cache.get((0, 0)), Some((0.0, -0.0)));
-        assert_eq!(cache.get((0, 1)), None);
+        cache.put((0, 256), coefficients);
+        assert_eq!(cache.get(&(0, 256)).copied(), Some(coefficients));
+        assert_eq!(cache.len(), 256);
+        assert_eq!(cache.get(&(0, 0)).copied(), Some((0.0, -0.0)));
+        assert_eq!(cache.get(&(0, 1)), None);
     }
 
     #[test]
@@ -3370,7 +3336,7 @@ mod tests {
 
     #[test]
     fn bundled_precise_masks_have_valid_portable_bitset_ranges() {
-        let data = include_bytes!("../../../assets/collision.bin");
+        let data = crate::atlas_metadata::COLLISION_MASKS;
         let mut precise_sprites = 0;
         let mut precise_frames = 0;
         for sprite in sprite_frames().values() {

@@ -1,7 +1,7 @@
 //! Classic enemy body movement, contact probes, and stunned-body settlement.
 use super::inherited;
 use crate::movement::displacement;
-use crate::{Entity, Rect, Vec2, World};
+use crate::{Entity, Game, Rect, Vec2, World};
 
 pub(crate) fn center(e: &Entity) -> Vec2 {
     let b = e.bounds();
@@ -213,4 +213,72 @@ pub(crate) fn settle_body(e: &mut Entity, contacts: BodyContacts, impact_y: f64)
             e.vel.x * 0.3
         };
     }
+}
+
+// Classic applies gravity after moving and checking contacts.
+pub(super) fn move_walker(world: &World, e: &mut Entity, max_y: f64) -> (BodyMotion, BodyContacts) {
+    let gravity = if e.held {
+        0.0
+    } else {
+        inherited::gravity(e, 0.6)
+    };
+    let impact_y = (e.vel.y + gravity).min(max_y);
+    let motion = move_body(world, e, gravity);
+    let contacts = body_contacts(world, e);
+    e.vel.y = impact_y;
+    (motion, contacts)
+}
+
+pub(super) fn walker_crushed(world: &World, e: &Entity) -> bool {
+    (e.state >= 98 || !e.held)
+        && world.solid_point_active(
+            Vec2::new(
+                e.pos.x + 8.0,
+                e.pos.y + if e.state >= 98 { 12.0 } else { 8.0 },
+            ),
+            crate::CollisionPrecision::BoundingBox,
+            None,
+        )
+}
+
+// These wakeups release the player even if their held ID has changed.
+pub(super) fn wake_when_supported(game: &mut Game, e: &mut Entity, grounded: bool) -> bool {
+    if !grounded && !e.held {
+        return false;
+    }
+    if e.timer > 0 {
+        e.timer -= 1;
+        return false;
+    }
+    if e.health <= 0 {
+        return false;
+    }
+    e.state = 0;
+    if e.held {
+        e.held = false;
+        game.player.held = None;
+        game.player.pickup_item_type.clear();
+    }
+    true
+}
+
+pub(super) fn apply_walking_friction(e: &mut Entity) {
+    if e.vel.x > 0.0 {
+        e.vel.x -= 0.1;
+    } else if e.vel.x < 0.0 {
+        e.vel.x += 0.1;
+    }
+    if e.vel.x.abs() < 0.5 {
+        e.vel.x = 0.0;
+    }
+}
+
+pub(super) fn solid_below(world: &World, e: &Entity) -> bool {
+    let b = e.bounds();
+    solid_mask(world, Rect::new(b.x, b.y + b.h, b.w, 1.0), e.id)
+}
+
+pub(super) fn solid_above(world: &World, e: &Entity) -> bool {
+    let b = e.bounds();
+    solid_mask(world, Rect::new(b.x, b.y - 1.0, b.w, 1.0), e.id)
 }

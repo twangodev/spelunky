@@ -567,13 +567,9 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
 
 /// Compatibility batch wrapper; production dispatches one source instance.
 pub fn tick(game: &mut Game) {
-    let ids: Vec<_> = game
+    let ids = game
         .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && handles(&e.object))
-        .map(|e| e.id)
-        .collect();
+        .snapshot_entity_ids(|e| e.alive && handles(&e.object));
     for id in ids {
         step_instance(game, id);
     }
@@ -1230,7 +1226,7 @@ mod telefrag_blood_source_tests {
             g.world.entity(bomb).unwrap().value("attached_id"),
             receiver as f64
         );
-        assert!(!g.world.live_named("oBlood").next().is_some());
+        assert!(!g.world.has_live("oBlood"));
         (g, receiver, bomb, frame!(right, attack, attack_pressed))
     }
 

@@ -292,6 +292,10 @@ try {
         };
         options.env = { ...process.env, LIBGL_ALWAYS_SOFTWARE: '1', MOZ_WEBRENDER: '1', MOZ_X11_EGL: '1' };
       }
+      if (engine === 'chromium' && report.suite === 'bfcache') {
+        options.ignoreDefaultArgs = ['--disable-back-forward-cache'];
+        if (options.headless && !executable) options.channel = 'chromium';
+      }
       browser = await playwright[engine].launch(options);
       result.version = browser.version();
       const context = await browser.newContext({ viewport: { width: 960, height: 720 }, acceptDownloads: true });
@@ -307,8 +311,9 @@ try {
       const page = await context.newPage();
       activePage = page;
       await page.route('**/__replay/**', async route => {
-        const filename = path.basename(new URL(route.request().url()).pathname);
-        if (!['spelunky.js', 'spelunky_bg.wasm'].includes(filename)) {
+        const filename = new URL(route.request().url()).pathname.slice('/__replay/'.length);
+        if (!['spelunky.js', 'spelunky_bg.wasm'].includes(filename)
+          && !/^snippets\/spelunky-[0-9a-f]+\/src\/(?:browser|audio\/web\/voice)\.js$/.test(filename)) {
           await route.abort();
           return;
         }

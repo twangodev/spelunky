@@ -231,13 +231,9 @@ pub(in crate::hub) fn step(game: &mut Game) {
     }
     // Score/reveal bookkeeping does not disable the targets' independent
     // Step and collision callbacks. Timeout Alarm 11 destroys them explicitly.
-    let ids: Vec<_> = game
+    let ids = game
         .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.object == "oBatTarget")
-        .map(|e| e.id)
-        .collect();
+        .snapshot_entity_ids(|e| e.alive && e.object == "oBatTarget");
     for id in ids {
         let timer = value(game, "timer");
         let e = game.world.entity_mut(id).unwrap();
@@ -497,29 +493,19 @@ pub(crate) fn target_collision(game: &mut Game, id: u64, other: crate::dispatche
 /// Compatibility for direct hub::tick callers without the engine dispatcher.
 /// Live source Steps and precise Collision events use the callbacks above.
 pub(in crate::hub) fn static_targets(game: &mut Game) {
-    let ids: Vec<_> = game
+    let ids = game
         .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.engine_active && e.object == "oTarget")
-        .map(|e| e.id)
-        .collect();
+        .snapshot_entity_ids(|e| e.alive && e.engine_active && e.object == "oTarget");
     for id in ids {
         create_target(game, id);
         target_step(game, id);
         let target = game.world.entity(id).unwrap().clone();
-        let arrows: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|a| {
-                a.alive
-                    && a.engine_active
-                    && crate::catalog::is_a(&a.object, "oArrow")
-                    && a.event_intersects(&target)
-            })
-            .map(|a| a.id)
-            .collect();
+        let arrows = game.world.snapshot_entity_ids(|a| {
+            a.alive
+                && a.engine_active
+                && crate::catalog::is_a(&a.object, "oArrow")
+                && a.event_intersects(&target)
+        });
         for arrow in arrows {
             target_collision(game, id, crate::dispatcher::Instance::Entity(arrow));
         }

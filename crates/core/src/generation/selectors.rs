@@ -1,11 +1,12 @@
-//! SourceClassicV2 outer room-selector phase, before template alternatives,
-//! obstacle expansion and instance stamping. HistoricalV1 keeps its original
-//! adapter. This does not certify those later phases or original birth order.
+//! Outer room selection precedes template alternatives, obstacle expansion and stamping.
+//! HistoricalV1 skips some draws. SourceClassicV2 reproduces GM8 evaluation order.
 use super::{Features, has, rand};
-use crate::{Rng, World};
+use crate::{GenerationRevision, Rng, World};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 pub(super) struct Context<'a> {
+    pub revision: GenerationRevision,
     pub script_name: &'a str,
     pub path: u8,
     pub above: u8,
@@ -20,17 +21,19 @@ pub(super) struct Context<'a> {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Selection {
-    pub kind: String,
+    pub kind: Cow<'static, str>,
     pub number: u32,
     pub shop: &'static str,
 }
-fn room(kind: &str, number: u32) -> Selection {
+
+fn room(kind: impl Into<Cow<'static, str>>, number: u32) -> Selection {
     Selection {
         kind: kind.into(),
         number,
         shop: "General",
     }
 }
+
 fn shop_name(number: u32) -> &'static str {
     match number {
         2 => "Bomb",
@@ -42,32 +45,66 @@ fn shop_name(number: u32) -> &'static str {
         _ => "General",
     }
 }
-fn king_exists(world: &World) -> bool {
+
+fn yeti_king_present(world: &World) -> bool {
     world
-        .entities
-        .iter()
-        .any(|e| e.alive && e.engine_active && crate::catalog::is_a(&e.object, "oYetiKing"))
+        .active_family_entities("oYetiKing", None)
+        .next()
+        .is_some()
 }
 
-pub(super) fn select(rng: &mut Rng, c: Context<'_>, f: &mut Features) -> Selection {
+pub(super) fn select(rng: &mut Rng, context: &Context<'_>, features: &mut Features) -> Selection {
     #[cfg(test)]
-    let before = trace_before(rng, &c, f);
-    let selection = select_inner(rng, &c, f);
+    let before = trace_before(rng, context, features);
+    let selection = select_inner(rng, context, features);
     #[cfg(test)]
-    trace_after(rng, before, &selection, f);
+    trace_after(rng, before, &selection, features);
     selection
 }
-fn select_inner(rng: &mut Rng, c: &Context<'_>, f: &mut Features) -> Selection {
-    let mines = c.script_name == "scrRoomGen";
-    let jungle = c.script_name == "scrRoomGen2";
-    let ice = c.script_name == "scrRoomGen3";
-    let temple = c.script_name == "scrRoomGen4";
-    let market = c.script_name == "scrRoomGenMarket";
-    let yeti = c.script_name == "scrRoomGenYeti";
-    if c.script_name == "scrRoomGen5" {
-        // scrRoomGen5:50-73; no common side/main guard in this script.
+
+// Historical fixed rooms consume no random draw.
+fn boundary_roll(rng: &mut Rng, source: bool, lo: u32, hi: u32) -> u32 {
+    if !source && lo == hi {
+        lo
+    } else {
+        rand(rng, lo, hi)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Generator {
+    Mines,
+    Jungle,
+    Ice,
+    Temple,
+    Boss,
+    Market,
+    Yeti,
+}
+use Generator::*;
+
+impl Context<'_> {
+    fn generator(&self) -> Generator {
+        match self.script_name {
+            "scrRoomGen" => Mines,
+            "scrRoomGen2" => Jungle,
+            "scrRoomGen3" => Ice,
+            "scrRoomGen4" => Temple,
+            "scrRoomGen5" => Boss,
+            "scrRoomGenMarket" => Market,
+            "scrRoomGenYeti" => Yeti,
+            _ => unreachable!("unknown generator {}", self.script_name),
+        }
+    }
+}
+
+fn select_inner(rng: &mut Rng, context: &Context<'_>, features: &mut Features) -> Selection {
+    let source = context.revision == GenerationRevision::SourceClassicV2;
+    let script = context.generator();
+    if script == Boss {
+        // scrRoomGen5:50-73 skips common side/main guards.
         return room(
-            if c.row < 3 {
+            if context.row < 3 {
                 "boss_upper"
             } else {
                 "boss_lower"
@@ -75,256 +112,219 @@ fn select_inner(rng: &mut Rng, c: &Context<'_>, f: &mut Features) -> Selection {
             rand(rng, 1, 6),
         );
     }
-    assert!(mines || jungle || ice || temple || market || yeti);
-    if c.start {
-        // Fixed-cardinality rand calls are still source calls (Ice/Temple52-53).
-        let (lo, hi) = if mines {
-            if c.path == 2 { (5, 8) } else { (1, 4) }
-        } else if ice || temple {
-            if c.path == 2 { (2, 2) } else { (1, 1) }
-        } else if c.path == 2 {
-            (3, 4)
-        } else {
-            (1, 2)
+    if context.start {
+        let (lo, hi) = match (script, context.path) {
+            (Mines, 2) => (5, 8),
+            (Mines, _) => (1, 4),
+            (Ice | Temple, 2) => (2, 2),
+            (Ice | Temple, _) => (1, 1),
+            (_, 2) => (3, 4),
+            _ => (1, 2),
         };
-        return room("start", rand(rng, lo, hi));
+        return room("start", boundary_roll(rng, source, lo, hi));
     }
-    if c.end {
-        let (lo, hi) = if jungle && has(c.flags, "lake") {
-            (5, 5) // scrRoomGen2:68, not a constant assignment.
-        } else if mines {
-            if c.above == 2 { (2, 4) } else { (3, 6) }
-        } else if ice || temple {
-            (1, 1)
-        } else if yeti {
-            if c.above == 2 { (1, 4) } else { (3, 6) }
-        } else if c.above == 2 {
-            (1, 2)
-        } else {
-            (3, 4)
+    if context.end {
+        let (lo, hi) = match (script, context.above) {
+            (Jungle, _) if has(context.flags, "lake") => (5, 5),
+            (Mines, 2) => (2, 4),
+            (Mines | Yeti, _) if context.above != 2 => (3, 6),
+            (Ice | Temple, _) => (1, 1),
+            (Yeti, 2) => (1, 4),
+            (_, 2) => (1, 2),
+            _ => (3, 4),
         };
-        return room("end", rand(rng, lo, hi));
+        return room("end", boundary_roll(rng, source, lo, hi));
     }
-    // Original GM8 evaluates both logical operands. Each applicable side roll
-    // runs even when path != 0; only earlier start/end branches bypass it.
-    let side = if mines {
-        c.path == 0
-    } else if jungle {
-        let n = rand(rng, 1, 3);
-        c.path == 0 && n <= 2
-    } else if ice {
-        let n = rand(rng, 1, 2);
-        c.path == 0 && n == 1
-    } else if temple {
-        let n = rand(rng, 1, 4);
-        c.path == 0 && n > 1
-    } else if yeti {
-        let n = rand(rng, 1, 4);
-        c.path == 0 && n < 4
-    } else {
-        false
-    };
-    if side {
-        let number = if yeti {
-            rand(rng, 1, if f.idol || c.row == 3 { 2 } else { 1 })
-        } else if temple && has(c.flags, "city_of_gold") {
-            let n = rand(rng, 1, 14);
-            if n == 12 { 15 } else { n }
-        } else {
-            let altar_roll = rand(rng, 1, if mines { 16 } else { 12 });
-            if (!mines || c.level > 1) && !f.altar && altar_roll == 1 {
-                f.altar = true;
-                if mines {
-                    11
-                } else if temple {
-                    16
-                } else {
-                    10
-                }
-            } else {
-                let upper = if mines {
-                    if f.idol || c.row == 3 { 9 } else { 10 }
-                } else if temple {
-                    if f.idol { 11 } else { 12 }
-                } else if f.idol {
-                    8
-                } else {
-                    9
-                };
-                let n = rand(rng, 1, upper);
-                if (mines && n == 10) || (temple && n == 12) || (!mines && !temple && n == 9) {
-                    f.idol = true;
-                }
-                n
-            }
+
+    // GM8 evaluates both operands, even when path excludes a side room.
+    let side = (source || context.path == 0)
+        && match script {
+            Mines => true,
+            Jungle => rng.chance(2, 3),
+            Ice => rng.chance(1, 2),
+            Temple if source => rand(rng, 1, 4) > 1,
+            Temple | Yeti => rng.chance(3, 4),
+            Market | Boss => false,
         };
-        return room("side", number);
+    if context.path == 0 && side {
+        return room("side", side_room(rng, context, features, script, source));
     }
-    if ice {
-        // scrRoomGen3:105: the random operand is evaluated even for shop,
-        // special and landing paths which fail the other operand.
-        let n = rand(rng, 1, 10);
-        if matches!(c.path, 0..=2) && n < 10 {
+    if script == Ice {
+        // scrRoomGen3:105 also draws for shop, special and landing paths.
+        let main = (source || context.path <= 2) && rng.chance(9, 10);
+        if context.path <= 2 && main {
             return room("main", rand(rng, 1, 9));
         }
-    } else if (market && c.path == 1) || (!market && matches!(c.path, 0 | 1)) {
-        let number = if yeti {
-            if king_exists(c.world) {
-                rand(rng, 1, 9)
-            } else {
-                let mut n = rand(rng, 1, 10);
-                let y = 16 + c.row * 128;
-                if y > 384 {
-                    n = 10;
-                } else {
-                    let half = rand(rng, 1, 2);
-                    if y > 256 && half == 1 {
-                        n = 10;
-                    } else {
-                        let third = rand(rng, 1, 3);
-                        if y > 128 && third == 1 {
-                            n = 10;
-                        }
-                    }
-                }
-                n
-            }
-        } else {
-            rand(
-                rng,
-                1,
-                if mines {
-                    12
-                } else if temple {
-                    if has(c.flags, "city_of_gold") { 12 } else { 10 }
-                } else if market {
-                    8
-                } else {
-                    10
-                },
-            )
+    } else if context.path == 1 || (context.path == 0 && !(source && script == Market)) {
+        let n = match script {
+            Yeti if source => yeti_main(rng, context),
+            Mines => rand(rng, 1, 12),
+            Temple if !source || has(context.flags, "city_of_gold") => rand(rng, 1, 12),
+            Market => rand(rng, 1, 8),
+            _ => rand(rng, 1, 10),
         };
-        return room("main", number);
+        return room("main", n);
     }
-    if c.path == 3 && !ice {
-        return room(
-            "landing",
-            rand(
-                rng,
-                1,
-                if mines {
-                    8
-                } else if yeti {
-                    9
-                } else if temple {
-                    4
-                } else {
-                    7
-                },
-            ),
-        );
-    }
-    if matches!(c.path, 4 | 5) {
-        let kind = if c.path == 4 {
-            "shop_left"
-        } else {
-            "shop_right"
+    if context.path == 3 && script != Ice {
+        let max = match script {
+            Mines => 8,
+            Yeti => 9,
+            Temple => 4,
+            _ => 7,
         };
-        if market {
-            if c.path == 5 {
-                return Selection {
-                    kind: kind.into(),
-                    number: 0,
-                    shop: "Craps",
-                };
-            }
-            // scrRoomGenMarket:113-117: the Ankh branch makes no random call
-            // and does not claim any of the five ordinary shop flags.
-            if c.col == 3 {
-                return Selection {
-                    kind: kind.into(),
-                    number: 0,
-                    shop: "Ankh",
-                };
-            }
-            let first = rand(rng, 1, 5);
-            let mut n = first;
-            loop {
-                let selected = f.market_shops.insert(n);
-                let name = shop_name(n);
-                n = n % 5 + 1;
-                // Original checks wraparound AFTER accepting/flagging a shop.
-                // The fifth candidate is overridden to General even if fresh.
-                if n == first {
-                    return Selection {
-                        kind: kind.into(),
-                        number: 0,
-                        shop: "General",
-                    };
-                }
-                if selected {
-                    return Selection {
-                        kind: kind.into(),
-                        number: 0,
-                        shop: name,
-                    };
-                }
-            }
-        }
-        let n = rand(rng, 1, if temple && f.damsel { 6 } else { 7 });
-        if n == 7 {
-            f.damsel = true;
-        }
-        return Selection {
-            kind: kind.into(),
-            number: if n >= 6 { n } else { 0 },
-            shop: shop_name(n),
-        };
+        return room("landing", rand(rng, 1, max));
     }
-    if temple && matches!(c.path, 6..=9) {
-        // scrRoomGen4:190-205 assigns literals, with no rand(1,1).
-        return room(&format!("special_{}", c.path), 0);
+    if matches!(context.path, 4 | 5) {
+        return shop(rng, context, features, script, source);
     }
-    let special = if (mines || yeti) && matches!(c.path, 8 | 9) {
-        Some(1)
-    } else if jungle && c.path == 7 {
-        Some(8)
-    } else if jungle && c.path == 8 {
-        Some(if c.above == 2 { 5 } else { 8 })
-    } else if jungle && c.path == 9 {
-        Some(1)
-    } else if ice && c.path == 6 {
-        Some(2)
-    } else if ice && matches!(c.path, 7..=9) {
-        Some(1)
-    } else {
-        None
+    if source && script == Temple && matches!(context.path, 6..=9) {
+        // scrRoomGen4:190-205 assigns literals, consuming no RNG.
+        return room(format!("special_{}", context.path), 0);
+    }
+    let special = match (script, context.path) {
+        (Jungle, 8) if context.above == 2 => Some(5),
+        (Jungle, 7 | 8) => Some(8),
+        (Ice, 6) => Some(2),
+        (Mines | Yeti, 8 | 9) | (Jungle, 9) | (Ice, 7..=9) => Some(1),
+        (_, 6..) if !source && !(script == Mines && context.path == 7) => Some(1),
+        _ => None,
     };
     if let Some(high) = special {
-        return room(&format!("special_{}", c.path), rand(rng, 1, high));
+        return room(format!("special_{}", context.path), rand(rng, 1, high));
     }
-    let (lo, hi) = if mines || yeti {
-        if c.path == 7 {
-            (4, 12)
-        } else if c.above != 2 {
-            (1, 12)
-        } else {
-            (1, 8)
-        }
-    } else if temple {
-        (1, 8)
-    } else if ice {
-        (1, 1)
-    } else if c.above != 2 {
-        (1, 6)
-    } else {
-        (1, 5)
+    let (lo, hi) = match script {
+        Mines | Yeti if context.path == 7 => (4, 12),
+        Mines | Yeti if context.above != 2 => (1, 12),
+        Mines | Yeti | Temple => (1, 8),
+        Ice => (1, 1),
+        _ if context.above != 2 => (1, 6),
+        _ => (1, 5),
     };
-    room("drop", rand(rng, lo, hi))
+    room("drop", boundary_roll(rng, source, lo, hi))
 }
 
-// Test-only opt-in snapshots record this phase boundary. They consume no RNG,
-// allocate nothing when disabled and do not alter production/serialized state.
+fn side_room(
+    rng: &mut Rng,
+    context: &Context<'_>,
+    features: &mut Features,
+    script: Generator,
+    source: bool,
+) -> u32 {
+    if script == Yeti {
+        return boundary_roll(
+            rng,
+            source,
+            1,
+            if features.idol || context.row == 3 {
+                2
+            } else {
+                1
+            },
+        );
+    }
+    if script == Temple && has(context.flags, "city_of_gold") {
+        let n = rand(rng, 1, 14);
+        return if n == 12 { 15 } else { n };
+    }
+    // GM8 consumes the altar roll even when an earlier room claimed it.
+    let eligible = !features.altar && (script != Mines || context.level > 1);
+    let altar = (source || eligible) && rng.chance(1, if script == Mines { 16 } else { 12 });
+    if eligible && altar {
+        features.altar = true;
+        return match script {
+            Mines => 11,
+            Temple => 16,
+            _ => 10,
+        };
+    }
+    let idol = match script {
+        Mines => 10,
+        Temple => 12,
+        _ => 9,
+    };
+    let exclude = features.idol || (script == Mines && context.row == 3);
+    let n = rand(rng, 1, idol - u32::from(exclude));
+    features.idol |= n == idol;
+    n
+}
+
+fn yeti_main(rng: &mut Rng, context: &Context<'_>) -> u32 {
+    if yeti_king_present(context.world) {
+        return rand(rng, 1, 9);
+    }
+    let n = rand(rng, 1, 10);
+    let y = 16 + context.row * 128;
+    if y > 384 {
+        return 10;
+    }
+    // Both depth guards in scrRoomGenYeti evaluate the random operand eagerly.
+    let half = rand(rng, 1, 2);
+    if y > 256 && half == 1 {
+        return 10;
+    }
+    let third = rand(rng, 1, 3);
+    if y > 128 && third == 1 { 10 } else { n }
+}
+
+fn shop(
+    rng: &mut Rng,
+    context: &Context<'_>,
+    features: &mut Features,
+    script: Generator,
+    source: bool,
+) -> Selection {
+    let kind = if context.path == 4 {
+        "shop_left"
+    } else {
+        "shop_right"
+    };
+    let (number, style) = if script == Market {
+        let style = match (context.path, context.col) {
+            (5, _) => "Craps",
+            (4, 3) if source => "Ankh", // No roll and no shop claim in scrRoomGenMarket:113-117.
+            _ => {
+                let name = market_shop(rng, features, source);
+                if context.col == 3 { "Ankh" } else { name }
+            }
+        };
+        (0, style)
+    } else {
+        let n = rand(
+            rng,
+            1,
+            if source && script == Temple && features.damsel {
+                6
+            } else {
+                7
+            },
+        );
+        features.damsel |= source && n == 7;
+        (if n >= 6 { n } else { 0 }, shop_name(n))
+    };
+    Selection {
+        kind: kind.into(),
+        number,
+        shop: style,
+    }
+}
+
+fn market_shop(rng: &mut Rng, features: &mut Features, source: bool) -> &'static str {
+    let first = rand(rng, 1, 5);
+    let mut n = first;
+    for attempt in 1..=5 {
+        let selected = features.market_shops.insert(n);
+        // The original checks wraparound after the flag write, even on success.
+        if source && attempt == 5 {
+            return "General";
+        }
+        if selected {
+            return shop_name(n);
+        }
+        n = n % 5 + 1;
+    }
+    shop_name(first)
+}
+
 #[cfg(test)]
 #[derive(Clone, Debug)]
 pub(super) struct Trace {
@@ -358,6 +358,9 @@ pub(super) fn take_trace() -> Vec<Trace> {
 }
 #[cfg(test)]
 fn trace_before(rng: &Rng, c: &Context<'_>, f: &Features) -> Option<Trace> {
+    if c.revision != GenerationRevision::SourceClassicV2 {
+        return None;
+    }
     TRACE.with(|t| {
         t.borrow().as_ref().map(|_| Trace {
             script_name: c.script_name.into(),
@@ -369,7 +372,7 @@ fn trace_before(rng: &Rng, c: &Context<'_>, f: &Features) -> Option<Trace> {
             row: c.row,
             level: c.level,
             flags: c.flags.clone(),
-            king_present: king_exists(c.world),
+            king_present: yeti_king_present(c.world),
             features_before: f.clone(),
             features_after: f.clone(),
             rng_before: rng.clone(),

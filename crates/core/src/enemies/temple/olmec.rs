@@ -626,24 +626,8 @@ pub(super) fn initialize_yellow_ball(rng: &mut crate::Rng, e: &mut Entity) {
 /// YellowBall is not a member of either queried family, so its detached
 /// executing receiver cannot be a missing target in these active arrays.
 fn yellow_ball_rectangle(game: &Game, first: Vec2, last: Vec2, family: &str) -> bool {
-    crate::dispatcher::descendant_instances(game, family)
-        .into_iter()
-        .filter(|instance| crate::dispatcher::is_active(game, *instance))
-        .any(|instance| match instance {
-            Instance::Entity(id) => game.world.entity(id).is_some_and(|target| {
-                target
-                    .collision_mask()
-                    .intersects_rectangle_bbox(first, last)
-            }),
-            Instance::Terrain(index) => game
-                .world
-                .tile_collision_mask(
-                    (index % game.world.width) as i32,
-                    (index / game.world.width) as i32,
-                )
-                .intersects_rectangle_bbox(first, last),
-            Instance::Player => false,
-        })
+    crate::collision_queries::registered_family_masks(game, family)
+        .any(|target| target.mask.intersects_rectangle_bbox(first, last))
 }
 
 pub(super) fn step_yellow_ball(game: &mut Game, e: &mut Entity) {

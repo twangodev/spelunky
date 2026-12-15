@@ -2,6 +2,8 @@
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::OnceLock};
 
+pub(crate) const COLLISION_MASKS: &[u8] = include_bytes!("../../../assets/collision.bin");
+
 #[derive(Deserialize)]
 pub struct AtlasMetadata {
     pub version: u32,

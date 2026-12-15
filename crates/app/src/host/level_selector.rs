@@ -8,7 +8,7 @@ use super::{
     prepare_source_selector_return, read_custom_level_contents, truncate, tunnel_session_state,
     wall_seed,
 };
-use crate::{atlas::Atlas, renderer::DrawQuad, scene::text};
+use crate::{atlas::Atlas, renderer::DrawQuad, scene::Panel};
 
 const CUSTOM_ROW_X: f32 = 14.0;
 const CUSTOM_ROW_WIDTH: f32 = 292.0;
@@ -414,7 +414,8 @@ impl App {
     }
 
     pub(super) fn draw_custom_levels(&self, quads: &mut Vec<DrawQuad>, atlas: &Atlas) {
-        text(quads, atlas, "CUSTOM LEVELS", 74., 12., 1.5, GOLD);
+        let mut ui = Panel::new(quads, atlas);
+        ui.scaled("CUSTOM LEVELS", [74., 12.], 1.5, GOLD);
         let names = self.selectable_level_names();
         let page = LevelPage::new(self.level_selector.page, names.len());
         let label = format!("PAGE {}/{}", page.index + 1, page.last + 1);
@@ -423,41 +424,24 @@ impl App {
         let label_x =
             (CUSTOM_PAGE_PREV_RIGHT + CUSTOM_PAGE_NEXT_LEFT - label_width * label_scale) / 2.0;
         if page.turn(PageDirection::Previous).is_some() {
-            text(
-                quads,
-                atlas,
+            ui.scaled(
                 "<",
-                CUSTOM_PAGE_PREV_TEXT_X,
-                CUSTOM_PAGE_CONTROL_Y,
+                [CUSTOM_PAGE_PREV_TEXT_X, CUSTOM_PAGE_CONTROL_Y],
                 0.7,
                 GOLD,
             );
         }
-        text(
-            quads,
-            atlas,
-            &label,
-            label_x,
-            CUSTOM_PAGE_CONTROL_Y,
-            label_scale,
-            WHITE,
-        );
-        text(
-            quads,
-            atlas,
+        ui.scaled(&label, [label_x, CUSTOM_PAGE_CONTROL_Y], label_scale, WHITE);
+        ui.scaled(
             "LOAD",
-            CUSTOM_LOAD_BUTTON_TEXT_X,
-            CUSTOM_LOAD_BUTTON_TEXT_Y,
+            [CUSTOM_LOAD_BUTTON_TEXT_X, CUSTOM_LOAD_BUTTON_TEXT_Y],
             0.65,
             GOLD,
         );
         if page.turn(PageDirection::Next).is_some() {
-            text(
-                quads,
-                atlas,
+            ui.scaled(
                 ">",
-                CUSTOM_PAGE_NEXT_TEXT_X,
-                CUSTOM_PAGE_CONTROL_Y,
+                [CUSTOM_PAGE_NEXT_TEXT_X, CUSTOM_PAGE_CONTROL_Y],
                 0.7,
                 GOLD,
             );
@@ -471,31 +455,19 @@ impl App {
             };
             let marker = if selected { ">" } else { " " };
             let color = if selected { GOLD } else { WHITE };
-            text(
-                quads,
-                atlas,
+            ui.label(
                 &format!("{marker} {name}"),
-                30.,
-                43. + slot as f32 * CUSTOM_ROW_STEP,
-                1.,
+                [30., 43. + slot as f32 * CUSTOM_ROW_STEP],
                 color,
             );
         }
         let filename = truncate(&self.level_selector.filename, 34).to_ascii_uppercase();
-        text(
-            quads,
-            atlas,
-            &format!("LOAD LEVEL: {filename}"),
-            14.,
-            201.,
-            0.65,
-            WHITE,
-        );
+        ui.scaled(&format!("LOAD LEVEL: {filename}"), [14., 201.], 0.65, WHITE);
         #[cfg(target_arch = "wasm32")]
         let help = "TYPE / CLICK SELECT / ARROWS PAGE / ENTER LOAD / F2 EDIT / CTRL-F";
         #[cfg(not(target_arch = "wasm32"))]
         let help = "TYPE / CLICK SELECT / ARROWS PAGE / ENTER LOAD / F2 EDIT / DROP LVL";
-        text(quads, atlas, help, 14., 223., 0.5, WHITE);
+        ui.scaled(help, [14., 223.], 0.5, WHITE);
     }
 }
 

@@ -1537,13 +1537,13 @@ pub fn step_instance(game: &mut Game, id: u64) {
 fn inherited_item_step(game: &mut Game, e: &mut Entity) -> bool {
     let impacts = super::item_body_active(game, e);
     tick_item_body(game, e);
-    if let Some(slot) = game.world.entities.iter_mut().find(|slot| slot.id == e.id) {
+    if let Some(slot) = game.world.stored_entity_mut(e.id) {
         *slot = e.clone();
     }
     if impacts {
         crate::enemies::inherited_item_step_impacts(game, e.id);
     }
-    if let Some(updated) = game.world.entities.iter().find(|slot| slot.id == e.id) {
+    if let Some(updated) = game.world.stored_entity(e.id) {
         *e = updated.clone();
     }
     e.alive
@@ -2280,7 +2280,7 @@ mod tests {
         for _ in 0..5 {
             tick(&mut game);
         }
-        assert!(!game.world.stored_named("oSlash").next().is_some());
+        assert!(!game.world.has_stored("oSlash"));
         tick(&mut game);
         assert!(
             game.world
@@ -2305,7 +2305,7 @@ mod tests {
         for _ in 0..3 {
             tick(&mut game);
         }
-        assert!(!game.world.stored_named("oMattockHit").next().is_some());
+        assert!(!game.world.has_stored("oMattockHit"));
         tick(&mut game);
         assert!(
             game.world
@@ -2493,7 +2493,7 @@ mod tests {
             pre_tick(&mut game);
             tick(&mut game);
         }
-        assert!(!game.world.stored_named("oExplosion").next().is_some());
+        assert!(!game.world.has_stored("oExplosion"));
         pre_tick(&mut game);
         tick(&mut game);
         assert!(
@@ -2601,7 +2601,7 @@ mod tests {
         assert_eq!(hit.animation, 2.5);
         game.step(&InputFrame::default());
         assert_eq!(game.world.tile(6, 9).unwrap().object, "");
-        assert!(!game.world.live_named("oMattockHit").next().is_some());
+        assert!(!game.world.has_live("oMattockHit"));
         game.world.set_tile(6, 9, "oBlock");
         for _ in 0..4 {
             game.step(&InputFrame::default());
@@ -2753,7 +2753,7 @@ mod tests {
             game.step(&InputFrame::default());
         }
         assert!(!game.player.data.contains_key("weapon_melee_age"));
-        assert!(!game.world.stored_named("oSlash").next().is_some());
+        assert!(!game.world.has_stored("oSlash"));
     }
     #[test]
     fn game_step_stun_releases_drawn_bow_as_arrow() {
@@ -2764,7 +2764,7 @@ mod tests {
         game.step(&InputFrame::default());
         assert!(game.player.held.is_none());
         assert_eq!(game.data["arrows"], 5.0);
-        assert!(game.world.stored_named("oArrow").next().is_some());
+        assert!(game.world.has_stored("oArrow"));
     }
     #[test]
     fn source_weapon_motion_bounds_are_independent_of_sprite_masks() {
@@ -3230,7 +3230,7 @@ mod tests {
         game.player.data.insert("bow_bomb_armed".into(), 1.0);
         game.player.data.insert("bow_bomb_fuse".into(), 0.0);
         game.step(&InputFrame::default());
-        assert!(game.world.stored_named("oExplosion").next().is_some());
+        assert!(game.world.has_stored("oExplosion"));
         assert_eq!(game.player.data["dist_to_nearest_light_source"], 0.0);
         assert_eq!(game.data["darkness"], 0.0);
         assert_eq!(game.player.data["bow_bomb_armed"], 0.0);
@@ -3282,7 +3282,7 @@ mod tests {
         game.world.set_tile(6, 9, "oBlock");
         game.step(&frame!(attack, attack_pressed));
         for _ in 0..20 {
-            if game.world.stored_named("oMattockHead").next().is_some() {
+            if game.world.has_stored("oMattockHead") {
                 break;
             }
             game.step(&InputFrame::default());
@@ -3470,7 +3470,7 @@ mod tests {
                 .expect("all five source expansion frames are visible");
             assert_eq!(ball.sprite, "sWebCreate");
             assert_eq!(ball.animation, f64::from(frame));
-            assert!(!game.world.stored_named("oWeb").next().is_some());
+            assert!(!game.world.has_stored("oWeb"));
         }
         game.step(&InputFrame::default());
         assert!(game.world.entity(id).is_none());
@@ -3816,7 +3816,7 @@ mod admitted_attack_release_tests {
             assert_eq!(game.data["arrows"], 3.);
             assert_eq!(game.player.data["bow_armed"], 1.);
             assert_eq!(game.player.data["bow_strength"], before);
-            assert!(!game.world.stored_named("oArrow").next().is_some());
+            assert!(!game.world.has_stored("oArrow"));
             player_step_with_release(&mut game, true);
             assert_eq!(game.data["arrows"], 2.);
             assert_eq!(game.player.data["bow_armed"], 0.);
@@ -3913,7 +3913,7 @@ mod source_bow_charge_gate_tests {
                         assert_eq!(game.player.data["bow_bomb_armed"], f64::from(!gate));
                         assert_eq!(game.player.data["bow_bomb_fuse"], 37.);
                         assert_eq!(game.data["arrows"], 3.);
-                        assert!(!game.world.stored_named("oArrow").next().is_some());
+                        assert!(!game.world.has_stored("oArrow"));
                         assert_eq!(
                             game.events
                                 .iter()

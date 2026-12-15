@@ -116,7 +116,7 @@ pub(crate) fn create_instance(game: &mut Game, id: u64) {
     if direct_terrain_create::create(game, id) {
         return;
     }
-    let Some(index) = game.world.entities.iter().position(|e| e.id == id) else {
+    let Some(index) = game.world.stored_entity_index(id) else {
         return;
     };
     let mut e = game.world.entities[index].clone();
@@ -193,7 +193,7 @@ fn source_create_variables(entity: &mut Entity) {
         );
         entity.data.entry("active".into()).or_insert(1.0);
     }
-    if source_parent_create_inherited_by(&entity.object, "oSolid") {
+    if catalog::create_defaults(&entity.object).solid {
         entity.text.insert("type".into(), "None".into());
     } else if catalog::is_a(&entity.object, "oTreasure") {
         // Treasure children already ran their Create projection, which writes
@@ -205,7 +205,7 @@ fn source_create_variables(entity: &mut Entity) {
         initialize_source_motion_fields(entity);
     }
     // These child Create events assign acceleration directly; they do not
-    // call SOURCE_CREATE_MAKE_ACTIVE, whose inherited motion defaults are 0.
+    // call makeActive(), whose inherited motion defaults are 0.
     if matches!(
         entity.object.as_str(),
         "oBat" | "oGhost" | "oScarab" | "oPiranha" | "oJaws" | "oUFO" | "oDeadFish"
@@ -404,114 +404,8 @@ pub(super) fn initialize_source_motion_fields(entity: &mut Entity) {
     entity.data.entry("yAcc".into()).or_insert(0.0);
 }
 
-const SOURCE_CREATE_MAKE_ACTIVE: &[&str] = &[
-    "oAlien",
-    "oAlienBoss",
-    "oAlienEject",
-    "oAnkh",
-    "oArrow",
-    "oBall",
-    "oBall2",
-    "oBasketball",
-    "oBlood",
-    "oBone",
-    "oBigTreasure",
-    "oBomb",
-    "oBombBag",
-    "oBombBox",
-    "oBoulder",
-    "oBow",
-    "oCapePickup",
-    "oCaveman",
-    "oCeilingTrap",
-    "oChest",
-    "oCompass",
-    "oCrate",
-    "oCrown",
-    "oCrystalSkull",
-    "oDamsel",
-    "oDarkFall",
-    "oDetritus",
-    "oDiamond",
-    "oDice",
-    "oDoor",
-    "oEmerald",
-    "oEmeraldBig",
-    "oFireFrog",
-    "oFireFrogArmed",
-    "oFireFrogBomb",
-    "oFishBone",
-    "oFlame",
-    "oFlare",
-    "oFlareCrate",
-    "oFrog",
-    "oGiantSpider",
-    "oGiantSpiderHang",
-    "oGloves",
-    "oGoldBar",
-    "oGoldBars",
-    "oGoldChunk",
-    "oGoldIdol",
-    "oGoldNugget",
-    "oHawkman",
-    "oJar",
-    "oJetpack",
-    "oJordans",
-    "oKapala",
-    "oKey",
-    "oLampItem",
-    "oLampRedItem",
-    "oLockedChest",
-    "oMachete",
-    "oMagma",
-    "oMagmaMan",
-    "oManTrap",
-    "oMattock",
-    "oMattockHead",
-    "oMitt",
-    "oMonkey",
-    "oOlmec",
-    "oOlmecDebris",
-    "oParaPickup",
-    "oPaste",
-    "oPistol",
-    "oRock",
-    "oRope",
-    "oRopeBag",
-    "oRopePile",
-    "oRopeThrow",
-    "oRopeTop",
-    "oRuby",
-    "oRubyBig",
-    "oSapphire",
-    "oSapphireBig",
-    "oSceptre",
-    "oShopkeeper",
-    "oShopkeeper2",
-    "oShotgun",
-    "oSkeleton",
-    "oSkull",
-    "oSmashTrap",
-    "oSmashTrapLit",
-    "oSnake",
-    "oSpectacles",
-    "oSpider",
-    "oSpiderHang",
-    "oSpikeShoes",
-    "oSpringShoes",
-    "oTeleporter",
-    "oThwompTrap",
-    "oTombLord",
-    "oUdjatEye",
-    "oVampire",
-    "oWebCannon",
-    "oYeti",
-    "oYetiKing",
-    "oZombie",
-];
-
 pub(super) fn source_uses_make_active(object: &str) -> bool {
-    SOURCE_CREATE_MAKE_ACTIVE.contains(&object)
+    catalog::create_defaults(object).active
 }
 
 /// `oBigTreasure.Create` initializes a source item before the ending adapter
@@ -573,49 +467,10 @@ fn initialize_source_crate_create(entity: &mut Entity, collision_top: f64) {
 /// children and every `oRubblePiece` child. HistoricalV1 keeps its older
 /// projection; SourceClassicV2 calls this before the child's own Create.
 pub(crate) fn initialize_source_drawn_sprite_create(entity: &mut Entity) {
-    if source_parent_create_inherited_by(&entity.object, "oDrawnSprite")
+    if catalog::create_defaults(&entity.object).drawn_sprite
         || catalog::is_a(&entity.object, "oRubblePiece")
     {
         entity.text.entry("type".into()).or_default();
         entity.data.entry("blinkToggle".into()).or_insert(0.0);
-    }
-}
-
-pub(super) const SOURCE_CREATE_SKIPS_DRAWN_SPRITE: &[&str] = &[
-    "oChain",
-    "oChain2",
-    "oEndPlat",
-    "oEntrance",
-    "oExit",
-    "oKaliHead",
-    "oLava",
-    "oLeaves",
-    "oLeavesTile",
-    "oMsgSign",
-    "oOlmec",
-    "oPDummy6",
-    "oPalmTreeScroll",
-    "oPlayerSil",
-    "oShrubScroll",
-    "oTreasureSil",
-    "oXGold",
-    "oXMarket",
-];
-const SOURCE_CREATE_SKIPS_SOLID: &[&str] = &["oEndPlat", "oOlmec"];
-
-/// Whether the object's Classic Create event chain reaches a parent's Create
-/// body. Some descendants replace their own Create without `action_inherited`;
-/// others inherit an intermediate Create that does not forward to this parent.
-/// These exceptions come from the preserved Classic Create event XML.
-fn source_parent_create_inherited_by(object: &str, parent: &str) -> bool {
-    if !catalog::is_a(object, parent) {
-        return false;
-    }
-    if parent == "oDrawnSprite" {
-        !SOURCE_CREATE_SKIPS_DRAWN_SPRITE.contains(&object)
-    } else if parent == "oSolid" {
-        !SOURCE_CREATE_SKIPS_SOLID.contains(&object)
-    } else {
-        true
     }
 }

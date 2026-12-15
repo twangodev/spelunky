@@ -98,12 +98,7 @@ impl FluidCell {
             let mut flame = game.world.entity(id).unwrap().clone();
             initialize_detritus(game, &mut flame);
             flame.vel.y = 4.0;
-            let index = game
-                .world
-                .entities
-                .iter()
-                .position(|entity| entity.id == id)
-                .unwrap();
+            let index = game.world.stored_entity_index(id).unwrap();
             game.world.entities[index] = flame;
         }
     }
@@ -310,11 +305,6 @@ pub(super) fn lava(game: &mut Game, e: &mut Entity, terrain: bool) {
         particle.set_movement_bounds([-8.0, -8.0, 8.0, 8.0]);
     }
     particle.vel.y = -f64::from(1 + game.rng.range(4));
-    let index = game
-        .world
-        .entities
-        .iter()
-        .position(|entity| entity.id == id)
-        .unwrap();
+    let index = game.world.stored_entity_index(id).unwrap();
     game.world.entities[index] = particle;
 }

@@ -4,32 +4,55 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// Positions follow the browser standard gamepad layout, including its Mode
-/// button, followed by Classic's three extra numbered-button slots. Native
-/// adapters translate their named buttons into these positions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum Button {
-    South,
-    East,
-    West,
-    North,
-    LeftShoulder,
-    RightShoulder,
-    LeftTrigger,
-    RightTrigger,
-    Select,
-    Start,
-    LeftStick,
-    RightStick,
-    DPadUp,
-    DPadDown,
-    DPadLeft,
-    DPadRight,
-    Mode,
-    Extra1,
-    Extra2,
-    Extra3,
+// Order fixes browser indices, Classic button numbers, masks and capture priority.
+macro_rules! buttons {
+    ($($name:ident => ($label:literal, $native:expr),)+) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        #[repr(u8)]
+        pub enum Button {
+            $($name,)+
+        }
+
+        pub const ALL: [Button; 20] = [$(Button::$name,)+];
+
+        impl Button {
+            pub fn name(self) -> &'static str {
+                match self { $(Self::$name => stringify!($name),)+ }
+            }
+
+            pub fn label(self) -> &'static str {
+                match self { $(Self::$name => $label,)+ }
+            }
+
+            #[cfg(not(target_arch = "wasm32"))]
+            pub fn native(self) -> Option<gilrs::Button> {
+                match self { $(Self::$name => $native,)+ }
+            }
+        }
+    };
+}
+
+buttons! {
+    South => ("SOUTH BUTTON", Some(gilrs::Button::South)),
+    East => ("EAST BUTTON", Some(gilrs::Button::East)),
+    West => ("WEST BUTTON", Some(gilrs::Button::West)),
+    North => ("NORTH BUTTON", Some(gilrs::Button::North)),
+    LeftShoulder => ("LEFT SHOULDER", Some(gilrs::Button::LeftTrigger)),
+    RightShoulder => ("RIGHT SHOULDER", Some(gilrs::Button::RightTrigger)),
+    LeftTrigger => ("LEFT TRIGGER", Some(gilrs::Button::LeftTrigger2)),
+    RightTrigger => ("RIGHT TRIGGER", Some(gilrs::Button::RightTrigger2)),
+    Select => ("SELECT", Some(gilrs::Button::Select)),
+    Start => ("START", Some(gilrs::Button::Start)),
+    LeftStick => ("LEFT STICK", Some(gilrs::Button::LeftThumb)),
+    RightStick => ("RIGHT STICK", Some(gilrs::Button::RightThumb)),
+    DPadUp => ("D-PAD UP", Some(gilrs::Button::DPadUp)),
+    DPadDown => ("D-PAD DOWN", Some(gilrs::Button::DPadDown)),
+    DPadLeft => ("D-PAD LEFT", Some(gilrs::Button::DPadLeft)),
+    DPadRight => ("D-PAD RIGHT", Some(gilrs::Button::DPadRight)),
+    Mode => ("MODE", Some(gilrs::Button::Mode)),
+    Extra1 => ("EXTRA BUTTON 1", None),
+    Extra2 => ("EXTRA BUTTON 2", None),
+    Extra3 => ("EXTRA BUTTON 3", None),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,80 +189,7 @@ impl BrowserDirectionBindings {
     }
 }
 
-pub const ALL: [Button; 20] = [
-    Button::South,
-    Button::East,
-    Button::West,
-    Button::North,
-    Button::LeftShoulder,
-    Button::RightShoulder,
-    Button::LeftTrigger,
-    Button::RightTrigger,
-    Button::Select,
-    Button::Start,
-    Button::LeftStick,
-    Button::RightStick,
-    Button::DPadUp,
-    Button::DPadDown,
-    Button::DPadLeft,
-    Button::DPadRight,
-    Button::Mode,
-    Button::Extra1,
-    Button::Extra2,
-    Button::Extra3,
-];
-
 impl Button {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::South => "South",
-            Self::East => "East",
-            Self::West => "West",
-            Self::North => "North",
-            Self::LeftShoulder => "LeftShoulder",
-            Self::RightShoulder => "RightShoulder",
-            Self::LeftTrigger => "LeftTrigger",
-            Self::RightTrigger => "RightTrigger",
-            Self::Select => "Select",
-            Self::Start => "Start",
-            Self::LeftStick => "LeftStick",
-            Self::RightStick => "RightStick",
-            Self::DPadUp => "DPadUp",
-            Self::DPadDown => "DPadDown",
-            Self::DPadLeft => "DPadLeft",
-            Self::DPadRight => "DPadRight",
-            Self::Mode => "Mode",
-            Self::Extra1 => "Extra1",
-            Self::Extra2 => "Extra2",
-            Self::Extra3 => "Extra3",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::South => "SOUTH BUTTON",
-            Self::East => "EAST BUTTON",
-            Self::West => "WEST BUTTON",
-            Self::North => "NORTH BUTTON",
-            Self::LeftShoulder => "LEFT SHOULDER",
-            Self::RightShoulder => "RIGHT SHOULDER",
-            Self::LeftTrigger => "LEFT TRIGGER",
-            Self::RightTrigger => "RIGHT TRIGGER",
-            Self::Select => "SELECT",
-            Self::Start => "START",
-            Self::LeftStick => "LEFT STICK",
-            Self::RightStick => "RIGHT STICK",
-            Self::DPadUp => "D-PAD UP",
-            Self::DPadDown => "D-PAD DOWN",
-            Self::DPadLeft => "D-PAD LEFT",
-            Self::DPadRight => "D-PAD RIGHT",
-            Self::Mode => "MODE",
-            Self::Extra1 => "EXTRA BUTTON 1",
-            Self::Extra2 => "EXTRA BUTTON 2",
-            Self::Extra3 => "EXTRA BUTTON 3",
-        }
-    }
-
     pub fn mask(self) -> u32 {
         1 << self as u8
     }

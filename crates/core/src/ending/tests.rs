@@ -392,7 +392,7 @@ fn natural_campaign_chamber_volcano_landing_bonus_and_credits_record_boundary() 
     // although the dummy's Alarm 0 created it later in creation order.
     for _ in 0..250 {
         g.step(&InputFrame::default());
-        if g.world.stored_named("oBigTreasure").next().is_some() {
+        if g.world.has_stored("oBigTreasure") {
             break;
         }
     }
@@ -459,16 +459,16 @@ fn campaign_credits_start_camel_after_source_fade_delay_and_complete() {
         ending.alarms[1], -1,
         "Alarm 1 waits for the camel threshold"
     );
-    assert!(!g.world.stored_named("oCamel").next().is_some());
+    assert!(!g.world.has_stored("oCamel"));
 
     for remaining in (1..20).rev() {
         g.step(&InputFrame::default());
         assert_eq!(g.ending.as_ref().unwrap().alarms[0], remaining);
-        assert!(!g.world.stored_named("oCamel").next().is_some());
+        assert!(!g.world.has_stored("oCamel"));
     }
     g.step(&InputFrame::default());
-    assert!(g.world.stored_named("oCamel").next().is_some());
-    assert!(g.world.stored_named("oCaravan").next().is_some());
+    assert!(g.world.has_stored("oCamel"));
+    assert!(g.world.has_stored("oCaravan"));
 
     for _ in 0..3000 {
         g.step(&InputFrame::default());
@@ -784,7 +784,7 @@ fn title_credits_intro_backdrop_runs_its_authored_step() {
     // oIntroBG's lower-resource Step and pins x to view_xview + xOff.
     g.step(&InputFrame::default());
 
-    assert!(g.world.stored_named("oCamel").next().is_some());
+    assert!(g.world.has_stored("oCamel"));
     assert_eq!(g.world.entity(backdrop).unwrap().pos.x, 0.);
 
     g.camera.x = 8.;
@@ -912,12 +912,11 @@ fn authored_lava_create_consumes_one_source_rng_draw_per_instance_in_room_order(
     let first_time = 100 + expected.range(201);
     let second_time = 100 + expected.range(201);
     let next = expected.next_u64();
-    let instances: Vec<AuthoredInstance> = serde_json::from_value(serde_json::json!([
-        {"object": "oLava", "x": 32.0, "y": 48.0},
-        {"object": "oLava", "x": 64.0, "y": 48.0}
-    ]))
-    .unwrap();
-
+    let instances = [32., 64.].map(|x| AuthoredInstance {
+        object: "oLava",
+        x,
+        y: 48.0,
+    });
     initialize_room_terrain_creates(&mut g, &instances);
 
     assert_eq!(
@@ -967,7 +966,7 @@ fn higher_resource_newborn_steps_and_animation_follow_the_source_phases() {
         "Cape Step runs before the later global AnimationEnd phase destroys Dummy"
     );
     g.step(&InputFrame::default());
-    assert!(!g.world.stored_named("oCape").next().is_some());
+    assert!(!g.world.has_stored("oCape"));
 }
 
 #[test]
@@ -1183,7 +1182,7 @@ fn tunnel_first_visit_sentinel_and_dialogue_hold_repeat_and_payment() {
     activate_fixture_exit(&mut first);
     until(&mut first, 100, |s| s.stage == EndingStage::Transition);
     assert_eq!(first.data["tunnel1_remaining"], 100_000.);
-    assert!(!first.world.stored_named("oTunnelMan").next().is_some());
+    assert!(!first.world.has_stored("oTunnelMan"));
 
     let mut g = Game::shell(25, RulesPreset::Classic);
     g.world.level = 4;

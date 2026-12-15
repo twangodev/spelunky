@@ -55,7 +55,7 @@ fn configured_swimming_onset_rejects_tiny_rectangle_only_overlap() {
             0.0,
             "SOURCE_POINT_HAS_NO_AREA"
         );
-        assert!(!game.world.stored_named("oSplash").next().is_some());
+        assert!(!game.world.has_stored("oSplash"));
         assert!(
             !game
                 .events

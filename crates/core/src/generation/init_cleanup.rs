@@ -5,54 +5,49 @@ pub(super) fn cleanup(world: &mut World, revision: GenerationRevision) {
     if revision != GenerationRevision::SourceClassicV2 {
         return;
     }
-    let doomed: Vec<_> = world
-        .entities
-        .iter()
-        .filter(|treasure| {
-            if !treasure.alive
-                || !treasure.engine_active
-                || !crate::catalog::is_a(&treasure.object, "oTreasure")
+    let doomed = world.snapshot_entity_ids(|treasure| {
+        if !treasure.alive
+            || !treasure.engine_active
+            || !crate::catalog::is_a(&treasure.object, "oTreasure")
+        {
+            return false;
+        }
+        // The source first asks collision_point(..., precise=false), then
+        // instance_place using the receiver's current sprite collision mask.
+        let point_hit = world.point_family_active(treasure.pos, "oSolid");
+        let mut first = None;
+        let mask = treasure.collision_mask();
+        for (index, tile) in world.tiles.iter().enumerate() {
+            if !tile.engine_active || !crate::catalog::is_a(&tile.object, "oSolid") {
+                continue;
+            }
+            let x = (index % world.width) as i32;
+            let y = (index / world.width) as i32;
+            let solid = world.tile_collision_mask(x, y);
+            if mask.intersects_mask(&solid)
+                && first.is_none_or(|(serial, _)| tile.creation_serial < serial)
             {
-                return false;
+                let invincible = world.entities.iter().any(|metadata| {
+                    metadata.alive
+                        && metadata.object == "oTerrainMetadata"
+                        && (metadata.pos.x / 16.).floor() as i32 == x
+                        && (metadata.pos.y / 16.).floor() as i32 == y
+                        && metadata.value("invincible") != 0.
+                });
+                first = Some((tile.creation_serial, invincible));
             }
-            // The source first asks collision_point(..., precise=false), then
-            // instance_place using the receiver's current sprite collision mask.
-            let point_hit = world.point_family_active(treasure.pos, "oSolid");
-            let mut first = None;
-            let mask = treasure.collision_mask();
-            for (index, tile) in world.tiles.iter().enumerate() {
-                if !tile.engine_active || !crate::catalog::is_a(&tile.object, "oSolid") {
-                    continue;
-                }
-                let x = (index % world.width) as i32;
-                let y = (index / world.width) as i32;
-                let solid = world.tile_collision_mask(x, y);
-                if mask.intersects_mask(&solid)
-                    && first.is_none_or(|(serial, _)| tile.creation_serial < serial)
-                {
-                    let invincible = world.entities.iter().any(|metadata| {
-                        metadata.alive
-                            && metadata.object == "oTerrainMetadata"
-                            && (metadata.pos.x / 16.).floor() as i32 == x
-                            && (metadata.pos.y / 16.).floor() as i32 == y
-                            && metadata.value("invincible") != 0.
-                    });
-                    first = Some((tile.creation_serial, invincible));
-                }
+        }
+        for solid in world.entities.iter().filter(|solid| {
+            solid.alive && solid.engine_active && crate::catalog::is_a(&solid.object, "oSolid")
+        }) {
+            if mask.intersects_mask(&solid.collision_mask())
+                && first.is_none_or(|(serial, _)| solid.creation_serial < serial)
+            {
+                first = Some((solid.creation_serial, solid.value("invincible") != 0.));
             }
-            for solid in world.entities.iter().filter(|solid| {
-                solid.alive && solid.engine_active && crate::catalog::is_a(&solid.object, "oSolid")
-            }) {
-                if mask.intersects_mask(&solid.collision_mask())
-                    && first.is_none_or(|(serial, _)| solid.creation_serial < serial)
-                {
-                    first = Some((solid.creation_serial, solid.value("invincible") != 0.));
-                }
-            }
-            point_hit && first.is_some_and(|(_, invincible)| invincible)
-        })
-        .map(|treasure| treasure.id)
-        .collect();
+        }
+        point_hit && first.is_some_and(|(_, invincible)| invincible)
+    });
     // No oTreasure descendant or ancestor defines a Destroy callback.
     for id in doomed {
         world.entity_mut(id).unwrap().alive = false;
