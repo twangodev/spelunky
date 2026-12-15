@@ -109,24 +109,48 @@ pub(crate) fn source_instance_nearest<'a>(
     .map(|entity| entity.id)
 }
 
-/// A qualified source read sees registered actors first. Pending births follow
-/// by creation serial, with storage order breaking ties in either group.
+/// Registered actors lead pending births, with storage order breaking equal ranks.
+pub(crate) fn family_rank(game: &Game, family: &str) -> impl Fn(&Entity) -> (bool, u64) + use<> {
+    let registered = descendant_instances(game, family);
+    move |entity| match registered
+        .iter()
+        .position(|&id| id == Instance::Entity(entity.id))
+    {
+        Some(rank) => (false, rank as u64),
+        None => (true, entity.creation_serial),
+    }
+}
+
 pub(crate) fn first_active_family_entity<'a>(
     game: &'a Game,
     family: &'a str,
 ) -> Option<&'a Entity> {
-    let registered = descendant_instances(game, family);
+    let rank = family_rank(game, family);
     game.world
         .active_family_entities(family, None)
-        .min_by_key(|entity| {
-            match registered
-                .iter()
-                .position(|&instance| instance == Instance::Entity(entity.id))
-            {
-                Some(rank) => (false, rank as u64),
-                None => (true, entity.creation_serial),
-            }
-        })
+        .min_by_key(|entity| rank(entity))
+}
+
+/// An overlap enables the hit. The nearest actor in the entire family delivers it.
+pub(crate) fn nearest_player_hazard<'a>(game: &'a Game, family: &'a str) -> Option<&'a Entity> {
+    let pos = game.player.pos;
+    let first = pos.offset(-8.0, -8.0);
+    let second = pos.offset(8.0, 8.0);
+    let active = || game.world.active_family_entities(family, None);
+    if !active().any(|entity| {
+        entity
+            .collision_mask()
+            .intersects_rectangle_bbox(first, second)
+    }) {
+        return None;
+    }
+    let rank = family_rank(game, family);
+    active().min_by(|a, b| {
+        a.pos
+            .distance(pos)
+            .total_cmp(&b.pos.distance(pos))
+            .then_with(|| rank(a).cmp(&rank(b)))
+    })
 }
 
 pub(crate) fn ordered_family_candidates(game: &Game, family: &str) -> Vec<Instance> {

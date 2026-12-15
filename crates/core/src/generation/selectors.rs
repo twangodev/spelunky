@@ -46,13 +46,6 @@ fn shop_name(number: u32) -> &'static str {
     }
 }
 
-fn yeti_king_present(world: &World) -> bool {
-    world
-        .active_family_entities("oYetiKing", None)
-        .next()
-        .is_some()
-}
-
 pub(super) fn select(rng: &mut Rng, context: &Context<'_>, features: &mut Features) -> Selection {
     #[cfg(test)]
     let before = trace_before(rng, context, features);
@@ -249,7 +242,7 @@ fn side_room(
 }
 
 fn yeti_main(rng: &mut Rng, context: &Context<'_>) -> u32 {
-    if yeti_king_present(context.world) {
+    if context.world.has_active_family("oYetiKing") {
         return rand(rng, 1, 9);
     }
     let n = rand(rng, 1, 10);
@@ -372,7 +365,7 @@ fn trace_before(rng: &Rng, c: &Context<'_>, f: &Features) -> Option<Trace> {
             row: c.row,
             level: c.level,
             flags: c.flags.clone(),
-            king_present: yeti_king_present(c.world),
+            king_present: c.world.has_active_family("oYetiKing"),
             features_before: f.clone(),
             features_after: f.clone(),
             rng_before: rng.clone(),

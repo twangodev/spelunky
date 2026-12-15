@@ -245,7 +245,7 @@ fn source_tile_solid_point_uses_active_o_solid_family_membership() {
     let held_crate = held_world.spawn("oPushBlock", point);
     assert!(crate::catalog::is_a("oPushBlock", "oSolid"));
     held_world.entity_mut(held_crate).unwrap().held = true;
-    assert!(source_solid_point(&held_world, point));
+    assert!(held_world.active_solid_at(point));
     stamp_source_classic_at(
         &mut held_world,
         &mut Rng::new(17),
@@ -265,7 +265,7 @@ fn source_tile_solid_point_uses_active_o_solid_family_membership() {
         .entity_mut(inactive_crate)
         .unwrap()
         .engine_active = false;
-    assert!(!source_solid_point(&inactive_world, point));
+    assert!(!inactive_world.active_solid_at(point));
     stamp_source_classic_at(
         &mut inactive_world,
         &mut Rng::new(17),

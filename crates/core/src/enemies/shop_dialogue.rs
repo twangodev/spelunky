@@ -1,7 +1,10 @@
 //! oShopkeeper Step dialogue, including the source's welcome-time name draw.
 #[cfg(test)]
 use crate::Vec2;
-use crate::{Entity, Game, GameEvent, SourceMessage, economy::shop_room};
+use crate::{
+    Entity, Game, GameEvent, SourceMessage,
+    economy::{held_priced_item, shop_room},
+};
 use std::borrow::Cow;
 
 const NAMES: [&str; 32] = [
@@ -31,26 +34,17 @@ pub(super) fn can_follow(game: &Game, keeper: &Entity) -> bool {
         .get("style")
         .is_none_or(|style| style != "Craps")
         && shop_room(keeper.pos) == shop_room(game.player.pos)
-        && game
-            .player
-            .held
-            .and_then(|id| game.world.entity(id))
-            .is_some_and(|item| item.value("cost") > 0.0)
+        && held_priced_item(game).is_some()
 }
 
 /// Source purchase prompts run before the IDLE welcome branch, so a first
 /// welcome replaces an existing held-item prompt during that source frame.
 pub(super) fn tick(game: &mut Game, keeper: &mut Entity, peaceful: bool) {
-    if matches!(keeper.state, 0 | 5) {
-        if let Some(item) = game
-            .player
-            .held
-            .and_then(|id| game.world.entity(id))
-            .filter(|item| item.value("cost") > 0.0)
-        {
-            let description = purchase_description(game, item);
-            say(game, description, "PRESS {PAY} TO PURCHASE.", 200);
-        }
+    if matches!(keeper.state, 0 | 5)
+        && let Some(item) = held_priced_item(game)
+    {
+        let description = purchase_description(game, item);
+        say(game, description, "PRESS {PAY} TO PURCHASE.", 200);
     }
     if keeper.state != 0
         || !peaceful
@@ -94,24 +88,14 @@ pub(super) fn tick(game: &mut Game, keeper: &mut Entity, peaceful: bool) {
     keeper.data.insert("welcomed".into(), 1.0);
 }
 
-#[derive(Clone, Copy)]
-enum DescriptionStyle {
-    Base,
-    Scaled,
-}
-
-fn stock_description(object: &str, style: DescriptionStyle) -> Option<&'static str> {
-    Some(match (object, style) {
-        ("oRopePile", DescriptionStyle::Scaled) => "A ROPE PILE",
-        ("oSpectacles", DescriptionStyle::Scaled) => "A SPECTACLES",
-        ("oJetpack", DescriptionStyle::Scaled) => "A JETPACK",
-        ("oSpikeShoes", DescriptionStyle::Scaled) => "A SPIKE SHOES",
-        _ => return crate::catalog::create_defaults(object).description,
-    })
+fn pickup_description(object: &str) -> &'static str {
+    crate::catalog::create_defaults(object)
+        .description
+        .unwrap_or("AN ITEM")
 }
 
 pub(crate) fn pickup_buy_message(object: &str, cost: f64) -> String {
-    let description = stock_description(object, DescriptionStyle::Base).unwrap_or("AN ITEM");
+    let description = pickup_description(object);
     format!("{description} FOR ${cost:.0}.")
 }
 
@@ -124,7 +108,14 @@ pub(crate) fn scaled_shop_description(item: &Entity) -> Cow<'_, str> {
         return Cow::Borrowed(description);
     }
     // Generated stock can need its object fallback before source Create runs.
-    if let Some(description) = stock_description(&item.object, DescriptionStyle::Scaled) {
+    let description = match item.object.as_str() {
+        "oRopePile" => Some("A ROPE PILE"),
+        "oSpectacles" => Some("A SPECTACLES"),
+        "oJetpack" => Some("A JETPACK"),
+        "oSpikeShoes" => Some("A SPIKE SHOES"),
+        object => crate::catalog::create_defaults(object).description,
+    };
+    if let Some(description) = description {
         return Cow::Borrowed(description);
     }
     if let Some(kind) = item
@@ -166,7 +157,7 @@ fn purchase_description(game: &Game, item: &Entity) -> String {
     let description = if scaled_stock {
         scaled_shop_description(item)
     } else {
-        Cow::Borrowed(stock_description(&item.object, DescriptionStyle::Base).unwrap_or("AN ITEM"))
+        Cow::Borrowed(pickup_description(&item.object))
     };
     format!("{description} FOR ${cost}.")
 }

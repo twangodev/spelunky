@@ -58,10 +58,7 @@ impl Game {
                 .find(|instance| match instance {
                     dispatcher::Instance::Player => true,
                     dispatcher::Instance::Entity(id) => self
-                        .world
-                        .entities
-                        .iter()
-                        .chain(self.dispatcher.hidden_entities().iter())
+                        .entities_including_hidden()
                         .any(|entity| entity.id == *id && entity.alive),
                     dispatcher::Instance::Terrain(index) => self
                         .world

@@ -11,14 +11,14 @@ mod boss_with_order_tests;
 
 #[cfg(test)]
 use super::motion::idle_wall as hawk_idle_wall;
-use super::motion::{self, solid_below};
+use super::motion::{self, StunPose, solid_below};
 use super::{
     center, contact, countdown, damage_living_player, move_body, move_body_preserving_velocity,
 };
 use crate::dispatcher::Instance;
 #[cfg(test)]
 use crate::model::World;
-use crate::model::{CollisionPrecision, Entity, Game, Rect, Vec2};
+use crate::model::{Entity, Game, Rect, Vec2};
 
 pub fn matches(object: &str) -> bool {
     matches!(
@@ -126,7 +126,7 @@ pub(super) fn animation_end(game: &mut Game, e: &mut Entity, sprite: &str) {
         }
         ("oMagmaMan", "sMagmaManDie") | ("oMagmaTrail", _) => e.alive = false,
         ("oMagma", _) if e.value("dying") != 0.0 => {
-            let id = spawn(game, "oMagmaMan", Vec2::new(e.pos.x - 8.0, e.pos.y - 8.0));
+            let id = spawn(game, "oMagmaMan", e.pos.offset(-8.0, -8.0));
             game.world.entity_mut(id).unwrap().health = e.health;
             e.alive = false;
         }
@@ -398,10 +398,7 @@ fn temple_patrol(game: &mut Game, e: &mut Entity, wall: bool) {
         e.facing = -e.facing;
     }
     e.vel.x = 1.5 * f64::from(e.facing);
-    let ahead = Vec2::new(
-        e.pos.x + if e.facing < 0 { -1.0 } else { 16.0 },
-        e.pos.y + 16.0,
-    );
+    let ahead = e.pos.offset(if e.facing < 0 { -1.0 } else { 16.0 }, 16.0);
     let mut idle = |game: &mut Game| {
         e.state = 0;
         e.timer = 20 + game.rng.range(31);
@@ -424,7 +421,7 @@ fn hawk(game: &mut Game, e: &mut Entity) {
     // oHawkman Step checks the lower corpse origin after moveTo, and the
     // center for a live, unheld actor. This must not run before movement.
     if motion::walker_crushed(&game.world, e) {
-        super::create_blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 3);
+        super::create_blood(game, e, e.pos.offset(8.0, 8.0), 3);
         e.alive = false;
         game.sound("sndCavemanDie", e.pos);
         // The own Step resumes after the synchronous inherited Destroy.
@@ -451,23 +448,14 @@ fn hawk(game: &mut Game, e: &mut Entity) {
             e.state = 98;
         }
     } else if e.state == 98 {
-        e.set_sprite(if e.vel.x == 0.0 && e.health > 0 {
-            "sHawkStunL"
-        } else if e.value("bounced") != 0.0 {
-            if e.vel.y < 0.0 {
-                "sHawkBounceL"
-            } else {
-                "sHawkFallL"
-            }
-        } else if e.vel.x.abs() > 0.0 {
-            "sHawkDieLL"
-        } else {
-            "sHawkDieLR"
+        e.set_sprite(match motion::stun_pose(e, e.value("bounced") != 0.0) {
+            StunPose::Stunned => "sHawkStunL",
+            StunPose::Bounce => "sHawkBounceL",
+            StunPose::Fall => "sHawkFallL",
+            StunPose::HitMoving => "sHawkDieLL",
+            StunPose::HitStill => "sHawkDieLR",
         });
-        if grounded && e.value("bounced") == 0.0 {
-            e.data.insert("bounced".into(), 1.0);
-            super::create_blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 1);
-        }
+        motion::stun_landing(game, e, grounded);
         motion::wake_when_supported(game, e, grounded);
     }
     if body_step {
@@ -503,11 +491,9 @@ fn hawk(game: &mut Game, e: &mut Entity) {
             }
             e.vel.x = 3.0 * e.facing as f64;
             if grounded
-                && !game.world.solid_point_active(
-                    Vec2::new(e.pos.x, e.pos.y - 16.0),
-                    CollisionPrecision::BoundingBox,
-                    None,
-                )
+                && !game
+                    .world
+                    .active_solid_at(Vec2::new(e.pos.x, e.pos.y - 16.0))
             {
                 e.vel.y = -6.0;
             }
@@ -533,32 +519,11 @@ fn hawk(game: &mut Game, e: &mut Entity) {
 
 fn tomb_lord(game: &mut Game, e: &mut Entity) {
     let wall = move_body_preserving_velocity(&game.world, e, 0.6).hit_wall;
-    // oTombLord Step: the source center-in-solid death check follows moveTo.
-    if game.world.solid_point_active(
-        Vec2::new(e.pos.x + 16.0, e.pos.y + 16.0),
-        CollisionPrecision::BoundingBox,
-        None,
-    ) {
-        e.health = 0;
-    }
+    motion::check_boss_crush(&game.world, e);
     if e.health <= 0 {
-        // The caller evaluates both rand operands even when scrCreateBlood
-        // returns immediately for the Tomb Lord's bloodless Create default.
-        let blood_pos = Vec2::new(
-            e.pos.x + 14.0 + f64::from(game.rng.range(5)),
-            e.pos.y + 14.0 + f64::from(game.rng.range(5)),
-        );
-        super::create_blood(game, e, blood_pos, 4);
-        for _ in 0..4 {
-            let pos = Vec2::new(
-                e.pos.x + 14.0 + f64::from(game.rng.range(5)),
-                e.pos.y + 12.0 + f64::from(game.rng.range(7)),
-            );
-            // Complete inherited/own Bone Create before the next origin rolls.
-            game.spawn("oBone", pos);
-        }
+        motion::scatter_boss_debris(game, e, 4, 12.0);
         if game.world.level == 13 {
-            game.spawn("oSceptre", Vec2::new(e.pos.x + 16.0, e.pos.y + 16.0));
+            game.spawn("oSceptre", e.pos.offset(16.0, 16.0));
         }
         super::record_death(game, e);
         e.alive = false;
@@ -654,8 +619,7 @@ fn tomb_lord(game: &mut Game, e: &mut Entity) {
 }
 
 fn fly(_game: &mut Game, e: &mut Entity) {
-    e.pos.x += e.vel.x;
-    e.pos.y += e.vel.y;
+    e.pos += e.vel;
     e.set_sprite(if e.vel.x < 0.0 {
         "sFlyLeft"
     } else {
@@ -684,13 +648,7 @@ fn magma_man(game: &mut Game, e: &mut Entity) {
     if e.health > 0 {
         e.health -= 1;
     }
-    if e.health <= 0
-        || game.world.solid_point_active(
-            Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0),
-            CollisionPrecision::BoundingBox,
-            None,
-        )
-    {
+    if e.health <= 0 || game.world.active_solid_at(e.pos.offset(8.0, 8.0)) {
         e.state = 99;
         e.vel = Vec2::default();
         e.set_sprite("sMagmaManDie");
@@ -699,11 +657,7 @@ fn magma_man(game: &mut Game, e: &mut Entity) {
     if !grounded {
         // Unlike the voluntary IDLE transformation below, the source falling
         // branch creates a fresh 200-hp magma projectile without copying hp.
-        crate::world_events::spawn_detritus(
-            game,
-            "oMagma",
-            Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0),
-        );
+        crate::world_events::spawn_detritus(game, "oMagma", e.pos.offset(8.0, 8.0));
         e.alive = false;
         // instance_destroy continues the source event, including its burn roll.
     }
@@ -732,11 +686,8 @@ fn magma_man(game: &mut Game, e: &mut Entity) {
             e.facing = if game.rng.chance(1, 2) { -1 } else { 1 };
             e.state = 1;
             if game.rng.chance(1, 6) {
-                let id = crate::world_events::spawn_detritus(
-                    game,
-                    "oMagma",
-                    Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0),
-                );
+                let id =
+                    crate::world_events::spawn_detritus(game, "oMagma", e.pos.offset(8.0, 8.0));
                 if let Some(m) = game.world.entity_mut(id) {
                     m.health = e.health;
                 }

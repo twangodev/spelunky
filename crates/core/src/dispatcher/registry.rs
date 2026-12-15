@@ -2,7 +2,7 @@
 use super::{Instance, State};
 use crate::{Entity, Game, catalog};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 pub(super) fn source_name(game: &Game, instance: Instance) -> &str {
     if let Instance::Entity(id) = instance
@@ -108,35 +108,26 @@ pub(crate) fn sync_newborns(game: &mut Game) {
 }
 
 fn unregister_replaced_terrain(game: &mut Game) {
-    let hidden: BTreeSet<_> = game
-        .dispatcher
-        .hidden_tiles
-        .iter()
-        .map(|(i, _)| *i)
-        .collect();
-    let changes: FxHashSet<_> = game
-        .dispatcher
+    let state = &mut game.dispatcher;
+    let hidden: FxHashSet<_> = state.hidden_tiles.iter().map(|(i, _)| *i).collect();
+    let changes: FxHashSet<_> = state
         .known_terrain
         .iter()
         .filter_map(|(&i, (serial, object))| {
-            if hidden.contains(&i) {
-                return None;
-            }
-            let tile = game.world.tiles.get(i);
-            (tile.is_none_or(|tile| {
+            let replaced = game.world.tiles.get(i).is_none_or(|tile| {
                 tile.object.is_empty() || tile.creation_serial != *serial || tile.object != *object
-            }))
-            .then_some(i)
+            });
+            (replaced && !hidden.contains(&i)).then_some(i)
         })
         .collect();
     if changes.is_empty() {
         return;
     }
     retain_registrations(
-        &mut game.dispatcher,
+        state,
         |entry| !matches!(entry, Instance::Terrain(index) if changes.contains(index)),
     );
-    game.dispatcher
+    state
         .known_terrain
         .retain(|index, _| !changes.contains(index));
     let changed_keys: std::collections::HashSet<_> =

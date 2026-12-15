@@ -104,12 +104,11 @@ fn take_due_alarm(alarm: &mut i32) -> bool {
 }
 
 fn spawn_dummy(game: &mut Game, state: &mut OpeningState, object: &str, pos: Vec2) {
-    let id = game.spawn(object, pos);
-    let e = game.world.entity_mut(id).unwrap();
+    let e = game.spawn_mut(object, pos);
     e.set_sprite("sRunLeft");
     e.set_image_speed(0.6);
     e.facing = if object == "oPDummy3" { 1 } else { -1 };
-    state.dummy = Some(id);
+    state.dummy = Some(e.id);
 }
 fn climb_sound(game: &mut Game, state: &mut OpeningState) {
     let sound = if state.climb_sound_toggle {
@@ -148,8 +147,7 @@ fn alarms(game: &mut Game, state: &mut OpeningState) {
         && state.kind == OpeningKind::Intro
         && let Some(pos) = state.dummy_position(game)
     {
-        let id = game.spawn("oRopeThrow", Vec2::new(pos.x + 16., pos.y));
-        let rope = game.world.entity_mut(id).unwrap();
+        let rope = game.spawn_mut("oRopeThrow", Vec2::new(pos.x + 16., pos.y));
         items::init_entity(rope);
         rope.data.insert("falling".into(), 1.);
         rope.data.insert("armed".into(), 1.);

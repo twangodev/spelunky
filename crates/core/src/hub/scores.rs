@@ -250,8 +250,8 @@ pub(super) fn scores_step(game: &mut Game) {
         // Source collision_rectangle(x+2,y+11,x+13,y+15,oSolid,0,0)
         // includes both endpoint pixels and queries active family members.
         let pressed = game.world.rectangle_family_except(
-            Vec2::new(button.pos.x + 2.0, button.pos.y + 11.0),
-            Vec2::new(button.pos.x + 13.0, button.pos.y + 15.0),
+            button.pos.offset(2.0, 11.0),
+            button.pos.offset(13.0, 15.0),
             "oSolid",
             None,
             CollisionPrecision::BoundingBox,

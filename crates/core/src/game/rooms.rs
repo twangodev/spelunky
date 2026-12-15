@@ -213,7 +213,7 @@ impl Game {
 
     pub fn load_hub(&mut self, kind: hub::HubKind) {
         let completed_campaign = kind == hub::HubKind::Scores && self.state == RunState::Won;
-        if self.state == RunState::Dead || self.player.state == PlayerState::Dead {
+        if self.player_is_dead() {
             self.flags.insert("reset_run_on_hub".into());
         }
         self.clear_room_routes();

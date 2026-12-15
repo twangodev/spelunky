@@ -38,7 +38,7 @@ fn sprite(world: &World, cell: Receiver) -> &str {
     match cell.instance {
         Instance::Tile(index) => {
             let p = cell.origin;
-            let center = Vec2::new(p.x + 8.0, p.y + 8.0);
+            let center = p.offset(8.0, 8.0);
             world
                 .terrain_metadata_at_center(center)
                 .and_then(|e| e.text.get("terrain_sprite"))
@@ -54,7 +54,7 @@ fn set_sprite(world: &mut World, cell: Receiver, sprite: &str) {
         Instance::Entity(id) => world.entity_mut(id).unwrap().sprite = sprite.into(),
         Instance::Tile(_) => {
             let p = cell.origin;
-            let center = Vec2::new(p.x + 8.0, p.y + 8.0);
+            let center = p.offset(8.0, 8.0);
             let id = world
                 .terrain_metadata_at_center(center)
                 .map(|e| e.id)

@@ -213,12 +213,12 @@ impl Level {
             });
             let base = tile_anchor(x, y);
             for spawn in tile_spawn_specs(symbol) {
-                let pos = Vec2::new(base.x + spawn.offset.x, base.y + spawn.offset.y);
+                let pos = base + spawn.offset;
                 let Some(entity_id) = spawn.place(&mut world, pos) else {
                     continue;
                 };
                 if matches!(record, Some((RecordTile::Exit, ..))) && first_exit {
-                    world.exit = Vec2::new(pos.x + 8.0, pos.y + 8.0);
+                    world.exit = pos.offset(8.0, 8.0);
                     first_exit = false;
                 }
                 let Some(entity) = world.entity_mut(entity_id) else {
@@ -231,8 +231,7 @@ impl Level {
                     entity.state = spawn.state;
                 }
                 if spawn.free_item {
-                    entity.data.insert("cost".into(), 0.0);
-                    entity.data.insert("forSale".into(), 0.0);
+                    crate::economy::clear_sale(entity);
                 }
                 if spawn.object == "oPushBlock" {
                     entity.solid = true;
@@ -262,7 +261,7 @@ impl Level {
 }
 
 fn entrance_position(entity: &crate::Entity) -> Vec2 {
-    Vec2::new(entity.pos.x + 8.0, entity.pos.y + 8.0)
+    entity.pos.offset(8.0, 8.0)
 }
 
 pub(crate) fn linked_entrance(world: &World, previous: &str) -> Option<Vec2> {

@@ -120,11 +120,7 @@ fn break_receiver(room: &mut PreviewRoom, receiver: &PreviewInstance) {
         return;
     }
     room.sounds.push("sndBreak");
-    let mut smoke = Entity::new(
-        0,
-        "oSmokePuff",
-        Vec2::new(receiver.pos.x + 8.0, receiver.pos.y + 8.0),
-    );
+    let mut smoke = Entity::new(0, "oSmokePuff", receiver.pos.offset(8.0, 8.0));
     smoke.vel.y = 0.1;
     smoke.set_image_speed(0.4);
     smoke.data.insert("yAcc".into(), 0.1);

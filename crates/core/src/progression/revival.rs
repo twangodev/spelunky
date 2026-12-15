@@ -15,7 +15,7 @@ pub(crate) fn player_revival(game: &mut Game) {
 
 pub(super) fn moai_revival_anchor(game: &Game) -> Option<Vec2> {
     crate::collision_queries::first_active_family_entity(game, "oMoai")
-        .map(|moai| Vec2::new(moai.pos.x + 24., moai.pos.y + 24.))
+        .map(|moai| moai.pos.offset(24., 24.))
 }
 
 pub(super) fn revive(game: &mut Game) {
@@ -79,7 +79,7 @@ fn entrance_revival_position(game: &mut Game) -> Vec2 {
         })
         .map(|instance| {
             let pos = instance.position(game);
-            Vec2::new(pos.x + 8., pos.y + 8.)
+            pos.offset(8., 8.)
         })
         .unwrap_or(game.world.entrance)
 }

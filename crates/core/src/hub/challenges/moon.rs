@@ -3,7 +3,7 @@
 use super::{record, value};
 use crate::dispatcher::Instance;
 use crate::items::utility::{deflect_from_rim, score_basket, tick_rim_bounces};
-use crate::{CollisionPrecision, Entity, Game, GameEvent, Rect, Vec2, items::player_dead};
+use crate::{Entity, Game, GameEvent, Rect, Vec2};
 
 fn spawn_target(game: &mut Game, x: f64, y: f64) {
     game.spawn("oBatTarget", Vec2::new(x, y));
@@ -122,18 +122,14 @@ fn defeat_bat_target(game: &mut Game, target: &Entity, arrow: Option<u64>) {
     if arrow.is_some() && target.sprite == "sUFO" {
         game.spawn("oUFOCrash", target.pos);
     } else {
-        let center = Vec2::new(target.pos.x + 8.0, target.pos.y + 8.0);
+        let center = target.pos.offset(8.0, 8.0);
         crate::enemies::create_blood(game, target, center, 3);
     }
     game.world.entity_mut(target.id).unwrap().alive = false;
 }
 
 fn bat_target_player_contact(game: &mut Game, target: &Entity) {
-    let stomp = !player_dead(game)
-        && crate::player::source_airborne(game)
-        && game.player.pos.y < target.pos.y + 8.0
-        && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0;
-    if stomp {
+    if crate::enemies::player_jumping_on(game, target.pos.y + 8.0) {
         game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
         defeat_bat_target(game, target, None);
     } else if game.player.invincible == 0 {
@@ -149,12 +145,7 @@ fn bat_target_player_contact(game: &mut Game, target: &Entity) {
             game.player.lose_health(1);
             game.events.push(GameEvent::Damage { amount: 1 });
         }
-        crate::enemies::create_blood(
-            game,
-            target,
-            Vec2::new(target.pos.x + 4.0, target.pos.y + 4.0),
-            1,
-        );
+        crate::enemies::create_blood(game, target, target.pos.offset(4.0, 4.0), 1);
         game.sound("sndHurt", game.player.pos);
     }
 }
@@ -179,14 +170,9 @@ pub(super) fn moon_alarm11(game: &mut Game) {
     record(game, "mini2", value(game, "baskets"));
     game.data.insert("timer".into(), -1.0);
     game.game_over.draw_status = 1;
-    let targets = game
-        .world
-        .live_named("oBatTarget")
-        .filter(|e| e.engine_active);
-    for (_, id, pos) in snapshot_in_creation_order(targets) {
+    for (_, id, pos) in snapshot_in_creation_order(game.world.active_named("oBatTarget")) {
         for y_vel in [-1.0, 1.0] {
-            let poof = game.spawn("oPoof", Vec2::new(pos.x + 8.0, pos.y));
-            game.world.entity_mut(poof).unwrap().vel = Vec2::new(0.0, y_vel);
+            game.spawn_mut("oPoof", Vec2::new(pos.x + 8.0, pos.y)).vel = Vec2::new(0.0, y_vel);
         }
         game.world.entity_mut(id).unwrap().alive = false;
     }
@@ -209,7 +195,8 @@ pub(in crate::hub) fn step(game: &mut Game) {
     if !game.dispatcher.running && game.level_tick == 70 {
         spawn_opening_targets(game);
     }
-    if (game.player.health <= 0.0 || player_dead(game)) && value(game, "moon_death_recorded") == 0.0
+    if (game.player.health <= 0.0 || game.player_is_dead())
+        && value(game, "moon_death_recorded") == 0.0
     {
         record_death(game);
     }
@@ -327,11 +314,9 @@ pub(in crate::hub) fn basketball(game: &mut Game) {
         }
         ball.set_sprite(
             if ball.held
-                && game.world.solid_point_active(
-                    Vec2::new(ball.pos.x, ball.pos.y + 6.0),
-                    CollisionPrecision::BoundingBox,
-                    None,
-                )
+                && game
+                    .world
+                    .active_solid_at(Vec2::new(ball.pos.x, ball.pos.y + 6.0))
             {
                 "sDribble"
             } else {
@@ -445,12 +430,9 @@ pub(in crate::hub) fn static_targets(game: &mut Game) {
         create_target(game, id);
         target_step(game, id);
         let target = game.world.entity(id).unwrap();
-        let arrows = game.world.snapshot_entity_ids(|a| {
-            a.alive
-                && a.engine_active
-                && crate::catalog::is_a(&a.object, "oArrow")
-                && a.event_intersects(target)
-        });
+        let arrows = game
+            .world
+            .snapshot_entity_ids(|a| a.is_active_member_of("oArrow") && a.event_intersects(target));
         for arrow in arrows {
             target_collision(game, id, Instance::Entity(arrow));
         }

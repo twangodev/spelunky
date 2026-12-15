@@ -128,7 +128,7 @@ fn natural_stars_hazard_death_leaves_a_pending_eager_alarm_callback() {
                 .events
                 .iter()
                 .any(|e| matches!(e, GameEvent::Damage { .. }));
-            if crate::items::player_dead(&game) {
+            if game.player_is_dead() {
                 break;
             }
         }

@@ -150,7 +150,7 @@ pub(super) fn exit_query(game: &mut Game, family: &str) -> Option<u64> {
 }
 
 fn door_center(origin: Vec2) -> Vec2 {
-    Vec2::new(origin.x + 8., origin.y + 8.)
+    origin.offset(8., 8.)
 }
 
 fn complete_exit(game: &mut Game, door_id: u64) {

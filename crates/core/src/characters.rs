@@ -101,13 +101,7 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
         .copied()
         .unwrap_or(0.0)
         != 0.0;
-    if selected(game) != Character::TunnelMan
-        || game.player.state == PlayerState::Dead
-        || game.state == RunState::Dead
-        // oPlayer1 Step's item/innate attack branch checks the independent
-        // stunned flag, including enemy throws that assign no timer.
-        || game.player.is_stunned()
-    {
+    if selected(game) != Character::TunnelMan || game.player_is_incapacitated() {
         if active {
             game.player.attack_timer = 0;
             game.player.data.remove("character_attack_active");

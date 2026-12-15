@@ -69,10 +69,7 @@ pub(super) fn environmental_prelude(game: &mut Game) {
     }
     // oPlayer1 Step78-86 resets hidden corpses before environmental and
     // dead/stunned motion. The later bounced branch still adds one pixel.
-    let dead = crate::items::player_dead(game);
-    let invisible =
-        value(&game.player, "hidden", 0.0) != 0.0 || value(&game.player, "visible", 1.0) == 0.0;
-    if dead && invisible {
+    if game.player_is_dead() && !game.player.is_visible() {
         stop_dead_motion(&mut game.player);
     }
     let pos = game.player.pos;
@@ -112,7 +109,7 @@ fn swimming_effects(game: &mut Game) {
 /// synchronous Create events precede the swimming/bubble branch.
 pub(super) fn active_prelude(game: &mut Game) {
     let canonical = platform_state::canonical(game);
-    let parachute_exists = active_parachute(&game.world);
+    let parachute_exists = game.world.has_active("oParachute");
     let p = &mut game.player;
     if matches!(
         p.sprite.as_str(),
@@ -175,10 +172,7 @@ pub(super) fn active_prelude(game: &mut Game) {
     if deploy_parachute {
         // Step276: synchronous Create precedes both the timer reset and the
         // inventory clear; own-Step hurt later in this same Step sees it.
-        game.spawn(
-            "oParachute",
-            Vec2::new(game.player.pos.x - 8.0, game.player.pos.y - 16.0),
-        );
+        game.spawn("oParachute", game.player.pos.offset(-8.0, -16.0));
         record_fall_time(&mut game.player, 0.0);
         game.player.equipment.remove("Parachute");
         game.player.equipment.remove("parachute");
@@ -206,7 +200,7 @@ pub(super) fn active_prelude(game: &mut Game) {
             let id = crate::world_events::spawn_effect(
                 game,
                 "oPoof",
-                Vec2::new(game.player.pos.x + offset, game.player.pos.y + 6.0),
+                game.player.pos.offset(offset, 6.0),
             );
             game.world.entity_mut(id).unwrap().vel.x = velocity;
         }
@@ -216,9 +210,7 @@ pub(super) fn active_prelude(game: &mut Game) {
 }
 
 fn pit_prelude(game: &mut Game) {
-    if game.player.pos.y <= game.world.height as f64 * 16.0 + 16.0
-        || crate::items::player_dead(game)
-    {
+    if game.player.pos.y <= game.world.height as f64 * 16.0 + 16.0 || game.player_is_dead() {
         return;
     }
     if crate::statistics::is_real_level(game) {
@@ -391,20 +383,11 @@ fn wall_injury(game: &mut Game) {
     game.events.push(GameEvent::Damage { amount: 1 });
 }
 
-fn active_parachute(world: &World) -> bool {
-    world
-        .live_named("oParachute")
-        .any(|entity| entity.engine_active)
-}
-
 /// Both source canopy cleanup sites create one used canopy before retiring all
 /// active parachutes. The caller supplies the exact phase and Player origin.
 fn remove_player_parachutes(game: &mut Game) {
-    if active_parachute(&game.world) {
-        game.spawn(
-            "oParaUsed",
-            Vec2::new(game.player.pos.x - 8.0, game.player.pos.y - 24.0),
-        );
+    if game.world.has_active("oParachute") {
+        game.spawn("oParaUsed", game.player.pos.offset(-8.0, -24.0));
         for entity in &mut game.world.entities {
             if entity.alive && entity.engine_active && entity.object == "oParachute" {
                 entity.alive = false;
@@ -418,7 +401,7 @@ fn remove_player_parachutes(game: &mut Game) {
 /// Automatic Collision has not run, so its newly assigned stun belongs to the
 /// following Player Step. The prior dead flag is independent of current HP.
 pub(crate) fn late_hurt_step(game: &mut Game) {
-    let dead = crate::items::player_dead(game);
+    let dead = game.player_is_dead();
     if !dead && !game.player.is_stunned() {
         return;
     }

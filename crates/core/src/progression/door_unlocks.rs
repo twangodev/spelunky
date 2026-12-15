@@ -58,7 +58,7 @@ fn set_terrain_instance_invincible(game: &mut Game, index: usize) {
         return;
     }
     let origin = game.world.tile_origin(index);
-    let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
+    let center = origin.offset(8.0, 8.0);
     let existing = game
         .world
         .terrain_metadata_at_center(center)

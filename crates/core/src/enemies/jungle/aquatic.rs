@@ -1,8 +1,8 @@
 //! Piranha and Jaws swimming, targeting, and animation callbacks.
-use super::super::{center, create_blood, destroyed, move_body, player_alive, record_death};
+use super::super::{center, create_blood, destroyed, move_body, record_death};
 use super::{collision_offset, countdown, water};
 use crate::dispatcher::Instance;
-use crate::{CollisionPrecision, Entity, Game, Vec2, World};
+use crate::{Entity, Game, Vec2, World};
 
 const IDLE: i32 = 0;
 const ATTACK: i32 = 1;
@@ -11,16 +11,16 @@ const HUNT_NPC: i32 = 3;
 const TURN: i32 = 3;
 
 fn player_swimming(game: &Game) -> bool {
-    player_alive(game) && game.player.data.get("swimming").copied().unwrap_or(0.0) != 0.0
+    !game.player_is_dead() && game.player.data.get("swimming").copied().unwrap_or(0.0) != 0.0
 }
 
 fn open_water(world: &World, point: Vec2) -> bool {
-    water(world, point) && !world.solid_point_active(point, CollisionPrecision::BoundingBox, None)
+    water(world, point) && !world.active_solid_at(point)
 }
 
 pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
     if e.health <= 0 {
-        create_blood(game, e, Vec2::new(e.pos.x + 4.0, e.pos.y + 4.0), 3);
+        create_blood(game, e, e.pos.offset(4.0, 4.0), 3);
         record_death(game, e);
         e.alive = false;
         // The source retires this receiver, then executes the independent
@@ -70,7 +70,7 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
             // instance_nearest is evaluated afresh every tick in the source.
             let target = nearest_swimmer(game, e.pos)
                 .and_then(|id| game.world.entity(id))
-                .map(|t| (t.id, Vec2::new(t.pos.x + 8.0, t.pos.y + 8.0)));
+                .map(|t| (t.id, t.pos.offset(8.0, 8.0)));
             if let Some((id, pos)) = target {
                 e.data.insert("fish_target".into(), id as f64);
                 aim_piranha(game, e, pos);
@@ -88,7 +88,7 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
                     if bite {
                         e.data.insert("can_bite".into(), 0.0);
                         e.alarms[0] = 10;
-                        create_blood(game, e, Vec2::new(e.pos.x + 4.0, e.pos.y + 4.0), 1);
+                        create_blood(game, e, e.pos.offset(4.0, 4.0), 1);
                     }
                 }
             } else {
@@ -105,7 +105,7 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
         "sPiranhaRight"
     });
     bubbles(game, e);
-    if !water(&game.world, Vec2::new(e.pos.x + 4.0, e.pos.y + 4.0)) {
+    if !water(&game.world, e.pos.offset(4.0, 4.0)) {
         game.spawn("oFishBone", e.pos);
         e.alive = false;
         destroyed(game, e);
@@ -164,7 +164,7 @@ pub(super) fn nearest_swimmer(game: &Game, pos: Vec2) -> Option<u64> {
 }
 
 fn swim_move(world: &World, e: &mut Entity) -> bool {
-    let next = Vec2::new(e.pos.x + e.vel.x, e.pos.y + e.vel.y);
+    let next = e.pos + e.vel;
     if !water(world, next) {
         return false;
     }
@@ -175,7 +175,7 @@ fn swim_move(world: &World, e: &mut Entity) -> bool {
 pub(super) fn jaws(game: &mut Game, e: &mut Entity) {
     let stored_velocity = e.vel;
     // Source tests the mouth, not the middle of the 64-pixel body.
-    if !water(&game.world, Vec2::new(e.pos.x + 8.0, e.pos.y + 16.0)) {
+    if !water(&game.world, e.pos.offset(8.0, 16.0)) {
         e.health -= 1;
     }
     if e.health <= 0 {
@@ -190,10 +190,7 @@ pub(super) fn jaws(game: &mut Game, e: &mut Entity) {
     match e.state {
         IDLE => {
             let moving_right = e.value("dir") == 0.0;
-            let probe = Vec2::new(
-                e.pos.x + if moving_right { 18.0 } else { -2.0 },
-                e.pos.y + 16.0,
-            );
+            let probe = e.pos.offset(if moving_right { 18.0 } else { -2.0 }, 16.0);
             if open_water(&game.world, probe) {
                 e.vel = Vec2::new(if moving_right { 2.0 } else { -2.0 }, 0.0);
                 move_body(&game.world, e, 0.0);
@@ -262,18 +259,16 @@ fn pursue_player(game: &Game, e: &mut Entity) {
         let radians = e.value("dir").to_radians();
         Vec2::new(radians.cos(), -radians.sin())
     } else {
-        let mouth = Vec2::new(e.pos.x + 8.0, e.pos.y + 16.0);
+        let mouth = e.pos.offset(8.0, 16.0);
         let wants_left = game.player.pos.x < mouth.x;
         let can_turn = if wants_left {
             !game
                 .world
                 .collides_except(crate::Rect::new(e.pos.x - 32.0, e.pos.y, 32.0, 32.0), e.id)
         } else {
-            !game.world.solid_point_active(
-                Vec2::new(e.pos.x - 2.0, mouth.y),
-                CollisionPrecision::BoundingBox,
-                None,
-            )
+            !game
+                .world
+                .active_solid_at(Vec2::new(e.pos.x - 2.0, mouth.y))
         };
         if wants_left != (e.facing < 0) && can_turn {
             return begin_jaws_turn(e, wants_left);
@@ -292,7 +287,7 @@ fn pursue_player(game: &Game, e: &mut Entity) {
         );
         dir
     };
-    let probe = Vec2::new(e.pos.x + direction.x, e.pos.y + direction.y);
+    let probe = e.pos + direction;
     if open_water(&game.world, probe) {
         e.vel = Vec2::new(direction.x * 3.0, direction.y * 3.0);
         move_body(&game.world, e, 0.0);
@@ -393,7 +388,7 @@ fn jaws_loot(game: &mut Game, e: &Entity) {
         crate::world_events::spawn_detritus(game, "oBone", bone);
     }
     for _ in 0..4 {
-        let id = game.spawn("oCrate", Vec2::new(e.pos.x + 16.0, e.pos.y + 16.0));
+        let id = game.spawn("oCrate", e.pos.offset(16.0, 16.0));
         let velocity = Vec2::new(
             game.rng.range(4) as f64 - game.rng.range(4) as f64,
             -(1.0 + game.rng.range(2) as f64),

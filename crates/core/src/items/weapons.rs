@@ -3,11 +3,14 @@
 //! Reference: scrUseItem, scrFireBow, oBullet, oArrow, oMattockHit,
 //! oPsychicWaveP and oFlare events in Classic 1.1. Enemy damage is dispatched
 //! by the enemy subsystem, after projectile movement.
+use super::item_bounds;
 use crate::collision_queries::source_point_bbox;
 use crate::economy::classic_pickup_price;
 use crate::enemies::shop_dialogue::pickup_buy_message;
 use crate::game::set_transition_carry;
 use crate::model::*;
+use crate::movement::{BodyContacts, SolidLines, displacement};
+use crate::statistics::{EnemyDeath, LifetimeStats, MiscDeath};
 
 fn attack_sprite(game: &Game) -> &'static str {
     if game.flags.contains("character_tunnelman") {
@@ -44,29 +47,28 @@ fn selected_sprite_bounds(e: &mut Entity) {
     }
 }
 
-fn spawn_pre(game: &mut Game, mattock: bool) {
+fn remember_swing(player: &mut Player, held_id: u64, mattock: bool, age: f64) {
+    player.data.insert("weapon_melee_age".into(), age);
+    player
+        .data
+        .insert("weapon_melee_mattock".into(), f64::from(mattock));
+    player.data.insert("weapon_melee_id".into(), held_id as f64);
+}
+
+fn spawn_swing<'a>(
+    game: &'a mut Game,
+    object: &str,
+    [left, right]: [&str; 2],
+    reach: f64,
+) -> &'a mut Entity {
     let facing = game.player.facing;
-    let id = game.spawn(
-        if mattock {
-            "oMattockPre"
-        } else {
-            "oMachetePre"
-        },
-        Vec2::new(
-            game.player.pos.x - 16.0 * f64::from(facing),
-            game.player.pos.y,
-        ),
-    );
-    let e = game.world.entity_mut(id).unwrap();
+    let pos = game.player.pos;
+    let e = game.spawn_mut(object, Vec2::new(pos.x + reach * f64::from(facing), pos.y));
     owned(e, 2.0);
     e.facing = facing;
     init_entity(e);
-    e.sprite = format!(
-        "s{}Pre{}",
-        if mattock { "Mattock" } else { "Machete" },
-        if facing < 0 { "L" } else { "R" }
-    );
-    selected_sprite_bounds(e);
+    e.set_sprite(if facing < 0 { left } else { right });
+    e
 }
 
 pub fn init_entity(e: &mut Entity) {
@@ -107,18 +109,7 @@ pub fn init_entity(e: &mut Entity) {
             e.data.insert("puncture".into(), puncture);
         }
     }
-    if matches!(
-        e.object.as_str(),
-        "oBow"
-            | "oPistol"
-            | "oShotgun"
-            | "oSceptre"
-            | "oWebCannon"
-            | "oMachete"
-            | "oMattock"
-            | "oArrow"
-            | "oFlare"
-    ) {
+    if is_hand_weapon(&e.object) || matches!(e.object.as_str(), "oArrow" | "oFlare") {
         // setCollisionBounds configures movement, not the sprite mask.
         let half_height = if e.object == "oMattock" { 6.0 } else { 4.0 };
         for (key, value) in [
@@ -170,20 +161,27 @@ pub fn init_entity(e: &mut Entity) {
 
 /// Synchronous oWebBall Create. Callers must run this before applying their
 /// launch overrides: its four random draws also affect later gameplay RNG.
-pub(crate) fn initialize_web_ball(game: &mut Game, e: &mut Entity) {
+pub(super) fn initialize_web_ball(rng: &mut Rng, e: &mut Entity) {
     if e.value("web_create_initialized") != 0.0 {
         return;
     }
     init_entity(e);
-    e.vel.y = -(game.rng.unit() * 3.0 + 1.0);
-    e.vel.x = f64::from(1 + game.rng.range(3));
-    if game.rng.chance(1, 2) {
+    e.vel.y = -(rng.unit() * 3.0 + 1.0);
+    e.vel.x = f64::from(1 + rng.range(3));
+    if rng.chance(1, 2) {
         e.vel.x *= -1.0;
     }
-    e.data
-        .insert("life".into(), f64::from(20 + game.rng.range(81)));
+    e.data.insert("life".into(), f64::from(20 + rng.range(81)));
     e.data.remove("web_life_pending");
     e.data.insert("web_create_initialized".into(), 1.0);
+}
+
+fn launch_speed(speed: f64, facing: f64, minimum: f64) -> f64 {
+    if facing < 0.0 {
+        speed.min(-minimum)
+    } else {
+        speed.max(minimum)
+    }
 }
 
 /// Returns true for recognized weapons, including when blocked by cooldown.
@@ -192,11 +190,8 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
     let Some(weapon) = game.world.entity(held_id) else {
         return false;
     };
-    let object = weapon.object.clone();
-    if !matches!(
-        object.as_str(),
-        "oBow" | "oShotgun" | "oPistol" | "oSceptre" | "oMachete" | "oMattock" | "oWebCannon"
-    ) {
+    let object = weapon.object.as_str();
+    if !is_hand_weapon(object) {
         return false;
     }
     let ducking = super::player_is_ducking(&game.player);
@@ -206,7 +201,7 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
         .get("weapon_cooldown")
         .copied()
         .unwrap_or(0.0);
-    let melee = matches!(object.as_str(), "oMachete" | "oMattock");
+    let melee = matches!(object, "oMachete" | "oMattock");
     if (melee && (ducking || game.player.attack_timer > 0))
         || (!melee && object != "oBow" && (ducking || firing != 0.0))
     {
@@ -214,7 +209,7 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
     }
     let facing = f64::from(game.player.facing);
     let pos = game.player.pos;
-    match object.as_str() {
+    match object {
         "oBow" => {
             if input.down {
                 return true;
@@ -247,14 +242,7 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
             if let Some(held) = game.world.entity_mut(held_id) {
                 held.data.insert("hidden".into(), 1.0);
             }
-            game.player.data.insert("weapon_melee_age".into(), 0.0);
-            game.player.data.insert(
-                "weapon_melee_mattock".into(),
-                f64::from(object == "oMattock"),
-            );
-            game.player
-                .data
-                .insert("weapon_melee_id".into(), held_id as f64);
+            remember_swing(&mut game.player, held_id, mattock, 0.0);
         }
         "oSceptre" => {
             for _ in 0..3 {
@@ -264,15 +252,11 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
                 );
                 crate::world_events::spawn_psychic_create_p(
                     game,
-                    Vec2::new(pos.x + 12.0 * facing, pos.y + 4.0),
+                    pos.offset(12.0 * facing, 4.0),
                     velocity,
                 );
             }
-            let id = game.spawn(
-                "oPsychicWaveP",
-                Vec2::new(pos.x + 12.0 * facing, pos.y - 2.0),
-            );
-            let e = game.world.entity_mut(id).unwrap();
+            let e = game.spawn_mut("oPsychicWaveP", pos.offset(12.0 * facing, -2.0));
             init_entity(e);
             owned(e, 3.0);
             e.vel.x = 6.0 * facing;
@@ -294,20 +278,15 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
             } else {
                 "oShotgunBlastRight"
             };
-            let id = game.spawn(
-                flash,
-                Vec2::new(pos.x + muzzle_x, pos.y + if web { 0.0 } else { 1.0 }),
-            );
-            init_entity(game.world.entity_mut(id).unwrap());
+            init_entity(game.spawn_mut(flash, pos.offset(muzzle_x, if web { 0.0 } else { 1.0 })));
             for _ in 0..if shotgun { 6 } else { 1 } {
                 let id = game.spawn(
                     if web { "oWebBall" } else { "oBullet" },
-                    Vec2::new(pos.x + muzzle_x, pos.y - 2.0),
+                    pos.offset(muzzle_x, -2.0),
                 );
+                let projectile = game.world.entity_mut(id).unwrap();
                 if web {
-                    let mut projectile = game.world.entity(id).unwrap().clone();
-                    initialize_web_ball(game, &mut projectile);
-                    *game.world.entity_mut(id).unwrap() = projectile;
+                    initialize_web_ball(&mut game.rng, projectile);
                 }
                 let speed = (6.0 + f64::from(game.rng.range(3))) * facing + game.player.vel.x;
                 let y_speed = if shotgun {
@@ -315,17 +294,9 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
                 } else {
                     0.0
                 };
-                let e = game.world.entity_mut(id).unwrap();
-                init_entity(e);
-                owned(e, if web { 0.0 } else { 4.0 });
-                e.vel = Vec2::new(
-                    if facing < 0.0 {
-                        speed.min(-6.0)
-                    } else {
-                        speed.max(6.0)
-                    },
-                    y_speed,
-                );
+                init_entity(projectile);
+                owned(projectile, if web { 0.0 } else { 4.0 });
+                projectile.vel = Vec2::new(launch_speed(speed, facing, 6.0), y_speed);
             }
             if !matches!(
                 game.player.state,
@@ -347,13 +318,7 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
 /// simulation ticks and starts while the player is still drawing the bow.
 /// Returns true when the bomb-button action belongs to the drawn bow.
 pub fn arm_bomb_arrow(game: &mut Game) -> bool {
-    let drawn = game.player.data.get("bow_armed").copied().unwrap_or(0.0) != 0.0;
-    let holding_bow = game
-        .player
-        .held
-        .and_then(|id| game.world.entity(id))
-        .is_some_and(|item| item.object == "oBow");
-    if !drawn || !holding_bow {
+    if !holding_drawn_bow(game) {
         return false;
     }
     if game
@@ -366,7 +331,7 @@ pub fn arm_bomb_arrow(game: &mut Game) -> bool {
     {
         return true;
     }
-    if game.player.bombs <= 0.0 || super::player_dead(game) || game.player.is_stunned() {
+    if game.player.bombs <= 0.0 || game.player_is_incapacitated() {
         return true;
     }
     // Classic's bomb-arrow branch requires a bomb, but does not consume one.
@@ -383,15 +348,18 @@ pub fn arm_bomb_arrow(game: &mut Game) -> bool {
     true
 }
 
-/// oPlayer1 Step fires a drawn bow before releasing the item on stun/death.
-pub fn fire_bow_on_drop(game: &mut Game) {
-    if game.player.data.get("bow_armed").copied().unwrap_or(0.0) != 0.0
+fn holding_drawn_bow(game: &Game) -> bool {
+    game.player.data.get("bow_armed").copied().unwrap_or(0.0) != 0.0
         && game
             .player
             .held
             .and_then(|id| game.world.entity(id))
-            .is_some_and(|e| e.object == "oBow")
-    {
+            .is_some_and(|item| item.object == "oBow")
+}
+
+/// oPlayer1 Step fires a drawn bow before releasing the item on stun/death.
+pub fn fire_bow_on_drop(game: &mut Game) {
+    if holding_drawn_bow(game) {
         fire_bow(game);
     }
 }
@@ -432,28 +400,20 @@ fn fire_bow(game: &mut Game) {
         .unwrap_or(80.0);
     let facing = f64::from(game.player.facing);
     let mut pos = Vec2::new(game.player.pos.x + 14.0 * facing, game.player.pos.y);
-    if game
-        .world
-        .solid_point_active(pos, CollisionPrecision::BoundingBox, None)
-    {
+    if game.world.active_solid_at(pos) {
         pos = game.player.pos;
     }
     if matches!(game.player.sprite.as_str(), "sDuckLeft" | "sDamselDuckL") {
         pos.y += 4.0;
     }
     let speed = game.player.vel.x + facing * (1.0 + strength);
-    let id = game.spawn("oArrow", pos);
-    let e = game.world.entity_mut(id).unwrap();
+    let e = game.spawn_mut("oArrow", pos);
     init_entity(e);
     owned(e, 1.0);
     e.data.insert("safe".into(), 1.0);
     e.alarms[2] = 10;
     e.data.insert("thrown_by_player".into(), 1.0);
-    e.vel.x = if facing < 0.0 {
-        speed.min(-1.0)
-    } else {
-        speed.max(1.0)
-    };
+    e.vel.x = launch_speed(speed, facing, 1.0);
     e.sprite = if bomb_arrow {
         "sBombArrowRight"
     } else {
@@ -489,66 +449,22 @@ fn tick_item_body(game: &Game, e: &mut Entity) {
         super::align_held(game, e);
         return;
     }
-    let contact = |e: &Entity, x, y| super::body_contact(&game.world, e, x, y, None);
-    if game
-        .world
-        .solid_point_active(e.pos, CollisionPrecision::BoundingBox, None)
-    {
-        let (left, right, bottom, top) = (
-            contact(e, -1, 0),
-            contact(e, 1, 0),
-            contact(e, 0, 1),
-            contact(e, 0, -1),
-        );
-        // The inherited embedded branch retains its pre-escape probes.
-        for (name, value) in [
-            ("colLeft", left),
-            ("colRight", right),
-            ("colBot", bottom),
-            ("colTop", top),
-        ] {
-            e.data.insert(name.into(), f64::from(value));
-        }
-        if top && !bottom {
-            e.pos.y += 1.0;
-        } else if left && !right {
-            e.pos.x += 1.0;
-        } else if right && !left {
-            e.pos.x -= 1.0;
-        } else {
-            e.vel = Vec2::default();
-        }
+    let solid = SolidLines::new(&game.world, e.id);
+    if game.world.active_solid_at(e.pos) {
+        solid.contacts(item_bounds(e)).escape(e);
         return;
     }
-    let dx = super::displacement(e.vel.x, game.engine_time());
-    let dy = super::displacement(e.vel.y, game.engine_time());
-    for _ in 0..dx.unsigned_abs() {
-        if super::body_horizontal_move_contact(&game.world, e, dx.signum() as i8, None) {
-            break;
-        }
-        e.pos.x += f64::from(dx.signum());
-    }
-    for _ in 0..dy.unsigned_abs() {
-        if contact(e, 0, dy.signum() as i8) {
-            break;
-        }
-        e.pos.y += f64::from(dy.signum());
-    }
-    let (left, right, bottom, top) = (
-        contact(e, -1, 0),
-        contact(e, 1, 0),
-        contact(e, 0, 1),
-        contact(e, 0, -1),
-    );
-    // oItem saves this snapshot immediately after moveTo, before responses.
-    for (name, value) in [
-        ("colLeft", left),
-        ("colRight", right),
-        ("colBot", bottom),
-        ("colTop", top),
-    ] {
-        e.data.insert(name.into(), f64::from(value));
-    }
+    let dx = displacement(e.vel.x, game.engine_time());
+    let dy = displacement(e.vel.y, game.engine_time());
+    solid.move_by(e, dx, dy, item_bounds);
+    let contacts = solid.contacts(item_bounds(e));
+    contacts.record(e);
+    let BodyContacts {
+        left,
+        right,
+        bottom,
+        ..
+    } = contacts;
     if !left && !right {
         e.data.insert("stuck".into(), 0.0);
     }
@@ -562,22 +478,9 @@ fn tick_item_body(game: &Game, e: &mut Entity) {
     }
     if bottom {
         e.data.insert("gravity".into(), 0.6);
-        e.vel.y = if e.vel.y > 1.0 {
-            -e.vel.y * e.value("bounceFactor")
-        } else {
-            0.0
-        };
-        e.vel.x = if e.vel.x.abs() < 0.1 {
-            0.0
-        } else {
-            e.vel.x * e.value("frictionFactor")
-        };
+        e.vel = super::floor_bounce(e.vel, e.value("bounceFactor"), e.value("frictionFactor"));
         if e.vel.y.abs() < 1.0 {
-            e.pos.y -= 1.0;
-            if !contact(e, 0, 1) {
-                e.pos.y += 1.0;
-            }
-            e.vel.y = 0.0;
+            super::settle_on_floor(&solid, e, item_bounds);
         }
     }
     if e.object == "oArrow" && e.vel.x.abs() > 6.0 {
@@ -589,29 +492,15 @@ fn tick_item_body(game: &Game, e: &mut Entity) {
             e.vel = Vec2::default();
         }
         e.data.insert("stuck".into(), 1.0);
-    } else if left && e.value("stuck") == 0.0 {
-        if !right {
-            e.pos.x += 1.0;
-        }
-    } else if right && e.value("stuck") == 0.0 {
-        e.pos.x -= 1.0;
+    } else if e.value("stuck") == 0.0 {
+        crate::movement::nudge_from_walls(&mut e.pos, left, right);
     }
-    if contact(e, 0, -1) {
-        if e.vel.y < 0.0 {
-            e.vel.y *= -0.8;
-        } else {
-            e.pos.y += 1.0;
-        }
+    if solid.top(item_bounds(e)) {
+        super::ceiling_bounce(e);
         e.data.insert("gravity".into(), 0.6);
     }
-    if super::lava_at(game, Rect::new(e.pos.x - 3.0, e.pos.y - 3.0, 7.0, 7.0)) {
-        e.data.insert("gravity".into(), 0.0);
-        e.vel = Vec2::default();
-        e.pos.y += 0.05;
-    } else {
-        e.data.insert("gravity".into(), 0.6);
-    }
-    if source_point_bbox(game, Vec2::new(e.pos.x, e.pos.y - 5.0), "oLava") {
+    super::apply_item_lava(game, e);
+    if super::submerged_in_lava(game, e) {
         e.alive = false;
     }
 }
@@ -695,33 +584,34 @@ fn source_ratio_angle(ratio: f64, source: bool) -> (f64, Option<f64>) {
     (radians, Some(degrees))
 }
 
-fn hit_player(game: &mut Game, projectile: &mut Entity, damage: i32) {
+// Contact invincibility does not apply. Each callback emits Damage at its own
+// point relative to Blood, Destroy, and the player's stun.
+fn projectile_damage(
+    game: &mut Game,
+    amount: i32,
+    on_death: impl FnOnce(&mut LifetimeStats),
+) -> Option<GameEvent> {
+    let damaged = game.player.health > 0.0;
+    if damaged {
+        game.player.lose_health(amount);
+        if game.player.health <= 0.0 && crate::statistics::is_real_level(game) {
+            on_death(&mut game.lifetime_stats);
+        }
+    }
+    damaged.then_some(GameEvent::Damage { amount })
+}
+
+fn hit_player(game: &mut Game, projectile: &mut Entity, amount: i32) {
     if game.player.is_exiting()
-        || !matches!(projectile.object.as_str(), "oBullet" | "oArrow") && super::player_dead(game)
+        || !matches!(projectile.object.as_str(), "oBullet" | "oArrow") && game.player_is_dead()
     {
         return;
     }
-    // Classic projectile damage bypasses contact-damage invulnerability.
-    let damaged = game.player.health > 0.0;
-    if damaged {
-        game.player.lose_health(damage);
-    }
-    if damaged
-        && projectile.object == "oArrow"
-        && game.player.health <= 0.0
-        && crate::statistics::is_real_level(game)
-    {
-        game.lifetime_stats
-            .misc_death(crate::statistics::MiscDeath::ArrowTrap);
-    }
-    if damaged
-        && projectile.object == "oBullet"
-        && game.player.health <= 0.0
-        && crate::statistics::is_real_level(game)
-    {
-        game.lifetime_stats
-            .enemy_death(crate::statistics::EnemyDeath::Shopkeeper);
-    }
+    let damage = projectile_damage(game, amount, |stats| match projectile.object.as_str() {
+        "oArrow" => stats.misc_death(MiscDeath::ArrowTrap),
+        "oBullet" => stats.enemy_death(EnemyDeath::Shopkeeper),
+        _ => {}
+    });
     game.player.vel = Vec2::new(projectile.vel.x, -4.0);
     if projectile.object == "oArrow" {
         // Player Step: script Blood, synchronous inherited Item Destroy, then
@@ -731,9 +621,7 @@ fn hit_player(game: &mut Game, projectile: &mut Entity, damage: i32) {
             game.player.held = None;
         }
         projectile.alive = false;
-        if damaged {
-            game.events.push(GameEvent::Damage { amount: damage });
-        }
+        game.events.extend(damage);
         game.sound("sndHurt", game.player.pos);
         game.player.stun = 20;
         return;
@@ -744,9 +632,7 @@ fn hit_player(game: &mut Game, projectile: &mut Entity, damage: i32) {
         game.spawn("oBlood", game.player.pos);
     }
     game.player.stun = 20;
-    if damaged {
-        game.events.push(GameEvent::Damage { amount: damage });
-    }
+    game.events.extend(damage);
     game.sound("sndHurt", game.player.pos);
     projectile.alive = false;
     // Bullet's automatic Collision has no held-item release in source.
@@ -756,15 +642,12 @@ fn hit_player(game: &mut Game, projectile: &mut Entity, damage: i32) {
 /// family in dispatcher order, which can differ from world storage order.
 fn projectile_contact(game: &mut Game, object: &str) -> Option<Entity> {
     let player_pos = game.player.pos;
-    let first = Vec2::new(player_pos.x - 8.0, player_pos.y - 8.0);
-    let second = Vec2::new(player_pos.x + 8.0, player_pos.y + 8.0);
-    if !game.world.entities.iter().any(|entity| {
-        entity.alive
-            && entity.engine_active
-            && entity.object == object
-            && entity
-                .collision_mask()
-                .intersects_rectangle_bbox(first, second)
+    let first = player_pos.offset(-8.0, -8.0);
+    let second = player_pos.offset(8.0, 8.0);
+    if !game.world.active_named(object).any(|entity| {
+        entity
+            .collision_mask()
+            .intersects_rectangle_bbox(first, second)
     }) {
         return None;
     }
@@ -786,7 +669,7 @@ fn projectile_contact(game: &mut Game, object: &str) -> Option<Entity> {
 /// survive impact, and the Mitt catches an unsafe fast rock only with empty
 /// hands. Contact-damage invulnerability does not guard this source branch.
 fn rock_player_contact(game: &mut Game) {
-    if game.player.is_exiting() || super::player_dead(game) || game.player.is_stunned() {
+    if game.player.is_exiting() || game.player_is_incapacitated() {
         return;
     }
     let Some(rock) = projectile_contact(game, "oRock") else {
@@ -801,18 +684,9 @@ fn rock_player_contact(game: &mut Game) {
         game.player.pickup_item_type = "Rock".into();
         game.world.entity_mut(id).unwrap().held = true;
     } else {
-        let damaged = game.player.health > 0.0;
-        if damaged {
-            game.player.lose_health(2);
-        }
-        if damaged && game.player.health <= 0.0 && crate::statistics::is_real_level(game) {
-            game.lifetime_stats
-                .misc_death(crate::statistics::MiscDeath::Rock);
-        }
+        let damage = projectile_damage(game, 2, |stats| stats.misc_death(MiscDeath::Rock));
         game.player.vel = Vec2::new(vx, -4.0);
-        if damaged {
-            game.events.push(GameEvent::Damage { amount: 2 });
-        }
+        game.events.extend(damage);
         // oPlayer1 Step1630: synchronous script Blood precedes sound/stun.
         crate::player::script_player_blood(game, 3);
         game.sound("sndHurt", game.player.pos);
@@ -877,21 +751,16 @@ fn mattock_break(game: &mut Game, origin: Vec2) {
     game.player.held = None;
     game.player.pickup_item_type.clear();
     set_transition_carry(&mut game.flags, None);
-    let id = game.spawn("oMattockHead", origin);
-    game.world.entity_mut(id).unwrap().vel.y = -2.0;
+    game.spawn_mut("oMattockHead", origin).vel.y = -2.0;
     game.sound("sndMattockBreak", origin);
     for instance in crate::dispatcher::descendant_instances(game, "oMattock") {
         let crate::dispatcher::Instance::Entity(id) = instance else {
             continue;
         };
-        if let Some(mattock) = game.world.entity_mut(id) {
-            let visible = mattock.data.get("visible").map_or_else(
-                || crate::catalog::object(&mattock.object).is_some_and(|object| object.visible),
-                |value| *value != 0.0,
-            );
-            if !visible || mattock.value("hidden") != 0.0 {
-                mattock.alive = false;
-            }
+        if let Some(mattock) = game.world.entity_mut(id)
+            && (!mattock.is_visible() || mattock.value("hidden") != 0.0)
+        {
+            mattock.alive = false;
         }
     }
 }
@@ -904,13 +773,11 @@ enum DigTarget {
 // Preserve historical selection and the existing fallback for mask domains
 // outside the admitted loaded, unrotated source-query kernel.
 fn legacy_mattock_target(game: &Game, e: &Entity) -> Option<DigTarget> {
-    let mut target = None;
+    let x = (e.pos.x / 16.0).floor() as i32;
     for point_y in [e.pos.y, e.pos.y + 9.0] {
-        let x = (e.pos.x / 16.0).floor() as i32;
         let y = (point_y / 16.0).floor() as i32;
         if game.world.tile(x, y).is_some_and(Tile::is_solid) {
-            target = Some(DigTarget::Tile(x, y));
-            break;
+            return Some(DigTarget::Tile(x, y));
         }
         if let Some(body) = game.world.entities.iter().find(|body| {
             body.id != e.id
@@ -919,11 +786,10 @@ fn legacy_mattock_target(game: &Game, e: &Entity) -> Option<DigTarget> {
                 && !body.held
                 && body.sprite_bounds().contains(Vec2::new(e.pos.x, point_y))
         }) {
-            target = Some(DigTarget::Dynamic(body.id));
-            break;
+            return Some(DigTarget::Dynamic(body.id));
         }
     }
-    target
+    None
 }
 
 // Some(None) is a source miss. None requests the legacy unsupported-domain
@@ -932,91 +798,64 @@ fn legacy_mattock_target(game: &Game, e: &Entity) -> Option<DigTarget> {
 // native noone property/error path is outside this admitted source correction.
 fn source_mattock_target(game: &mut Game, e: &Entity) -> Option<Option<DigTarget>> {
     use crate::dispatcher::Instance;
-    if !e.animation.is_finite()
-        || e.animation < 0.0
-        || !e.collision_mask().supports_source_unrotated_query_pixels()
-    {
+    let valid_frame = |actor: &Entity| actor.animation.is_finite() && actor.animation >= 0.0;
+    if !valid_frame(e) || !e.collision_mask().supports_source_unrotated_query_pixels() {
         return None;
     }
     crate::dispatcher::register_instances(game);
     let mut solids = Vec::new();
     for instance in crate::dispatcher::descendant_instances(game, "oSolid") {
-        if !crate::dispatcher::is_active(game, instance) {
+        if instance == Instance::Entity(e.id) || !crate::dispatcher::is_active(game, instance) {
             continue;
         }
-        let mask = match instance {
+        let (target, mask) = match instance {
             Instance::Entity(id) => {
                 let Some(body) = game.world.entity(id) else {
                     continue;
                 };
-                if id == e.id {
-                    continue;
-                }
-                if !body.animation.is_finite() || body.animation < 0.0 {
+                if !valid_frame(body) {
                     return None;
                 }
-                body.collision_mask()
+                (DigTarget::Dynamic(id), body.collision_mask())
             }
             Instance::Terrain(index) => {
-                // Admit the same metadata allocation that supplies the mask,
-                // including an explicit source_metadata_id binding.
                 let x = (index % game.world.width) as i32;
                 let y = (index / game.world.width) as i32;
-                if game
+                // An explicit binding can override the first coordinate match.
+                if !game
                     .world
                     .tile_sprite_metadata(x, y)
-                    .is_some_and(|metadata| {
-                        !metadata.animation.is_finite() || metadata.animation < 0.0
-                    })
+                    .is_none_or(valid_frame)
                 {
                     return None;
                 }
-                game.world.tile_collision_mask(x, y)
+                (DigTarget::Tile(x, y), game.world.tile_collision_mask(x, y))
             }
             Instance::Player => continue,
         };
         if !mask.supports_source_unrotated_query_pixels() {
             return None;
         }
-        solids.push((instance, mask));
+        solids.push((target, mask));
     }
-    let mut translated = e.clone();
-    // Native instance_place keeps the current mask/frame/transform and only
-    // translates the receiver. The first point is a boolean gate, not a target.
-    let point = if solids
-        .iter()
-        .any(|(_, mask)| mask.contains(e.pos, CollisionPrecision::BoundingBox))
-    {
-        e.pos
-    } else {
-        let fallback = Vec2::new(e.pos.x, e.pos.y + 9.0);
-        if !solids
+
+    // A point opens the gate. The translated mask can hit a different solid.
+    let points = [e.pos, Vec2::new(e.pos.x, e.pos.y + 9.0)];
+    let Some(point) = points.into_iter().find(|&point| {
+        solids
             .iter()
-            .any(|(_, mask)| mask.contains(fallback, CollisionPrecision::BoundingBox))
-        {
-            return Some(None);
-        }
-        fallback
+            .any(|(_, mask)| mask.contains(point, CollisionPrecision::BoundingBox))
+    }) else {
+        return Some(None);
     };
-    translated.pos = point;
-    let mask = translated.collision_mask();
+    let mask = e.collision_mask_at(point);
     if !mask.supports_source_unrotated_query_pixels() {
         return None;
     }
-    let target = solids.into_iter().find_map(|(instance, target)| {
-        if !mask.intersects_mask(&target) {
-            return None;
-        }
-        Some(match instance {
-            Instance::Entity(id) => DigTarget::Dynamic(id),
-            Instance::Terrain(index) => DigTarget::Tile(
-                (index % game.world.width) as i32,
-                (index / game.world.width) as i32,
-            ),
-            Instance::Player => unreachable!(),
-        })
-    });
-    target.map(Some)
+    solids
+        .into_iter()
+        .find_map(|(target, other)| mask.intersects_mask(&other).then_some(target))
+        .map(Some)
 }
 
 fn mattock_dig(game: &mut Game, e: &Entity) {
@@ -1032,12 +871,10 @@ fn mattock_dig(game: &mut Game, e: &Entity) {
         match target {
             DigTarget::Tile(x, y) => {
                 let center = Vec2::new(f64::from(x) * 16.0 + 8.0, f64::from(y) * 16.0 + 8.0);
-                let protected = game.world.entities.iter().any(|metadata| {
-                    metadata.alive
-                        && metadata.object == "oTerrainMetadata"
-                        && metadata.pos == center
-                        && metadata.value("invincible") != 0.0
-                });
+                let protected = game
+                    .world
+                    .live_named("oTerrainMetadata")
+                    .any(|metadata| metadata.pos == center && metadata.value("invincible") != 0.0);
                 if protected || !game.world.tile(x, y).is_some_and(Tile::is_destructible) {
                     return;
                 }
@@ -1104,10 +941,10 @@ pub fn pre_tick(game: &mut Game) {
 
 /// Source oPlayer1 Step decrements FIRING before controller and item actions.
 pub(crate) fn firing_tick(game: &mut Game) {
-    if let Some(firing) = game.player.data.get_mut("weapon_cooldown") {
-        if *firing > 0.0 {
-            *firing -= 1.0;
-        }
+    if let Some(firing) = game.player.data.get_mut("weapon_cooldown")
+        && *firing > 0.0
+    {
+        *firing -= 1.0;
     }
 }
 
@@ -1119,65 +956,61 @@ pub fn player_step(game: &mut Game) {
     player_step_with_release(game, released);
 }
 
-/// Source release is independent from aggregate held state in mixed-device play.
-/// The compatibility driver above retains held-only subsystem fixtures.
-pub(crate) fn player_step_with_release(game: &mut Game, attack_released: bool) {
-    player_bow_step_with_release(game, attack_released);
+pub(super) fn is_hand_weapon(object: &str) -> bool {
+    matches!(
+        object,
+        "oBow" | "oPistol" | "oSceptre" | "oShotgun" | "oMachete" | "oMattock" | "oWebCannon"
+    )
 }
 
-/// The source held-weapon facing sprites are child Item Step actions, which
-/// run at each weapon's resource position after the complete Player Step.
+/// Held sprites change in each child's Item Step, after the complete Player Step.
 pub(crate) fn held_weapon_step(item: &mut Entity, facing: i8) {
     if !item.held {
         return;
     }
-    let base = match item.object.as_str() {
-        "oPistol" => "Pistol",
-        "oShotgun" => "Shotgun",
-        "oSceptre" => "Sceptre",
-        "oMachete" => "Machete",
-        "oMattock" => "Mattock",
-        "oWebCannon" => "WebCannon",
+    let (left, right) = match item.object.as_str() {
+        "oPistol" => ("sPistolLeft", "sPistolRight"),
+        "oShotgun" => ("sShotgunLeft", "sShotgunRight"),
+        "oSceptre" => ("sSceptreLeft", "sSceptreRight"),
+        "oMachete" => ("sMacheteLeft", "sMacheteRight"),
+        "oMattock" => ("sMattockLeft", "sMattockRight"),
+        "oWebCannon" => ("sWebCannonL", "sWebCannonR"),
         _ => return,
     };
-    let sprite = if item.object == "oWebCannon" {
-        format!("sWebCannon{}", if facing < 0 { "L" } else { "R" })
-    } else {
-        format!("s{}{}", base, if facing < 0 { "Left" } else { "Right" })
-    };
-    item.set_sprite(&sprite);
+    item.set_sprite(if facing < 0 { left } else { right });
 }
 
-/// oPlayer1's bow charge and release block precedes the Player Hurt block.
-pub(crate) fn player_bow_step_with_release(game: &mut Game, attack_released: bool) {
-    if game.player.data.get("bow_armed").copied().unwrap_or(0.0) != 0.0 {
-        let held = game.player.data.get("attack_held").copied().unwrap_or(0.0) != 0.0;
-        let bow_strength = game.player.data.get("bow_strength").copied().unwrap_or(0.0);
-        // Player Step1505–1516: charge first, cancel only a missing held ID
-        // inside this strict gate, then assign holdArrow = ARROW_NORM.
-        if held && bow_strength < 12.0 {
-            game.player
-                .data
-                .insert("bow_strength".into(), bow_strength + 0.2);
-            if game.player.held.is_none() {
-                game.player.data.insert("bow_armed".into(), 0.0);
-                game.player.data.insert("bow_strength".into(), 0.0);
-                game.stop_sound("sndBowPull");
-            }
-            // Classic assigns `holdArrow = ARROW_NORM` on every charge Step
-            // inside this strict gate, replacing any bomb arrow but leaving
-            // the independent fuse counter running.
-            game.player.data.insert("bow_bomb_armed".into(), 0.0);
-            game.player.data.insert("hold_arrow".into(), 1.0);
+/// Mixed-device play can release Attack while another device still holds it.
+pub(crate) fn player_step_with_release(game: &mut Game, attack_released: bool) {
+    if game.player.data.get("bow_armed").copied().unwrap_or(0.0) == 0.0 {
+        return;
+    }
+    let held = game.player.data.get("attack_held").copied().unwrap_or(0.0) != 0.0;
+    let bow_strength = game.player.data.get("bow_strength").copied().unwrap_or(0.0);
+    // Player Step1505–1516: charge first, cancel only a missing held ID
+    // inside this strict gate, then assign holdArrow = ARROW_NORM.
+    if held && bow_strength < 12.0 {
+        game.player
+            .data
+            .insert("bow_strength".into(), bow_strength + 0.2);
+        if game.player.held.is_none() {
+            game.player.data.insert("bow_armed".into(), 0.0);
+            game.player.data.insert("bow_strength".into(), 0.0);
+            game.stop_sound("sndBowPull");
         }
-        // Player Step1518 and scrFireBow independently guard release and the
-        // actual held receiver's type. A different item is not cancellation.
-        if attack_released
-            && game.player.data.get("bow_armed").copied().unwrap_or(0.0) != 0.0
-            && holds_bow_type(game)
-        {
-            fire_bow(game);
-        }
+        // Classic assigns `holdArrow = ARROW_NORM` on every charge Step
+        // inside this strict gate, replacing any bomb arrow but leaving
+        // the independent fuse counter running.
+        game.player.data.insert("bow_bomb_armed".into(), 0.0);
+        game.player.data.insert("hold_arrow".into(), 1.0);
+    }
+    // Player Step1518 and scrFireBow independently guard release and the
+    // actual held receiver's type. A different item is not cancellation.
+    if attack_released
+        && game.player.data.get("bow_armed").copied().unwrap_or(0.0) != 0.0
+        && holds_bow_type(game)
+    {
+        fire_bow(game);
     }
 }
 
@@ -1207,87 +1040,53 @@ pub(super) fn bow_step(game: &Game, bow: &mut Entity) {
 
 /// oPlayer pre/forward weapon queries precede action input in the source.
 pub fn attack_step(game: &mut Game) {
-    // Source queries the live hand after the early stunned release/restoration,
-    // not the derived phase owner of a previously held weapon.
-    let current = game.player.held.and_then(|id| {
-        game.world
-            .entity(id)
-            .filter(|item| item.alive && item.engine_active)
-            .and_then(|item| match super::explosives::source_type(item).as_str() {
-                "Machete" => Some((id, false)),
-                "Mattock" => Some((id, true)),
-                _ => None,
-            })
-    });
+    // A stunned release may have restored another item since the swing began.
     let attack_art = matches!(
         game.player.sprite.as_str(),
         "sAttackLeft" | "sDamselAttackL" | "sTunnelAttackL"
     );
-    if !attack_art || current.is_none() {
-        if let Some(id) = game.player.data.get("weapon_melee_id").copied() {
-            if let Some(held) = game.world.entity_mut(id as u64) {
-                held.data.insert("hidden".into(), 0.0);
-            }
+    let current = game
+        .player
+        .held
+        .and_then(|id| game.world.entity(id))
+        .filter(|item| attack_art && item.engine_active)
+        .and_then(|item| match super::explosives::source_type(item) {
+            "Machete" => Some((item.id, false)),
+            "Mattock" => Some((item.id, true)),
+            _ => None,
+        });
+    let Some((weapon_id, mattock)) = current else {
+        if let Some(&id) = game.player.data.get("weapon_melee_id")
+            && let Some(held) = game.world.entity_mut(id as u64)
+        {
+            held.data.insert("hidden".into(), 0.0);
         }
-        // Keep whipping: an empty restored hand can still take the source's
-        // ordinary/TunnelMan query before its later hurt cancellation.
+        // An empty restored hand can still take the ordinary whip path.
         game.player.data.remove("weapon_melee_age");
         return;
-    }
-    let (weapon_id, mattock) = current.unwrap();
+    };
+
     let before = game.player.animation;
-    // Source tests the image index before central animation advance.
-    if before > 4.0
-        && !game
-            .world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.engine_active && crate::catalog::is_a(&e.object, "oWhip"))
-    {
-        let object = if mattock { "oMattockHit" } else { "oSlash" };
-        let facing = game.player.facing;
-        let id = game.spawn(
-            object,
-            Vec2::new(
-                game.player.pos.x + 16.0 * f64::from(facing),
-                game.player.pos.y,
-            ),
-        );
-        let e = game.world.entity_mut(id).unwrap();
-        owned(e, 2.0);
-        e.facing = facing;
-        init_entity(e);
-        e.data.insert("puncture".into(), 1.0);
-        e.data.insert("weapon_id".into(), weapon_id as f64);
-        e.sprite = if mattock {
-            format!("sMattockHit{}", if facing < 0 { "L" } else { "R" })
+    if before > 4.0 && !game.world.has_active_family("oWhip") {
+        let hit = if mattock {
+            spawn_swing(game, "oMattockHit", ["sMattockHitL", "sMattockHitR"], 16.0)
         } else {
-            format!("sSlash{}", if facing < 0 { "Left" } else { "Right" })
+            spawn_swing(game, "oSlash", ["sSlashLeft", "sSlashRight"], 16.0)
         };
+        hit.data.insert("puncture".into(), 1.0);
+        hit.data.insert("weapon_id".into(), weapon_id as f64);
         game.sound("sndWhip", game.player.pos);
+    } else if before < 2.0 && !game.world.has_active_family("oMachetePre") {
+        // Both weapons check oMachetePre. Its sibling oMattockPre cannot block this.
+        let rear = if mattock {
+            spawn_swing(game, "oMattockPre", ["sMattockPreL", "sMattockPreR"], -16.0)
+        } else {
+            spawn_swing(game, "oMachetePre", ["sMachetePreL", "sMachetePreR"], -16.0)
+        };
+        selected_sprite_bounds(rear);
     }
-    // The source explicitly names oMachetePre for both held weapons.
-    // oMattockPre directly inherits oWhipPre and does not satisfy that guard.
-    if before < 2.0
-        && !game
-            .world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.engine_active && crate::catalog::is_a(&e.object, "oMachetePre"))
-    {
-        spawn_pre(game, mattock);
-    }
-    if let Some(age) = game.player.data.get("weapon_melee_age").copied() {
-        game.player
-            .data
-            .insert("weapon_melee_age".into(), age + 1.0);
-        game.player
-            .data
-            .insert("weapon_melee_id".into(), weapon_id as f64);
-        game.player.data.insert(
-            "weapon_melee_mattock".into(),
-            if mattock { 1.0 } else { 0.0 },
-        );
+    if let Some(&age) = game.player.data.get("weapon_melee_age") {
+        remember_swing(&mut game.player, weapon_id, mattock, age + 1.0);
     }
 }
 
@@ -1306,12 +1105,7 @@ pub fn player_hurt_queries(game: &mut Game) {
 
 /// oPlayer1 Collect2097–2113 follows hurt, held release, revival and countup.
 pub(super) fn collect_arrows(game: &mut Game) {
-    let holding_bow = game
-        .player
-        .held
-        .and_then(|id| game.world.entity(id))
-        .is_some_and(|item| super::explosives::source_type(item) == "Bow");
-    if !holding_bow || super::player_dead(game) || game.player.is_stunned() {
+    if !holds_bow_type(game) || game.player_is_incapacitated() {
         return;
     }
     let Some(arrow) = projectile_contact(game, "oArrow") else {
@@ -1348,17 +1142,14 @@ pub fn handles(object: &str) -> bool {
 }
 
 pub fn step_instance(game: &mut Game, id: u64) {
-    let Some(mut e) = game.world.entity(id).cloned() else {
+    let Some(weapon) = game.world.entity(id).filter(|e| handles(&e.object)) else {
         return;
     };
-    if !handles(&e.object) {
-        return;
-    }
+    let mut e = weapon.clone();
     init_entity(&mut e);
     match e.object.as_str() {
         "oBullet" => {
-            e.pos.x += e.vel.x;
-            e.pos.y += e.vel.y;
+            e.pos += e.vel;
         }
         "oArrow" => {
             // Synchronous inherited Destroy retires the receiver, but does not
@@ -1461,7 +1252,7 @@ pub fn step_instance(game: &mut Game, id: u64) {
             if e.value("web_create_initialized") == 0.0 {
                 let life = e.data.get("life").copied();
                 let velocity = (e.vel != Vec2::default() || life.is_some()).then_some(e.vel);
-                initialize_web_ball(game, &mut e);
+                initialize_web_ball(&mut game.rng, &mut e);
                 if let Some(life) = life {
                     e.data.insert("life".into(), life);
                 }
@@ -1469,8 +1260,7 @@ pub fn step_instance(game: &mut Game, id: u64) {
                     e.vel = velocity;
                 }
             }
-            e.pos.x += e.vel.x;
-            e.pos.y += e.vel.y;
+            e.pos += e.vel;
             if e.vel.y < 6.0 {
                 e.vel.y += 0.2;
             }
@@ -1535,13 +1325,10 @@ pub fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Instance) {
     let Some(mut e) = game.world.entity(id).cloned() else {
         return;
     };
-    if !e.alive {
-        return;
-    }
-    let object = other.object(game).to_owned();
+    let object = other.object(game);
     match e.object.as_str() {
         "oBullet" | "oPsychicWaveP"
-            if crate::catalog::is_a(&object, "oEnemy") || object == "oDamsel" =>
+            if crate::catalog::is_a(object, "oEnemy") || object == "oDamsel" =>
         {
             if let crate::dispatcher::Instance::Entity(target) = other {
                 crate::enemies::projectile_collision(game, id, target);
@@ -1549,16 +1336,16 @@ pub fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Instance) {
             return;
         }
         "oBullet" if other == crate::dispatcher::Instance::Player => hit_player(game, &mut e, 4),
-        "oBullet" if crate::catalog::is_a(&object, "oSolid") => {
+        "oBullet" if crate::catalog::is_a(object, "oSolid") => {
             game.spawn("oSmokePuff", e.pos);
             game.sound("sndHit", e.pos);
             e.alive = false;
         }
         "oWebBall"
-            if crate::catalog::is_a(&object, "oSolid")
-                || crate::catalog::is_a(&object, "oItem")
-                || crate::catalog::is_a(&object, "oEnemy") && object != "oGiantSpider"
-                || crate::catalog::is_a(&object, "oWater")
+            if crate::catalog::is_a(object, "oSolid")
+                || crate::catalog::is_a(object, "oItem")
+                || crate::catalog::is_a(object, "oEnemy") && object != "oGiantSpider"
+                || crate::catalog::is_a(object, "oWater")
                 || object == "oWeb" =>
         {
             e.set_sprite("sWebCreate");
@@ -1574,27 +1361,27 @@ pub fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Instance) {
 
 /// Only these weapon objects declare source Outside Room destruction events.
 pub fn outside_room(game: &mut Game, id: u64) {
-    if let Some(e) = game.world.entity_mut(id) {
-        if matches!(e.object.as_str(), "oWebBall" | "oPsychicWaveP") {
-            e.alive = false;
-        }
+    if let Some(e) = game.world.entity_mut(id)
+        && matches!(e.object.as_str(), "oWebBall" | "oPsychicWaveP")
+    {
+        e.alive = false;
     }
 }
 
 pub fn animation_end(game: &mut Game, id: u64) {
-    let Some(e) = game.world.entity(id).cloned() else {
+    let Some(e) = game.world.entity(id) else {
         return;
     };
     match e.object.as_str() {
         "oWebBall" if e.sprite == "sWebCreate" => {
-            let web = game.spawn("oWeb", Vec2::new(e.pos.x - 8.0, e.pos.y - 8.0));
-            game.world
-                .entity_mut(web)
-                .unwrap()
+            game.spawn_mut("oWeb", e.pos.offset(-8.0, -8.0))
                 .data
                 .insert("dying".into(), 1.0);
         }
-        "oMattockHit" => mattock_dig(game, &e),
+        "oMattockHit" => {
+            let hit = e.clone();
+            mattock_dig(game, &hit);
+        }
         "oSlash" | "oPsychicWaveP" | "oShotgunBlastLeft" | "oShotgunBlastRight" => {}
         _ => return,
     }
@@ -1604,46 +1391,33 @@ pub fn animation_end(game: &mut Game, id: u64) {
 }
 
 pub fn alarm(game: &mut Game, id: u64, number: u8) {
-    let Some(e) = game.world.entity(id).cloned() else {
+    let Some(e) = game.world.entity_mut(id) else {
         return;
     };
+    let origin = e.pos;
     match (e.object.as_str(), number) {
-        ("oMachetePre" | "oMattockPre", 0) => game.world.entity_mut(id).unwrap().alive = false,
+        ("oMachetePre" | "oMattockPre", 0) => e.alive = false,
         ("oWebBall", 0) => {
-            game.world
-                .entity_mut(id)
-                .unwrap()
-                .data
-                .insert("invincible".into(), 0.0);
+            e.data.insert("invincible".into(), 0.0);
         }
         ("oWebBall", 1) => {
             crate::dispatcher::register_instances(game);
-            let trails = crate::dispatcher::descendant_instances(game, "oYellowTrail")
-                .into_iter()
-                .filter(|instance| match instance {
-                    crate::dispatcher::Instance::Entity(id) => game
-                        .world
-                        .entity(*id)
-                        .is_some_and(|trail| trail.engine_active),
-                    _ => false,
-                })
+            const TRAIL_LIMIT: usize = 12;
+            let trails = crate::dispatcher::active_descendant_entities(game, "oYellowTrail")
+                .take(TRAIL_LIMIT)
                 .count();
-            if trails < 12 {
-                game.spawn("oYellowTrail", e.pos);
+            if trails < TRAIL_LIMIT {
+                game.spawn("oYellowTrail", origin);
             }
             game.world.entity_mut(id).unwrap().alarms[1] = 4;
         }
         ("oBullet", 0) | ("oArrow", 2) => {
-            game.world
-                .entity_mut(id)
-                .unwrap()
-                .data
-                .insert("safe".into(), 0.0);
+            e.data.insert("safe".into(), 0.0);
         }
         ("oArrow", 1) => {
-            game.spawn("oExplosion", e.pos);
+            game.spawn("oExplosion", origin);
             if !game.flags.contains("low_graphics") {
-                crate::world_events::create_flames(game, e.pos, 3);
+                crate::world_events::create_flames(game, origin, 3);
             }
             if game.player.held == Some(id) {
                 game.player.held = None;
@@ -1651,10 +1425,7 @@ pub fn alarm(game: &mut Game, id: u64, number: u8) {
             game.world.entity_mut(id).unwrap().alive = false;
         }
         ("oFlare", 0) => {
-            let pos = Vec2::new(
-                e.pos.x + f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
-                e.pos.y + f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
-            );
+            let pos = game.rng.scatter(e.pos, 4);
             game.spawn("oFlareSpark", pos);
             game.world.entity_mut(id).unwrap().alarms[0] = 2;
         }
@@ -1771,7 +1542,7 @@ mod tests {
     fn spawn_web_ball(game: &mut Game, pos: Vec2) -> u64 {
         let id = game.world.spawn("oWebBall", pos);
         let mut ball = game.world.entity(id).unwrap().clone();
-        initialize_web_ball(game, &mut ball);
+        initialize_web_ball(&mut game.rng, &mut ball);
         *game.world.entity_mut(id).unwrap() = ball;
         id
     }
@@ -3239,10 +3010,10 @@ mod tests {
         }
         let life = f64::from(20 + expected.range(81));
         let mut web = Entity::new(1, "oWebBall", Vec2::new(80.0, 80.0));
-        initialize_web_ball(&mut game, &mut web);
+        initialize_web_ball(&mut game.rng, &mut web);
         assert_eq!(web.vel, Vec2::new(x, y));
         assert_eq!(web.value("life"), life);
-        initialize_web_ball(&mut game, &mut web);
+        initialize_web_ball(&mut game.rng, &mut web);
         assert_eq!(game.rng.next_u64(), expected.next_u64());
     }
 

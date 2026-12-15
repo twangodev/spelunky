@@ -218,10 +218,7 @@ pub(crate) fn destroy_gold(game: &mut Game, id: u64) -> bool {
 }
 
 fn spawn_gold_fragment(game: &mut Game, object: &str, origin: Vec2) {
-    let pos = Vec2::new(
-        origin.x + f64::from(game.rng.range(3)) - f64::from(game.rng.range(3)),
-        origin.y + f64::from(game.rng.range(3)) - f64::from(game.rng.range(3)),
-    );
+    let pos = game.rng.scatter(origin, 3);
     // Treasure/Create is fixed and uncapped. Complete it before the caller's
     // two horizontal and one vertical velocity draws, preserving source order.
     let id = game.spawn(object, pos);
@@ -371,12 +368,12 @@ pub fn player_step(game: &mut Game) {
 
     super::weapons::collect_arrows(game);
 
-    if super::player_dead(game) || game.player.is_stunned() {
+    if game.player_is_incapacitated() {
         return;
     }
     crate::dispatcher::register_instances(game);
-    let first = Vec2::new(game.player.pos.x - 8., game.player.pos.y - 8.);
-    let second = Vec2::new(game.player.pos.x + 8., game.player.pos.y + 8.);
+    let first = game.player.pos.offset(-8., -8.);
+    let second = game.player.pos.offset(8., 8.);
     if let Some(e) = super::nearest_after_family_contact(game, "oTreasure", first, second)
         && e.value("canCollect") > 0.
     {

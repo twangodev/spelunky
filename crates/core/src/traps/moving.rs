@@ -129,7 +129,7 @@ pub(super) fn tick(game: &mut Game) {
 /// These objects use script xVel/yVel, never GameMaker's hspeed/vspeed.
 pub(crate) fn outside_room(game: &mut Game, instance: Instance) {
     if super::live_entity(game, instance).is_some_and(|entity| entity.object == "oPushBlock") {
-        super::destroy_trap_self(game, instance);
+        instance.destroy_solid_self(game);
     }
 }
 
@@ -235,8 +235,7 @@ pub(super) fn collision(game: &mut Game, this: Instance, other: Instance) {
                 Instance::Terrain(index) => {
                     !game.world.tiles[index].is_destructible()
                         || game.world.live_named("oTerrainMetadata").any(|e| {
-                            e.pos == Vec2::new(other_pos.x + 8.0, other_pos.y + 8.0)
-                                && e.value("invincible") != 0.0
+                            e.pos == other_pos.offset(8.0, 8.0) && e.value("invincible") != 0.0
                         })
                 }
                 Instance::Player => false,
@@ -261,7 +260,7 @@ pub(super) fn collision(game: &mut Game, this: Instance, other: Instance) {
             crate::world_events::spawn_runtime_object(
                 game,
                 "oSmokePuff",
-                Vec2::new(entity.pos.x + 8.0, entity.pos.y + 8.0),
+                entity.pos.offset(8.0, 8.0),
             );
             for _ in 0..3 {
                 let pos = Vec2::new(
@@ -316,7 +315,7 @@ fn break_boulder_support(game: &mut Game, support: Instance, pos: Vec2) {
         3.0,
         Vec2::new(pos.x, pos.y - 16.0),
     );
-    let point = Vec2::new(pos.x + 8.0, pos.y - 1.0);
+    let point = pos.offset(8.0, -1.0);
     let spike = crate::collision_queries::registered_family_masks(game, "oSpikes")
         .find(|target| match target.instance {
             Instance::Entity(_) => target.mask.bounds().contains(point),
@@ -347,11 +346,7 @@ fn break_boulder_support(game: &mut Game, support: Instance, pos: Vec2) {
 
 /// Source oPlayer1 Step1563, before projectile and trap hurt.
 pub(crate) fn player_crush(game: &mut Game) {
-    if !super::player_hurt_enabled(game)
-        || !game
-            .world
-            .solid_point_active(game.player.pos, CollisionPrecision::BoundingBox, None)
-    {
+    if !super::player_hurt_enabled(game) || !game.world.active_solid_at(game.player.pos) {
         return;
     }
     if game.player.health > 0.0 && crate::statistics::is_real_level(game) {
@@ -371,24 +366,10 @@ pub(crate) fn player_crush(game: &mut Game) {
     game.player.data.insert("hidden".into(), 1.0);
 }
 
-fn active_smash_traps(game: &Game) -> impl Iterator<Item = &Entity> {
-    game.world
-        .live_named("oSmashTrap")
-        .filter(|trap| trap.engine_active)
-}
-
 fn nearest_active_smash(game: &Game, origin: Vec2) -> Option<&Entity> {
-    let family = crate::dispatcher::descendant_instances(game, "oSmashTrap");
-    // Native births already belong to the active family. Keep the port's
-    // pending raw World births as an appended, read-only birth projection;
-    // looking up the nearest trap must not register or reactivate anything.
-    let mut candidates: Vec<_> = active_smash_traps(game).collect();
-    candidates.sort_by_key(|entity| {
-        family
-            .iter()
-            .position(|instance| *instance == Instance::Entity(entity.id))
-            .map_or((1_u8, entity.creation_serial), |index| (0, index as u64))
-    });
+    let rank = crate::collision_queries::family_rank(game, "oSmashTrap");
+    let mut candidates: Vec<_> = game.world.active_named("oSmashTrap").collect();
+    candidates.sort_by_key(|entity| rank(entity));
     let mut nearest = None;
     let mut distance_squared = f64::INFINITY;
     for candidate in candidates {
@@ -410,16 +391,13 @@ pub(crate) fn player_hurt(game: &mut Game) {
     // visibility or life changes inside that block do not leave it early.
     let pos = game.player.pos;
     let smash_probe = Rect::new(pos.x - 6.0, pos.y - 6.0, 13.0, 14.0);
-    if active_smash_traps(game).any(|trap| {
+    if game.world.active_named("oSmashTrap").any(|trap| {
         let mask = trap.collision_mask();
         if game.generation_revision == crate::GenerationRevision::SourceClassicV2
             && mask.supports_source_query_pixels()
         {
             // Literal prec0 raw inclusive endpoints against the cached bbox.
-            mask.intersects_rectangle_bbox(
-                Vec2::new(pos.x - 6.0, pos.y - 6.0),
-                Vec2::new(pos.x + 6.0, pos.y + 7.0),
-            )
+            mask.intersects_rectangle_bbox(pos.offset(-6.0, -6.0), pos.offset(6.0, 7.0))
         } else {
             // Preserve historical and unadmitted transform fallbacks.
             trap.sprite_bounds().intersects(smash_probe)
@@ -603,12 +581,10 @@ fn smash(game: &mut Game, entity: &mut Entity) {
             hit = true;
         }
         let lord_probe = Rect::new(entity.pos.x - 1.0, entity.pos.y - 1.0, 19.0, 19.0);
-        hit |= game.world.entities.iter().any(|other| {
-            other.alive
-                && other.engine_active
-                && other.object == "oTombLord"
-                && other.sprite_bounds().intersects(lord_probe)
-        });
+        hit |= game
+            .world
+            .active_named("oTombLord")
+            .any(|lord| lord.sprite_bounds().intersects(lord_probe));
         if hit {
             entity.data.insert("xv".into(), 0.0);
             entity.data.insert("yv".into(), 0.0);
@@ -701,8 +677,7 @@ fn move_solid_with_carry(
             }
             if rider {
                 if !precise_collides_except(game, obstruction, entity.id) {
-                    game.player.pos.x += step.x;
-                    game.player.pos.y += step.y;
+                    game.player.pos += step;
                     game.player.grounded = true;
                     if horizontal {
                         carried_horizontally = true;
@@ -716,11 +691,9 @@ fn move_solid_with_carry(
                     obstructed = true;
                     break;
                 }
-                game.player.pos.x += step.x;
-                game.player.pos.y += step.y;
+                game.player.pos += step;
             }
-            entity.pos.x += step.x;
-            entity.pos.y += step.y;
+            entity.pos += step;
         }
     }
     (obstructed, carried_horizontally)
@@ -753,8 +726,7 @@ fn move_boulder_axis(game: &Game, entity: &mut Entity, delta: Vec2) {
         if precise_collides_except(game, probe, entity.id) {
             break;
         }
-        entity.pos.x += step.x;
-        entity.pos.y += step.y;
+        entity.pos += step;
     }
 }
 
@@ -866,11 +838,7 @@ fn ceiling(game: &mut Game, entity: &mut Entity) {
             entity.pos.y += 1.0;
         }
         entity.vel.y = 0.0;
-        if game.world.solid_point_active(
-            Vec2::new(entity.pos.x + 8.0, entity.pos.y + 17.0),
-            CollisionPrecision::BoundingBox,
-            None,
-        ) {
+        if game.world.active_solid_at(entity.pos.offset(8.0, 17.0)) {
             entity.state = 2;
         }
         if entity.sprite == "sBlock" {
@@ -920,11 +888,10 @@ fn boulder(game: &mut Game, entity: &mut Entity) {
             entity.vel.x = 0.0;
         }
     }
-    if !game.world.solid_point_active(
-        Vec2::new(entity.pos.x, entity.pos.y + 16.0),
-        CollisionPrecision::BoundingBox,
-        None,
-    ) {
+    if !game
+        .world
+        .active_solid_at(Vec2::new(entity.pos.x, entity.pos.y + 16.0))
+    {
         // Classic uses collision_rectangle(..., oSolid, false, true), which
         // selects active family members regardless of their engine solid flag.
         let blocked = |left, right| {
@@ -959,11 +926,9 @@ fn sinking_block(game: &mut Game, entity: &mut Entity) {
     let x = entity.pos.x + 8.0;
     let lava_y = entity.pos.y + if ice { 16.0 } else { 14.0 };
     if touches_lava(game, Rect::new(x, lava_y, 1.0, 1.0))
-        && !game.world.solid_point_active(
-            Vec2::new(x, entity.pos.y + 17.0),
-            CollisionPrecision::BoundingBox,
-            None,
-        )
+        && !game
+            .world
+            .active_solid_at(Vec2::new(x, entity.pos.y + 17.0))
     {
         entity.vel.y = 0.0;
         entity.data.insert("push_gravity".into(), 0.0);

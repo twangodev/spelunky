@@ -85,9 +85,7 @@ impl BuriedTreasure {
         }
         if matches!(self, Self::Underground(_)) {
             // scrGenerateItem(...,2) applies these producer overrides after Create.
-            let child = world.entity_mut(id).unwrap();
-            child.data.insert("cost".into(), 0.0);
-            child.data.insert("forSale".into(), 0.0);
+            crate::economy::clear_sale(world.entity_mut(id).unwrap());
         }
     }
 
@@ -844,10 +842,7 @@ impl WallSetup {
 
     fn sides(&self, world: &World, family: &str, instance: Instance, origin: Vec2) -> WallSides {
         let touches = |object: &str, dx: i32, dy: i32| {
-            let point = Vec2::new(
-                origin.x + f64::from(dx) * 16.0,
-                origin.y + f64::from(dy) * 16.0,
-            );
+            let point = origin.offset(f64::from(dx) * 16.0, f64::from(dy) * 16.0);
             if let (GenerationRevision::HistoricalV1, Instance::Tile(index)) =
                 (self.revision, instance)
             {

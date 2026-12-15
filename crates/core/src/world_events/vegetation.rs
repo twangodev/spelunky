@@ -168,8 +168,7 @@ pub(super) fn canopy(game: &mut Game, e: &mut Entity) {
         return;
     }
     for _ in 0..if branch { 1 } else { 2 } {
-        let x = e.pos.x + 8.0 + f64::from(game.rng.range(9)) - f64::from(game.rng.range(9));
-        let y = e.pos.y + 8.0 + f64::from(game.rng.range(9)) - f64::from(game.rng.range(9));
-        spawn_runtime_object(game, "oLeaf", Vec2::new(x, y));
+        let pos = game.rng.scatter(e.pos.offset(8.0, 8.0), 9);
+        spawn_runtime_object(game, "oLeaf", pos);
     }
 }

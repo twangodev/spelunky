@@ -61,7 +61,7 @@ pub(super) fn step_instance(game: &mut Game, instance: crate::dispatcher::Instan
             } else {
                 // The explicit inherited action does not abort Ball2's own
                 // following action when Item Step destroys its receiver.
-                follow_dummy(game, &mut entity);
+                tether_ball_to_dummy(game, &mut entity);
             }
         }
         "oChain" | "oChain2" => chain_step(game, &mut entity),
@@ -122,40 +122,21 @@ fn spawn_chain(game: &mut Game, pos: Vec2, presentation: bool) {
     }
 }
 
-fn follow_dummy(game: &Game, ball: &mut Entity) {
-    let family = crate::dispatcher::descendant_instances(game, "oPDummy");
-    let mut targets: Vec<_> = game
+pub(crate) fn tether_ball_to_dummy(game: &Game, ball: &mut Entity) {
+    let Some(dummy) = crate::collision_queries::first_active_family_entity(game, "oPDummy") else {
+        return;
+    };
+    // Any dummy can be in reach, but the first dummy anchors the tether.
+    let bounds = ball.collision_mask().point_bounds();
+    let within_reach = game
         .world
-        .entities
-        .iter()
-        .enumerate()
-        .filter(|(_, target)| {
-            target.alive && target.engine_active && crate::catalog::is_a(&target.object, "oPDummy")
-        })
-        .collect();
-    // Qualified x uses current family order; raw pending births append by
-    // creation serial. Like moai_revival_anchor, this query stays read-only.
-    targets.sort_by_key(|(storage, target)| {
-        family
-            .iter()
-            .position(|instance| *instance == crate::dispatcher::Instance::Entity(target.id))
-            .map_or((1_u8, target.creation_serial, *storage), |rank| {
-                (0, rank as u64, *storage)
-            })
-    });
-    if let Some((_, dummy)) = targets.first() {
-        let source = ball.collision_mask().point_bounds();
-        let distance = targets
-            .iter()
-            .fold(1_000_000.0_f64, |distance, (_, target)| {
-                distance.min(crate::world_events::mask_distance(
-                    source,
-                    target.collision_mask().point_bounds(),
-                ))
-            });
-        if distance >= 24.0 {
-            ball.pos.x = dummy.pos.x - 24.0;
-        }
+        .active_family_entities("oPDummy", None)
+        .any(|target| {
+            crate::world_events::mask_distance(bounds, target.collision_mask().point_bounds())
+                < 24.0
+        });
+    if !within_reach {
+        ball.pos.x = dummy.pos.x - 24.0;
     }
 }
 

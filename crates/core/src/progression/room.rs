@@ -97,9 +97,8 @@ pub(crate) fn initialize_level(game: &mut Game) {
         // that room's initial birth order independently from entity storage.
         exits.sort_by_key(|(serial, _)| *serial);
         for (_, pos) in exits {
-            let id = game.spawn("oShopkeeper", pos);
             // Source producer writes only PATROL after synchronous Create.
-            game.world.entity_mut(id).unwrap().state = 4;
+            game.spawn_mut("oShopkeeper", pos).state = 4;
         }
     }
 }

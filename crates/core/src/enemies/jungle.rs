@@ -9,8 +9,8 @@ use super::{
     move_body_preserving_velocity,
 };
 #[cfg(test)]
-use crate::model::{Area, PlayerState};
-use crate::model::{CollisionPrecision, Entity, Game, Vec2, World};
+use crate::model::{Area, CollisionPrecision, PlayerState};
+use crate::model::{Entity, Game, Vec2, World};
 
 pub fn matches(object: &str) -> bool {
     matches!(
@@ -53,14 +53,9 @@ pub fn init(e: &mut Entity) {
     }
 }
 
+#[cfg(test)]
 pub(super) fn create(game: &mut Game, e: &mut Entity) {
-    create_local(
-        &mut crate::creation::EntityCreateContext {
-            world: &game.world,
-            rng: &mut game.rng,
-        },
-        e,
-    );
+    create_local(&mut game.creation_context(), e);
 }
 
 pub(super) fn create_local(ctx: &mut crate::creation::EntityCreateContext<'_>, e: &mut Entity) {
@@ -139,11 +134,11 @@ pub(super) fn animation_end(_game: &mut Game, e: &mut Entity, sprite: &str) {
 
 fn die(game: &mut Game, e: &mut Entity) {
     if matches!(e.object.as_str(), "oFrog" | "oMonkey") {
-        create_blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 3);
+        create_blood(game, e, e.pos.offset(8.0, 8.0), 3);
     }
     super::record_death(game, e);
     if e.object == "oFireFrog" {
-        let id = game.spawn("oFireFrogBomb", Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0));
+        let id = game.spawn("oFireFrogBomb", e.pos.offset(8.0, 8.0));
         if let Some(bomb) = game.world.entity_mut(id) {
             bomb.timer = 120;
             bomb.data.insert("heavy".into(), 1.0);
@@ -155,11 +150,7 @@ fn die(game: &mut Game, e: &mut Entity) {
 }
 
 fn check_crush(world: &World, e: &mut Entity) {
-    if world.solid_point_active(
-        Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0),
-        CollisionPrecision::BoundingBox,
-        None,
-    ) {
+    if world.active_solid_at(e.pos.offset(8.0, 8.0)) {
         e.health = -999;
     }
 }
@@ -246,7 +237,7 @@ fn monkey(game: &mut Game, e: &mut Entity) {
     check_crush(&game.world, e);
     // Monkey Step42 uses collision_point(..., oWater, -1, -1).
     // Native 55C044 converts -1 flags to false, retaining bbox-only semantics.
-    let swimming = water(&game.world, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0));
+    let swimming = water(&game.world, e.pos.offset(8.0, 8.0));
     if swimming && e.value("swimming") == 0.0 {
         game.spawn("oSplash", Vec2::new(e.pos.x + 8.0, e.pos.y));
         game.sound("sndSplash", e.pos);
@@ -322,10 +313,7 @@ fn monkey(game: &mut Game, e: &mut Entity) {
             e.vel.y = if e.value("dir") == 0.0 { -1.0 } else { 1.0 };
             if !vine(
                 &game.world,
-                Vec2::new(
-                    e.pos.x + 8.0,
-                    e.pos.y + if e.vel.y < 0.0 { 0.0 } else { 22.0 },
-                ),
+                e.pos.offset(8.0, if e.vel.y < 0.0 { 0.0 } else { 22.0 }),
             ) {
                 e.data
                     .insert("dir".into(), if e.vel.y < 0.0 { 1.0 } else { 0.0 });
@@ -494,11 +482,9 @@ fn monkey_collision(game: &mut Game, e: &mut Entity, other: crate::dispatcher::I
         return true;
     }
     let pos = item.pos;
-    let lift = !game.world.solid_point_active(
-        Vec2::new(pos.x, pos.y - if rope { 0.0 } else { 2.0 }),
-        CollisionPrecision::BoundingBox,
-        None,
-    );
+    let lift = !game
+        .world
+        .active_solid_at(Vec2::new(pos.x, pos.y - if rope { 0.0 } else { 2.0 }));
     if let Some(item) = game.world.entity_mut(id) {
         item.vel = Vec2::new(5.0 * e.facing as f64, -4.0);
         if lift {

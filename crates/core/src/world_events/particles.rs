@@ -1,5 +1,6 @@
 //! Transient effects, detritus and rubble callback bodies.
-use crate::{Entity, Game, Vec2, catalog};
+use crate::movement::SolidLines;
+use crate::{Entity, Game, Vec2};
 
 use super::{
     point_family,
@@ -37,8 +38,7 @@ pub(super) fn effect(game: &mut Game, e: &mut Entity) {
     initialize_effect(game, e);
     match e.object.as_str() {
         "oPoof" => {
-            e.pos.x += e.vel.x;
-            e.pos.y += e.vel.y;
+            e.pos += e.vel;
         }
         "oSmokePuff" => e.pos.y -= e.vel.y,
         "oBloodSpark" | "oBubble" | "oBurn" | "oFlareSpark" => e.pos.y += e.vel.y,
@@ -124,8 +124,7 @@ pub(super) fn rubble(game: &Game, e: &mut Entity) {
         }
         e.data.insert("world_effect_initialized".into(), 1.0);
     }
-    e.pos.x += e.vel.x;
-    e.pos.y += e.vel.y;
+    e.pos += e.vel;
     e.vel.y += e.data.get("gravity").copied().unwrap_or(0.6);
     if point_family(game, e.pos, "oWaterSwim") {
         if e.object == "oDrip" {
@@ -178,16 +177,10 @@ pub(crate) fn create_flames(game: &mut Game, pos: Vec2, count: usize) {
     }
 }
 
-fn live_detritus_instances(game: &Game) -> impl Iterator<Item = &Entity> {
-    game.world.entities.iter().filter(|entity| {
-        entity.alive && entity.engine_active && catalog::is_a(&entity.object, "oDetritus")
-    })
-}
-
 /// GameMaker's `instance_number(oDetritus)` excludes instances deactivated by
 /// the level controller, which the dispatcher keeps in hidden storage.
 pub(crate) fn detritus_instance_count(game: &Game) -> usize {
-    live_detritus_instances(game).count()
+    game.world.active_family_entities("oDetritus", None).count()
 }
 
 pub(super) fn initialize_blood(entity: &mut Entity) {
@@ -222,8 +215,9 @@ pub(crate) fn initialize_detritus(game: &mut Game, e: &mut Entity) {
     }
     // The current receiver has already been registered; include it even when
     // an actor adapter temporarily owns it outside world storage.
-    let others = live_detritus_instances(game)
-        .filter(|other| other.id != e.id)
+    let others = game
+        .world
+        .active_family_entities("oDetritus", Some(e.id))
         .count();
     if others + 1 > 32 {
         destroy_detritus(game, e);
@@ -267,80 +261,21 @@ pub(crate) fn detritus(game: &mut Game, e: &mut Entity) {
     }
     let dx = displacement(e.vel.x, game.engine_time());
     let dy = displacement(e.vel.y, game.engine_time());
-    for _ in 0..dx.unsigned_abs() {
-        let bounds = e.bounds();
-        // getIdCollisionLeft/Right use tb+5, unlike the full-height bounce
-        // queries below. Round the complete expressions, not their operands.
-        let x = if dx > 0 {
-            bounds.x + bounds.w
-        } else {
-            bounds.x - 1.0
-        }
-        .round_ties_even();
-        if game.world.solid_line_except(
-            Vec2::new(x, (bounds.y + 5.0).round_ties_even()),
-            Vec2::new(x, ((bounds.y + bounds.h) - 1.0).round_ties_even()),
-            e.id,
-        ) {
-            break;
-        }
-        e.pos.x += f64::from(dx.signum());
-    }
-    for _ in 0..dy.unsigned_abs() {
-        let bounds = e.bounds();
-        let y = if dy > 0 {
-            bounds.y + bounds.h
-        } else {
-            bounds.y - 1.0
-        }
-        .round_ties_even();
-        if game.world.solid_line_except(
-            Vec2::new(bounds.x.round_ties_even(), y),
-            Vec2::new(((bounds.x + bounds.w) - 1.0).round_ties_even(), y),
-            e.id,
-        ) {
-            break;
-        }
-        e.pos.y += f64::from(dy.signum());
-    }
+    SolidLines::new(&game.world, e.id).move_by(e, dx, dy, Entity::bounds);
     if point_family(game, Vec2::new(e.pos.x, e.pos.y - 4.0), "oLava") {
         destroy_detritus(game, e);
     }
     let bounds = e.bounds();
-    let left = bounds.x.round_ties_even();
-    let right = ((bounds.x + bounds.w) - 1.0).round_ties_even();
-    let top = bounds.y.round_ties_even();
-    let bottom_row = ((bounds.y + bounds.h) - 1.0).round_ties_even();
-    let bottom = game.world.solid_line_except(
-        Vec2::new(left, (bounds.y + bounds.h).round_ties_even()),
-        Vec2::new(right, (bounds.y + bounds.h).round_ties_even()),
-        e.id,
-    );
+    let solid = SolidLines::new(&game.world, e.id);
+    let bottom = solid.bottom(bounds);
     if e.value("bounce") != 0.0 {
         if e.vel.y < 6.0 {
             e.vel.y += e.value("gravity");
         }
-        let ceiling = (bounds.y - 1.0).round_ties_even();
-        if e.vel.y < 0.0
-            && game.world.solid_line_except(
-                Vec2::new(left, ceiling),
-                Vec2::new(right, ceiling),
-                e.id,
-            )
-        {
+        if e.vel.y < 0.0 && solid.top(bounds) {
             e.vel.y *= -0.8;
         }
-        let outside_left = (bounds.x - 1.0).round_ties_even();
-        let outside_right = (bounds.x + bounds.w).round_ties_even();
-        if game.world.solid_line_except(
-            Vec2::new(outside_left, top),
-            Vec2::new(outside_left, bottom_row),
-            e.id,
-        ) || game.world.solid_line_except(
-            Vec2::new(outside_right, top),
-            Vec2::new(outside_right, bottom_row),
-            e.id,
-        ) {
+        if solid.left(bounds) || solid.right(bounds) {
             e.vel.x *= -0.5;
         }
         if bottom {
@@ -370,11 +305,11 @@ pub(super) fn fallen_decoration(game: &mut Game, e: &mut Entity) {
     {
         return;
     }
-    if !point_family(game, Vec2::new(e.pos.x + 8.0, e.pos.y + 16.0), "oSolid") {
+    if !point_family(game, e.pos.offset(8.0, 16.0), "oSolid") {
         e.pos.y += e.vel.y;
         e.vel.y += e.data.get("gravity").copied().unwrap_or(0.2);
     }
-    if point_family(game, Vec2::new(e.pos.x + 8.0, e.pos.y + 15.0), "oSolid") {
+    if point_family(game, e.pos.offset(8.0, 15.0), "oSolid") {
         e.pos.y -= 1.0;
     }
     if e.object == "oFakeBones" {

@@ -1,6 +1,6 @@
 //! Character sprites and the Player's animation, Draw and End Step callbacks.
 
-use crate::model::{Game, InputFrame, Player, PlayerState, Vec2, World};
+use crate::model::{Game, InputFrame, Player, PlayerState, World};
 
 use super::ledges::duck_to_hang_end;
 use super::probes::{ledge_point, solid_point};
@@ -31,9 +31,9 @@ pub fn animation_end(game: &mut Game) {
 
 /// characterDrawEvent writes image_xscale in the authoritative Draw phase,
 /// after automatic Collision. Physical presentation frames only read it.
-pub(crate) fn draw_event(game: &mut Game) {
-    let scale = if game.player.facing > 0 { -1.0 } else { 1.0 };
-    set(&mut game.player, "image_xscale", scale);
+pub(crate) fn draw_event(player: &mut Player) {
+    let scale = if player.facing > 0 { -1.0 } else { 1.0 };
+    set(player, "image_xscale", scale);
 }
 
 /// oPlayer1's separate End Step event runs after automatic Collision. It
@@ -102,7 +102,7 @@ fn movement_sprite(p: &mut Player, input: &InputFrame, w: &World, fast: bool) {
     let mut speed = p.image_speed();
     let name = match p.state {
         PlayerState::Standing => {
-            if solid_point(w, Vec2::new(p.pos.x - 2.0, p.pos.y + 9.0)) {
+            if solid_point(w, p.pos.offset(-2.0, 9.0)) {
                 "sStandLeft"
             } else {
                 speed = 0.6;

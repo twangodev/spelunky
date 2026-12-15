@@ -82,11 +82,10 @@ fn setup_intro_walls(game: &mut Game) {
             .insert("terrain_sprite".into(), sprite.into());
         if !up && !game.flags.contains("low_graphics") {
             let crop = if game.rng.range(3) < 2 { 0. } else { 16. };
-            let id = game.spawn(
+            let e = game.spawn_mut(
                 "oGenerationDecoration",
                 Vec2::new(f64::from(x * 16), f64::from(y * 16 - 16)),
             );
-            let e = game.world.entity_mut(id).unwrap();
             e.set_sprite("bgCaveTop3");
             for (key, value) in [
                 ("decoration", 1.),
@@ -260,8 +259,7 @@ fn intro_props(game: &mut Game) {
                 e.pos.x = camera + offset + if e.object == "oMoon" { 208. } else { 0. };
             }
             "oBatIntro" => {
-                e.pos.x += e.vel.x;
-                e.pos.y += e.vel.y;
+                e.pos += e.vel;
                 e.set_image_speed(1.);
                 if e.state == 0 && e.pos.x < camera + 336. {
                     e.state = 1;

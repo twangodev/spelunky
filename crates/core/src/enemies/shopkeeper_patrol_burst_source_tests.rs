@@ -127,18 +127,21 @@ fn keeper_point_queries_use_active_family_held_members_and_literal_precision() {
     let mut g = room(RulesPreset::Classic, false);
     let p = Vec2::new(144.0, 144.0);
     g.world.set_tile(9, 9, "oBlock");
-    assert!(keeper_solid_point(&g, p, CollisionPrecision::Precise));
+    assert!(
+        g.world
+            .solid_point_active(p, CollisionPrecision::Precise, None)
+    );
     g.world.tiles[9 * g.world.width + 9].engine_active = false;
-    assert!(!keeper_solid_point(&g, p, CollisionPrecision::BoundingBox));
+    assert!(!g.world.active_solid_at(p));
     let solid = g.spawn("oBlock", p);
     {
         let e = g.world.entity_mut(solid).unwrap();
         e.held = true;
         e.solid = false;
     }
-    assert!(keeper_solid_point(&g, p, CollisionPrecision::BoundingBox));
+    assert!(g.world.active_solid_at(p));
     g.world.entity_mut(solid).unwrap().engine_active = false;
-    assert!(!keeper_solid_point(&g, p, CollisionPrecision::BoundingBox));
+    assert!(!g.world.active_solid_at(p));
     {
         let e = g.world.entity_mut(solid).unwrap();
         e.engine_active = true;
@@ -152,12 +155,11 @@ fn keeper_point_queries_use_active_family_held_members_and_literal_precision() {
                 && !mask.contains(*q, CollisionPrecision::Precise)
         })
         .expect("original Blood sprite has transparent pixels within its source bbox");
-    assert!(keeper_solid_point(
-        &g,
-        hole,
-        CollisionPrecision::BoundingBox
-    ));
-    assert!(!keeper_solid_point(&g, hole, CollisionPrecision::Precise));
+    assert!(g.world.active_solid_at(hole));
+    assert!(
+        !g.world
+            .solid_point_active(hole, CollisionPrecision::Precise, None)
+    );
 }
 #[test]
 fn literal_burst_birth_order_all_launch_rng_and_born_solid_retirement() {
@@ -184,10 +186,7 @@ fn literal_burst_birth_order_all_launch_rng_and_born_solid_retirement() {
                         b.solid = false;
                     }
                     assert!(!game_center_solid(&g, &e));
-                    assert_eq!(
-                        keeper_solid_point(&g, muzzle, CollisionPrecision::BoundingBox),
-                        obstruction == 1
-                    );
+                    assert_eq!(g.world.active_solid_at(muzzle), obstruction == 1);
                     let mut tape = Tape::at(&g);
                     let expected: Vec<_> = (0..6)
                         .map(|_| {
@@ -309,12 +308,11 @@ fn source_minus_one_walk_point_flags_admit_bbox_transparent_edge_pixels() {
             let contacts = crate::enemies::body_contacts(&g.world, &e);
             assert!(!contacts.left && !contacts.right && contacts.bottom);
             assert!(!game_center_solid(&g, &e));
-            assert!(keeper_solid_point(
-                &g,
-                hole,
-                CollisionPrecision::BoundingBox
-            ));
-            assert!(!keeper_solid_point(&g, hole, CollisionPrecision::Precise));
+            assert!(g.world.active_solid_at(hole));
+            assert!(
+                !g.world
+                    .solid_point_active(hole, CollisionPrecision::Precise, None)
+            );
             g.rng = crate::Rng::new(1);
             let mut tape = Tape::at(&g);
             assert_ne!(

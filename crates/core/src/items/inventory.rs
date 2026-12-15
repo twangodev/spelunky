@@ -36,21 +36,20 @@ pub(crate) fn object_type(object: &str) -> Option<&'static str> {
 /// Original Create type declarations for the two pickup parent families.
 /// Resolve inheritance so corpses and aliases retain their original type;
 /// unsupported scrHoldItem types are still remembered, then rejected there.
-pub(crate) fn source_type(entity: &Entity) -> String {
+pub(crate) fn source_type(entity: &Entity) -> &str {
     entity
         .text
         .get("type")
-        .cloned()
+        .map(String::as_str)
         .unwrap_or_else(|| source_type_for_object(&entity.object))
 }
 
 /// Resolve the value assigned by an object's own Create, ignoring the
 /// inherited `oDrawnSprite` placeholder already stored on a fresh instance.
-pub(crate) fn source_type_for_object(name: &str) -> String {
+pub(crate) fn source_type_for_object(name: &str) -> &'static str {
     crate::catalog::create_defaults(name)
         .item_type
         .unwrap_or("None")
-        .into()
 }
 
 pub(super) fn reset_balance_timer(game: &mut Game) {
@@ -179,10 +178,7 @@ fn reserve_supply(game: &mut Game, supply: ReservedSupply) {
 
 /// Cycle a free light item through reserved bomb, reserved rope, and the item.
 pub fn cycle_inventory(game: &mut Game) {
-    if !game.is_level()
-        || !explosives::can_use_supply(game)
-        || game.player.data.get("active").copied().unwrap_or(1.0) == 0.0
-    {
+    if !game.is_level() || !explosives::can_use_supply(game) || !game.player.controller_active() {
         return;
     }
     if let Some(entity) = game.player.held.and_then(|id| game.world.entity_mut(id)) {
@@ -208,7 +204,7 @@ pub fn cycle_inventory(game: &mut Game) {
         {
             return;
         }
-        game.player.pickup_item_type = source_type(entity);
+        source_type(entity).clone_into(&mut game.player.pickup_item_type);
         let id = entity.id;
         // Player Step1040: fire while the original Bow is still held, before
         // destruction and before this frame's later bow charging branch.

@@ -7,10 +7,7 @@ use crate::{Entity, Game, Rect, Vec2, activation, catalog};
 use rustc_hash::FxHashSet;
 
 pub(super) fn stored_entity(game: &Game, id: u64) -> Option<&Entity> {
-    game.world
-        .entities
-        .iter()
-        .chain(game.dispatcher.hidden_entities.iter())
+    game.entities_including_hidden()
         .find(|entity| entity.id == id)
 }
 

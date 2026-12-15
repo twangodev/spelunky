@@ -18,10 +18,7 @@ pub fn has_active_game(game: &Game) -> bool {
         return false;
     }
     let mut actual = game
-        .world
-        .entities
-        .iter()
-        .chain(game.dispatcher.hidden_entities().iter())
+        .entities_including_hidden()
         .filter(|e| e.alive && e.object == "oGame")
         .peekable();
     if actual.peek().is_some() {
@@ -106,10 +103,6 @@ pub fn stop_all(game: &mut Game) {
     emit(game, SourceMusicCommand::StopAll);
 }
 
-fn boss_active(game: &Game) -> bool {
-    game.player.data.get("active").copied().unwrap_or(1.0) != 0.0
-}
-
 /// KeyM/fade select gameplay levelType, deliberately ignoring custom music.
 pub(crate) fn level_track(game: &Game) -> Option<&'static str> {
     if !level_room(game) {
@@ -123,7 +116,7 @@ fn area_track(game: &Game, area: Area) -> Option<&'static str> {
         Area::Jungle => Some("musLush"),
         Area::Ice => Some("musIce"),
         Area::Temple => Some("musTemple"),
-        Area::Boss if !boss_active(game) => None,
+        Area::Boss if !game.player.controller_active() => None,
         Area::Boss => Some("musBoss"),
         Area::Mines => Some("musCave"),
     }

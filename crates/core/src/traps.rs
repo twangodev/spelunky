@@ -2,8 +2,8 @@
 //! GameMaker instance origins (usually tile top-left), not actor centers.
 use crate::dispatcher::Instance;
 #[cfg(test)]
-use crate::model::PlayerState;
-use crate::model::{CollisionPrecision, Entity, Game, GameEvent, Rect, Vec2};
+use crate::model::{CollisionPrecision, PlayerState};
+use crate::model::{Entity, Game, GameEvent, Rect, Vec2};
 
 pub(crate) mod altar;
 mod curses;
@@ -17,6 +17,7 @@ mod player_active_query_contract_tests;
 #[path = "traps/player_health_prelude_contract_tests.rs"]
 mod player_health_prelude_contract_tests;
 
+pub(crate) use curses::tether_ball_to_dummy;
 pub(crate) use detectors::{initialize_source_jungle_spear, player_hurt as player_spears};
 pub use moving::pre_tick;
 pub(crate) use moving::{outside_room, player_crush, player_hurt as player_moving_hurt};
@@ -171,7 +172,7 @@ pub(crate) fn alarm(game: &mut Game, instance: Instance, index: u8) {
                 }
             }
             Instance::Terrain(_index) => {
-                let center = Vec2::new(pos.x + 8., pos.y + 8.);
+                let center = pos.offset(8., 8.);
                 let id = game
                     .world
                     .terrain_metadata_at_center(center)
@@ -241,7 +242,9 @@ fn web_collision(game: &mut Game, this: Instance, other: Instance) {
     let item = families.contains(&"oItem");
     let rubble = families.contains(&"oRubblePiece");
     let source_type = crate::items::explosives::source_type(entity);
-    if enemy && !matches!(source_type.as_str(), "Spider" | "Giant Spider")
+    let anger_keeper = enemy && source_type == "Shopkeeper" && entity.health > 0;
+    let burns_web = enemy && source_type == "Magma Man";
+    if enemy && !matches!(source_type, "Spider" | "Giant Spider")
         || item && !entity.held && source_type != "Rope"
         || rubble
         || families.contains(&"oTreasure")
@@ -250,31 +253,15 @@ fn web_collision(game: &mut Game, this: Instance, other: Instance) {
         entity.data.insert("xVel".into(), 0.0);
         entity.data.insert("yVel".into(), 0.0);
     }
-    if enemy && source_type == "Shopkeeper" && entity.health > 0 {
+    if anger_keeper {
         entity.state = 2;
     }
     if rubble {
         entity.set_image_speed(0.);
     }
-    if enemy
-        && source_type == "Magma Man"
-        && let Some(entity) = game.world.entity_mut(web)
-    {
+    if burns_web && let Some(entity) = game.world.entity_mut(web) {
         entity.alive = false;
     }
-}
-
-// Self-destruction bypasses attack immunity for both entity and terrain traps.
-fn destroy_trap_self(game: &mut Game, trap: Instance) {
-    use crate::items::explosives::{destroy_solid_self, destroy_terrain_self};
-    match trap {
-        Instance::Entity(id) => destroy_solid_self(game, id),
-        Instance::Terrain(index) => {
-            let width = game.world.width;
-            destroy_terrain_self(game, index % width, index / width)
-        }
-        Instance::Player => return,
-    };
 }
 
 fn trap_block_step(game: &mut Game, instance: Instance) {
@@ -294,7 +281,7 @@ fn trap_block_step(game: &mut Game, instance: Instance) {
         entity.data.remove("death_timer");
     } else {
         entity.alive = false;
-        destroy_trap_self(game, instance);
+        instance.destroy_solid_self(game);
     }
 }
 
@@ -417,9 +404,7 @@ pub(crate) fn player_health_prelude(game: &mut Game) {
     if game.player.health < -10000.0 {
         game.player.health = -10000.0;
     }
-    let visible = game.player.data.get("hidden").copied().unwrap_or(0.0) == 0.0
-        && game.player.data.get("visible").copied().unwrap_or(1.0) != 0.0;
-    if game.player.health < -99.0 && visible {
+    if game.player.health < -99.0 && game.player.is_visible() {
         crate::player::script_player_blood(game, 3);
         game.player.data.insert("hidden".into(), 1.0);
     }
@@ -428,8 +413,7 @@ pub(crate) fn player_health_prelude(game: &mut Game) {
 pub(crate) fn player_hurt_enabled(game: &Game) -> bool {
     !game.player.cheat_invulnerable
         && game.player.health >= -99.0
-        && game.player.data.get("hidden").copied().unwrap_or(0.) == 0.
-        && game.player.data.get("visible").copied().unwrap_or(1.) != 0.
+        && game.player.is_visible()
         && !game.player.is_exiting()
 }
 
@@ -522,12 +506,7 @@ pub(crate) fn player_spikes(game: &mut Game) {
                             && (entity.pos.y / 16.0).floor() == (origin.y / 16.0).floor()
                     })
                     .map(|entity| entity.id)
-                    .unwrap_or_else(|| {
-                        game.spawn(
-                            "oTerrainMetadata",
-                            Vec2::new(origin.x + 8.0, origin.y + 8.0),
-                        )
-                    });
+                    .unwrap_or_else(|| game.spawn("oTerrainMetadata", origin.offset(8.0, 8.0)));
                 game.world
                     .entity_mut(metadata)
                     .unwrap()

@@ -115,17 +115,10 @@ fn spawn_at(world: &mut World, rng: &mut Rng, name: &str, origin: Vec2) -> u64 {
         "oPiranha" | "oDeadFish" => Vec2::new(4.0, 4.0),
         _ => Vec2::default(),
     };
-    let id = crate::creation::spawn_generated_entity(
-        world,
-        rng,
-        name,
-        Vec2::new(origin.x + offset.x, origin.y + offset.y),
-    );
+    let id = crate::creation::spawn_generated_entity(world, rng, name, origin + offset);
     if name == "oDamsel" {
         // scrTreasureGen clears the price after the Damsel Create event.
-        let damsel = world.entity_mut(id).unwrap();
-        damsel.data.insert("cost".into(), 0.0);
-        damsel.data.insert("forSale".into(), 0.0);
+        crate::economy::clear_sale(world.entity_mut(id).unwrap());
     }
     id
 }
@@ -148,9 +141,9 @@ fn bones_at(world: &mut World, rng: &mut Rng, origin: Vec2, source_classic: bool
     } else {
         spawn_at(world, rng, "oBones", origin);
         if source_classic {
-            spawn_source_item(world, "oSkull", Vec2::new(origin.x + 12.0, origin.y + 12.0));
+            spawn_source_item(world, "oSkull", origin.offset(12.0, 12.0));
         } else {
-            world.spawn("oSkull", Vec2::new(origin.x + 12.0, origin.y + 12.0));
+            world.spawn("oSkull", origin.offset(12.0, 12.0));
         }
     }
 }
@@ -414,7 +407,7 @@ fn solid_source(world: &World, receiver: Receiver) -> crate::Entity {
         FamilyInstance::Tile(index) => {
             let mut source = crate::Entity::new(0, &world.tiles[index].object, origin);
             source.creation_serial = receiver.serial;
-            let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
+            let center = origin.offset(8.0, 8.0);
             if let Some(metadata) = world.terrain_metadata_at_center(center) {
                 source.data = metadata.data.clone();
                 source.text = metadata.text.clone();
@@ -436,7 +429,7 @@ fn remove_clean_support(world: &mut World, receiver: &SolidReceiver) {
     match receiver.instance {
         FamilyInstance::Tile(index) => {
             world.set_tile(index % world.width, index / world.width, "");
-            let center = Vec2::new(receiver.origin.x + 8.0, receiver.origin.y + 8.0);
+            let center = receiver.origin.offset(8.0, 8.0);
             for metadata in world.entities.iter_mut().filter(|entity| {
                 entity.alive && entity.object == "oTerrainMetadata" && entity.pos == center
             }) {
@@ -569,7 +562,7 @@ fn cemetery_prepass(world: &mut World, rng: &mut Rng, context: super::Generation
         }
         let grave = crate::creation::spawn_generated_entity(world, rng, "oGrave", above);
         set_receiver_data(world, instance, "obj", grave as f64);
-        let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
+        let center = origin.offset(8.0, 8.0);
         // global.ashGrave was reset false, but :195 writes *receiver-local*
         // ashGrave. No later receiver is suppressed by an earlier Ash grave.
         if rng.range(40) == 0 {
@@ -581,9 +574,7 @@ fn cemetery_prepass(world: &mut World, rng: &mut Rng, context: super::Generation
                 center,
                 context.has_spectacles,
             );
-            let child = world.entity_mut(shotgun).unwrap();
-            child.data.insert("cost".into(), 0.0);
-            child.data.insert("forSale".into(), 0.0);
+            crate::economy::clear_sale(world.entity_mut(shotgun).unwrap());
             set_receiver_data(world, instance, "obj", shotgun as f64);
             set_receiver_data(world, instance, "ashGrave", 1.0);
         } else if !source_point_family(world, center, "oTreasure")
@@ -678,7 +669,7 @@ fn jungle_population(world: &mut World, rng: &mut Rng, cemetery: bool) {
                 world,
                 rng,
                 if cemetery { "oDeadFish" } else { "oPiranha" },
-                Vec2::new(position.x + 4.0, position.y + 4.0),
+                position.offset(4.0, 4.0),
             );
         }
     }
@@ -741,7 +732,7 @@ fn treasure_at(
     receiver_bounds: Option<Rect>,
     source_classic: bool,
 ) {
-    let pos = Vec2::new(origin.x + 8.0, origin.y + 8.0);
+    let pos = origin.offset(8.0, 8.0);
     let near_landmark = if let Some(bounds) = receiver_bounds {
         source_family_distance(world, bounds, "oEntrance") < 32.0
             || source_family_distance(world, bounds, "oExit") < 32.0
@@ -774,8 +765,8 @@ fn treasure_at(
         spawn_at(world, rng, object, above);
         return;
     }
-    let left = Vec2::new(origin.x - 16.0, origin.y - 16.0);
-    let right = Vec2::new(origin.x + 16.0, origin.y - 16.0);
+    let left = origin.offset(-16.0, -16.0);
+    let right = origin.offset(16.0, -16.0);
     let bonus = if state.cemetery { 10 } else { 0 };
     let level = world.level;
     // scrTreasureGen:49–51 probes the roof before either side, and :96–97
@@ -807,9 +798,9 @@ fn treasure_at(
             spawn_at(world, rng, object, above);
         } else if damsel_chance(rng, state.damsel)
             && !if receiver_bounds.is_some() {
-                source_point_family(world, Vec2::new(origin.x + 8.0, origin.y - 8.0), "oWater")
+                source_point_family(world, origin.offset(8.0, -8.0), "oWater")
             } else {
-                water.contains(Vec2::new(origin.x + 8.0, origin.y - 8.0))
+                water.contains(origin.offset(8.0, -8.0))
             }
         {
             spawn_at(world, rng, "oDamsel", above);
@@ -937,7 +928,7 @@ fn source_room(origin: Vec2) -> (i32, i32) {
 }
 
 fn entrance_room(world: &World) -> (i32, i32) {
-    source_room(Vec2::new(world.entrance.x - 8.0, world.entrance.y - 8.0))
+    source_room(world.entrance.offset(-8.0, -8.0))
 }
 
 fn source_start_room(world: &World, support_origin: Vec2) -> bool {
@@ -1462,16 +1453,8 @@ fn populate_internal(
                     && in_floor_band
                     && source_entrance.is_some_and(|entrance| origin.distance(entrance) > 64.0)
                     && !source_point_family(world, Vec2::new(origin.x, origin.y - 16.0), "oSolid")
-                    && !source_point_family(
-                        world,
-                        Vec2::new(origin.x + 8.0, origin.y - 8.0),
-                        "oEnemy",
-                    )
-                    && !source_point_family(
-                        world,
-                        Vec2::new(origin.x + 8.0, origin.y - 1.0),
-                        "oSpikes",
-                    );
+                    && !source_point_family(world, origin.offset(8.0, -8.0), "oEnemy")
+                    && !source_point_family(world, origin.offset(8.0, -1.0), "oSpikes");
                 let historical_trap_guard =
                     !source_classic && floor && in_floor_band && far && !occupied(world, x, y - 1);
                 #[cfg(test)]
@@ -1623,10 +1606,10 @@ fn populate_internal(
 fn loot_beside_landmark(origin: Vec2, probe_offset: f64, clear: impl Fn(Vec2) -> bool) -> Vec2 {
     for (probe_dx, item_dx) in [(-probe_offset, -8.0), (probe_offset, 24.0)] {
         if clear(Vec2::new(origin.x + probe_dx, origin.y)) {
-            return Vec2::new(origin.x + item_dx, origin.y + 8.0);
+            return origin.offset(item_dx, 8.0);
         }
     }
-    Vec2::new(origin.x + 8.0, origin.y + 8.0)
+    origin.offset(8.0, 8.0)
 }
 
 /// Source scrEntityGen's forced Udjat chest checks one `oExit` in birth order.

@@ -18,10 +18,7 @@ fn message_receivers(game: &Game, phase: MessagePhase) -> usize {
         MessagePhase::LevelDraw => "oLevel",
     };
     let mut actual = game
-        .world
-        .entities
-        .iter()
-        .chain(game.dispatcher.hidden_entities().iter())
+        .entities_including_hidden()
         .filter(|e| e.alive && catalog::is_a(&e.object, object))
         .peekable();
     if actual.peek().is_none() {
@@ -29,12 +26,7 @@ fn message_receivers(game: &Game, phase: MessagePhase) -> usize {
     }
     actual
         .filter(|e| {
-            e.engine_active
-                && (!matches!(phase, MessagePhase::LevelDraw)
-                    || e.data.get("visible").map_or_else(
-                        || catalog::object(&e.object).is_some_and(|o| o.visible),
-                        |v| *v != 0.0,
-                    ))
+            e.engine_active && (!matches!(phase, MessagePhase::LevelDraw) || e.is_visible())
         })
         .count()
 }

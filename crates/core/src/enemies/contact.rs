@@ -1,7 +1,7 @@
-use crate::{CollisionPrecision, Entity, Game, PlayerState, Vec2};
+use crate::{Entity, Game, PlayerState, Vec2};
 
 pub(super) fn player_alive_and_unstunned(game: &Game) -> bool {
-    super::player_alive(game)
+    !game.player_is_dead()
         && match game.generation_revision {
             crate::GenerationRevision::SourceClassicV2 => !game.player.is_stunned(),
             crate::GenerationRevision::HistoricalV1 => {
@@ -16,8 +16,8 @@ pub(super) fn airborne_above(game: &Game, ceiling: f64) -> bool {
         && game.player.data.get("swimming").copied().unwrap_or(0.0) == 0.0
 }
 
-pub(super) fn jumping_on(game: &Game, ceiling: f64) -> bool {
-    super::player_alive(game) && airborne_above(game, ceiling)
+pub(crate) fn jumping_on(game: &Game, ceiling: f64) -> bool {
+    !game.player_is_dead() && airborne_above(game, ceiling)
 }
 
 pub(super) enum Stomp {
@@ -89,11 +89,7 @@ pub(super) fn knock_back(game: &mut Game, enemy: &Entity) {
 }
 
 pub(super) fn throw_blocked(game: &Game, enemy: &Entity) -> bool {
-    game.world.solid_point_active(
-        Vec2::new(enemy.pos.x + 8.0, enemy.pos.y - 4.0),
-        CollisionPrecision::BoundingBox,
-        None,
-    )
+    game.world.active_solid_at(enemy.pos.offset(8.0, -4.0))
 }
 
 pub(super) fn throw_player(game: &mut Game, enemy: &mut Entity) {

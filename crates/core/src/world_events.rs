@@ -1,8 +1,8 @@
 //! Source world objects and visual effects that have no item/enemy/trap owner.
 //! All animation rates below are frames per original 30 Hz simulation tick.
-use crate::{Entity, Game, GameEvent, InputFrame, Rect, Vec2, catalog};
+use crate::{Entity, Game, InputFrame, Rect, Vec2, catalog};
 #[cfg(test)]
-use crate::{VIEW_HEIGHT, VIEW_WIDTH};
+use crate::{GameEvent, VIEW_HEIGHT, VIEW_WIDTH};
 
 /// GameMaker's distance_to_object measures between inclusive bounding boxes.
 pub(crate) fn mask_distance(a: Rect, b: Rect) -> f64 {
@@ -92,7 +92,7 @@ pub(crate) fn prepare_tick(game: &mut Game) {
 
 fn terrain_origin(actor: &Entity) -> Vec2 {
     if actor.object == "oTerrainMetadata" {
-        Vec2::new(actor.pos.x - 8.0, actor.pos.y - 8.0)
+        actor.pos.offset(-8.0, -8.0)
     } else {
         actor.pos
     }
@@ -155,7 +155,7 @@ pub(crate) fn follow_dummy_cape(cape: &mut Entity, dummy: &Entity) {
         "sRunLeft" | "sDamselRunL" | "sTunnelRunL" => ("sCapeRight", -4.0, -2.0, 100.0),
         _ => ("sCapeDR", -4.0, -2.0, 100.0),
     };
-    cape.pos = Vec2::new(dummy.pos.x + dx, dummy.pos.y + dy);
+    cape.pos = dummy.pos.offset(dx, dy);
     cape.set_sprite(sprite);
     cape.data.insert("depth".into(), depth);
 }
@@ -192,7 +192,7 @@ fn step_cape(game: &Game, cape: &mut Entity) {
         } else {
             (left, 4.0)
         };
-        cape.pos = Vec2::new(player.pos.x + dx, player.pos.y - 2.0);
+        cape.pos = player.pos.offset(dx, -2.0);
         cape.set_sprite(sprite);
         cape.data.insert("depth".into(), 100.0);
     }
@@ -219,11 +219,9 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         "oEntranceCheck" => {
             // This parentless object has no Create default for dir.
             let Some(dir) = e.data.get("dir") else {
-                *game.data.entry("source_runtime_errors".into()).or_default() += 1.0;
-                game.events.push(GameEvent::Message(
-                    "SOURCE RUNTIME ERROR: oEntranceCheck Step reads undefined dir; code block aborted."
-                        .into(),
-                ));
+                game.source_runtime_error(
+                    "oEntranceCheck Step reads undefined dir; code block aborted.",
+                );
                 return;
             };
             e.pos.x += if *dir == 0.0 { -16.0 } else { 16.0 };
@@ -254,9 +252,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
             vegetation::canopy(game, &mut e);
         }
         "oPsychicCreateP" | "oPsychicCreate2" => psychic::psychic_create(game, &mut e),
-        "oIceBottom" => {
-            e.alive = point_family(game, Vec2::new(e.pos.x + 8.0, e.pos.y - 1.0), "oSolid")
-        }
+        "oIceBottom" => e.alive = point_family(game, e.pos.offset(8.0, -1.0), "oSolid"),
         "oFrozenCaveman" => {
             if !point_family(game, e.pos, "oIce") {
                 destroy_frozen_caveman(game, id);
@@ -284,7 +280,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         | "oBurn" | "oFlareSpark" | "oLaserExplode" | "oFlameTrail" | "oYellowTrail"
         | "oLaserTrail" => particles::effect(game, &mut e),
         "oBones" | "oFakeBones" | "oParaUsed" => particles::fallen_decoration(game, &mut e),
-        "oParachute" => e.pos = Vec2::new(game.player.pos.x - 8.0, game.player.pos.y - 16.0),
+        "oParachute" => e.pos = game.player.pos.offset(-8.0, -16.0),
         "oYellHelp" => e.pos.y -= 0.1,
         "oSmallCollect" | "oBigCollect" | "oHeart" | "oItemsGet" => {
             particles::collect_effect(&mut e)
@@ -321,21 +317,14 @@ pub(crate) fn alarm(game: &mut Game, id: u64, index: u8) {
             let blood = e.object == "oBlood";
             if !blood || !game.flags.contains("low_graphics") {
                 let trail = if blood { "oBloodTrail" } else { "oFlameTrail" };
-                if game
-                    .world
-                    .live_named(trail)
-                    .filter(|e| e.engine_active)
-                    .take(12)
-                    .count()
-                    < 12
-                {
+                if game.world.active_named(trail).take(12).count() < 12 {
                     spawn_effect(game, trail, e.pos);
                 }
                 e.alarms[0] = if blood { 4 } else { 2 };
             }
         }
         ("oIceBottom", 0) => {
-            spawn_runtime_object(game, "oDrip", Vec2::new(e.pos.x + 8.0, e.pos.y + 4.0));
+            spawn_runtime_object(game, "oDrip", e.pos.offset(8.0, 4.0));
             e.alarms[0] = (20 + game.rng.range(381)) as i32;
         }
         _ => {}
@@ -344,22 +333,28 @@ pub(crate) fn alarm(game: &mut Game, id: u64, index: u8) {
 }
 
 pub(crate) fn animation_end(game: &mut Game, id: u64) {
-    let Some(mut e) = game.world.entity(id).cloned() else {
+    if let Some(bones) = game.world.entity(id)
+        && bones.object == "oFakeBones"
+        && bones.sprite == "sSkeletonCreateL"
+    {
+        // Skeleton Create must see the original slots until the callback completes.
+        let mut retired = bones.clone();
+        game.spawn("oSkeleton", retired.pos);
+        retired.alive = false;
+        return game.world.replace_stored_entity(id, retired);
+    }
+    let Some(slot) = game.world.live_receiver_slot(id) else {
         return;
     };
+    let e = &mut game.world.entities[slot];
     match e.object.as_str() {
         "oPoof" | "oSmokePuff" | "oBloodSpark" | "oBloodTrail" | "oBubble" | "oSplash"
         | "oBurn" | "oFlareSpark" | "oLaserExplode" | "oFlameTrail" | "oYellowTrail"
         | "oLaserTrail" | "oLavaDrip" | "oPsychicCreateP" | "oPsychicCreate2" => e.alive = false,
         "oBone" if e.value("dying") != 0.0 => e.alive = false,
         "oParachute" if e.sprite == "sParaOpen" => e.set_sprite("sParachute"),
-        "oFakeBones" if e.sprite == "sSkeletonCreateL" => {
-            game.spawn("oSkeleton", e.pos);
-            e.alive = false;
-        }
         _ => {}
     }
-    game.world.replace_stored_entity(id, e);
 }
 
 fn entrance_check_arrow_type(game: &Game, other: crate::dispatcher::Instance) -> bool {
@@ -367,7 +362,7 @@ fn entrance_check_arrow_type(game: &Game, other: crate::dispatcher::Instance) ->
         crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
         crate::dispatcher::Instance::Terrain(index) => {
             let origin = game.world.tile_origin(index);
-            let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
+            let center = origin.offset(8.0, 8.0);
             let serial = game.world.tiles[index].creation_serial.to_string();
             let descriptors = || {
                 game.world
@@ -408,19 +403,7 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Inst
         "oWeb" => collide_web(game, &mut e, other, families),
         "oEntranceCheck" if families.contains(&"oSolid") => {
             if entrance_check_arrow_type(game, other) {
-                match other {
-                    crate::dispatcher::Instance::Entity(other_id) => {
-                        crate::items::explosives::destroy_solid_self(game, other_id);
-                    }
-                    crate::dispatcher::Instance::Terrain(index) => {
-                        crate::items::explosives::destroy_terrain_self(
-                            game,
-                            index % game.world.width,
-                            index / game.world.width,
-                        );
-                    }
-                    crate::dispatcher::Instance::Player => {}
-                }
+                other.destroy_solid_self(game);
             }
             e.alive = false;
         }
@@ -555,8 +538,7 @@ pub(crate) fn destroy_frozen_caveman(game: &mut Game, id: u64) {
     {
         return;
     }
-    let id = game.spawn("oCaveman", pos);
-    let caveman = game.world.entity_mut(id).unwrap();
+    let caveman = game.spawn_mut("oCaveman", pos);
     caveman.state = 98;
     caveman.timer = caveman.value("stun_time") as u32;
     caveman.data.insert("invincible".into(), 20.0);
@@ -577,10 +559,8 @@ pub(crate) fn sync_parachute(game: &mut Game) {
         .world
         .snapshot_entity_ids(|e| e.alive && e.object == "oParachute");
     if open && existing.is_empty() {
-        game.world.spawn(
-            "oParachute",
-            Vec2::new(game.player.pos.x - 8.0, game.player.pos.y - 16.0),
-        );
+        game.world
+            .spawn("oParachute", game.player.pos.offset(-8.0, -16.0));
     }
     if !open {
         game.player.data.insert("parachute_open".into(), 0.0);
@@ -588,11 +568,7 @@ pub(crate) fn sync_parachute(game: &mut Game) {
             if let Some(e) = game.world.entity_mut(id) {
                 e.alive = false;
             }
-            spawn_runtime_object(
-                game,
-                "oParaUsed",
-                Vec2::new(game.player.pos.x - 8.0, game.player.pos.y - 24.0),
-            );
+            spawn_runtime_object(game, "oParaUsed", game.player.pos.offset(-8.0, -24.0));
         }
     }
 }

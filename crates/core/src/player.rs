@@ -86,7 +86,7 @@ pub(crate) fn source_grounded(p: &Player) -> bool {
         grounded_state(p.state) && value(p, "duck_to_hang", 0.0) == 0.0
     }
 }
-fn airborne(s: PlayerState) -> bool {
+pub(crate) fn airborne(s: PlayerState) -> bool {
     matches!(s, PlayerState::Jumping | PlayerState::Falling)
 }
 fn remember_platform_traits(p: &mut Player) {
@@ -160,7 +160,7 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
     let p = &mut game.player;
     set(p, "character_damsel", f64::from(damsel));
     set(p, "character_tunnelman", f64::from(tunnelman));
-    let active = value(p, "active", 1.0) != 0.0;
+    let active = p.controller_active();
     if active {
         active_prelude(game);
     }
@@ -404,9 +404,7 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
             let player_mask = p.collision_mask();
             let selected = receivers.webs.iter().copied().find(|id| {
                 w.entity(*id).is_some_and(|web| {
-                    web.alive
-                        && web.engine_active
-                        && crate::catalog::is_a(&web.object, "oWeb")
+                    web.is_active_member_of("oWeb")
                         && player_mask.intersects_mask(&web.collision_mask())
                 })
             });
@@ -762,10 +760,10 @@ fn look_step(game: &mut Game) {
 /// before the engine's automatic Collision phase. A fresh late collision keeps
 /// its complete blink/invincibility duration until the following Player Step.
 pub fn finish_step(game: &mut Game) {
-    let p = &mut game.player;
-    if p.state != PlayerState::Dead && game.state != RunState::Dead {
-        p.invincible = p.invincible.saturating_sub(1);
+    if !game.player_is_dead() {
+        game.player.invincible = game.player.invincible.saturating_sub(1);
     }
+    let p = &mut game.player;
     let blink = value(p, "blink", 0.0);
     if blink > 0.0 {
         let toggle = value(p, "blink_toggle", -1.0);

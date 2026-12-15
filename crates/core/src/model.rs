@@ -27,6 +27,10 @@ impl Vec2 {
     pub const fn new(x: f64, y: f64) -> Self {
         Self { x, y }
     }
+    #[must_use]
+    pub(crate) const fn offset(self, dx: f64, dy: f64) -> Self {
+        Self::new(self.x + dx, self.y + dy)
+    }
     pub fn distance(self, other: Self) -> f64 {
         (self.x - other.x).hypot(self.y - other.y)
     }
@@ -35,6 +39,20 @@ impl Vec2 {
             self.x + (other.x - self.x) * alpha,
             self.y + (other.y - self.y) * alpha,
         )
+    }
+}
+
+impl std::ops::Add for Vec2 {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self {
+        self.offset(rhs.x, rhs.y)
+    }
+}
+
+impl std::ops::AddAssign for Vec2 {
+    fn add_assign(&mut self, rhs: Self) {
+        *self = *self + rhs;
     }
 }
 
@@ -306,6 +324,15 @@ impl Default for Player {
     }
 }
 impl Player {
+    pub(crate) fn is_visible(&self) -> bool {
+        self.data.get("hidden").copied().unwrap_or(0.0) == 0.0
+            && self.data.get("visible") != Some(&0.0)
+    }
+
+    pub(crate) fn controller_active(&self) -> bool {
+        self.data.get("active") != Some(&0.0)
+    }
+
     pub fn place_at(&mut self, position: Vec2) {
         self.pos = position;
         self.previous_pos = position;
@@ -407,6 +434,17 @@ pub struct Entity {
     pub engine_active: bool,
 }
 impl Entity {
+    pub(crate) fn is_active_member_of(&self, family: &str) -> bool {
+        self.alive && self.engine_active && crate::catalog::is_a(&self.object, family)
+    }
+
+    pub(crate) fn is_visible(&self) -> bool {
+        self.data.get("visible").map_or_else(
+            || crate::catalog::object(&self.object).is_some_and(|object| object.visible),
+            |&value| value != 0.0,
+        )
+    }
+
     pub fn place_at(&mut self, position: Vec2) {
         self.pos = position;
         self.previous_pos = position;
@@ -941,12 +979,18 @@ impl World {
         family: &'a str,
         excluded: Option<u64>,
     ) -> impl Iterator<Item = &'a Entity> {
-        self.entities.iter().filter(move |entity| {
-            Some(entity.id) != excluded
-                && entity.alive
-                && entity.engine_active
-                && crate::catalog::is_a(&entity.object, family)
-        })
+        self.entities
+            .iter()
+            .filter(move |entity| Some(entity.id) != excluded && entity.is_active_member_of(family))
+    }
+
+    pub(crate) fn active_family_entities_mut(
+        &mut self,
+        family: &str,
+    ) -> impl Iterator<Item = &mut Entity> {
+        self.entities
+            .iter_mut()
+            .filter(move |entity| entity.is_active_member_of(family))
     }
 
     /// Explicit source axis-aligned collision_line query over tile instances.
@@ -1179,6 +1223,10 @@ impl World {
     pub fn solid_point_except(&self, pos: Vec2, excluded: u64) -> bool {
         self.solid_at_except(pos.x, pos.y, excluded)
     }
+    pub(crate) fn active_solid_at(&self, point: Vec2) -> bool {
+        self.solid_point_active(point, CollisionPrecision::BoundingBox, None)
+    }
+
     /// Explicit source `collision_point(x, y, oSolid, prec, notme)` query.
     ///
     /// `precision` selects the source collision mask mode. `excluded_caller`
@@ -1263,6 +1311,10 @@ impl World {
         self.stored_named(name).filter(|actor| actor.alive)
     }
 
+    pub(crate) fn active_named(&self, name: &str) -> impl Iterator<Item = &Entity> {
+        self.live_named(name).filter(|actor| actor.engine_active)
+    }
+
     pub(crate) fn first_stored(&self, name: &str) -> Option<&Entity> {
         self.stored_named(name).next()
     }
@@ -1289,6 +1341,14 @@ impl World {
         self.first_live(name).is_some()
     }
 
+    pub(crate) fn has_active(&self, name: &str) -> bool {
+        self.active_named(name).next().is_some()
+    }
+
+    pub(crate) fn has_active_family(&self, family: &str) -> bool {
+        self.active_family_entities(family, None).next().is_some()
+    }
+
     /// Read the first local record, including one retired by a nested callback.
     /// The dispatcher handles actors partitioned into hidden storage.
     pub(crate) fn stored_entity(&self, id: u64) -> Option<&Entity> {
@@ -1308,6 +1368,15 @@ impl World {
 
     pub(crate) fn stored_entity_index(&self, id: u64) -> Option<usize> {
         self.entities.iter().position(|entity| entity.id == id)
+    }
+
+    /// In-place callbacks read the first live receiver and write the first stored slot.
+    pub(crate) fn live_receiver_slot(&mut self, id: u64) -> Option<usize> {
+        let slot = self.stored_entity_index(id)?;
+        if !self.entities[slot].alive {
+            self.entities[slot] = self.entity(id)?.clone();
+        }
+        Some(slot)
     }
 
     /// Freeze this pass's recipients in physical order before callbacks can spawn or retire actors.
@@ -1474,6 +1543,11 @@ impl Rng {
             RngAlgorithm::LegacySplitMix64V1 => (self.next_u64() % u64::from(upper)) as u32,
             RngAlgorithm::Gm8Lcg32V1 => ((self.next_u64() * u64::from(upper)) >> 32) as u32,
         }
+    }
+    pub(crate) fn scatter(&mut self, center: Vec2, spread: u32) -> Vec2 {
+        let mut scatter_axis =
+            |origin: f64| origin + f64::from(self.range(spread)) - f64::from(self.range(spread));
+        Vec2::new(scatter_axis(center.x), scatter_axis(center.y))
     }
     /// Exact finite-integer subset of source floor(random(max-min+1))+min.
     /// Both endpoints are i32; signed width magnitude must be <=2^21. This
@@ -1667,24 +1741,25 @@ pub struct RenderHistory {
     pub price_marker_tick: Option<u64>,
 }
 impl RenderHistory {
-    fn from_game(game: &Game) -> Self {
+    fn previous_frame(current: &Game) -> Self {
+        let previous_draw = if current.flags.contains("render_discontinuity") {
+            Some(current)
+        } else {
+            current.draw_view.as_deref().map(Game::presentation)
+        };
+        let game = previous_draw.unwrap_or(current);
         let mut history = Self {
             player_red_color: game.player.data.get("red_color").copied().unwrap_or(0.0),
             arrow_level_tick: game.level_tick,
             ..Self::default()
         };
-        for actor in game
-            .world
-            .entities
-            .iter()
-            .chain(game.dispatcher.hidden_entities())
-        {
+        for actor in game.entities_including_hidden() {
             match actor.object.as_str() {
                 "oWeb" => {
                     let alpha = actor.data.get("image_alpha").copied().unwrap_or(1.0);
                     history.web_alpha.insert(actor.id, alpha);
                 }
-                "oArrow" => {
+                "oArrow" if previous_draw.is_some() => {
                     let identity = (actor.id, actor.creation_serial);
                     history
                         .arrow_rotation
@@ -1800,22 +1875,18 @@ impl Game {
             self.world.height as f64 * 16.0,
         )
     }
+    pub(crate) fn entities_including_hidden(&self) -> impl Iterator<Item = &Entity> {
+        self.world
+            .entities
+            .iter()
+            .chain(self.dispatcher.hidden_entities())
+    }
+
     pub fn presentation(&self) -> &Game {
         self.draw_view.as_deref().unwrap_or(self)
     }
     pub(crate) fn capture_render_history(&mut self) {
-        let history = if self.flags.contains("render_discontinuity") {
-            RenderHistory::from_game(self)
-        } else if let Some(draw) = self.draw_view.as_deref() {
-            RenderHistory::from_game(draw.presentation())
-        } else {
-            // No completed source Draw exists yet, so actors in this first
-            // simulation frame have no previous rendered angle to interpolate.
-            let mut history = RenderHistory::from_game(self);
-            history.arrow_rotation.clear();
-            history
-        };
-        self.render_history = history;
+        self.render_history = RenderHistory::previous_frame(self);
         self.draw_view = None;
     }
     pub fn capture_draw_view(&mut self) {
@@ -1832,6 +1903,11 @@ impl Game {
         let id = self.world.spawn(object, pos);
         crate::dispatcher::create(self, id);
         id
+    }
+    #[track_caller]
+    pub(crate) fn spawn_mut(&mut self, object: &str, pos: Vec2) -> &mut Entity {
+        let id = self.spawn(object, pos);
+        self.world.entity_mut(id).unwrap()
     }
     pub fn is_level(&self) -> bool {
         const HUB_FLAGS: [&str; 6] = [
@@ -1939,6 +2015,13 @@ impl Game {
             data: BTreeMap::new(),
         }
     }
+    pub(crate) fn source_runtime_error(&mut self, detail: impl std::fmt::Display) {
+        *self.data.entry("source_runtime_errors".into()).or_default() += 1.0;
+        self.events.push(GameEvent::Message(format!(
+            "SOURCE RUNTIME ERROR: {detail}"
+        )));
+    }
+
     pub fn sound(&mut self, name: impl Into<String>, pos: Vec2) {
         self.events.push(GameEvent::Sound {
             name: name.into(),

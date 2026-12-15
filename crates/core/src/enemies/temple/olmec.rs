@@ -92,28 +92,21 @@ pub(super) fn alarm(game: &mut Game, e: &mut Entity, index: u8) {
 
 pub(super) fn slam_solid_collision(game: &mut Game, other: Instance) {
     let origin = other.position(game);
-    match other {
-        Instance::Entity(id) => {
-            if let Some(target) = game.world.entity_mut(id) {
-                target.data.insert("cleanDeath".into(), 0.0);
-            }
-            remove_slam_decoration(game, origin);
-            crate::items::explosives::destroy_solid_self(game, id);
-        }
-        Instance::Terrain(index) => {
-            let x = index % game.world.width;
-            let y = index / game.world.width;
-            let center = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
-            if let Some(metadata) = game.world.entities.iter_mut().find(|metadata| {
+    let target = match other {
+        Instance::Entity(id) => game.world.entity_mut(id),
+        Instance::Terrain(_) => {
+            let center = origin.offset(8.0, 8.0);
+            game.world.entities.iter_mut().find(|metadata| {
                 metadata.alive && metadata.object == "oTerrainMetadata" && metadata.pos == center
-            }) {
-                metadata.data.insert("cleanDeath".into(), 0.0);
-            }
-            remove_slam_decoration(game, origin);
-            crate::items::explosives::destroy_terrain_self(game, x, y);
+            })
         }
-        _ => {}
+        Instance::Player => return,
+    };
+    if let Some(target) = target {
+        target.data.insert("cleanDeath".into(), 0.0);
     }
+    remove_slam_decoration(game, origin);
+    other.destroy_solid_self(game);
 }
 
 fn remove_slam_decoration(game: &mut Game, origin: Vec2) {
@@ -282,11 +275,10 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
         || (game.player.engine_active
             && game.player.collision_mask().intersects_rectangle_bbox(
                 Vec2::new(e.pos.x - 1.0, e.pos.y),
-                Vec2::new(e.pos.x + 66.0, e.pos.y + 62.0),
+                e.pos.offset(66.0, 62.0),
             ))
     {
-        game.player.pos.x += e.vel.x;
-        game.player.pos.y += e.vel.y;
+        game.player.pos += e.vel;
     }
     move_body(&game.world, e);
     // Source myGrav is stateful, and its increment precedes the fresh full
@@ -353,7 +345,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
             game.player.engine_active
                 && game.player.collision_mask().intersects_rectangle_bbox(
                     Vec2::new(e.pos.x, e.pos.y - 2.0),
-                    Vec2::new(e.pos.x + 64.0, e.pos.y + 64.0),
+                    e.pos.offset(64.0, 64.0),
                 ),
         ),
     );
@@ -415,7 +407,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
                     e.data.insert("toggle".into(), f64::from(!toggle));
                 }
             }
-            let inactive = game.player.data.get("active") == Some(&0.0);
+            let inactive = !game.player.controller_active();
             if (inactive && e.vel.y >= 0.0)
                 || (game.player.pos.y > e.pos.y
                     && (game.player.pos.x - (e.pos.x + 32.0)).abs() < 32.0
@@ -449,7 +441,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
                     crate::camera_shake::request(game, 5.0);
                 } else {
                     let idle = game.rng.chance(1, 2);
-                    let inactive = game.player.data.get("active") == Some(&0.0);
+                    let inactive = !game.player.controller_active();
                     e.state = if idle || inactive { IDLE } else { CREATE };
                     e.vel = Vec2::default();
                     e.timer = 60;
@@ -461,10 +453,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
         }
         CREATE => {
             for _ in 0..6 {
-                let pos = Vec2::new(
-                    e.pos.x + 32.0 + f64::from(game.rng.range(33)) - f64::from(game.rng.range(33)),
-                    e.pos.y + 14.0 + f64::from(game.rng.range(33)) - f64::from(game.rng.range(33)),
-                );
+                let pos = game.rng.scatter(e.pos.offset(32.0, 14.0), 33);
                 if let Some(target) = crate::world_events::qualified_olmec_target(game, Some(e)) {
                     crate::world_events::spawn_psychic_create_2(game, pos, target);
                 } else {
@@ -473,7 +462,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
                     crate::world_events::spawn_psychic_create_2_without_owner(game, pos);
                 }
             }
-            let mouth = Vec2::new(e.pos.x + 32.0, e.pos.y + 16.0);
+            let mouth = e.pos.offset(32.0, 16.0);
             for _ in 0..3 {
                 spawn(game, "oYellowBall", mouth);
             }
@@ -515,8 +504,7 @@ pub(super) fn step_debris(game: &mut Game, e: &mut Entity) {
     initialize_debris(&mut game.rng, e);
     // Unlike oDetritus, this object moves directly through other solids.
     // Its only bounce probe is a bounding-box point against oTemple.
-    e.pos.x += e.vel.x;
-    e.pos.y += e.vel.y;
+    e.pos += e.vel;
     if e.vel.y < 6.0 {
         e.vel.y += 0.6;
     }
@@ -530,11 +518,7 @@ pub(super) fn step_debris(game: &mut Game, e: &mut Entity) {
             crate::world_events::spawn_runtime_object(game, "oSmokePuff", e.pos);
             e.alive = false;
         }
-        e.vel.x = if e.vel.x.abs() < 0.1 {
-            0.0
-        } else {
-            e.vel.x * 0.3
-        };
+        e.vel.x = crate::movement::floor_friction(e.vel.x, 0.3);
     }
 }
 pub(super) fn initialize_yellow_ball(rng: &mut crate::Rng, e: &mut Entity) {
@@ -563,10 +547,9 @@ fn yellow_ball_rectangle(game: &Game, first: Vec2, last: Vec2, family: &str) -> 
 
 pub(super) fn step_yellow_ball(game: &mut Game, e: &mut Entity) {
     initialize_yellow_ball(&mut game.rng, e);
-    e.pos.x += e.vel.x;
-    e.pos.y += e.vel.y;
-    let first = Vec2::new(e.pos.x - 8.0, e.pos.y - 8.0);
-    let last = Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0);
+    e.pos += e.vel;
+    let first = e.pos.offset(-8.0, -8.0);
+    let last = e.pos.offset(8.0, 8.0);
     if yellow_ball_rectangle(game, first, last, "oSolid")
         && !yellow_ball_rectangle(game, first, last, "oOlmec")
     {
@@ -580,7 +563,7 @@ pub(super) fn step_yellow_ball(game: &mut Game, e: &mut Entity) {
         spawn(
             game,
             ["oBat", "oSpider", "oSnake", "oFrog", "oFireFrog"][n as usize],
-            Vec2::new(e.pos.x - 8.0, e.pos.y - 8.0),
+            e.pos.offset(-8.0, -8.0),
         );
         e.alive = false;
         destroyed(game, e);

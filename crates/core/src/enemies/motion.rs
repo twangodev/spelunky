@@ -1,6 +1,7 @@
 //! Classic enemy body movement, contact probes, and stunned-body settlement.
 use super::inherited;
-use crate::movement::displacement;
+pub(crate) use crate::movement::BodyContacts;
+use crate::movement::{SolidLines, displacement};
 use crate::{Entity, Game, Rect, Vec2, World};
 
 pub(crate) fn center(e: &Entity) -> Vec2 {
@@ -148,14 +149,6 @@ pub(crate) fn steer_toward(e: &mut Entity, target: Vec2, speed: f64) {
     e.facing = if target.x < origin.x { -1 } else { 1 };
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct BodyContacts {
-    pub left: bool,
-    pub right: bool,
-    pub top: bool,
-    pub bottom: bool,
-}
-
 pub(super) fn side_contact(world: &World, e: &Entity, facing: i8) -> bool {
     let b = e.bounds();
     let x = if facing < 0 { b.x - 1.0 } else { b.x + b.w };
@@ -163,29 +156,13 @@ pub(super) fn side_contact(world: &World, e: &Entity, facing: i8) -> bool {
 }
 
 pub(super) fn side_contact_at(world: &World, id: u64, bounds: Rect, x: f64) -> bool {
-    let x = x.round_ties_even();
-    world.solid_line_except(
-        Vec2::new(x, bounds.y.round_ties_even()),
-        Vec2::new(x, (bounds.y + bounds.h - 1.0).round_ties_even()),
-        id,
-    )
+    SolidLines::new(world, id).side_at(bounds, x)
 }
 
 /// Capture the source isCollision*(1) lines before AI and scrCheckCollisions
 /// change the receiver's bounds. Query active oSolid descendants, including held ones.
 pub(crate) fn body_contacts(world: &World, e: &Entity) -> BodyContacts {
-    let b = e.bounds();
-    let lb = b.x.round_ties_even();
-    let rb = (b.x + b.w - 1.0).round_ties_even();
-    let line = |first, second| world.solid_line_except(first, second, e.id);
-    let top = (b.y - 1.0).round_ties_even();
-    let bottom = (b.y + b.h).round_ties_even();
-    BodyContacts {
-        left: side_contact_at(world, e.id, b, b.x - 1.0),
-        right: side_contact_at(world, e.id, b, b.x + b.w),
-        top: line(Vec2::new(lb, top), Vec2::new(rb, top)),
-        bottom: line(Vec2::new(lb, bottom), Vec2::new(rb, bottom)),
-    }
+    SolidLines::new(world, e.id).contacts(e.bounds())
 }
 
 /// scrCheckCollisions consumes the flags captured before narrowing the body.
@@ -218,11 +195,7 @@ pub(crate) fn settle_body(e: &mut Entity, contacts: BodyContacts, impact_y: f64)
         } else {
             impact_y
         };
-        e.vel.x = if e.vel.x.abs() < 0.1 {
-            0.0
-        } else {
-            e.vel.x * 0.3
-        };
+        e.vel.x = crate::movement::floor_friction(e.vel.x, 0.3);
     }
 }
 
@@ -257,25 +230,38 @@ pub(super) fn move_walker(world: &World, e: &mut Entity, max_y: f64) -> (BodyMot
 
 pub(super) fn walker_crushed(world: &World, e: &Entity) -> bool {
     (e.state >= 98 || !e.held)
-        && world.solid_point_active(
-            Vec2::new(
-                e.pos.x + 8.0,
-                e.pos.y + if e.state >= 98 { 12.0 } else { 8.0 },
-            ),
-            crate::CollisionPrecision::BoundingBox,
-            None,
-        )
+        && world.active_solid_at(e.pos.offset(8.0, if e.state >= 98 { 12.0 } else { 8.0 }))
+}
+
+pub(super) fn check_boss_crush(world: &World, e: &mut Entity) {
+    let center = e.pos.offset(16.0, 16.0);
+    if world.active_solid_at(center) {
+        e.health = 0;
+    }
+}
+
+pub(super) fn scatter_boss_debris(game: &mut Game, e: &Entity, blood_count: u32, bone_y: f64) {
+    // Even the bloodless Tomb Lord rolls both coordinates. Each Bone Create
+    // consumes its own RNG before the next origin is drawn.
+    let blood_pos = Vec2::new(
+        e.pos.x + 14.0 + f64::from(game.rng.range(5)),
+        e.pos.y + 14.0 + f64::from(game.rng.range(5)),
+    );
+    super::create_blood(game, e, blood_pos, blood_count);
+    for _ in 0..4 {
+        let pos = Vec2::new(
+            e.pos.x + 14.0 + f64::from(game.rng.range(5)),
+            e.pos.y + bone_y + f64::from(game.rng.range(7)),
+        );
+        game.spawn("oBone", pos);
+    }
 }
 
 // Classic 1.1 collision_point (0x55C044) compares both flags with 0.5.
 // Patrols pass -1, -1 for active bounding boxes including the caller.
 fn patrol_solid(world: &World, e: &Entity, direction: i8, y: f64) -> bool {
     let x = e.pos.x + if direction < 0 { -1.0 } else { 16.0 };
-    world.solid_point_active(
-        Vec2::new(x, y),
-        crate::CollisionPrecision::BoundingBox,
-        None,
-    )
+    world.active_solid_at(Vec2::new(x, y))
 }
 
 pub(super) fn floor_ahead(world: &World, e: &Entity, direction: i8) -> bool {
@@ -284,6 +270,24 @@ pub(super) fn floor_ahead(world: &World, e: &Entity, direction: i8) -> bool {
 
 pub(super) fn wall_ahead(world: &World, e: &Entity, direction: i8) -> bool {
     patrol_solid(world, e, direction, e.pos.y)
+}
+
+pub(super) fn patrol_between_ledges(world: &World, e: &mut Entity) {
+    let left_wall = wall_ahead(world, e, -1);
+    let left_floor = floor_ahead(world, e, -1);
+    let right_wall = wall_ahead(world, e, 1);
+    let right_floor = floor_ahead(world, e, 1);
+    if e.facing < 0 && !left_wall && !left_floor {
+        e.facing = 1;
+    } else if e.facing > 0 && !right_wall && !right_floor {
+        e.facing = -1;
+    }
+    if (left_wall || !left_floor) && (right_wall || !right_floor) {
+        e.facing = if left_wall { 1 } else { -1 };
+        e.vel.x = 0.0;
+    } else {
+        e.vel.x = f64::from(e.facing);
+    }
 }
 
 pub(super) fn idle_wall(world: &World, e: &Entity) -> bool {
@@ -307,16 +311,45 @@ pub(super) fn idle_walker(game: &mut Game, e: &mut Entity, grounded: bool, ceili
     }
 }
 
-// These wakeups release the player even if their held ID has changed.
-pub(super) fn wake_when_supported(game: &mut Game, e: &mut Entity, grounded: bool) -> bool {
+pub(super) enum StunPose {
+    Stunned,
+    Bounce,
+    Fall,
+    HitMoving,
+    HitStill,
+}
+
+pub(super) fn stun_pose(e: &Entity, bounced: bool) -> StunPose {
+    match (e.vel.x == 0.0 && e.health > 0, bounced) {
+        (true, _) => StunPose::Stunned,
+        (_, true) if e.vel.y < 0.0 => StunPose::Bounce,
+        (_, true) => StunPose::Fall,
+        _ if e.vel.x.abs() > 0.0 => StunPose::HitMoving,
+        _ => StunPose::HitStill,
+    }
+}
+
+pub(super) fn stun_landing(game: &mut Game, e: &mut Entity, grounded: bool) {
+    if grounded && e.value("bounced") == 0.0 {
+        e.data.insert("bounced".into(), 1.0);
+        super::create_blood(game, e, e.pos.offset(8.0, 8.0), 1);
+    }
+}
+
+pub(super) fn stun_expired(e: &mut Entity, grounded: bool) -> bool {
     if !grounded && !e.held {
         return false;
     }
-    if e.timer > 0 {
-        e.timer -= 1;
-        return false;
+    if e.timer == 0 {
+        return true;
     }
-    if e.health <= 0 {
+    e.timer -= 1;
+    false
+}
+
+// These wakeups release the player even if their held ID has changed.
+pub(super) fn wake_when_supported(game: &mut Game, e: &mut Entity, grounded: bool) -> bool {
+    if !stun_expired(e, grounded) || e.health <= 0 {
         return false;
     }
     e.state = 0;
