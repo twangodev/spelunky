@@ -147,8 +147,11 @@ impl TunnelStage {
     }
 
     pub(crate) fn raw_remaining(self, counters: &BTreeMap<String, f64>) -> f64 {
-        counters
-            .get(&self.progress_key())
+        let remaining = match self.campaign() {
+            Some(tunnel) => counters.get(tunnel.progress_key),
+            None => counters.get(&self.progress_key()),
+        };
+        remaining
             .copied()
             .unwrap_or_else(|| f64::from(self.maximum_cost()))
     }
@@ -156,6 +159,12 @@ impl TunnelStage {
     fn remaining(self, game: &Game) -> u32 {
         self.raw_remaining(&game.data)
             .clamp(0., f64::from(self.profile_limit())) as u32
+    }
+
+    fn offer_balance(self, game: &Game) -> Option<u32> {
+        // A profile reset writes max+1 to skip the first encounter, never a payable dollar.
+        let remaining = self.remaining(game);
+        (remaining <= self.maximum_cost()).then_some(remaining)
     }
 
     fn mark_first_encounter(self, game: &mut Game) {
@@ -219,15 +228,9 @@ pub fn tunnel_offer(game: &Game) -> Option<TunnelOffer> {
         return None;
     }
     let stage = TunnelStage::next_offer(game)?;
-    let remaining = stage.remaining(game);
-    // Classic's Transition Create consumes this reset-highscore sentinel and
-    // skips creating Tunnel Man on that first encounter.
-    if remaining > stage.maximum_cost() {
-        return None;
-    }
     Some(TunnelOffer {
-        stage: stage.0,
-        remaining,
+        stage: stage.number(),
+        remaining: stage.offer_balance(game)?,
         destination: stage.destination(),
     })
 }
@@ -242,25 +245,20 @@ pub(crate) fn consume_tunnel_first_encounter(game: &mut Game) {
     else {
         return;
     };
-    let key = tunnel.progress_key;
     let maximum = f64::from(tunnel.maximum_cost());
-    if game
-        .data
-        .get(key)
-        .is_some_and(|remaining| remaining.is_finite() && *remaining > maximum)
+    if let Some(remaining) = game.data.get_mut(tunnel.progress_key)
+        && remaining.is_finite()
+        && *remaining > maximum
     {
-        game.data.insert(key.to_owned(), maximum);
+        *remaining = maximum;
     }
 }
 
 pub(crate) fn apply_donation(game: &mut Game, stage: u8, requested: u32) -> u32 {
     let stage = TunnelStage(stage);
-    let remaining = stage.remaining(game);
-    // max+1 is the source's first-encounter marker, consumed by room Create
-    // without spawning Tunnel Man. It is profile state, not a payable dollar.
-    if remaining > stage.maximum_cost() {
+    let Some(remaining) = stage.offer_balance(game) else {
         return 0;
-    }
+    };
     let amount = requested.min(remaining).min(game.player.money);
     if amount == 0 {
         return 0;
@@ -299,13 +297,12 @@ pub(crate) fn tunnel_step(game: &mut Game, input: &InputFrame) {
     if !campaign_shortcuts_allowed(game) {
         return;
     }
-    let tunnel = game
+    let Some(id) = game
         .world
-        .entities
-        .iter()
-        .find(|e| e.alive && e.object == "oTunnelMan" && e.pos.distance(game.player.pos) < 32.)
-        .map(|e| e.id);
-    let Some(id) = tunnel else {
+        .live_named("oTunnelMan")
+        .find(|e| e.pos.distance(game.player.pos) < 32.)
+        .map(|e| e.id)
+    else {
         return;
     };
     let Some(stage) = TunnelStage::next_offer(game) else {

@@ -156,22 +156,33 @@ pub(crate) struct BodyContacts {
     pub bottom: bool,
 }
 
+pub(super) fn side_contact(world: &World, e: &Entity, facing: i8) -> bool {
+    let b = e.bounds();
+    let x = if facing < 0 { b.x - 1.0 } else { b.x + b.w };
+    side_contact_at(world, e.id, b, x)
+}
+
+pub(super) fn side_contact_at(world: &World, id: u64, bounds: Rect, x: f64) -> bool {
+    let x = x.round_ties_even();
+    world.solid_line_except(
+        Vec2::new(x, bounds.y.round_ties_even()),
+        Vec2::new(x, (bounds.y + bounds.h - 1.0).round_ties_even()),
+        id,
+    )
+}
+
 /// Capture the source isCollision*(1) lines before AI and scrCheckCollisions
 /// change the receiver's bounds. Query active oSolid descendants, including held ones.
 pub(crate) fn body_contacts(world: &World, e: &Entity) -> BodyContacts {
     let b = e.bounds();
     let lb = b.x.round_ties_even();
     let rb = (b.x + b.w - 1.0).round_ties_even();
-    let tb = b.y.round_ties_even();
-    let bb = (b.y + b.h - 1.0).round_ties_even();
     let line = |first, second| world.solid_line_except(first, second, e.id);
-    let left = (b.x - 1.0).round_ties_even();
-    let right = (b.x + b.w).round_ties_even();
     let top = (b.y - 1.0).round_ties_even();
     let bottom = (b.y + b.h).round_ties_even();
     BodyContacts {
-        left: line(Vec2::new(left, tb), Vec2::new(left, bb)),
-        right: line(Vec2::new(right, tb), Vec2::new(right, bb)),
+        left: side_contact_at(world, e.id, b, b.x - 1.0),
+        right: side_contact_at(world, e.id, b, b.x + b.w),
         top: line(Vec2::new(lb, top), Vec2::new(rb, top)),
         bottom: line(Vec2::new(lb, bottom), Vec2::new(rb, bottom)),
     }
@@ -215,6 +226,21 @@ pub(crate) fn settle_body(e: &mut Entity, contacts: BodyContacts, impact_y: f64)
     }
 }
 
+// Check for rest before friction. Credit waits for the next DEAD branch.
+pub(super) fn settle_stunned(e: &mut Entity, contacts: BodyContacts, impact_y: f64) {
+    settle_body(e, contacts, impact_y);
+    if e.vel == Vec2::default() && e.health < 1 {
+        e.state = 99;
+    }
+}
+
+pub(super) fn apply_body_friction(e: &mut Entity) {
+    e.vel.x = (e.vel.x.abs() - 0.1).max(0.0) * e.vel.x.signum();
+    if e.vel.x.abs() < 0.5 {
+        e.vel.x = 0.0;
+    }
+}
+
 // Classic applies gravity after moving and checking contacts.
 pub(super) fn move_walker(world: &World, e: &mut Entity, max_y: f64) -> (BodyMotion, BodyContacts) {
     let gravity = if e.held {
@@ -239,6 +265,46 @@ pub(super) fn walker_crushed(world: &World, e: &Entity) -> bool {
             crate::CollisionPrecision::BoundingBox,
             None,
         )
+}
+
+// Classic 1.1 collision_point (0x55C044) compares both flags with 0.5.
+// Patrols pass -1, -1 for active bounding boxes including the caller.
+fn patrol_solid(world: &World, e: &Entity, direction: i8, y: f64) -> bool {
+    let x = e.pos.x + if direction < 0 { -1.0 } else { 16.0 };
+    world.solid_point_active(
+        Vec2::new(x, y),
+        crate::CollisionPrecision::BoundingBox,
+        None,
+    )
+}
+
+pub(super) fn floor_ahead(world: &World, e: &Entity, direction: i8) -> bool {
+    patrol_solid(world, e, direction, e.pos.y + 16.0)
+}
+
+pub(super) fn wall_ahead(world: &World, e: &Entity, direction: i8) -> bool {
+    patrol_solid(world, e, direction, e.pos.y)
+}
+
+pub(super) fn idle_wall(world: &World, e: &Entity) -> bool {
+    wall_ahead(world, e, -1) || wall_ahead(world, e, 1)
+}
+
+pub(super) fn idle_walker(game: &mut Game, e: &mut Entity, grounded: bool, ceiling: bool) {
+    if grounded && idle_wall(&game.world, e) {
+        e.vel = Vec2::new(f64::from(e.facing), -6.0);
+        e.timer = e.timer.saturating_sub(10);
+    }
+    if e.vel.y < 0.0 && ceiling {
+        e.vel.y = 0.0;
+    }
+    if grounded {
+        e.timer = e.timer.saturating_sub(1);
+    }
+    if e.timer == 0 {
+        e.facing = super::random_facing(game);
+        e.state = 1;
+    }
 }
 
 // These wakeups release the player even if their held ID has changed.

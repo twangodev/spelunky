@@ -6,6 +6,7 @@
 use super::blocks::{Block, BlockReplacement};
 use super::receivers::{self, Activity, Instance as FamilyInstance, Receiver, Selection};
 use super::source_point_family;
+use crate::catalog::CollisionMask;
 use crate::model::{Area, Rect, Rng, Vec2, World};
 use std::collections::BTreeSet;
 
@@ -35,6 +36,21 @@ fn wet(world: &World, x: i32, y: i32) -> bool {
                 && entity.sprite_bounds().contains(point)
         })
 }
+fn all_family_masks(world: &World, family: &str) -> impl Iterator<Item = CollisionMask> {
+    let tiles = world
+        .tiles
+        .iter()
+        .enumerate()
+        .filter(move |(_, tile)| crate::catalog::is_a(&tile.object, family))
+        .map(move |(index, _)| world.tile_mask_at_index(index));
+    let entities = world
+        .entities
+        .iter()
+        .filter(move |entity| entity.alive && crate::catalog::is_a(&entity.object, family))
+        .map(crate::Entity::collision_mask);
+    tiles.chain(entities)
+}
+
 struct WaterMasks(Vec<Rect>);
 impl WaterMasks {
     fn new(world: &World) -> Self {
@@ -42,33 +58,24 @@ impl WaterMasks {
         // Resolve source masks once so repeated wet probes do not rescan all
         // unrelated terrain metadata and object ancestry for every cell.
         Self(
-            world
-                .tiles
-                .iter()
-                .enumerate()
-                .filter(|(_, tile)| crate::catalog::is_a(&tile.object, "oWater"))
-                .map(|(index, _)| world.tile_bounds_at_index(index))
-                .chain(
-                    world
-                        .entities
-                        .iter()
-                        .filter(|entity| {
-                            entity.alive && crate::catalog::is_a(&entity.object, "oWater")
-                        })
-                        .map(|entity| entity.sprite_bounds()),
-                )
+            all_family_masks(world, "oWater")
+                .map(|mask| mask.bounds())
                 .collect(),
         )
     }
     fn wet(&self, x: i32, y: i32) -> bool {
-        let point = at(x, y);
+        self.contains(at(x, y))
+    }
+    fn contains(&self, point: Vec2) -> bool {
         self.0.iter().any(|mask| mask.contains(point))
     }
 }
-fn campaign_shop_membership(world: &World, origin: Vec2) -> Option<bool> {
-    let path = world.source_room_path.as_ref()?;
+fn shop_on_path(path: &[[u8; 4]; 5], origin: Vec2) -> bool {
     let (x, y) = source_room(origin);
-    Some(matches!(path[y as usize][x as usize], 4 | 5))
+    matches!(path[y as usize][x as usize], 4 | 5)
+}
+fn campaign_shop_membership(world: &World, origin: Vec2) -> Option<bool> {
+    Some(shop_on_path(world.source_room_path.as_ref()?, origin))
 }
 fn in_shop(world: &World, x: i32, y: i32) -> bool {
     if let Some(in_shop) = campaign_shop_membership(world, at(x, y)) {
@@ -77,9 +84,8 @@ fn in_shop(world: &World, x: i32, y: i32) -> bool {
     let cell = room(at(x, y));
     // Historical/None contexts retain their original template-keeper adapter.
     world
-        .entities
-        .iter()
-        .any(|e| e.object == "oShopkeeper" && room(e.pos) == cell)
+        .stored_named("oShopkeeper")
+        .any(|keeper| room(keeper.pos) == cell)
 }
 fn room(pos: Vec2) -> (i32, i32) {
     (
@@ -195,19 +201,8 @@ fn source_rectangle_family_except(
 }
 
 fn source_family_distance(world: &World, bounds: Rect, family: &str) -> f64 {
-    world
-        .tiles
-        .iter()
-        .enumerate()
-        .filter(|(_, tile)| crate::catalog::is_a(&tile.object, family))
-        .map(|(index, _)| world.tile_mask_at_index(index).point_bounds())
-        .chain(
-            world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && crate::catalog::is_a(&entity.object, family))
-                .map(|entity| entity.collision_mask().point_bounds()),
-        )
+    all_family_masks(world, family)
+        .map(|mask| mask.point_bounds())
         .filter(|target| target.is_valid())
         .map(|target| crate::world_events::mask_distance(bounds, target))
         .fold(1_000_000.0, f64::min)
@@ -467,24 +462,19 @@ fn family_instances(world: &World, family: &str) -> Vec<Receiver> {
     receivers::collect(world, Selection::Family(family), Activity::All)
 }
 
-fn family_origins(world: &World, family: &str) -> Vec<Vec2> {
+fn family_origins(world: &World, family: &str) -> impl ExactSizeIterator<Item = Vec2> + use<> {
     family_instances(world, family)
         .into_iter()
         .map(|receiver| receiver.origin)
-        .collect()
 }
 
-fn source_active_family_origins(world: &World, family: &str) -> Vec<Vec2> {
+fn source_active_family_origins(world: &World, family: &str) -> impl Iterator<Item = Vec2> + use<> {
     let mut instances: Vec<_> = world
-        .entities
-        .iter()
-        .filter(|entity| {
-            entity.alive && entity.engine_active && crate::catalog::is_a(&entity.object, family)
-        })
+        .active_family_entities(family, None)
         .map(|entity| (entity.creation_serial, entity.pos))
         .collect();
     instances.sort_by_key(|(serial, _)| *serial);
-    instances.into_iter().map(|(_, origin)| origin).collect()
+    instances.into_iter().map(|(_, origin)| origin)
 }
 
 #[cfg(test)]
@@ -510,51 +500,28 @@ fn source_udjat_key(world: &mut World, rng: &mut Rng) -> bool {
         }
     });
 
-    let treasures: Vec<_> = family_instances(world, "oTreasure")
-        .into_iter()
-        .filter_map(
-            |Receiver {
-                 instance, origin, ..
-             }| match instance {
-                FamilyInstance::Entity(id) => {
-                    let object = world.entity(id)?.object.clone();
-                    Some((id, origin, object))
-                }
+    let treasures = family_instances(world, "oTreasure");
+    const RANDOM_PASSES: usize = 7;
+    let created = 'search: {
+        for pass in 0..=RANDOM_PASSES {
+            for treasure in &treasures {
                 // Classic's oTreasure descendants are all object instances, not
                 // terrain tiles. Keep the source `with` order from the shared
                 // family helper while excluding the port's unrelated tile form.
-                FamilyInstance::Tile(_) => None,
-            },
-        )
-        .collect();
-
-    let created = 'search: {
-        for _ in 0..7 {
-            for &(id, origin, ref object) in &treasures {
-                let won = rng.chance(1, 8);
-                let clear = !source_point_family(world, origin, "oSolid");
-                if won && clear {
-                    let key_pos = if object == "oGoldBars" {
-                        Vec2::new(origin.x, origin.y + 4.0)
-                    } else {
-                        origin
-                    };
-                    // Source performs instance_create before instance_destroy;
-                    // the shared Create path is RNG-free for oKey.
-                    crate::creation::spawn_generated_entity(world, rng, "oKey", key_pos);
-                    world.entity_mut(id).unwrap().alive = false;
-                    break 'search true;
-                }
-            }
-        }
-
-        for &(id, origin, ref object) in &treasures {
-            if !source_point_family(world, origin, "oSolid") {
-                let key_pos = if object == "oGoldBars" {
-                    Vec2::new(origin.x, origin.y + 4.0)
-                } else {
-                    origin
+                let FamilyInstance::Entity(id) = treasure.instance else {
+                    continue;
                 };
+                let selected = pass == RANDOM_PASSES || rng.chance(1, 8);
+                let clear = !source_point_family(world, treasure.origin, "oSolid");
+                if !selected || !clear {
+                    continue;
+                }
+                let mut key_pos = treasure.origin;
+                if world.entity(id).unwrap().object == "oGoldBars" {
+                    key_pos.y += 4.0;
+                }
+                // Source performs instance_create before instance_destroy;
+                // the shared Create path is RNG-free for oKey.
                 crate::creation::spawn_generated_entity(world, rng, "oKey", key_pos);
                 world.entity_mut(id).unwrap().alive = false;
                 break 'search true;
@@ -571,6 +538,19 @@ fn source_udjat_key(world: &mut World, rng: &mut Rng) -> bool {
     }
     created
 }
+
+fn first_successful_roll(rng: &mut Rng, choices: &[(&'static str, u32)]) -> Option<&'static str> {
+    choices
+        .iter()
+        .find_map(|&(object, one_in)| rng.chance(1, one_in).then_some(object))
+}
+
+const GRAVE_LOOT: &[(&str, u32)] = &[
+    ("oGoldNugget", 2),
+    ("oSapphireBig", 4),
+    ("oEmeraldBig", 6),
+    ("oRubyBig", 8),
+];
 
 // scrEntityGen:174–208 is a complete Lush pass before the Solid pass.
 // Its Grave/item births do not grow, destroy, or activate the Lush family,
@@ -590,11 +570,12 @@ fn cemetery_prepass(world: &mut World, rng: &mut Rng, context: super::Generation
             && !source_point_family(world, above, "oExit");
         // GM8 evaluates this rand even when a collision operand is false.
         let grave_roll = rng.range(20) == 0;
-        if !clear || !grave_roll || [160.0, 176.0, 320.0, 336.0, 480.0, 496.0].contains(&origin.x) {
+        if !clear || !grave_roll || ROOM_SEAM_COLUMNS.contains(&origin.x) {
             continue;
         }
         let grave = crate::creation::spawn_generated_entity(world, rng, "oGrave", above);
         set_receiver_data(world, instance, "obj", grave as f64);
+        let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
         // global.ashGrave was reset false, but :195 writes *receiver-local*
         // ashGrave. No later receiver is suppressed by an earlier Ash grave.
         if rng.range(40) == 0 {
@@ -603,7 +584,7 @@ fn cemetery_prepass(world: &mut World, rng: &mut Rng, context: super::Generation
                 world,
                 rng,
                 "oShotgun",
-                Vec2::new(origin.x + 8.0, origin.y + 8.0),
+                center,
                 context.has_spectacles,
             );
             let child = world.entity_mut(shotgun).unwrap();
@@ -611,30 +592,16 @@ fn cemetery_prepass(world: &mut World, rng: &mut Rng, context: super::Generation
             child.data.insert("forSale".into(), 0.0);
             set_receiver_data(world, instance, "obj", shotgun as f64);
             set_receiver_data(world, instance, "ashGrave", 1.0);
-        } else {
-            let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
-            if !source_point_family(world, center, "oTreasure") {
-                let object = if rng.range(2) == 0 {
-                    Some("oGoldNugget")
-                } else if rng.range(4) == 0 {
-                    Some("oSapphireBig")
-                } else if rng.range(6) == 0 {
-                    Some("oEmeraldBig")
-                } else if rng.range(8) == 0 {
-                    Some("oRubyBig")
-                } else {
-                    None
-                };
-                if let Some(object) = object {
-                    crate::creation::spawn_generated_jungle_child(
-                        world,
-                        rng,
-                        object,
-                        center,
-                        context.has_spectacles,
-                    );
-                }
-            }
+        } else if !source_point_family(world, center, "oTreasure")
+            && let Some(object) = first_successful_roll(rng, GRAVE_LOOT)
+        {
+            crate::creation::spawn_generated_jungle_child(
+                world,
+                rng,
+                object,
+                center,
+                context.has_spectacles,
+            );
         }
     }
 }
@@ -670,6 +637,26 @@ struct JunglePopulationTrace {
 thread_local! {
     static JUNGLE_POPULATION_TRACE: std::cell::RefCell<Option<Vec<JunglePopulationTrace>>> =
         const { std::cell::RefCell::new(None) };
+}
+
+enum JungleFloor {
+    Cemetery,
+    Water,
+    MarketRow,
+    Dry,
+}
+
+impl JungleFloor {
+    fn roll_enemy(self, rng: &mut Rng) -> Option<&'static str> {
+        match self {
+            Self::Cemetery => first_successful_roll(rng, &[("oZombie", 25), ("oVampire", 160)]),
+            Self::Dry if rng.chance(1, 60) => Some("oManTrap"),
+            Self::Dry | Self::MarketRow if rng.chance(1, 60) => Some("oCaveman"),
+            Self::Water | Self::MarketRow | Self::Dry => {
+                first_successful_roll(rng, &[("oFireFrog", 120), ("oFrog", 30)])
+            }
+        }
+    }
 }
 
 fn jungle_population(world: &mut World, rng: &mut Rng, cemetery: bool) {
@@ -736,6 +723,15 @@ fn treasure(
     );
 }
 
+const ALCOVE_LOOT: &[(&str, u32)] = &[
+    ("oGoldBar", 3),
+    ("oGoldBars", 6),
+    ("oEmeraldBig", 6),
+    ("oSapphireBig", 8),
+    ("oRubyBig", 10),
+];
+const TUNNEL_GEMS: &[(&str, u32)] = &[("oEmeraldBig", 8), ("oSapphireBig", 9), ("oRubyBig", 10)];
+
 fn damsel_chance(rng: &mut Rng, already_exists: bool) -> bool {
     // The reached source condition draws even with an existing Damsel.
     let success = rng.chance(1, 8);
@@ -760,9 +756,8 @@ fn treasure_at(
         pos.distance(world.entrance) < 32.0
             || pos.distance(world.exit) < 32.0
             || world
-                .entities
-                .iter()
-                .any(|e| e.object == "oGoldIdol" && e.pos.distance(pos) < 64.0)
+                .stored_named("oGoldIdol")
+                .any(|idol| idol.pos.distance(pos) < 64.0)
     };
     if near_landmark {
         return;
@@ -776,17 +771,14 @@ fn treasure_at(
         && ["oChest", "oSpikes", "oEntrance", "oExit"]
             .iter()
             .all(|family| !source_point_family(world, middle, family));
-    let col_stuff = !clear_normal
-        || source_point_family(world, Vec2::new(origin.x, origin.y - 1.0), "oTreasure");
-    if !col_stuff {
-        if rng.chance(1, 100) {
-            spawn_at(world, rng, "oRock", above);
-            return;
-        }
-        if rng.chance(1, 40) {
-            spawn_at(world, rng, "oJar", above);
-            return;
-        }
+    if !clear_normal {
+        return;
+    }
+    let no_treasure = !source_point_family(world, Vec2::new(origin.x, origin.y - 1.0), "oTreasure");
+    if no_treasure && let Some(object) = first_successful_roll(rng, &[("oRock", 100), ("oJar", 40)])
+    {
+        spawn_at(world, rng, object, above);
+        return;
     }
     let left = Vec2::new(origin.x - 16.0, origin.y - 16.0);
     let right = Vec2::new(origin.x + 16.0, origin.y - 16.0);
@@ -794,7 +786,7 @@ fn treasure_at(
     let level = world.level;
     // scrTreasureGen:49–51 probes the roof before either side, and :96–97
     // only probes the tunnel when the alcove branch did not match.
-    if !col_stuff
+    if no_treasure
         && source_point_family(world, Vec2::new(origin.x, origin.y - 32.0), "oSolid")
         && (source_point_family(world, left, "oSolid")
             || source_point_family(world, right, "oSolid")
@@ -817,36 +809,23 @@ fn treasure_at(
             } else {
                 state.chest_chance = state.chest_chance.saturating_sub(1).max(1);
             }
-        } else if rng.chance(1, 10) {
-            spawn_at(world, rng, "oCrate", above);
-        } else if rng.chance(1, 15) {
-            spawn_at(world, rng, "oChest", above);
+        } else if let Some(object) = first_successful_roll(rng, &[("oCrate", 10), ("oChest", 15)]) {
+            spawn_at(world, rng, object, above);
         } else if damsel_chance(rng, state.damsel)
             && !if receiver_bounds.is_some() {
                 source_point_family(world, Vec2::new(origin.x + 8.0, origin.y - 8.0), "oWater")
             } else {
-                water
-                    .0
-                    .iter()
-                    .any(|mask| mask.contains(Vec2::new(origin.x + 8.0, origin.y - 8.0)))
+                water.contains(Vec2::new(origin.x + 8.0, origin.y - 8.0))
             }
         {
             spawn_at(world, rng, "oDamsel", above);
             state.damsel = true;
         } else if rng.chance(1 + bonus, 40_u32.saturating_sub(2 * level).max(1)) {
             bones_at(world, rng, above, source_classic);
-        } else if rng.chance(1, 3) {
-            spawn_at(world, rng, "oGoldBar", above);
-        } else if rng.chance(1, 6) {
-            spawn_at(world, rng, "oGoldBars", above);
-        } else if rng.chance(1, 6) {
-            spawn_at(world, rng, "oEmeraldBig", above);
-        } else if rng.chance(1, 8) {
-            spawn_at(world, rng, "oSapphireBig", above);
-        } else if rng.chance(1, 10) {
-            spawn_at(world, rng, "oRubyBig", above);
+        } else if let Some(object) = first_successful_roll(rng, ALCOVE_LOOT) {
+            spawn_at(world, rng, object, above);
         }
-    } else if !col_stuff
+    } else if no_treasure
         && source_point_family(world, left, "oSolid")
         && source_point_family(world, right, "oSolid")
     {
@@ -854,51 +833,44 @@ fn treasure_at(
         let web_roll = rng.chance(1, 10);
         if world.area != Area::Ice && web_roll {
             spawn_at(world, rng, "oWeb", above);
-        } else if rng.chance(1, 4) {
-            spawn_at(world, rng, "oGoldBar", above);
-        } else if rng.chance(1, 8) {
-            spawn_at(world, rng, "oGoldBars", above);
+        } else if let Some(gold) = first_successful_roll(rng, &[("oGoldBar", 4), ("oGoldBars", 8)])
+        {
+            spawn_at(world, rng, gold, above);
         } else if rng.chance(1 + bonus, 80_u32.saturating_sub(level).max(1)) {
             bones_at(world, rng, above, source_classic);
-        } else if rng.chance(1, 8) {
-            spawn_at(world, rng, "oEmeraldBig", above);
-        } else if rng.chance(1, 9) {
-            spawn_at(world, rng, "oSapphireBig", above);
-        } else if rng.chance(1, 10) {
-            spawn_at(world, rng, "oRubyBig", above);
+        } else if let Some(gem) = first_successful_roll(rng, TUNNEL_GEMS) {
+            spawn_at(world, rng, gem, above);
         }
-    } else if clear_normal {
-        if rng.chance(1, 40) {
-            spawn_at(world, rng, "oGoldBar", above);
-        } else if rng.chance(1, 50) {
-            spawn_at(world, rng, "oGoldBars", above);
-        } else if rng.chance(1 + bonus, 140_u32.saturating_sub(2 * level).max(1)) {
-            bones_at(world, rng, above, source_classic);
-        }
+    } else if let Some(gold) = first_successful_roll(rng, &[("oGoldBar", 40), ("oGoldBars", 50)]) {
+        spawn_at(world, rng, gold, above);
+    } else if rng.chance(1 + bonus, 140_u32.saturating_sub(2 * level).max(1)) {
+        bones_at(world, rng, above, source_classic);
     }
 }
 
-fn schedule(rng: &mut Rng, level: u32, first: u32, last: u32) -> bool {
+fn schedule(rng: &mut Rng, level: u32, first: u32) -> bool {
     // scrInitLevel's two scheduling windows each have three levels. The
     // Boolean level guards are eager; the else-if statements are conditional.
-    let first_roll = rng.chance(1, 3);
-    if level == first && first_roll {
-        true
-    } else {
-        let second_roll = rng.chance(1, 2);
-        (level == first + 1 && second_roll) || level == last
-    }
+    (rng.chance(1, 3) && level == first)
+        || (rng.chance(1, 2) && level == first + 1)
+        || level == first + 2
+}
+
+fn schedule_udjat(rng: &mut Rng, level: u32, flags: &BTreeSet<String>) -> bool {
+    !flag(flags, &["made_udjat_eye", "madeUdjatEye"])
+        && (schedule(rng, level, 2) || flag(flags, &["gen_udjat_eye", "genUdjatEye"]))
+}
+
+fn schedule_market(rng: &mut Rng, level: u32, flags: &BTreeSet<String>) -> bool {
+    !flag(flags, &["made_market_entrance", "madeMarketEntrance"])
+        && (schedule(rng, level, 5) || flag(flags, &["gen_market_entrance", "genMarketEntrance"]))
 }
 
 /// Run the two `scrInitLevel` secret-schedule chains without populating a room.
 /// The authored tutorial skips `scrEntityGen`, but reaches these source draws.
 pub(super) fn initialize_source_schedules(rng: &mut Rng, level: u32, flags: &BTreeSet<String>) {
-    if !flag(flags, &["made_udjat_eye", "madeUdjatEye"]) {
-        let _ = schedule(rng, level, 2, 4);
-    }
-    if !flag(flags, &["made_market_entrance", "madeMarketEntrance"]) {
-        let _ = schedule(rng, level, 5, 7);
-    }
+    schedule_udjat(rng, level, flags);
+    schedule_market(rng, level, flags);
 }
 
 // Test-only observation of the existing Ice floor geometry adapter. This
@@ -959,32 +931,24 @@ fn trace_population_phase(world: &World, x: i32, y: i32, phase: PopulationPhase)
 
 fn source_room(origin: Vec2) -> (i32, i32) {
     // Literal scrGetRoomX/Y ranges, including their outer-room clamps.
-    let x = if origin.x < 176.0 {
-        0
-    } else if origin.x < 336.0 {
-        1
-    } else if origin.x < 496.0 {
-        2
-    } else {
-        3
-    };
-    let y = if origin.y < 144.0 {
-        0
-    } else if origin.y < 272.0 {
-        1
-    } else if origin.y < 400.0 {
-        2
-    } else if origin.y < 528.0 {
-        3
-    } else {
-        4
-    };
-    (x, y)
+    fn room_index(position: f64, boundaries: &[f64]) -> i32 {
+        boundaries
+            .iter()
+            .position(|&edge| position < edge)
+            .unwrap_or(boundaries.len()) as i32
+    }
+    (
+        room_index(origin.x, &[176.0, 336.0, 496.0]),
+        room_index(origin.y, &[144.0, 272.0, 400.0, 528.0]),
+    )
+}
+
+fn entrance_room(world: &World) -> (i32, i32) {
+    source_room(Vec2::new(world.entrance.x - 8.0, world.entrance.y - 8.0))
 }
 
 fn source_start_room(world: &World, support_origin: Vec2) -> bool {
-    source_room(Vec2::new(world.entrance.x - 8.0, world.entrance.y - 8.0))
-        == source_room(Vec2::new(support_origin.x, support_origin.y - 16.0))
+    entrance_room(world) == source_room(Vec2::new(support_origin.x, support_origin.y - 16.0))
 }
 
 fn temple_in_shop(world: &World, origin: Vec2) -> bool {
@@ -992,18 +956,18 @@ fn temple_in_shop(world: &World, origin: Vec2) -> bool {
         return in_shop;
     }
     let room = source_room(origin);
-    world.entities.iter().any(|entity| {
-        entity.alive && entity.object == "oShopkeeper" && source_room(entity.pos) == room
-    })
+    world
+        .live_named("oShopkeeper")
+        .any(|keeper| source_room(keeper.pos) == room)
 }
 
-fn temple_statue(world: &mut World, origin: Vec2) {
+fn background_column(world: &mut World, origin: Vec2, sprite: &str) {
     let id = world.spawn(
         "oGenerationDecoration",
         Vec2::new(origin.x, origin.y - 32.0),
     );
-    let statue = world.entity_mut(id).unwrap();
-    statue.sprite = "bgStatues".into();
+    let column = world.entity_mut(id).unwrap();
+    column.sprite = sprite.into();
     for (key, value) in [
         ("decoration", 1.0),
         ("source_x", 0.0),
@@ -1012,8 +976,29 @@ fn temple_statue(world: &mut World, origin: Vec2) {
         ("source_h", 48.0),
         ("depth", 9005.0),
     ] {
-        statue.data.insert(key.into(), value);
+        column.data.insert(key.into(), value);
     }
+}
+
+const ROOM_SEAM_COLUMNS: [f64; 6] = [160.0, 176.0, 320.0, 336.0, 480.0, 496.0];
+
+fn exposed_ledge(world: &World, origin: Vec2) -> bool {
+    (!source_point_family(world, Vec2::new(origin.x - 16.0, origin.y), "oSolid")
+        || !source_point_family(world, Vec2::new(origin.x + 16.0, origin.y), "oSolid"))
+        && source_point_family(world, Vec2::new(origin.x, origin.y + 16.0), "oSolid")
+}
+
+fn spear_top(dark: bool) -> &'static str {
+    if dark {
+        "oSpearTrapLit"
+    } else {
+        "oSpearTrapTop"
+    }
+}
+
+fn gold_door_position(world: &World, origin: Vec2) -> Option<Vec2> {
+    let above = Vec2::new(origin.x, origin.y - 16.0);
+    (origin.y > 32.0 && !source_point_family(world, above, "oSolid")).then_some(above)
 }
 
 fn temple_population(
@@ -1032,8 +1017,8 @@ fn temple_population(
     let mut made_gold = false;
     let mut made_tomb = false;
     let receivers = family_instances(world, "oSolid");
-    let entrance = family_origins(world, "oEntrance").into_iter().next();
-    let start = source_room(Vec2::new(world.entrance.x - 8.0, world.entrance.y - 8.0));
+    let entrance = family_origins(world, "oEntrance").next();
+    let start = entrance_room(world);
     for support in receivers {
         let Some(mut receiver) = SolidReceiver::capture(world, support, Activity::All) else {
             continue;
@@ -1058,13 +1043,12 @@ fn temple_population(
         let statue_roll = rng.chance(1, 100);
         let statue_clear = !source_point_family(world, above, "oSolid");
         if statue_roll && statue_clear {
-            temple_statue(world, origin);
+            background_column(world, origin, "bgStatues");
         }
         if temple_in_shop(world, origin) {
             continue;
         }
-        if origin.y > 32.0
-            && !source_point_family(world, above, "oSolid")
+        if let Some(door) = gold_door_position(world, origin)
             && world.level == 14
             && !made_gold
         {
@@ -1076,15 +1060,13 @@ fn temple_population(
                 rng.chance(1, *gold_chance as u32)
             };
             if gold_roll {
-                spawn_at(world, rng, "oGoldDoor", above);
+                spawn_at(world, rng, "oGoldDoor", door);
                 set_receiver_data(world, receiver.instance, "invincible", 1.0);
                 made_gold = true;
+            } else if source_classic {
+                *gold_chance -= 1;
             } else {
-                if source_classic {
-                    *gold_chance -= 1;
-                } else {
-                    *gold_chance = gold_chance.saturating_sub(1).max(1);
-                }
+                *gold_chance = gold_chance.saturating_sub(1).max(1);
             }
         } else if !matches!(solid_kind(&receiver.source), "Tree" | "Altar")
             && origin.y != 0.0
@@ -1092,10 +1074,8 @@ fn temple_population(
             && !source_point_family(world, above, "oLava")
             && !source_rectangle_family(world, Rect::new(origin.x, above.y, 16.0, 16.0), "oEnemy")
             && !source_point_family(world, high, "oSolid")
-            && (!source_point_family(world, Vec2::new(origin.x - 16.0, origin.y), "oSolid")
-                || !source_point_family(world, Vec2::new(origin.x + 16.0, origin.y), "oSolid"))
-            && source_point_family(world, Vec2::new(origin.x, origin.y + 16.0), "oSolid")
-            && ![160.0, 176.0, 320.0, 336.0, 480.0, 496.0].contains(&origin.x)
+            && exposed_ledge(world, origin)
+            && !ROOM_SEAM_COLUMNS.contains(&origin.x)
         {
             let spear_roll = rng.chance(1, 12);
             // Source-valid generated rooms have a real Entrance. Do not
@@ -1104,35 +1084,10 @@ fn temple_population(
             if spear_roll && far {
                 let plugs_lava =
                     source_point_family(world, Vec2::new(origin.x - 16.0, high.y), "oSolid")
-                        && source_point_family(world, Vec2::new(origin.x + 16.0, high.y), "oSolid")
-                        && !source_point_family(world, high, "oSolid");
+                        && source_point_family(world, Vec2::new(origin.x + 16.0, high.y), "oSolid");
                 if !plugs_lava {
-                    if source_point_family(world, above, "oSolid") {
-                        let nearest =
-                            family_instances(world, "oSolid")
-                                .into_iter()
-                                .min_by(|a, b| {
-                                    a.origin
-                                        .distance(above)
-                                        .total_cmp(&b.origin.distance(above))
-                                });
-                        if let Some(mut other) = nearest.and_then(|support| {
-                            SolidReceiver::capture(world, support, Activity::All)
-                        }) {
-                            retire_temple_receiver(world, rng, &mut other);
-                        }
-                    }
                     spawn_at(world, rng, "oSpearTrapBottom", origin);
-                    spawn_at(
-                        world,
-                        rng,
-                        if world.dark {
-                            "oSpearTrapLit"
-                        } else {
-                            "oSpearTrapTop"
-                        },
-                        above,
-                    );
+                    spawn_at(world, rng, spear_top(world.dark), above);
                     retire_temple_receiver(world, rng, &mut receiver);
                 }
             }
@@ -1150,9 +1105,8 @@ fn temple_population(
                 spawn_at(world, rng, "oScarab", Vec2::new(origin.x, origin.y + 16.0));
             }
         }
-        let destination = source_room(above);
         // GM8 and/or have equal priority and associate left-to-right.
-        if (destination.0 != start.0 || destination.1 != start.1)
+        if source_room(above) != start
             && !source_point_family(world, above, "oEnemy")
             && origin.y > 16.0
             && !source_point_family(world, above, "oSolid")
@@ -1167,21 +1121,18 @@ fn temple_population(
             if gen_tomb_lord && !made_tomb && clear && tomb_roll {
                 spawn_at(world, rng, "oTombLord", high);
                 made_tomb = true;
-            } else if rng.chance(1, 40) {
-                spawn_at(world, rng, "oCaveman", above);
-            } else if rng.chance(1, 40) {
-                spawn_at(world, rng, "oHawkman", above);
-            } else if rng.chance(1, 60) {
-                spawn_at(
-                    world,
+            } else {
+                let smash_trap = if world.dark {
+                    "oSmashTrapLit"
+                } else {
+                    "oSmashTrap"
+                };
+                if let Some(enemy) = first_successful_roll(
                     rng,
-                    if world.dark {
-                        "oSmashTrapLit"
-                    } else {
-                        "oSmashTrap"
-                    },
-                    above,
-                );
+                    &[("oCaveman", 40), ("oHawkman", 40), (smash_trap, 60)],
+                ) {
+                    spawn_at(world, rng, enemy, above);
+                }
             }
         }
         receiver.place_treasure(world, rng, water, state);
@@ -1223,22 +1174,18 @@ fn mines_ceiling(world: &mut World, rng: &mut Rng, giant_spider: bool, x: i32, y
     } else {
         !solid(world, x + 1, y + 1) && !solid(world, x + 1, y + 2)
     };
-    if giant_spider && !exists(world, "oGiantSpiderHang") && giant_clear && giant_roll {
-        spawn(world, rng, "oGiantSpiderHang", x, y + 1);
-    } else {
-        let lamp_roll = rng.chance(1, 60);
-        if world.dark && lamp_roll {
-            spawn(world, rng, "oLamp", x, y + 1);
+    let occupant =
+        if giant_spider && !exists(world, "oGiantSpiderHang") && giant_clear && giant_roll {
+            Some("oGiantSpiderHang")
+        } else if rng.chance(1, 60) && world.dark {
+            Some("oLamp")
+        } else if rng.chance(1, 40) && world.dark {
+            Some("oScarab")
         } else {
-            let scarab_roll = rng.chance(1, 40);
-            if world.dark && scarab_roll {
-                spawn(world, rng, "oScarab", x, y + 1);
-            } else if rng.chance(1, 60) {
-                spawn(world, rng, "oBat", x, y + 1);
-            } else if rng.chance(1, 80) {
-                spawn(world, rng, "oSpiderHang", x, y + 1);
-            }
-        }
+            first_successful_roll(rng, &[("oBat", 60), ("oSpiderHang", 80)])
+        };
+    if let Some(object) = occupant {
+        spawn(world, rng, object, x, y + 1);
     }
 }
 
@@ -1283,15 +1230,8 @@ fn populate_internal(
         return;
     }
     // Classic still consumes both secret schedules on the authored Boss level.
-    let udjat = !flag(flags, &["made_udjat_eye", "madeUdjatEye"]) && {
-        let scheduled = schedule(rng, world.level, 2, 4);
-        world.area == Area::Mines && (flag(flags, &["gen_udjat_eye", "genUdjatEye"]) || scheduled)
-    };
-    let need_market = !flag(flags, &["made_market_entrance", "madeMarketEntrance"]) && {
-        let scheduled = schedule(rng, world.level, 5, 7);
-        world.area == Area::Jungle
-            && (flag(flags, &["gen_market_entrance", "genMarketEntrance"]) || scheduled)
-    };
+    let udjat = schedule_udjat(rng, world.level, flags) && world.area == Area::Mines;
+    let need_market = schedule_market(rng, world.level, flags) && world.area == Area::Jungle;
     if world.area == Area::Boss {
         return;
     }
@@ -1353,7 +1293,7 @@ fn populate_internal(
         (population_supports(world, source_classic), false)
     };
     let source_entrance = if source_classic && world.area == Area::Ice {
-        family_origins(world, "oEntrance").into_iter().next()
+        family_origins(world, "oEntrance").next()
     } else {
         None
     };
@@ -1424,12 +1364,11 @@ fn populate_internal(
                     y,
                     treasure_first_id,
                 );
-                if mines_floor_clear(world, source_classic, floor, x, y) {
-                    if rng.chance(1, 60) {
-                        spawn(world, rng, "oSnake", x, y - 1);
-                    } else if rng.chance(1, 800) {
-                        spawn(world, rng, "oCaveman", x, y - 1);
-                    }
+                if mines_floor_clear(world, source_classic, floor, x, y)
+                    && let Some(enemy) =
+                        first_successful_roll(rng, &[("oSnake", 60), ("oCaveman", 800)])
+                {
+                    spawn(world, rng, enemy, x, y - 1);
                 }
                 #[cfg(test)]
                 mines_floor_source_inputs_tests::after(world, rng, floor_trace);
@@ -1461,14 +1400,12 @@ fn populate_internal(
                             grave.sprite = "sGraveAsh".into();
                         }
                         spawn(world, rng, "oShotgun", x, y);
-                    } else if rng.chance(1, 2) {
-                        spawn(world, rng, "oGoldNugget", x, y);
-                    } else if rng.chance(1, 4) {
-                        world.spawn("oSapphireBig", at(x, y));
-                    } else if rng.chance(1, 6) {
-                        world.spawn("oEmeraldBig", at(x, y));
-                    } else if rng.chance(1, 8) {
-                        world.spawn("oRubyBig", at(x, y));
+                    } else if let Some(object) = first_successful_roll(rng, GRAVE_LOOT) {
+                        if object == "oGoldNugget" {
+                            spawn(world, rng, object, x, y);
+                        } else {
+                            world.spawn(object, at(x, y));
+                        }
                     }
                 }
                 spear(world, rng, &water, x, y, altar || tree, far);
@@ -1483,20 +1420,17 @@ fn populate_internal(
                     }
                 }
                 if y > 1 && floor && !occupied(world, x, y - 1) {
-                    if cemetery {
-                        if rng.chance(1, 25) {
-                            spawn(world, rng, "oZombie", x, y - 1);
-                        } else if rng.chance(1, 160) {
-                            spawn(world, rng, "oVampire", x, y - 1);
-                        }
-                    } else if !water.wet(x, y - 1) && !(market && y % 8 == 0) && rng.chance(1, 60) {
-                        spawn(world, rng, "oManTrap", x, y - 1);
-                    } else if !water.wet(x, y - 1) && rng.chance(1, 60) {
-                        spawn(world, rng, "oCaveman", x, y - 1);
-                    } else if rng.chance(1, 120) {
-                        spawn(world, rng, "oFireFrog", x, y - 1);
-                    } else if rng.chance(1, 30) {
-                        spawn(world, rng, "oFrog", x, y - 1);
+                    let floor = if cemetery {
+                        JungleFloor::Cemetery
+                    } else if water.wet(x, y - 1) {
+                        JungleFloor::Water
+                    } else if market && y % 8 == 0 {
+                        JungleFloor::MarketRow
+                    } else {
+                        JungleFloor::Dry
+                    };
+                    if let Some(enemy) = floor.roll_enemy(rng) {
+                        spawn(world, rng, enemy, x, y - 1);
                     }
                 }
             }
@@ -1664,24 +1598,15 @@ fn populate_internal(
     if world.area == Area::Temple && world.level == 14 && !made_gold {
         // The second `with oSolid` is a fresh pass after enemy/treasure
         // generation. It includes moving blocks and has no shop exclusion.
-        if let Some(Receiver {
-            instance, origin, ..
-        }) = family_instances(world, "oSolid")
-            .into_iter()
-            .find(|Receiver { origin, .. }| {
-                origin.y > 32.0
-                    && !source_point_family(world, Vec2::new(origin.x, origin.y - 16.0), "oSolid")
-            })
-        {
-            crate::creation::spawn_generated_entity(
-                world,
-                rng,
-                "oGoldDoor",
-                Vec2::new(origin.x, origin.y - 16.0),
-            );
+        for support in family_instances(world, "oSolid") {
+            let Some(door) = gold_door_position(world, support.origin) else {
+                continue;
+            };
+            crate::creation::spawn_generated_entity(world, rng, "oGoldDoor", door);
             // Source :491 protects exactly the selected instance, even when
             // multiple solids occupy the same origin.
-            set_receiver_data(world, instance, "invincible", 1.0);
+            set_receiver_data(world, support.instance, "invincible", 1.0);
+            break;
         }
     }
     if matches!(world.area, Area::Mines | Area::Temple) {
@@ -1701,45 +1626,37 @@ fn populate_internal(
     }
 }
 
+fn loot_beside_landmark(origin: Vec2, probe_offset: f64, clear: impl Fn(Vec2) -> bool) -> Vec2 {
+    for (probe_dx, item_dx) in [(-probe_offset, -8.0), (probe_offset, 24.0)] {
+        if clear(Vec2::new(origin.x + probe_dx, origin.y)) {
+            return Vec2::new(origin.x + item_dx, origin.y + 8.0);
+        }
+    }
+    Vec2::new(origin.x + 8.0, origin.y + 8.0)
+}
+
 /// Source scrEntityGen's forced Udjat chest checks one `oExit` in birth order.
 /// The probes are at the exit's instance origin, while the chest positions
 /// are offset independently from those probe coordinates.
 fn source_udjat_chest_position(world: &World) -> Option<Vec2> {
-    let exit = source_active_family_origins(world, "oExit")
-        .into_iter()
-        .next()?;
-    for (probe_dx, chest_dx) in [(-8.0, -8.0), (8.0, 24.0)] {
-        let x = exit.x + probe_dx;
-        let item_origin = Vec2::new(x, exit.y + 8.0);
-        if !source_point_family(world, Vec2::new(x, exit.y), "oSolid")
-            && !source_point_family(world, Vec2::new(x, exit.y + 15.0), "oTreasure")
+    let exit = source_active_family_origins(world, "oExit").next()?;
+    Some(loot_beside_landmark(exit, 8.0, |probe| {
+        let item_origin = Vec2::new(probe.x, probe.y + 8.0);
+        !source_point_family(world, probe, "oSolid")
+            && !source_point_family(world, Vec2::new(probe.x, probe.y + 15.0), "oTreasure")
             && !source_point_family(world, item_origin, "oChest")
             && !source_point_family(world, item_origin, "oSpikes")
-        {
-            return Some(Vec2::new(exit.x + chest_dx, item_origin.y));
-        }
-    }
-
-    Some(Vec2::new(exit.x + 8.0, exit.y + 8.0))
+    }))
 }
 
 /// Source scrEntityGen's dark-level flare placement runs once per Entrance.
 /// Unlike the chest branch, it only probes oSolid and uses x +/- 16 probes.
 fn source_flare_crate_positions(world: &World) -> Vec<Vec2> {
     source_active_family_origins(world, "oEntrance")
-        .into_iter()
         .map(|entrance| {
-            if !source_point_family(world, Vec2::new(entrance.x - 16.0, entrance.y), "oSolid") {
-                Vec2::new(entrance.x - 8.0, entrance.y + 8.0)
-            } else if !source_point_family(
-                world,
-                Vec2::new(entrance.x + 16.0, entrance.y),
-                "oSolid",
-            ) {
-                Vec2::new(entrance.x + 24.0, entrance.y + 8.0)
-            } else {
-                Vec2::new(entrance.x + 8.0, entrance.y + 8.0)
-            }
+            loot_beside_landmark(entrance, 16.0, |probe| {
+                !source_point_family(world, probe, "oSolid")
+            })
         })
         .collect()
 }
@@ -1789,17 +1706,7 @@ fn spear(
         if let Some(e) = world.entities.last_mut() {
             e.solid = true;
         }
-        spawn(
-            world,
-            rng,
-            if world.dark {
-                "oSpearTrapLit"
-            } else {
-                "oSpearTrapTop"
-            },
-            x,
-            y - 1,
-        );
+        spawn(world, rng, spear_top(world.dark), x, y - 1);
         if let Some(e) = world.entities.last_mut() {
             e.solid = true;
         }
@@ -1810,7 +1717,7 @@ fn arrows(world: &mut World, rng: &mut Rng, _supports: &[(i32, i32)]) {
     // No Block descendants, family births, activation or array rebuild occur
     // in these callbacks. Existing generation creation-order limits remain.
     let receivers = family_instances(world, "oBlock");
-    let entrance = family_origins(world, "oEntrance").into_iter().next();
+    let entrance = family_origins(world, "oEntrance").next();
     for receiver in receivers {
         let origin = receiver.origin;
         let Some(mut old_block) = Block::capture(world, receiver) else {

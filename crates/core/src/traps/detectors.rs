@@ -53,34 +53,15 @@ fn right(object: &str) -> bool {
 pub(super) fn init_entity(entity: &mut Entity) {
     match entity.object.as_str() {
         "oTemp" => {
-            // Inherited DrawnSprite/Solid Create precedes the own trap fields.
-            for key in [
-                "blinkToggle",
-                "invincible",
-                "shopWall",
-                "cleanDeath",
-                "fired",
-            ] {
-                entity.data.insert(key.into(), 0.0);
-            }
-            entity.text.insert("treasure".into(), String::new());
-            entity.text.insert("type".into(), "Arrow Trap".into());
+            init_solid_trap(entity, "Arrow Trap");
+            entity.data.insert("fired".into(), 0.0);
         }
         "oArrowTrapLeft" | "oArrowTrapRight" | "oArrowTrapLeftLit" | "oArrowTrapRightLit" => {
             entity.alarms[1] = 1;
         }
         "oSpearTrapTop" | "oSpearTrapBottom" | "oSpearTrapLit" => {
-            for (field, value) in [
-                ("fired", 0.0),
-                ("firedMax", 50.0),
-                ("prox", 4.0),
-                ("invincible", 0.0),
-            ] {
-                entity.data.insert(field.into(), value);
-            }
-            if entity.object != "oSpearTrapBottom" {
-                entity.data.insert("animation_speed".into(), 0.5);
-            }
+            entity.data.insert("invincible".into(), 0.0);
+            init_spear(entity);
         }
         _ => {}
     }
@@ -89,7 +70,7 @@ pub(super) fn init_entity(entity: &mut Entity) {
 /// RNG-free source Spear inheritance and own Create. Historical generation
 /// retains its older fixed-default adapter; the new revision shares this body
 /// between generated births and runtime Create without resetting overrides.
-pub(super) fn initialize_source_jungle_spear(entity: &mut Entity) {
+pub(crate) fn initialize_source_jungle_spear(entity: &mut Entity) {
     if !matches!(
         entity.object.as_str(),
         "oSpearTrapTop" | "oSpearTrapBottom" | "oSpearTrapLit"
@@ -100,19 +81,14 @@ pub(super) fn initialize_source_jungle_spear(entity: &mut Entity) {
     entity
         .data
         .insert("source_spear_create_initialized".into(), 1.0);
-    for (key, value) in [
-        ("blinkToggle", 0.0),
-        ("invincible", 0.0),
-        ("shopWall", 0.0),
-        ("cleanDeath", 0.0),
-        ("fired", 0.0),
-        ("firedMax", 50.0),
-        ("prox", 4.0),
-    ] {
-        entity.data.insert(key.into(), value);
-    }
-    entity.text.insert("type".into(), "None".into());
-    entity.text.insert("treasure".into(), String::new());
+    init_solid_trap(entity, "None");
+    init_spear(entity);
+}
+
+fn init_spear(entity: &mut Entity) {
+    entity.data.insert("fired".into(), 0.0);
+    entity.data.insert("firedMax".into(), 50.0);
+    entity.data.insert("prox".into(), 4.0);
     if entity.object != "oSpearTrapBottom" {
         entity.set_image_speed(0.5);
     }
@@ -212,11 +188,19 @@ pub(super) fn detector_occupied_bounds(area: Rect) -> Rect {
     Rect::new(x0, y0, x1 - x0 + 1.0, y1 - y0 + 1.0)
 }
 
-fn emit(game: &mut Game, h: &Hazard, faces_right: bool, speed: f64, offset: f64) {
+fn fire_arrow(game: &mut Game, trap: &Hazard) {
+    if right(&trap.object) {
+        emit_arrow(game, trap, 8.0, 18.0);
+    } else {
+        emit_arrow(game, trap, -8.0, -2.0);
+    }
+}
+
+fn emit_arrow(game: &mut Game, h: &Hazard, speed: f64, offset: f64) {
     let id = game.spawn("oArrow", Vec2::new(h.pos.x + offset, h.pos.y + 4.0));
     if let Some(arrow) = game.world.entity_mut(id) {
         arrow.vel.x = speed;
-        arrow.facing = if faces_right { 1 } else { -1 };
+        arrow.facing = if speed > 0.0 { 1 } else { -1 };
         arrow.data.insert("armed".into(), 1.0);
         arrow.data.insert("owner".into(), -1.0);
     }
@@ -250,9 +234,9 @@ pub(super) fn alarm(game: &mut Game, instance: Instance, index: u8) {
             "oArrowTrapLeft" | "oArrowTrapRight" | "oArrowTrapLeftLit" | "oArrowTrapRightLit"
             | "oArrowRepeaterL" | "oArrowRepeaterR",
             0,
-        ) => emit(game, &h, true, 5.0, 16.0),
+        ) => emit_arrow(game, &h, 5.0, 16.0),
         ("oSpearTrapTop" | "oSpearTrapBottom" | "oSpearTrapLit", 0) => {
-            emit(game, &h, false, -5.0, -16.0)
+            emit_arrow(game, &h, -5.0, -16.0)
         }
         _ => {}
     }
@@ -270,14 +254,7 @@ pub(super) fn step_instance(game: &mut Game, instance: Instance) {
             if fired > 0.0 {
                 game.data.insert(key, fired - 1.0);
             } else if game.state != crate::RunState::Dead {
-                let faces_right = right(&h.object);
-                emit(
-                    game,
-                    &h,
-                    faces_right,
-                    if faces_right { 8.0 } else { -8.0 },
-                    if faces_right { 18.0 } else { -2.0 },
-                );
+                fire_arrow(game, &h);
                 let delay = 100.0 + f64::from(game.rng.range(101));
                 game.data.insert(key, delay);
                 game.sound("sndArrowTrap", h.pos);
@@ -285,13 +262,9 @@ pub(super) fn step_instance(game: &mut Game, instance: Instance) {
         }
         "oSpearTrapTop" | "oSpearTrapBottom" | "oSpearTrapLit" => {
             spear_step(game, &h);
-            let view = game.simulation_view_rect();
-            let active = h.pos.x > view.x - 8.0
-                && h.pos.x < view.x + (view.w + 8.0)
-                && h.pos.y > view.y - 8.0
-                && h.pos.y < view.y + (view.h + 8.0);
+            let active = in_trap_view(game, h.pos, 8.0, 8.0);
             if active && !spear_support(game, Vec2::new(h.pos.x, h.pos.y + 16.0), "oSolid") {
-                remove_hazard(game, &h);
+                destroy_trap_self(game, instance);
             }
             if h.object == "oSpearTrapBottom" {
                 if let Some(id) = h.id {
@@ -303,10 +276,7 @@ pub(super) fn step_instance(game: &mut Game, instance: Instance) {
             }
         }
         "oSpearsLeft" => {
-            let Some(id) = h.id else {
-                return;
-            };
-            let Some(e) = game.world.entity(id) else {
+            let Some(e) = live_entity(game, instance) else {
                 return;
             };
             let offset = match e.sprite.as_str() {
@@ -322,7 +292,7 @@ pub(super) fn step_instance(game: &mut Game, instance: Instance) {
                 !spear_support(game, anchor, "oSpearTrapTop")
                     && !spear_support(game, anchor, "oSpearTrapBottom")
             });
-            if let Some(e) = game.world.entity_mut(id) {
+            if let Some(e) = live_entity_mut(game, instance) {
                 e.data.insert("depth".into(), 995.0);
                 if unsupported {
                     e.alive = false;
@@ -335,10 +305,7 @@ pub(super) fn step_instance(game: &mut Game, instance: Instance) {
 }
 
 pub(super) fn collision(game: &mut Game, instance: Instance, other: Instance) {
-    let Instance::Entity(id) = instance else {
-        return;
-    };
-    let Some(e) = game.world.entity(id) else {
+    let Some(e) = live_entity(game, instance) else {
         return;
     };
     if e.object != "oArrowTrapTest" {
@@ -360,11 +327,7 @@ pub(super) fn collision(game: &mut Game, instance: Instance, other: Instance) {
     {
         return;
     }
-    let velocity = match other {
-        Instance::Player => game.player.vel,
-        Instance::Entity(id) => game.world.entity(id).map_or(Vec2::default(), |e| e.vel),
-        Instance::Terrain(_) => Vec2::default(),
-    };
+    let velocity = target_velocity(game, other);
     let duck_to_hang = character
         && matches!(
             game.player.sprite.as_str(),
@@ -377,69 +340,42 @@ pub(super) fn collision(game: &mut Game, instance: Instance, other: Instance) {
     if let Some(h) = trap.and_then(|trap| hazard(game, trap)) {
         let key = format!("{}:fired", h.data_key);
         if game.data.get(&key).copied().unwrap_or(0.0) == 0.0 {
-            let faces_right = right(&h.object);
-            emit(
-                game,
-                &h,
-                faces_right,
-                if faces_right { 8.0 } else { -8.0 },
-                if faces_right { 18.0 } else { -2.0 },
-            );
+            fire_arrow(game, &h);
             game.data.insert(key, 1.0);
             game.sound("sndArrowTrap", h.pos);
         }
     }
-    if let Some(e) = game.world.entity_mut(id) {
-        e.alive = false;
+    if let Some(detector) = live_entity_mut(game, instance) {
+        detector.alive = false;
     }
 }
 
 pub(super) fn animation_end(game: &mut Game, instance: Instance) {
-    if let Instance::Entity(id) = instance {
-        if let Some(e) = game.world.entity_mut(id) {
-            if e.object == "oSpearsLeft" {
-                e.alive = false;
-            }
-        }
+    if let Some(entity) = live_entity_mut(game, instance)
+        && entity.object == "oSpearsLeft"
+    {
+        entity.alive = false;
     }
 }
 
 /// One collision_rectangle query in oPlayer1's late Hurt action selects one spear.
-pub(super) fn player_hurt(game: &mut Game) {
+pub(crate) fn player_hurt(game: &mut Game) {
     let area = Rect::new(game.player.pos.x - 6.0, game.player.pos.y - 6.0, 13.0, 14.0);
-    let Some((phase, faces_left)) = crate::dispatcher::descendant_instances(game, "oSpearsLeft")
-        .iter()
-        .filter(|instance| crate::dispatcher::is_active(game, **instance))
-        .find_map(|instance| match instance {
-            Instance::Entity(id) => game.world.entity(*id).and_then(|entity| {
-                entity
-                    .sprite_bounds()
-                    .intersects(area)
-                    .then_some((entity.animation, entity.sprite == "sSpearsLeft"))
-            }),
-            Instance::Terrain(_) | Instance::Player => None,
-        })
+    let Some(spear) =
+        active_traps(game, "oSpearsLeft").find(|spear| spear.sprite_bounds().intersects(area))
     else {
         return;
     };
-    if !(20.0..24.0).contains(&phase) {
+    if !(20.0..24.0).contains(&spear.animation) {
         return;
     }
-    if game.player.health > 0.0 && crate::statistics::is_real_level(game) {
-        game.lifetime_stats
-            .misc_death(crate::statistics::MiscDeath::SpearTrap);
-    }
-    game.player.lose_health(4);
-    game.events.push(GameEvent::Damage { amount: 4 });
+    let faces_left = spear.sprite == "sSpearsLeft";
+    trap_hit(game, crate::statistics::MiscDeath::SpearTrap, 4);
     let speed = 4.0 + f64::from(game.rng.range(3));
     game.player.vel = Vec2::new(if faces_left { -speed } else { speed }, -6.0);
     game.player.pos.y -= 1.0;
     // Source deliberately leaves the independent stun flag and movement state alone.
-    if game.player.data.get("bloodless").copied().unwrap_or(0.0) == 0.0
-        && crate::world_events::detritus_instance_count(game) < 16
-    {
-        game.spawn("oBlood", game.player.pos);
-    }
+    crate::player::script_player_blood(game, 1);
 }
 
 fn spear_support(game: &Game, point: Vec2, family: &str) -> bool {
@@ -511,25 +447,13 @@ fn spear_step(game: &mut Game, h: &Hazard) {
             fired = maximum;
         }
         for family in ["oEnemy", "oMoveableSolid", "oItem"] {
-            let target = temp_nearest(game, h.pos, family);
-            if let Some(receiver) = h.id.and_then(|id| game.world.entity_mut(id)) {
-                match target {
-                    Some(Instance::Entity(id)) => {
-                        receiver.data.insert("obj".into(), id as f64);
-                    }
-                    None => {
-                        receiver.data.insert("obj".into(), -4.0);
-                    }
-                    _ => {} // The terrain adapter has no native numeric instance ID.
-                }
-            }
+            let target = select_nearest_target(game, h, h.pos, family);
             if let Some(target) = target {
                 let pos = target.position(game);
                 let origin = if family == "oItem" { center } else { h.pos };
-                let boundary = if family == "oItem" { center.x } else { h.pos.x };
                 if fired == 0.0
                     && (pos.y - origin.y).abs() < prox
-                    && side(pos.x, boundary)
+                    && side(pos.x, origin.x)
                     && origin.distance(pos) < 64.0
                 {
                     spear_emit(game, h, right, maximum);
@@ -674,32 +598,45 @@ fn temp_emit(game: &mut Game, h: &Hazard, speed: f64) {
     }
 }
 
-fn temp_nearest(game: &Game, origin: Vec2, family: &str) -> Option<Instance> {
-    crate::dispatcher::descendant_instances(game, family)
-        .into_iter()
-        .filter(|instance| {
-            crate::dispatcher::is_active(game, *instance)
-                && match instance {
-                    Instance::Entity(id) => game.world.entity(*id).is_some(),
-                    _ => true,
-                }
+fn select_nearest_target(
+    game: &mut Game,
+    trap: &Hazard,
+    origin: Vec2,
+    family: &str,
+) -> Option<Instance> {
+    let target = active_instances(game, family)
+        .filter(|instance| match instance {
+            Instance::Entity(id) => game.world.entity(*id).is_some(),
+            _ => true,
         })
         .min_by(|a, b| {
             a.position(game)
                 .distance(origin)
                 .total_cmp(&b.position(game).distance(origin))
-        })
+        });
+    let object_id = match target {
+        Some(Instance::Entity(id)) => id as f64,
+        None => -4.0,
+        // Terrain supplies coordinates but has no numeric ID for the obj field.
+        _ => return target,
+    };
+    if let Some(receiver) = trap.id.and_then(|id| game.world.entity_mut(id)) {
+        receiver.data.insert("obj".into(), object_id);
+    }
+    target
+}
+
+fn target_velocity(game: &Game, target: Instance) -> Vec2 {
+    match target {
+        Instance::Player => game.player.vel,
+        Instance::Entity(id) => game.world.entity(id).map_or(Vec2::default(), |e| e.vel),
+        Instance::Terrain(_) => Vec2::default(),
+    }
 }
 
 fn temp_moving(game: &Game, target: Instance) -> bool {
-    match target {
-        Instance::Player => game.player.vel.x.abs() > 0.0 || game.player.vel.y.abs() > 0.0,
-        Instance::Entity(id) => game
-            .world
-            .entity(id)
-            .is_some_and(|e| e.vel.x.abs() > 0.0 || e.vel.y.abs() > 0.0),
-        Instance::Terrain(_) => false,
-    }
+    let velocity = target_velocity(game, target);
+    velocity.x.abs() > 0.0 || velocity.y.abs() > 0.0
 }
 
 fn temp_step(game: &mut Game, h: &Hazard) {
@@ -709,68 +646,32 @@ fn temp_step(game: &mut Game, h: &Hazard) {
         |e| e.value("fired"),
     );
     let center = Vec2::new(h.pos.x + 8.0, h.pos.y + 8.0);
-    // Missing qualified Player reads are outside the infallible adapter's error
-    // model; this branch is qualified only when the source Player is active.
-    if crate::dispatcher::is_active(game, Instance::Player)
-        && fired == 0.0
-        && (game.player.pos.y - h.pos.y - 8.0).abs() < 8.0
-        && game.player.pos.x < h.pos.x + 8.0
-        && center.distance(game.player.pos) < 128.0
-        && temp_moving(game, Instance::Player)
-    {
-        temp_emit(game, h, -8.0);
-        fired += 1.0;
-        temp_set_fired(game, h, fired);
-        game.sound("sndArrowTrap", h.pos);
-    }
-    // Every nearest lookup still occurs after an earlier branch fired. Source
-    // ordering lets the final Item lookup observe the newly created Arrow.
-    for (family, origin, distance_origin, x_limit, requires_motion) in [
-        ("oEnemy", h.pos, h.pos, h.pos.x, true),
-        ("oMoveableSolid", h.pos, h.pos, h.pos.x, false),
-        (
-            "oItem",
-            Vec2::new(h.pos.x - 16.0, h.pos.y),
-            center,
-            h.pos.x + 8.0,
-            true,
-        ),
-    ] {
-        let target = temp_nearest(game, origin, family);
-        if let Some(id) = h.id {
-            match target {
-                Some(Instance::Entity(target_id)) => {
-                    game.world
-                        .entity_mut(id)
-                        .unwrap()
-                        .data
-                        .insert("obj".into(), target_id as f64);
-                }
-                None => {
-                    game.world
-                        .entity_mut(id)
-                        .unwrap()
-                        .data
-                        .insert("obj".into(), -4.0);
-                }
-                // Terrain has no numeric instance ID in the typed adapter;
-                // selection/coordinates still use its actual family member.
-                _ => {}
-            }
+    let mut try_fire = |game: &mut Game, target: Instance, origin: Vec2, requires_motion: bool| {
+        let pos = target.position(game);
+        if fired == 0.0
+            && (pos.y - h.pos.y - 8.0).abs() < 8.0
+            && pos.x < origin.x
+            && origin.distance(pos) < 128.0
+            && (!requires_motion || temp_moving(game, target))
+        {
+            temp_emit(game, h, -8.0);
+            fired += 1.0;
+            temp_set_fired(game, h, fired);
+            game.sound("sndArrowTrap", h.pos);
         }
-        if let Some(target) = target {
-            let pos = target.position(game);
-            if fired == 0.0
-                && (pos.y - h.pos.y - 8.0).abs() < 8.0
-                && pos.x < x_limit
-                && distance_origin.distance(pos) < 128.0
-                && (!requires_motion || temp_moving(game, target))
-            {
-                temp_emit(game, h, -8.0);
-                fired += 1.0;
-                temp_set_fired(game, h, fired);
-                game.sound("sndArrowTrap", h.pos);
-            }
+    };
+    // A qualified Player read requires an active source Player.
+    if crate::dispatcher::is_active(game, Instance::Player) {
+        try_fire(game, Instance::Player, center, true);
+    }
+    // Keep querying after firing. The Item lookup can see the newborn Arrow.
+    for (family, search_origin, range_origin, requires_motion) in [
+        ("oEnemy", h.pos, h.pos, true),
+        ("oMoveableSolid", h.pos, h.pos, false),
+        ("oItem", Vec2::new(h.pos.x - 16.0, h.pos.y), center, true),
+    ] {
+        if let Some(target) = select_nearest_target(game, h, search_origin, family) {
+            try_fire(game, target, range_origin, requires_motion);
         }
     }
     if let Some(id) = h.id {

@@ -5,7 +5,7 @@
 //! point query, allowing a newly painted DarkFall to overlap that solid.
 
 use super::{PreviewInstance, PreviewRoom};
-use crate::{CollisionPrecision, Entity, Vec2, catalog};
+use crate::{Entity, Vec2, catalog};
 use std::collections::BTreeMap;
 
 /// Normal Step runs before resource812 Editor/Step. Collision-born effects
@@ -20,38 +20,25 @@ pub(super) fn step_effect(room: &PreviewRoom, instance: &mut PreviewInstance) {
         // Its own Step ignores xVel; OutsideRoom is a later Other event.
         instance.pos.y += body.vel.y;
         body.vel.y += 0.6;
-        if point_family(room, instance.pos, "oBrick") || point_family(room, instance.pos, "oBlock")
+        if room.family_bbox_contains(instance.pos, "oBrick")
+            || room.family_bbox_contains(instance.pos, "oBlock")
         {
             instance.alive = false;
         }
     }
 }
 
-fn point_family(room: &PreviewRoom, point: Vec2, family: &str) -> bool {
-    room.family_order.iter().copied().any(|id| {
-        room.instance(id).is_some_and(|i| {
-            catalog::is_a(i.object, family)
-                && i.mask().contains(point, CollisionPrecision::BoundingBox)
-        })
-    })
-}
-
 /// Other0 follows Editor Step and precedes Collision. The original action203
 /// tests the cached inclusive bbox; touching the room edge still survives.
 pub(super) fn outside_room(room: &mut PreviewRoom) {
     let ids: Vec<_> = room
-        .family_order
-        .iter()
-        .copied()
-        .filter(|&id| {
-            room.instance(id).is_some_and(|i| {
-                if i.object != "oRubbleDark" {
-                    return false;
-                }
-                let b = i.mask().point_bounds();
-                b.x + b.w - 1.0 < 0.0 || b.x > 672.0 || b.y + b.h - 1.0 < 0.0 || b.y > 544.0
-            })
+        .ordered_instances()
+        .filter(|instance| instance.object == "oRubbleDark")
+        .filter(|instance| {
+            let b = instance.mask().point_bounds();
+            b.x + b.w - 1.0 < 0.0 || b.x > 672.0 || b.y + b.h - 1.0 < 0.0 || b.y > 544.0
         })
+        .map(|instance| instance.id)
         .collect();
     for id in ids {
         room.destroy(id);
@@ -89,26 +76,12 @@ pub(super) fn collisions(room: &mut PreviewRoom) {
     let border = resources
         .entry(catalog::object("oHardBlock").unwrap().id)
         .or_default();
-    for y in 0..34 {
-        for x in 0..42 {
-            if x == 0 || y == 0 || x == 41 || y == 33 {
-                border.push(Participant::Border(Vec2::new(
-                    x as f64 * 16.0,
-                    y as f64 * 16.0,
-                )));
-            }
-        }
-    }
-    for &id in room.family_order.iter() {
-        if let Some(i) = room
-            .instance(id)
-            .filter(|i| catalog::is_a(i.object, "oSolid"))
-        {
-            resources
-                .entry(catalog::object(i.object).unwrap().id)
-                .or_default()
-                .push(Participant::Preview(id));
-        }
+    border.extend(super::border_positions().map(Participant::Border));
+    for solid in room.family("oSolid") {
+        resources
+            .entry(catalog::object(solid.object).unwrap().id)
+            .or_default()
+            .push(Participant::Preview(solid.id));
     }
     let dark_resource = catalog::object("oDarkFall").unwrap().id;
     let keys: Vec<_> = resources.keys().copied().collect();

@@ -108,24 +108,20 @@ impl Game {
 // Inputs are the native finite valid signed64 conversion domain; keep the
 // low32 word after rounding, as 403498 does (not a saturating f64-to-i32 cast).
 fn source_follow_axis(old: f64, actor: f64, border: f64, extent: f64, room: f64) -> f64 {
-    let (old, actor, border, extent, room) = (
-        old.round_ties_even() as i64 as i32,
-        actor.round_ties_even() as i64 as i32,
-        border.round_ties_even() as i64 as i32,
-        extent.round_ties_even() as i64 as i32,
-        room.round_ties_even() as i64 as i32,
-    );
-    let mut desired = old;
-    if border.wrapping_mul(2) >= extent {
-        desired = actor.wrapping_sub(extent / 2);
-    } else if actor.wrapping_sub(border) < old {
-        desired = actor.wrapping_sub(border);
-    } else if actor.wrapping_add(border) > old.wrapping_add(extent) {
-        desired = actor.wrapping_add(border).wrapping_sub(extent);
-    }
-    if desired < 0 {
-        desired = 0;
-    }
+    let [old, actor, border, extent, room] =
+        [old, actor, border, extent, room].map(|value| value.round_ties_even() as i64 as i32);
+    let near = actor.wrapping_sub(border);
+    let far = actor.wrapping_add(border);
+    let mut desired = if border.wrapping_mul(2) >= extent {
+        actor.wrapping_sub(extent / 2)
+    } else if near < old {
+        near
+    } else if far > old.wrapping_add(extent) {
+        far.wrapping_sub(extent)
+    } else {
+        old
+    };
+    desired = desired.max(0);
     if room < desired.wrapping_add(extent) {
         desired = room.wrapping_sub(extent);
     }

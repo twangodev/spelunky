@@ -21,10 +21,9 @@ mod player_active_query_contract_tests;
 #[path = "traps/player_health_prelude_contract_tests.rs"]
 mod player_health_prelude_contract_tests;
 
-/// Global platform movement runs before player input, as in oGame Step.
-pub fn pre_tick(game: &mut Game) {
-    moving::pre_tick(game);
-}
+pub(crate) use detectors::{initialize_source_jungle_spear, player_hurt as player_spears};
+pub use moving::pre_tick;
+pub(crate) use moving::{outside_room, player_crush, player_hurt as player_moving_hurt};
 
 #[cfg(test)]
 pub fn tick(game: &mut Game) {
@@ -50,6 +49,14 @@ pub(crate) fn handles(object: &str) -> bool {
                 | "oSacAltarLeft"
                 | "oSacAltarRight"
         )
+}
+
+fn init_solid_trap(entity: &mut Entity, kind: &str) {
+    for field in ["blinkToggle", "invincible", "shopWall", "cleanDeath"] {
+        entity.data.insert(field.into(), 0.0);
+    }
+    entity.text.insert("type".into(), kind.into());
+    entity.text.insert("treasure".into(), String::new());
 }
 
 pub(crate) fn init_entity(entity: &mut Entity) {
@@ -97,10 +104,6 @@ pub(crate) fn create_local(
     moving::create_local(context.rng, entity, context.world.name == "City of Gold");
 }
 
-pub(crate) fn initialize_source_jungle_spear(entity: &mut Entity) {
-    detectors::initialize_source_jungle_spear(entity);
-}
-
 pub(crate) fn create(game: &mut Game, instance: Instance) {
     if !handles(instance.object(game)) {
         return;
@@ -139,49 +142,39 @@ pub(crate) fn create(game: &mut Game, instance: Instance) {
 }
 
 pub(crate) fn step_instance(game: &mut Game, instance: Instance) {
-    let object = instance.object(game).to_owned();
-    if detectors::handles(&object) {
-        detectors::step_instance(game, instance);
-    } else if moving::handles(&object) {
-        moving::step_instance(game, instance);
-    } else if curses::handles(&object) {
-        curses::step_instance(game, instance);
-    } else if object == "oWeb" {
-        web_step(game, instance);
-    } else if object == "oTrapBlock" {
-        trap_block_step(game, instance);
-    } else if matches!(object.as_str(), "oSacAltarLeft" | "oSacAltarRight") {
-        altar::step_instance(game, instance);
+    match instance.object(game) {
+        object if detectors::handles(object) => detectors::step_instance(game, instance),
+        object if moving::handles(object) => moving::step_instance(game, instance),
+        object if curses::handles(object) => curses::step_instance(game, instance),
+        "oWeb" => web_step(game, instance),
+        "oTrapBlock" => trap_block_step(game, instance),
+        "oSacAltarLeft" | "oSacAltarRight" => altar::step_instance(game, instance),
+        _ => {}
     }
 }
 
-pub(crate) fn outside_room(game: &mut Game, instance: Instance) {
-    moving::outside_room(game, instance);
-}
-
 pub(crate) fn collision(game: &mut Game, this: Instance, other: Instance) {
-    let object = this.object(game).to_owned();
-    if detectors::handles(&object) {
-        detectors::collision(game, this, other);
-    } else if moving::handles(&object) {
-        moving::collision(game, this, other);
-    } else if object == "oWeb" {
-        web_collision(game, this, other);
+    match this.object(game) {
+        object if detectors::handles(object) => detectors::collision(game, this, other),
+        object if moving::handles(object) => moving::collision(game, this, other),
+        "oWeb" => web_collision(game, this, other),
+        _ => {}
     }
 }
 
 pub(crate) fn animation_end(game: &mut Game, instance: Instance) {
-    let object = instance.object(game).to_owned();
-    if detectors::handles(&object) {
+    let object = instance.object(game);
+    if detectors::handles(object) {
         detectors::animation_end(game, instance);
-    } else if moving::handles(&object) {
+    } else if moving::handles(object) {
         moving::animation_end(game, instance);
     }
 }
 
 pub(crate) fn alarm(game: &mut Game, instance: Instance, index: u8) {
-    let object = instance.object(game).to_owned();
-    if matches!(object.as_str(), "oGiantTikiHead" | "oKaliHead") && index == 0 {
+    let object = instance.object(game);
+    if matches!(object, "oGiantTikiHead" | "oKaliHead") && index == 0 {
+        let drop_boulder = object == "oGiantTikiHead";
         let pos = instance.position(game);
         match instance {
             Instance::Entity(id) => {
@@ -204,7 +197,7 @@ pub(crate) fn alarm(game: &mut Game, instance: Instance, index: u8) {
             }
             _ => {}
         }
-        if object == "oGiantTikiHead" {
+        if drop_boulder {
             game.spawn("oBoulder", pos);
         } else {
             for _ in 0..6 {
@@ -228,33 +221,17 @@ pub(crate) fn initialize_level(game: &mut Game) {
     }
 }
 
-pub(crate) fn player_crush(game: &mut Game) {
-    moving::player_crush(game);
-}
-pub(crate) fn player_spears(game: &mut Game) {
-    detectors::player_hurt(game);
-}
-pub(crate) fn player_moving_hurt(game: &mut Game) {
-    moving::player_hurt(game);
-}
-
 fn web_step(game: &mut Game, instance: Instance) {
-    let Instance::Entity(id) = instance else {
+    let Some(web) = live_entity_mut(game, instance) else {
         return;
     };
-    if let Some(entity) = game.world.entity_mut(id) {
-        let life = entity.data.get("life").copied().unwrap_or(12.);
-        entity.data.insert("image_alpha".into(), life / 12.);
-        let next = life
-            - if entity.value("dying") != 0. {
-                0.02
-            } else {
-                0.
-            };
-        entity.data.insert("life".into(), next);
-        if next <= 1. {
-            entity.alive = false;
-        }
+    let life = web.data.get("life").copied().unwrap_or(12.);
+    web.data.insert("image_alpha".into(), life / 12.);
+    let decay = if web.value("dying") != 0. { 0.02 } else { 0. };
+    let remaining = life - decay;
+    web.data.insert("life".into(), remaining);
+    if remaining <= 1. {
+        web.alive = false;
     }
 }
 
@@ -262,28 +239,24 @@ fn web_collision(game: &mut Game, this: Instance, other: Instance) {
     let Instance::Entity(web) = this else {
         return;
     };
-    let object = other.object(game).to_owned();
-    if crate::catalog::is_a(&object, "oWater")
-        || matches!(object.as_str(), "oLava" | "oLaser" | "oSlash")
+    let object = other.object(game);
+    let families = crate::catalog::object_ancestors(object).unwrap_or_default();
+    if (families.contains(&"oWater") || matches!(object, "oLava" | "oLaser" | "oSlash"))
+        && let Some(entity) = game.world.entity_mut(web)
     {
-        if let Some(entity) = game.world.entity_mut(web) {
-            entity.alive = false;
-        }
+        entity.alive = false;
     }
-    let Instance::Entity(id) = other else {
+    let Some(entity) = live_entity_mut(game, other) else {
         return;
     };
-    let Some(entity) = game.world.entity_mut(id) else {
-        return;
-    };
-    let enemy = crate::catalog::is_a(&object, "oEnemy");
-    let item = crate::catalog::is_a(&object, "oItem");
-    let rubble = crate::catalog::is_a(&object, "oRubblePiece");
+    let enemy = families.contains(&"oEnemy");
+    let item = families.contains(&"oItem");
+    let rubble = families.contains(&"oRubblePiece");
     let source_type = crate::items::explosives::source_type(entity);
     if enemy && !matches!(source_type.as_str(), "Spider" | "Giant Spider")
         || item && !entity.held && source_type != "Rope"
         || rubble
-        || crate::catalog::is_a(&object, "oTreasure")
+        || families.contains(&"oTreasure")
     {
         entity.vel = Vec2::default();
         entity.data.insert("xVel".into(), 0.0);
@@ -293,20 +266,31 @@ fn web_collision(game: &mut Game, this: Instance, other: Instance) {
         entity.state = 2;
     }
     if rubble {
-        entity.data.insert("animation_speed".into(), 0.);
+        entity.set_image_speed(0.);
     }
-    if enemy && source_type == "Magma Man" {
-        if let Some(entity) = game.world.entity_mut(web) {
-            entity.alive = false;
-        }
+    if enemy
+        && source_type == "Magma Man"
+        && let Some(entity) = game.world.entity_mut(web)
+    {
+        entity.alive = false;
     }
 }
 
-fn trap_block_step(game: &mut Game, instance: Instance) {
-    let Instance::Entity(id) = instance else {
-        return;
+// Self-destruction bypasses attack immunity for both entity and terrain traps.
+fn destroy_trap_self(game: &mut Game, trap: Instance) {
+    use crate::items::explosives::{destroy_solid_self, destroy_terrain_self};
+    match trap {
+        Instance::Entity(id) => destroy_solid_self(game, id),
+        Instance::Terrain(index) => {
+            let width = game.world.width;
+            destroy_terrain_self(game, index % width, index / width)
+        }
+        Instance::Player => return,
     };
-    let Some(entity) = game.world.entity_mut(id) else {
+}
+
+fn trap_block_step(game: &mut Game, instance: Instance) {
+    let Some(entity) = live_entity_mut(game, instance) else {
         return;
     };
     if entity.value("dying") == 0. {
@@ -322,7 +306,7 @@ fn trap_block_step(game: &mut Game, instance: Instance) {
         entity.data.remove("death_timer");
     } else {
         entity.alive = false;
-        crate::items::explosives::destroy_solid_self(game, id);
+        destroy_trap_self(game, instance);
     }
 }
 
@@ -361,28 +345,40 @@ fn hazards(game: &Game) -> Vec<Hazard> {
     }
     result
 }
-/// Source oPlayer1 collision_rectangle calls traverse active instance
-/// membership in registration order.
-fn active_hazards(game: &Game, object: &str) -> Vec<Hazard> {
-    crate::dispatcher::descendant_instances(game, object)
-        .into_iter()
-        .filter(|instance| crate::dispatcher::is_active(game, *instance))
-        .filter_map(|instance| {
-            let object = instance.object(game).to_owned();
-            let (id, data_key) = match instance {
-                Instance::Entity(id) => (Some(id), format!("hazard_entity:{id}")),
-                Instance::Terrain(index) => (None, format!("hazard:{index}")),
-                Instance::Player => return None,
-            };
-            Some(Hazard {
-                id,
-                object,
-                pos: instance.position(game),
-                data_key,
-            })
-        })
-        .collect()
+
+fn in_trap_view(game: &Game, pos: Vec2, before: f64, after: f64) -> bool {
+    let view = game.simulation_view_rect();
+    pos.x > view.x - before
+        && pos.x < view.x + (view.w + after)
+        && pos.y > view.y - before
+        && pos.y < view.y + (view.h + after)
 }
+
+fn active_instances(game: &Game, family: &str) -> impl Iterator<Item = Instance> {
+    crate::dispatcher::descendant_instances(game, family)
+        .into_iter()
+        .filter(move |instance| crate::dispatcher::is_active(game, *instance))
+}
+
+fn live_entity(game: &Game, instance: Instance) -> Option<&Entity> {
+    match instance {
+        Instance::Entity(id) => game.world.entity(id),
+        _ => None,
+    }
+}
+
+fn live_entity_mut(game: &mut Game, instance: Instance) -> Option<&mut Entity> {
+    match instance {
+        Instance::Entity(id) => game.world.entity_mut(id),
+        _ => None,
+    }
+}
+
+// Activity belongs to the registered ID. Its first live slot supplies geometry.
+fn active_traps<'a>(game: &'a Game, family: &str) -> impl Iterator<Item = &'a Entity> {
+    active_instances(game, family).filter_map(move |instance| live_entity(game, instance))
+}
+
 #[cfg(test)]
 fn is_hazard(object: &str) -> bool {
     matches!(
@@ -404,14 +400,21 @@ fn is_hazard(object: &str) -> bool {
             | "oSpearsLeft"
     )
 }
-fn rect(h: &Hazard) -> Rect {
-    crate::catalog::bounds(&h.object, h.pos)
-}
+#[cfg(test)]
 fn current_rect(game: &Game, h: &Hazard) -> Rect {
     h.id.and_then(|id| game.world.entity(id))
         .map(Entity::sprite_bounds)
-        .unwrap_or_else(|| rect(h))
+        .unwrap_or_else(|| crate::catalog::bounds(&h.object, h.pos))
 }
+
+fn trap_hit(game: &mut Game, cause: crate::statistics::MiscDeath, amount: i32) {
+    if game.player.health > 0.0 && crate::statistics::is_real_level(game) {
+        game.lifetime_stats.misc_death(cause);
+    }
+    game.player.lose_health(amount);
+    game.events.push(GameEvent::Damage { amount });
+}
+
 fn lethal(game: &mut Game) {
     // The independent source dead flag is latched after the entire player Step.
     // Hazard damage must not eagerly replace the player's movement state.
@@ -474,23 +477,26 @@ pub(crate) fn player_spikes(game: &mut Game) {
     // Its later visibility/health changes do not skip the rest of this block.
     crate::dispatcher::register_instances(game);
     let pos = game.player.pos;
-    let spikes = active_hazards(game, "oSpikes")
-        .into_iter()
-        .find(|h| Rect::new(pos.x - 4., pos.y - 4., 9., 13.).intersects(current_rect(game, h)));
-    if spikes.is_some() && game.state == crate::RunState::Dead {
-        let point = Vec2::new(pos.x, pos.y + 9.0);
-        let supported = game.world.point_family_active(point, "oSolid");
-        if !supported {
-            game.player.pos.y += 0.05;
-        } else {
-            game.player.data.insert("my_gravity".into(), 0.6);
-        }
+    let area = Rect::new(pos.x - 4., pos.y - 4., 9., 13.);
+    let on_spikes = active_instances(game, "oSpikes").any(|spike| {
+        let bounds = live_entity(game, spike)
+            .map(Entity::sprite_bounds)
+            .unwrap_or_else(|| crate::catalog::bounds(spike.object(game), spike.position(game)));
+        spike != Instance::Player && area.intersects(bounds)
+    });
+    if on_spikes
+        && game.state == crate::RunState::Dead
+        && !game
+            .world
+            .point_family_active(Vec2::new(pos.x, pos.y + 9.0), "oSolid")
+    {
+        game.player.pos.y += 0.05;
     } else {
         game.player.data.insert("my_gravity".into(), 0.6);
     }
-    let Some(_) = spikes else {
+    if !on_spikes {
         return;
-    };
+    }
     let fall = game.player.data.get("fall_ticks").copied().unwrap_or(0.);
     if game.player.vel.y > 0. && (fall > 4. || game.player.is_stunned()) {
         if game.state != crate::RunState::Dead {
@@ -607,6 +613,7 @@ fn environment(game: &mut Game) {
         }
     }
 }
+#[cfg(test)]
 fn remove_hazard(game: &mut Game, h: &Hazard) {
     if crate::catalog::is_a(&h.object, "oSpearTrapTop")
         || crate::catalog::is_a(&h.object, "oSpearTrapBottom")

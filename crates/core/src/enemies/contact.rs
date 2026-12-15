@@ -1,4 +1,14 @@
-use crate::{CollisionPrecision, Entity, Game, Vec2};
+use crate::{CollisionPrecision, Entity, Game, PlayerState, Vec2};
+
+pub(super) fn player_alive_and_unstunned(game: &Game) -> bool {
+    super::player_alive(game)
+        && match game.generation_revision {
+            crate::GenerationRevision::SourceClassicV2 => !game.player.is_stunned(),
+            crate::GenerationRevision::HistoricalV1 => {
+                game.player.stun == 0 && game.player.state != PlayerState::Stunned
+            }
+        }
+}
 
 pub(super) fn airborne_above(game: &Game, ceiling: f64) -> bool {
     crate::player::source_airborne(game)
@@ -40,6 +50,13 @@ pub(super) fn stomp(game: &mut Game, enemy: &mut Entity, rule: Stomp) {
         );
     }
     game.player.data.insert("fall_timer".into(), 0.0);
+}
+
+pub(super) fn stomp_for_credit(game: &mut Game, enemy: &mut Entity) {
+    stomp(game, enemy, Stomp::FloorGuarded);
+    super::set_counts_as_kill(enemy, true);
+    stun_from_stomp(game, enemy);
+    game.sound("sndHit", enemy.pos);
 }
 
 pub(super) fn stun_from_stomp(game: &Game, enemy: &mut Entity) {
@@ -94,6 +111,20 @@ pub(super) fn throw_player(game: &mut Game, enemy: &mut Entity) {
     game.player.vel = Vec2::new(6.0 * f64::from(enemy.facing), -6.0);
     crate::player::enter_stunned(game);
     game.player.data.insert("bounced".into(), 0.0);
+}
+
+pub(super) struct MeleeHit {
+    pub x: f64,
+    pub damage: i32,
+    pub machete: bool,
+}
+
+pub(super) fn melee_hit(weapon: &Entity) -> Option<MeleeHit> {
+    crate::catalog::is_any_a(&weapon.object, &["oWhip", "oWhipPre"]).then(|| MeleeHit {
+        x: weapon.pos.x,
+        damage: melee_damage(weapon),
+        machete: is_machete(weapon),
+    })
 }
 
 pub(super) fn is_machete(attack: &Entity) -> bool {

@@ -2,12 +2,12 @@
 use crate::collision_queries::source_point_bbox;
 use crate::dispatcher::Instance;
 #[cfg(test)]
-use crate::model::PlayerState;
-use crate::model::{CollisionPrecision, Entity, Game, GameEvent, Rect, Vec2};
+use crate::model::GameEvent;
+use crate::model::{CollisionPrecision, Entity, Game, PlayerState, Rect, Vec2};
 use crate::movement::scheduled_delta;
 
 /// The global oGame platform pass precedes character input and object AI.
-pub(super) fn pre_tick(game: &mut Game) {
+pub fn pre_tick(game: &mut Game) {
     // Source with(oMovingSolid), then with(oMoveableSolid), traverses the
     // engine instance arrays. Storage order may differ after reactivation.
     crate::dispatcher::register_instances(game);
@@ -21,10 +21,7 @@ pub(super) fn pre_tick(game: &mut Game) {
     let instances = crate::dispatcher::descendant_families(game, families);
     for (parent, instances) in families.into_iter().zip(instances) {
         for instance in instances {
-            let Instance::Entity(id) = instance else {
-                continue;
-            };
-            let Some(mut entity) = game.world.entity(id).cloned() else {
+            let Some(mut entity) = super::live_entity(game, instance).cloned() else {
                 continue;
             };
             entity.solid = true;
@@ -48,27 +45,20 @@ pub(super) fn pre_tick(game: &mut Game) {
                 if carried {
                     horizontal_carry_available = false;
                 }
-            } else {
+            } else if super::in_trap_view(game, entity.pos, 16.0, 0.0) {
                 // Source oMoveableSolid is a separate global gravity pass.
-                let view = game.simulation_view_rect();
-                let active = entity.pos.x > view.x - 16.0
-                    && entity.pos.x < view.x + view.w
-                    && entity.pos.y > view.y - 16.0
-                    && entity.pos.y < view.y + view.h;
-                if active {
-                    let gravity = entity.data.get("push_gravity").copied().unwrap_or(0.6);
-                    entity.vel.y = (entity.vel.y + gravity).min(8.0);
-                    let speed = entity.vel.y;
-                    if move_moveable_solid_down(game, &mut entity, speed.ceil()) {
-                        if speed > 0.6 {
-                            game.sound("sndThud", entity.pos);
-                        }
-                        entity.vel.y = 0.0;
+                let gravity = entity.data.get("push_gravity").copied().unwrap_or(0.6);
+                entity.vel.y = (entity.vel.y + gravity).min(8.0);
+                let speed = entity.vel.y;
+                if move_moveable_solid_down(game, &mut entity, speed.ceil()) {
+                    if speed > 0.6 {
+                        game.sound("sndThud", entity.pos);
                     }
+                    entity.vel.y = 0.0;
                 }
             }
             // Find by identity: engine order deliberately does not index storage.
-            if let Some(current) = game.world.entity_mut(id) {
+            if let Some(current) = super::live_entity_mut(game, instance) {
                 *current = entity;
             }
         }
@@ -93,17 +83,13 @@ pub(super) fn handles(object: &str) -> bool {
 }
 
 pub(super) fn step_instance(game: &mut Game, instance: Instance) {
-    let Instance::Entity(id) = instance else {
-        return;
-    };
-    let Some(mut entity) = game.world.entity(id).cloned() else {
+    let Some(mut entity) = super::live_entity(game, instance).cloned() else {
         return;
     };
     match entity.object.as_str() {
         "oSmashTrap" | "oSmashTrapLit" => smash(game, &mut entity),
         "oBoulder" => boulder(game, &mut entity),
-        "oPushBlock" => push_block(game, &mut entity),
-        "oIceBlock" => ice_block(game, &mut entity),
+        "oPushBlock" | "oIceBlock" => sinking_block(game, &mut entity),
         "oSpringTrap" => spring(game, &mut entity),
         "oThinIce" => thin_ice(game, &mut entity),
         "oDarkFall" => dark_fall(game, &mut entity),
@@ -140,15 +126,9 @@ pub(super) fn tick(game: &mut Game) {
 }
 
 /// These objects use script xVel/yVel, never GameMaker's hspeed/vspeed.
-pub(super) fn outside_room(game: &mut Game, instance: Instance) {
-    let Instance::Entity(id) = instance else {
-        return;
-    };
-    let Some(entity) = game.world.entity(id) else {
-        return;
-    };
-    if entity.object == "oPushBlock" {
-        crate::items::explosives::destroy_solid_self(game, id);
+pub(crate) fn outside_room(game: &mut Game, instance: Instance) {
+    if super::live_entity(game, instance).is_some_and(|entity| entity.object == "oPushBlock") {
+        super::destroy_trap_self(game, instance);
     }
 }
 
@@ -163,18 +143,9 @@ pub(super) fn init_entity(entity: &mut Entity) {
             // DrawnSprite → Solid → MoveableSolid → PushBlock Create.
             // All defaults are fixed; the city sprite needs local context.
             entity.vel = Vec2::default();
-            for (key, value) in [
-                ("blinkToggle", 0.0),
-                ("invincible", 0.0),
-                ("shopWall", 0.0),
-                ("cleanDeath", 0.0),
-                ("push_gravity", 0.6),
-            ] {
-                entity.data.insert(key.into(), value);
-            }
+            super::init_solid_trap(entity, "None");
+            entity.data.insert("push_gravity".into(), 0.6);
             entity.set_movement_bounds([0.0, 0.0, 16.0, 16.0]);
-            entity.text.insert("type".into(), "None".into());
-            entity.text.insert("treasure".into(), String::new());
         }
         "oCeilingTrap" => {
             entity.set_image_speed(0.4);
@@ -233,10 +204,7 @@ pub(super) fn create(game: &mut Game, instance: Instance) {
 }
 
 pub(super) fn animation_end(game: &mut Game, instance: Instance) {
-    let Instance::Entity(id) = instance else {
-        return;
-    };
-    let Some(entity) = game.world.entity_mut(id) else {
+    let Some(entity) = super::live_entity_mut(game, instance) else {
         return;
     };
     if entity.object == "oCeilingTrap" && entity.sprite == "sCeilingTrapS" {
@@ -248,16 +216,15 @@ pub(super) fn animation_end(game: &mut Game, instance: Instance) {
 }
 
 pub(super) fn collision(game: &mut Game, this: Instance, other: Instance) {
-    let Instance::Entity(id) = this else { return };
     if this == other {
         return;
     }
-    let Some(mut entity) = game.world.entity(id).cloned() else {
+    let Some(mut entity) = super::live_entity(game, this).cloned() else {
         return;
     };
-    let other_object = other.object(game).to_owned();
+    let other_object = other.object(game);
     match entity.object.as_str() {
-        "oBoulder" if crate::catalog::is_a(&other_object, "oSolid") => {
+        "oBoulder" if crate::catalog::is_a(other_object, "oSolid") => {
             let other_pos = other.position(game);
             let invincible = match other {
                 Instance::Entity(other_id) => game
@@ -266,10 +233,8 @@ pub(super) fn collision(game: &mut Game, this: Instance, other: Instance) {
                     .is_some_and(|e| e.value("invincible") != 0.0 || e.object == "oHardBlock"),
                 Instance::Terrain(index) => {
                     !game.world.tiles[index].is_destructible()
-                        || game.world.entities.iter().any(|e| {
-                            e.alive
-                                && e.object == "oTerrainMetadata"
-                                && e.pos == Vec2::new(other_pos.x + 8.0, other_pos.y + 8.0)
+                        || game.world.live_named("oTerrainMetadata").any(|e| {
+                            e.pos == Vec2::new(other_pos.x + 8.0, other_pos.y + 8.0)
                                 && e.value("invincible") != 0.0
                         })
                 }
@@ -281,61 +246,7 @@ pub(super) fn collision(game: &mut Game, this: Instance, other: Instance) {
                 if other_pos.y > entity.pos.y + 13.0 {
                     entity.pos.y -= 1.0;
                 } else {
-                    // This cleanup belongs to Boulder Collision, even when
-                    // the target overrides oSolid's inherited Destroy event.
-                    let decoration_point = Vec2::new(other_pos.x, other_pos.y - 16.0);
-                    game.dispatcher.remove_decoration_at(
-                        &mut game.world.entities,
-                        3.0,
-                        decoration_point,
-                    );
-                    let spike_point = Vec2::new(other_pos.x + 8.0, other_pos.y - 1.0);
-                    if let Some(spike) = crate::dispatcher::descendant_instances(game, "oSpikes")
-                        .into_iter()
-                        .find(|instance| {
-                            if !crate::dispatcher::is_active(game, *instance) {
-                                return false;
-                            }
-                            match *instance {
-                                Instance::Entity(spike) => game
-                                    .world
-                                    .entity(spike)
-                                    .is_some_and(|e| e.sprite_bounds().contains(spike_point)),
-                                Instance::Terrain(index) => game
-                                    .world
-                                    .tile_mask_at_index(index)
-                                    .contains(spike_point, CollisionPrecision::BoundingBox),
-                                Instance::Player => false,
-                            }
-                        })
-                    {
-                        match spike {
-                            Instance::Entity(spike) => {
-                                if let Some(entity) = game.world.entity_mut(spike) {
-                                    entity.alive = false;
-                                }
-                            }
-                            Instance::Terrain(index) => {
-                                game.world.set_tile(
-                                    index % game.world.width,
-                                    index / game.world.width,
-                                    "",
-                                );
-                            }
-                            Instance::Player => {}
-                        }
-                    }
-                    match other {
-                        Instance::Entity(other_id) => {
-                            crate::items::explosives::destroy_solid_instance(game, other_id);
-                        }
-                        Instance::Terrain(index) => crate::items::explosives::destroy_terrain(
-                            game,
-                            index % game.world.width,
-                            index / game.world.width,
-                        ),
-                        Instance::Player => {}
-                    }
+                    break_boulder_support(game, other, other_pos);
                     game.sound("sndCrunch", entity.pos);
                 }
                 entity.vel.x -= entity.vel.x.signum() * 0.1;
@@ -344,7 +255,7 @@ pub(super) fn collision(game: &mut Game, this: Instance, other: Instance) {
                 }
             }
         }
-        "oDarkFall" if crate::catalog::is_a(&other_object, "oSolid") => {
+        "oDarkFall" if crate::catalog::is_a(other_object, "oSolid") => {
             game.sound("sndBreak", entity.pos);
             crate::world_events::spawn_runtime_object(
                 game,
@@ -367,60 +278,22 @@ pub(super) fn collision(game: &mut Game, this: Instance, other: Instance) {
         }
         "oSpringTrap" if entity.state == 0 && entity.timer == 0 => {
             let sprung = match other {
-                Instance::Player => {
+                Instance::Player
                     if (game.player.pos.x - entity.pos.x - 8.0).abs() < 6.0
-                        && if game.generation_revision == crate::GenerationRevision::SourceClassicV2
-                        {
-                            crate::player::source_platform_grounded(game)
-                        } else {
-                            matches!(
-                                game.player.state,
-                                crate::PlayerState::Standing
-                                    | crate::PlayerState::Running
-                                    | crate::PlayerState::Ducking
-                                    | crate::PlayerState::LookingUp
-                                    | crate::PlayerState::Stunned
-                            )
-                        }
-                        && !matches!(game.player.sprite.as_str(), "sPExit" | "sDamselExit")
-                    {
-                        game.player.pos.y -= 16.0;
-                        game.player.vel.y = -16.0;
-                        true
-                    } else {
-                        false
-                    }
+                        && player_grounded_for_spring(game)
+                        && !matches!(game.player.sprite.as_str(), "sPExit" | "sDamselExit") =>
+                {
+                    game.player.pos.y -= 16.0;
+                    game.player.vel.y = -16.0;
+                    true
                 }
-                Instance::Entity(other_id) => {
-                    let Some(target) = game.world.entity_mut(other_id) else {
+                Instance::Entity(id) => {
+                    let Some(target) = game.world.entity_mut(id) else {
                         return;
                     };
-                    let enemy = is_enemy(&target.object);
-                    let item = is_item(&target.object);
-                    let aligned =
-                        (target.pos.x - entity.pos.x - if enemy { 0.0 } else { 8.0 }).abs() < 6.0;
-                    if aligned
-                        && ((enemy && target.value("flying") == 0.0)
-                            || (item
-                                && !target.held
-                                && target.data.get("active") != Some(&0.0)
-                                && target.value("inactive") == 0.0))
-                    {
-                        target.pos.y -= if enemy { 16.0 } else { 24.0 };
-                        target.vel.y = -8.0;
-                        if enemy || target.object == "oDamsel" {
-                            target.vel.x += if crate::enemies::source_facing(target) < 0 {
-                                -1.0
-                            } else {
-                                1.0
-                            };
-                        }
-                        true
-                    } else {
-                        false
-                    }
+                    launch_from_spring(target, entity.pos.x)
                 }
-                Instance::Terrain(_) => false,
+                _ => false,
             };
             if sprung {
                 entity.state = 1;
@@ -434,8 +307,45 @@ pub(super) fn collision(game: &mut Game, this: Instance, other: Instance) {
     store(game, entity);
 }
 
+// Boulder Collision clears the decoration and spikes even for targets with
+// their own Destroy event that bypasses oSolid cleanup.
+fn break_boulder_support(game: &mut Game, support: Instance, pos: Vec2) {
+    game.dispatcher.remove_decoration_at(
+        &mut game.world.entities,
+        3.0,
+        Vec2::new(pos.x, pos.y - 16.0),
+    );
+    let point = Vec2::new(pos.x + 8.0, pos.y - 1.0);
+    let spike = crate::collision_queries::registered_family_masks(game, "oSpikes")
+        .find(|target| match target.instance {
+            Instance::Entity(_) => target.mask.bounds().contains(point),
+            Instance::Terrain(_) => target.mask.contains(point, CollisionPrecision::BoundingBox),
+            Instance::Player => false,
+        })
+        .map(|target| target.instance);
+    let width = game.world.width;
+    match spike {
+        Some(Instance::Entity(id)) => {
+            if let Some(spike) = game.world.entity_mut(id) {
+                spike.alive = false;
+            }
+        }
+        Some(Instance::Terrain(index)) => game.world.set_tile(index % width, index / width, ""),
+        _ => {}
+    }
+    match support {
+        Instance::Entity(id) => {
+            crate::items::explosives::destroy_solid_instance(game, id);
+        }
+        Instance::Terrain(index) => {
+            crate::items::explosives::destroy_terrain(game, index % width, index / width)
+        }
+        Instance::Player => {}
+    }
+}
+
 /// Source oPlayer1 Step1563, before projectile and trap hurt.
-pub(super) fn player_crush(game: &mut Game) {
+pub(crate) fn player_crush(game: &mut Game) {
     if !super::player_hurt_enabled(game)
         || !game
             .world
@@ -452,8 +362,7 @@ pub(super) fn player_crush(game: &mut Game) {
                 .misc_death(crate::statistics::MiscDeath::Crushed);
         }
     }
-    game.player.lose_health(99);
-    game.events.push(GameEvent::Damage { amount: 99 });
+    super::lethal(game);
     game.player.data.insert("active".into(), 0.0);
     game.player.vel.y = -3.0;
     game.sound("sndDie", game.player.pos);
@@ -461,17 +370,18 @@ pub(super) fn player_crush(game: &mut Game) {
     game.player.data.insert("hidden".into(), 1.0);
 }
 
-fn nearest_active_smash(game: &Game, origin: Vec2) -> Option<Entity> {
+fn active_smash_traps(game: &Game) -> impl Iterator<Item = &Entity> {
+    game.world
+        .live_named("oSmashTrap")
+        .filter(|trap| trap.engine_active)
+}
+
+fn nearest_active_smash(game: &Game, origin: Vec2) -> Option<&Entity> {
     let family = crate::dispatcher::descendant_instances(game, "oSmashTrap");
     // Native births already belong to the active family. Keep the port's
     // pending raw World births as an appended, read-only birth projection;
     // looking up the nearest trap must not register or reactivate anything.
-    let mut candidates: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|entity| entity.alive && entity.engine_active && entity.object == "oSmashTrap")
-        .collect();
+    let mut candidates: Vec<_> = active_smash_traps(game).collect();
     candidates.sort_by_key(|entity| {
         family
             .iter()
@@ -490,51 +400,38 @@ fn nearest_active_smash(game: &Game, origin: Vec2) -> Option<Entity> {
             distance_squared = squared;
         }
     }
-    nearest.cloned()
+    nearest
 }
 
 /// Source oPlayer1 Step1719/1740, once per family, independent of invincibility.
-pub(super) fn player_hurt(game: &mut Game) {
+pub(crate) fn player_hurt(game: &mut Game) {
     // The enclosing source hurt guard was evaluated before crush/projectiles;
     // visibility or life changes inside that block do not leave it early.
     let pos = game.player.pos;
     let smash_probe = Rect::new(pos.x - 6.0, pos.y - 6.0, 13.0, 14.0);
-    if game.world.entities.iter().any(|e| {
-        e.alive && e.engine_active && e.object == "oSmashTrap" && {
-            let mask = e.collision_mask();
-            if game.generation_revision == crate::GenerationRevision::SourceClassicV2
-                && mask.supports_source_query_pixels()
-            {
-                // Literal prec0 raw inclusive endpoints against the cached bbox.
-                mask.intersects_rectangle_bbox(
-                    Vec2::new(pos.x - 6.0, pos.y - 6.0),
-                    Vec2::new(pos.x + 6.0, pos.y + 7.0),
-                )
-            } else {
-                // Preserve historical and unadmitted transform fallbacks.
-                e.sprite_bounds().intersects(smash_probe)
-            }
+    if active_smash_traps(game).any(|trap| {
+        let mask = trap.collision_mask();
+        if game.generation_revision == crate::GenerationRevision::SourceClassicV2
+            && mask.supports_source_query_pixels()
+        {
+            // Literal prec0 raw inclusive endpoints against the cached bbox.
+            mask.intersects_rectangle_bbox(
+                Vec2::new(pos.x - 6.0, pos.y - 6.0),
+                Vec2::new(pos.x + 6.0, pos.y + 7.0),
+            )
+        } else {
+            // Preserve historical and unadmitted transform fallbacks.
+            trap.sprite_bounds().intersects(smash_probe)
         }
     }) {
         // instance_nearest is independent of which instance intersects the query.
         let nearest = nearest_active_smash(game, pos).unwrap();
-        if game.player.health > 0.0 && crate::statistics::is_real_level(game) {
-            game.lifetime_stats
-                .misc_death(crate::statistics::MiscDeath::SmashTrap);
-        }
-        game.player.lose_health(10);
-        game.events.push(GameEvent::Damage { amount: 10 });
+        let knock_left = nearest.pos.x + 8.0 < pos.x;
+        let descending = nearest.value("direction") == 1.0;
+        super::trap_hit(game, crate::statistics::MiscDeath::SmashTrap, 10);
         let speed = 4.0 + f64::from(game.rng.range(3));
-        game.player.vel.x = if nearest.pos.x + 8.0 < pos.x {
-            -speed
-        } else {
-            speed
-        };
-        game.player.vel.y = if nearest.value("direction") == 1.0 {
-            4.0
-        } else {
-            -6.0
-        };
+        game.player.vel.x = if knock_left { -speed } else { speed };
+        game.player.vel.y = if descending { 4.0 } else { -6.0 };
         crate::player::script_player_blood(game, 1);
         if let Some(id) = game.player.held.take() {
             if let Some(held) = game.world.entity_mut(id) {
@@ -545,25 +442,10 @@ pub(super) fn player_hurt(game: &mut Game) {
     let ceiling_probe = Rect::new(pos.x - 2.0, pos.y - 9.0, 5.0, 3.0);
     // collision_rectangle returns the first intersecting active family member;
     // an idle first trap suppresses later overlapping traps in source order.
-    let ceiling_status = crate::dispatcher::descendant_instances(game, "oCeilingTrap")
-        .into_iter()
-        .filter(|instance| crate::dispatcher::is_active(game, *instance))
-        .find_map(|instance| match instance {
-            Instance::Entity(id) => game.world.entity(id).and_then(|entity| {
-                entity
-                    .sprite_bounds()
-                    .intersects(ceiling_probe)
-                    .then_some(entity.state)
-            }),
-            Instance::Terrain(_) | Instance::Player => None,
-        });
-    if ceiling_status.is_some_and(|status| status > 0) {
-        if game.player.health > 0.0 && crate::statistics::is_real_level(game) {
-            game.lifetime_stats
-                .misc_death(crate::statistics::MiscDeath::CeilingTrap);
-        }
-        game.player.lose_health(10);
-        game.events.push(GameEvent::Damage { amount: 10 });
+    let ceiling = super::active_traps(game, "oCeilingTrap")
+        .find(|ceiling| ceiling.sprite_bounds().intersects(ceiling_probe));
+    if ceiling.is_some_and(|trap| trap.state > 0) {
+        super::trap_hit(game, crate::statistics::MiscDeath::CeilingTrap, 10);
         crate::player::script_player_blood(game, 1);
     }
 }
@@ -582,64 +464,31 @@ fn bounds(entity: &Entity) -> Rect {
     }
 }
 
-fn shifted(mut rect: Rect, delta: Vec2) -> Rect {
-    rect.x += delta.x;
-    rect.y += delta.y;
-    rect
+// Round complete endpoint expressions. At half ties, rounding a bound before
+// adding its offset can select a different pixel.
+fn horizontal_probe(body: Rect, y: f64) -> Rect {
+    let left = body.x.round_ties_even();
+    let right = (body.x + body.w - 1.0).round_ties_even();
+    Rect::new(left, y.round_ties_even(), right - left + 1.0, 1.0)
 }
 
-fn blocked(game: &Game, entity: &Entity, delta: Vec2) -> bool {
-    let rect = shifted(bounds(entity), delta);
-    collides_except(game, rect, entity.id)
+fn vertical_probe(body: Rect, x: f64, start_y: f64) -> Rect {
+    let top = start_y.round_ties_even();
+    let bottom = (body.y + body.h - 1.0).round_ties_even();
+    Rect::new(x.round_ties_even(), top, 1.0, bottom - top + 1.0)
 }
 
-/// The platform scripts query a single edge line, rather than translating the
-/// entire body. Existing overlap on another edge must not block this query.
+/// The platform scripts query a single edge line. Existing overlap on
+/// another edge must not block this query.
 fn edge_blocked(game: &Game, entity: &Entity, direction: u8, distance: f64) -> bool {
-    let b = bounds(entity);
-    let left = b.x.round_ties_even();
-    let right = (b.x + b.w - 1.0).round_ties_even();
-    let top = b.y.round_ties_even();
-    let bottom = (b.y + b.h - 1.0).round_ties_even();
+    let body = bounds(entity);
     let line = match direction {
-        0 => Rect::new(
-            (b.x + b.w + distance - 1.0).round_ties_even(),
-            top,
-            1.0,
-            bottom - top + 1.0,
-        ),
-        1 => Rect::new(
-            left,
-            (b.y + b.h + distance - 1.0).round_ties_even(),
-            right - left + 1.0,
-            1.0,
-        ),
-        2 => Rect::new(
-            (b.x - distance).round_ties_even(),
-            top,
-            1.0,
-            bottom - top + 1.0,
-        ),
-        _ => Rect::new(
-            left,
-            (b.y - distance).round_ties_even(),
-            right - left + 1.0,
-            1.0,
-        ),
+        0 => vertical_probe(body, body.x + body.w + distance - 1.0, body.y),
+        1 => horizontal_probe(body, body.y + body.h + distance - 1.0),
+        2 => vertical_probe(body, body.x - distance, body.y),
+        _ => horizontal_probe(body, body.y - distance),
     };
-    if game.generation_revision == crate::GenerationRevision::SourceClassicV2
-        && entity.object == "oSmashTrap"
-    {
-        // These custom-bounds endpoints were rounded as complete expressions.
-        // Use the explicit active oSolid/notme1 axis-line query for this family.
-        game.world.solid_line_except(
-            Vec2::new(line.x, line.y),
-            Vec2::new(line.x + line.w - 1.0, line.y + line.h - 1.0),
-            entity.id,
-        )
-    } else {
-        precise_collides_except(game, line, entity.id)
-    }
+    precise_collides_except(game, line, entity.id)
 }
 
 /// Explicit `prec=1` source edge probes are axis-aligned `collision_line`
@@ -647,18 +496,7 @@ fn edge_blocked(game: &Game, entity: &Entity, direction: u8, distance: f64) -> b
 /// behavior so this collision-kernel refinement does not change old runs.
 fn precise_collides_except(game: &Game, rect: Rect, excluded: u64) -> bool {
     if game.generation_revision != crate::GenerationRevision::SourceClassicV2 {
-        return game.world.tiles_collide_active_precision(
-            rect,
-            "oSolid",
-            CollisionPrecision::Precise,
-        ) || game.world.entities.iter().any(|entity| {
-            entity.id != excluded
-                && entity.alive
-                && entity.engine_active
-                && entity.solid
-                && !entity.held
-                && entity.mask_intersects(rect, CollisionPrecision::Precise)
-        });
+        return historical_solid_contact(game, rect, excluded, CollisionPrecision::Precise);
     }
     debug_assert!(rect.w == 1.0 || rect.h == 1.0);
     let first = Vec2::new(rect.x, rect.y);
@@ -666,37 +504,43 @@ fn precise_collides_except(game: &Game, rect: Rect, excluded: u64) -> bool {
     game.world.solid_line_except(first, last, excluded)
 }
 
+#[cfg(test)]
 fn collides_except(game: &Game, rect: Rect, excluded: u64) -> bool {
+    historical_solid_contact(game, rect, excluded, CollisionPrecision::BoundingBox)
+}
+
+fn historical_solid_contact(
+    game: &Game,
+    rect: Rect,
+    excluded: u64,
+    precision: CollisionPrecision,
+) -> bool {
     game.world
-        .tiles_collide_active_precision(rect, "oSolid", CollisionPrecision::BoundingBox)
+        .tiles_collide_active_precision(rect, "oSolid", precision)
         || game.world.entities.iter().any(|entity| {
             entity.id != excluded
                 && entity.alive
                 && entity.engine_active
                 && entity.solid
                 && !entity.held
-                && entity.sprite_bounds().intersects(rect)
+                && entity.mask_intersects(rect, precision)
         })
 }
 
 fn touches_lava(game: &Game, rect: Rect) -> bool {
     game.world
         .tiles_collide_active_precision(rect, "oLava", CollisionPrecision::BoundingBox)
-        || game.world.entities.iter().any(|e| {
-            e.alive
-                && e.engine_active
-                && crate::catalog::is_a(&e.object, "oLava")
-                && e.sprite_bounds().intersects(rect)
-        })
+        || game
+            .world
+            .active_family_entities("oLava", None)
+            .any(|e| e.sprite_bounds().intersects(rect))
 }
 
 fn smash(game: &mut Game, entity: &mut Entity) {
-    let view = game.simulation_view_rect();
-    let active = entity.pos.x > view.x - 16.0
-        && entity.pos.x < view.x + (view.w + 16.0)
-        && entity.pos.y > view.y - 16.0
-        && entity.pos.y < view.y + (view.h + 16.0);
-    if entity.state == 99 && active {
+    if !super::in_trap_view(game, entity.pos, 16.0, 16.0) {
+        return;
+    }
+    if entity.state == 99 {
         entity.data.insert("xv".into(), 0.0);
         entity.data.insert("yv".into(), 0.0);
         entity.data.insert("xa".into(), 0.0);
@@ -705,7 +549,7 @@ fn smash(game: &mut Game, entity: &mut Entity) {
         if touches_lava(game, Rect::new(entity.pos.x, entity.pos.y - 1.0, 1.0, 1.0)) {
             entity.alive = false;
         }
-    } else if entity.state == 0 && active {
+    } else if entity.state == 0 {
         entity.timer = entity.timer.saturating_sub(1);
         if entity.timer == 0 && entity.pos.distance(game.player.pos) < 90.0 {
             let dx = game.player.pos.x - entity.pos.x - 8.0;
@@ -726,7 +570,7 @@ fn smash(game: &mut Game, entity: &mut Entity) {
                 }
             }
         }
-    } else if entity.state == 1 && active {
+    } else if entity.state == 1 {
         let contacts = [0, 1, 2, 3].map(|direction| edge_blocked(game, entity, direction, 1.0));
         let mut xv = entity.value("xv");
         let mut yv = entity.value("yv");
@@ -777,13 +621,10 @@ fn smash(game: &mut Game, entity: &mut Entity) {
             entity.data.insert("hit".into(), 0.0);
         }
     }
-    // Classic closes the outer viewport guard after the lava overlap check.
-    if active
-        && touches_lava(
-            game,
-            Rect::new(entity.pos.x + 1.0, entity.pos.y + 1.0, 15.0, 15.0),
-        )
-    {
+    if touches_lava(
+        game,
+        Rect::new(entity.pos.x + 1.0, entity.pos.y + 1.0, 15.0, 15.0),
+    ) {
         entity.state = 99;
     }
 }
@@ -829,67 +670,34 @@ fn move_solid_with_carry(
         };
         for _ in 0..distance.abs() as u32 {
             let player = game.player.bounds();
-            let lb = player.x.round_ties_even();
-            let rb = (player.x + player.w - 1.0).round_ties_even();
-            let tb = player.y.round_ties_even();
-            let bb = (player.y + player.h).round_ties_even();
-            // Source scripts round each complete endpoint expression. At half
-            // ties, rounding a bound before adding an offset changes the pixel.
-            let left_side = (player.x - 1.0).round_ties_even();
-            let right_side = (player.x + player.w).round_ties_even();
-            let side_bottom = (player.y + player.h - 1.0).round_ties_even();
-            let underside = (player.y - 1.0).round_ties_even();
-            let top_line = Rect::new(lb, bb, rb - lb + 1.0, 1.0);
-            let bottom_line = Rect::new(lb, underside, rb - lb + 1.0, 1.0);
+            let feet = horizontal_probe(player, player.y + player.h);
+            let touches = |line| entity.mask_intersects(line, CollisionPrecision::Precise);
             let rider = if horizontal {
-                viscid
-                    && (horizontal_carry_available || carried_horizontally)
-                    && entity.mask_intersects(top_line, CollisionPrecision::Precise)
+                viscid && (horizontal_carry_available || carried_horizontally) && touches(feet)
             } else if step.y > 0.0 {
-                viscid
-                    && entity.mask_intersects(
-                        Rect::new(
-                            lb,
-                            (player.y + player.h + 1.0).round_ties_even(),
-                            rb - lb + 1.0,
-                            1.0,
-                        ),
-                        CollisionPrecision::Precise,
-                    )
+                viscid && touches(horizontal_probe(player, player.y + player.h + 1.0))
             } else {
-                entity.mask_intersects(top_line, CollisionPrecision::Precise)
+                touches(feet)
             };
-            let side = if step.x > 0.0 {
-                Rect::new(left_side, tb, 1.0, side_bottom - tb + 1.0)
+            let (contact, obstruction) = if horizontal {
+                let left = vertical_probe(player, player.x - 1.0, player.y);
+                let right = vertical_probe(player, player.x + player.w, player.y);
+                if step.x > 0.0 {
+                    (left, right)
+                } else {
+                    (right, left)
+                }
             } else {
-                Rect::new(right_side, tb, 1.0, side_bottom - tb + 1.0)
+                let head = horizontal_probe(player, player.y - 1.0);
+                (head, if step.y > 0.0 { feet } else { head })
             };
-            let touching = if horizontal {
-                entity.mask_intersects(side, CollisionPrecision::Precise)
-            } else {
-                entity.mask_intersects(bottom_line, CollisionPrecision::Precise)
-            };
+            let touching = touches(contact);
             // oGame cancels variable jumping under a rising platform without
             // attaching the character to its underside.
             if !horizontal && step.y < 0.0 && touching && game.player.jump_time < 10 {
                 game.player.vel.y = -2.0;
                 game.player.jump_time = 10;
             }
-            let obstruction = if horizontal {
-                Rect::new(
-                    if step.x > 0.0 { right_side } else { left_side },
-                    tb,
-                    1.0,
-                    side_bottom - tb + 1.0,
-                )
-            } else {
-                Rect::new(
-                    lb,
-                    if step.y > 0.0 { bb } else { underside },
-                    rb - lb + 1.0,
-                    1.0,
-                )
-            };
             if rider {
                 if !precise_collides_except(game, obstruction, entity.id) {
                     game.player.pos.x += step.x;
@@ -917,59 +725,36 @@ fn move_solid_with_carry(
     (obstructed, carried_horizontally)
 }
 
-/// Smash traps use their own xv/yv, rather than the platform engine's xVel/yVel.
-/// Consequently the collision event must see their overlap with a character.
-fn move_body(game: &Game, entity: &mut Entity, delta: Vec2, precision: CollisionPrecision) -> bool {
+fn move_boulder_axis(game: &Game, entity: &mut Entity, delta: Vec2) {
     let steps = delta.x.abs().max(delta.y.abs()).ceil() as u32;
     if steps == 0 {
-        return false;
+        return;
     }
     let step = Vec2::new(delta.x / f64::from(steps), delta.y / f64::from(steps));
     for _ in 0..steps {
-        let blocked = if precision == CollisionPrecision::Precise {
-            // moveTo's getIdCollisionLeft/Right starts five pixels below
-            // the custom top; vertical isCollisionTop/Bottom uses full width.
-            let body = bounds(entity);
-            let probe = if step.x != 0.0 {
-                let top = (body.y + 5.0).round_ties_even();
-                let bottom = (body.y + body.h - 1.0).round_ties_even();
-                Rect::new(
-                    (if step.x > 0.0 {
-                        body.x + body.w
-                    } else {
-                        body.x - 1.0
-                    })
-                    .round_ties_even(),
-                    top,
-                    1.0,
-                    bottom - top + 1.0,
-                )
+        let body = bounds(entity);
+        let probe = if step.x != 0.0 {
+            // moveTo's side probes start five pixels below the custom top.
+            let x = if step.x > 0.0 {
+                body.x + body.w
             } else {
-                let left = body.x.round_ties_even();
-                let right = (body.x + body.w - 1.0).round_ties_even();
-                Rect::new(
-                    left,
-                    (if step.y > 0.0 {
-                        body.y + body.h
-                    } else {
-                        body.y - 1.0
-                    })
-                    .round_ties_even(),
-                    right - left + 1.0,
-                    1.0,
-                )
+                body.x - 1.0
             };
-            precise_collides_except(game, probe, entity.id)
+            vertical_probe(body, x, body.y + 5.0)
         } else {
-            blocked(game, entity, step)
+            let y = if step.y > 0.0 {
+                body.y + body.h
+            } else {
+                body.y - 1.0
+            };
+            horizontal_probe(body, y)
         };
-        if blocked {
-            return true;
+        if precise_collides_except(game, probe, entity.id) {
+            break;
         }
         entity.pos.x += step.x;
         entity.pos.y += step.y;
     }
-    false
 }
 
 /// Classic's moveable-solid gravity loop calls `place_meeting(x, y + 1,
@@ -1112,18 +897,8 @@ fn ceiling(game: &mut Game, entity: &mut Entity) {
 fn boulder(game: &mut Game, entity: &mut Entity) {
     let dx = scheduled_delta(entity.vel.x, game.engine_time());
     let dy = scheduled_delta(entity.vel.y, game.engine_time());
-    move_body(
-        game,
-        entity,
-        Vec2::new(dx, 0.0),
-        CollisionPrecision::Precise,
-    );
-    move_body(
-        game,
-        entity,
-        Vec2::new(0.0, dy),
-        CollisionPrecision::Precise,
-    );
+    move_boulder_axis(game, entity, Vec2::new(dx, 0.0));
+    move_boulder_axis(game, entity, Vec2::new(0.0, dy));
     if entity.vel.y < 8.0 {
         entity.vel.y += 0.6;
     }
@@ -1164,20 +939,17 @@ fn boulder(game: &mut Game, entity: &mut Entity) {
     ) {
         // Classic uses collision_rectangle(..., oSolid, false, true), which
         // selects active family members regardless of their engine solid flag.
-        let left = game.world.rectangle_family_except(
-            Vec2::new(entity.pos.x - 16.0, entity.pos.y - 16.0),
-            Vec2::new(entity.pos.x - 8.0, entity.pos.y + 16.0),
-            "oSolid",
-            Some(entity.id),
-            CollisionPrecision::BoundingBox,
-        );
-        let right = game.world.rectangle_family_except(
-            Vec2::new(entity.pos.x + 8.0, entity.pos.y - 16.0),
-            Vec2::new(entity.pos.x + 16.0, entity.pos.y + 16.0),
-            "oSolid",
-            Some(entity.id),
-            CollisionPrecision::BoundingBox,
-        );
+        let blocked = |left, right| {
+            game.world.rectangle_family_except(
+                Vec2::new(left, entity.pos.y - 16.0),
+                Vec2::new(right, entity.pos.y + 16.0),
+                "oSolid",
+                Some(entity.id),
+                CollisionPrecision::BoundingBox,
+            )
+        };
+        let left = blocked(entity.pos.x - 16.0, entity.pos.x - 8.0);
+        let right = blocked(entity.pos.x + 8.0, entity.pos.x + 16.0);
         if left && !right {
             entity.pos.x += 1.0;
         } else if right && !left {
@@ -1194,62 +966,53 @@ fn boulder(game: &mut Game, entity: &mut Entity) {
     });
 }
 
-fn push_block(game: &mut Game, entity: &mut Entity) {
-    if touches_lava(
-        game,
-        Rect::new(entity.pos.x + 8.0, entity.pos.y + 14.0, 1.0, 1.0),
-    ) && !game.world.solid_point_active(
-        Vec2::new(entity.pos.x + 8.0, entity.pos.y + 17.0),
-        CollisionPrecision::BoundingBox,
-        None,
-    ) {
+fn sinking_block(game: &mut Game, entity: &mut Entity) {
+    let ice = entity.object == "oIceBlock";
+    let x = entity.pos.x + 8.0;
+    let lava_y = entity.pos.y + if ice { 16.0 } else { 14.0 };
+    if touches_lava(game, Rect::new(x, lava_y, 1.0, 1.0))
+        && !game.world.solid_point_active(
+            Vec2::new(x, entity.pos.y + 17.0),
+            CollisionPrecision::BoundingBox,
+            None,
+        )
+    {
         entity.vel.y = 0.0;
         entity.data.insert("push_gravity".into(), 0.0);
-        // scrMoveableSolidRecurseDrop moves the entire stack by the same
-        // sinking amount before the lowest block descends.
-        let mut current = bounds(entity);
-        let mut excluded = vec![entity.id];
-        let source_order = crate::dispatcher::descendant_instances(game, "oMoveableSolid");
-        while let Some(above) = source_order.iter().find_map(|instance| {
-            let Instance::Entity(id) = *instance else {
-                return None;
-            };
-            game.world.entity(id).and_then(|e| {
-                (e.engine_active
-                    && !excluded.contains(&e.id)
-                    && e.pos.y < current.y
-                    && shifted(current, Vec2::new(0.0, -1.0)).intersects(e.bounds()))
-                .then_some((e.id, bounds(e)))
-            })
-        }) {
-            excluded.push(above.0);
-            current = above.1;
-        }
-        for id in excluded.into_iter().skip(1) {
-            if let Some(above) = game.world.entity_mut(id) {
-                above.pos.y += 0.05;
-            }
+        if !ice {
+            sink_stack_above(game, entity);
         }
         entity.pos.y += 0.05;
-        return;
+    }
+    if ice && entity.pos.y > 576.0 {
+        entity.alive = false;
     }
 }
 
-fn ice_block(game: &mut Game, entity: &mut Entity) {
-    if touches_lava(
-        game,
-        Rect::new(entity.pos.x + 8.0, entity.pos.y + 16.0, 1.0, 1.0),
-    ) && !game.world.solid_point_active(
-        Vec2::new(entity.pos.x + 8.0, entity.pos.y + 17.0),
-        CollisionPrecision::BoundingBox,
-        None,
-    ) {
-        entity.vel.y = 0.0;
-        entity.data.insert("push_gravity".into(), 0.0);
-        entity.pos.y += 0.05;
+// scrMoveableSolidRecurseDrop selects each support in source order before
+// moving any part of the stack.
+fn sink_stack_above(game: &mut Game, base: &Entity) {
+    let blocks = crate::dispatcher::descendant_instances(game, "oMoveableSolid");
+    let mut stack = vec![base.id];
+    let mut current = bounds(base);
+    while let Some(above) = blocks
+        .iter()
+        .filter_map(|&instance| super::live_entity(game, instance))
+        .find(|block| {
+            block.engine_active
+                && !stack.contains(&block.id)
+                && block.pos.y < current.y
+                && Rect::new(current.x, current.y - 1.0, current.w, current.h)
+                    .intersects(block.bounds())
+        })
+    {
+        stack.push(above.id);
+        current = bounds(above);
     }
-    if entity.pos.y > 576.0 {
-        entity.alive = false;
+    for id in stack.into_iter().skip(1) {
+        if let Some(above) = game.world.entity_mut(id) {
+            above.pos.y += 0.05;
+        }
     }
 }
 
@@ -1297,9 +1060,7 @@ fn dark_fall(game: &mut Game, entity: &mut Entity) {
 /// tested precisely against the DarkFall mask.
 fn dark_fall_has_character_above(game: &mut Game, entity: &Entity) -> bool {
     crate::dispatcher::register_instances(game);
-    crate::dispatcher::descendant_instances(game, "oCharacter")
-        .into_iter()
-        .filter(|instance| crate::dispatcher::is_active(game, *instance))
+    super::active_instances(game, "oCharacter")
         .filter_map(|instance| match instance {
             Instance::Player => Some(game.player.bounds()),
             Instance::Entity(id) => game.world.entity(id).map(Entity::bounds),
@@ -1311,38 +1072,56 @@ fn dark_fall_has_character_above(game: &mut Game, entity: &Entity) -> bool {
             }
         })
         .any(|character| {
-            let left = character.x.round_ties_even();
-            let right = (character.x + character.w - 1.0).round_ties_even();
-            let bottom = (character.y + character.h).round_ties_even();
-            entity.mask_intersects(
-                Rect::new(left, bottom, right - left + 1.0, 1.0),
-                CollisionPrecision::Precise,
-            )
+            let feet = horizontal_probe(character, character.y + character.h);
+            entity.mask_intersects(feet, CollisionPrecision::Precise)
         })
 }
 
 fn spring(game: &mut Game, entity: &mut Entity) {
-    let view = game.simulation_view_rect();
-    let active = entity.pos.x > view.x - 16.0
-        && entity.pos.x < view.x + view.w
-        && entity.pos.y > view.y - 16.0
-        && entity.pos.y < view.y + view.h;
-    if active {
-        entity.timer = entity.timer.saturating_sub(1);
-    }
-    let support = Vec2::new(entity.pos.x, entity.pos.y + 16.0);
-    if active && !source_point_bbox(game, support, "oSolid") {
-        entity.alive = false;
+    if !super::in_trap_view(game, entity.pos, 16.0, 0.0) {
         return;
     }
+    entity.timer = entity.timer.saturating_sub(1);
+    let support = Vec2::new(entity.pos.x, entity.pos.y + 16.0);
+    if !source_point_bbox(game, support, "oSolid") {
+        entity.alive = false;
+    }
 }
 
-fn is_enemy(object: &str) -> bool {
-    crate::catalog::is_a(object, "oEnemy")
+fn player_grounded_for_spring(game: &Game) -> bool {
+    if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
+        crate::player::source_platform_grounded(game)
+    } else {
+        matches!(
+            game.player.state,
+            PlayerState::Standing
+                | PlayerState::Running
+                | PlayerState::Ducking
+                | PlayerState::LookingUp
+                | PlayerState::Stunned
+        )
+    }
 }
 
-fn is_item(object: &str) -> bool {
-    crate::catalog::is_a(object, "oItem")
+fn launch_from_spring(target: &mut Entity, spring_x: f64) -> bool {
+    let families = crate::catalog::object_ancestors(&target.object).unwrap_or_default();
+    let enemy = families.contains(&"oEnemy");
+    let aligned = (target.pos.x - spring_x - if enemy { 0.0 } else { 8.0 }).abs() < 6.0;
+    let grounded_enemy = enemy && target.value("flying") == 0.0;
+    let loose_item = families.contains(&"oItem")
+        && !target.held
+        && target.data.get("active") != Some(&0.0)
+        && target.value("inactive") == 0.0;
+    if !aligned || !(grounded_enemy || loose_item) {
+        return false;
+    }
+    target.pos.y -= if enemy { 16.0 } else { 24.0 };
+    target.vel.y = -8.0;
+    if enemy || target.object == "oDamsel" {
+        let facing = crate::enemies::source_facing(target);
+        target.vel.x += if facing < 0 { -1.0 } else { 1.0 };
+    }
+    true
 }
 
 #[cfg(test)]

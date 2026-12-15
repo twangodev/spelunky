@@ -1,5 +1,5 @@
 //! Source resource dispatch and independent engine activation membership.
-use crate::{DeathStatsSnapshot, Entity, Game, InputFrame, Rect, Tile, Vec2, activation, catalog};
+use crate::{Entity, Game, InputFrame, Rect, RunStats, Tile, Vec2, activation, catalog};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -425,11 +425,7 @@ fn player_step(game: &mut Game, input: &InputFrame) {
         if first {
             game.player.health = 0.0;
             crate::hub::player_death_step(game);
-            game.death_stats_snapshot = Some(DeathStatsSnapshot {
-                money: game.player.money,
-                kills: game.data.get("kills").copied().unwrap_or(0.0).max(0.0) as u32,
-                saves: game.data.get("damsels").copied().unwrap_or(0.0).max(0.0) as u32,
-            });
+            game.death_stats_snapshot = Some(RunStats::capture(game));
         }
         crate::player::enter_dead(game);
         game.state = crate::RunState::Dead;

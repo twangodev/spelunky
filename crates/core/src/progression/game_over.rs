@@ -81,7 +81,7 @@ pub fn acknowledge_game_over(game: &mut Game, input: &InputFrame) -> bool {
             .get("next_level")
             .copied()
             .unwrap_or(game.world.level as f64);
-        if level >= 1. && level <= 16. {
+        if (1.0..=16.0).contains(&level) {
             game.lifetime_stats.level_death(level as usize - 1);
         }
     }

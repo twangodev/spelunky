@@ -104,22 +104,16 @@ const MAX_SOURCE_PROBABILITY_WIDTH: i64 = 1 << 21;
 
 impl Default for SourceProbabilities {
     fn default() -> Self {
-        Self {
-            dark_level: 12,
-            snake_pit: 8,
-            cemetery: 10,
-            lake: 10,
-            yeti_lair: 6,
-            alien: 10,
-            sacrifice_pit: 8,
-        }
+        Self::from_globals(&BTreeMap::new())
     }
 }
 
 impl SourceProbabilities {
     pub(crate) fn from_globals(globals: &BTreeMap<String, f64>) -> Self {
-        fn read(globals: &BTreeMap<String, f64>, name: &str, default: i32) -> i32 {
-            let value = globals.get(name).copied().unwrap_or(f64::from(default));
+        let read = |name: &str, default| {
+            let Some(&value) = globals.get(name) else {
+                return default;
+            };
             assert!(
                 value.is_finite() && value.fract() == 0.0,
                 "source probability {name} must be a finite integer"
@@ -130,22 +124,20 @@ impl SourceProbabilities {
                 "source probability {name} is outside the supported source_rand width"
             );
             value as i32
-        }
-
-        let defaults = Self::default();
+        };
         Self {
-            dark_level: read(globals, "probDarkLevel", defaults.dark_level),
-            snake_pit: read(globals, "probSnakePit", defaults.snake_pit),
-            cemetery: read(globals, "probCemetary", defaults.cemetery),
-            lake: read(globals, "probLake", defaults.lake),
-            yeti_lair: read(globals, "probYetiLair", defaults.yeti_lair),
-            alien: read(globals, "probAlien", defaults.alien),
-            sacrifice_pit: read(globals, "probSacPit", defaults.sacrifice_pit),
+            dark_level: read("probDarkLevel", 12),
+            snake_pit: read("probSnakePit", 8),
+            cemetery: read("probCemetary", 10),
+            lake: read("probLake", 10),
+            yeti_lair: read("probYetiLair", 6),
+            alien: read("probAlien", 10),
+            sacrifice_pit: read("probSacPit", 8),
         }
     }
 
-    fn validate(self) {
-        for (name, value) in [
+    pub(crate) fn counters(self) -> [(&'static str, i32); 7] {
+        [
             ("probDarkLevel", self.dark_level),
             ("probSnakePit", self.snake_pit),
             ("probCemetary", self.cemetery),
@@ -153,7 +145,11 @@ impl SourceProbabilities {
             ("probYetiLair", self.yeti_lair),
             ("probAlien", self.alien),
             ("probSacPit", self.sacrifice_pit),
-        ] {
+        ]
+    }
+
+    fn validate(self) {
+        for (name, value) in self.counters() {
             assert!(
                 i64::from(value).abs() <= MAX_SOURCE_PROBABILITY_WIDTH,
                 "source probability {name} is outside the supported source_rand width"
@@ -192,6 +188,29 @@ fn room_path(
         source_classic,
         SourceProbabilities::default(),
     )
+}
+
+/// None descends. A blocked move at an edge or in HistoricalV1 retries
+/// the current cell. Classic tries the opposite side first in interior cells.
+fn next_path_column(rng: &mut Rng, row: &[u8; 4], x: usize, source_classic: bool) -> Option<usize> {
+    let roll = match x {
+        0 => rand(rng, 3, 5),
+        3 => rand(rng, 5, 7),
+        _ => rand(rng, 1, 5),
+    };
+    let next = match roll {
+        5 => return None,
+        3 | 4 => x + 1,
+        _ => x - 1,
+    };
+    if row[next] == 0 {
+        return Some(next);
+    }
+    if !source_classic || matches!(x, 0 | 3) {
+        return Some(x);
+    }
+    let opposite = if next < x { x + 1 } else { x - 1 };
+    (row[opposite] == 0).then_some(opposite)
 }
 
 fn room_path_with_probabilities(
@@ -233,87 +252,31 @@ fn room_path_with_probabilities(
     // The source condition is eager even outside Temple, but the Market
     // early return above never reaches it. HistoricalV1 retains its old tape.
     let sacrifice_roll =
-        source_classic && source_probability_roll(rng, probabilities.sacrifice_pit);
+        source_classic.then(|| source_probability_roll(rng, probabilities.sacrifice_pit));
     if area == Area::Temple
-        && (has(flags, "sacrifice_pit")
-            || if source_classic {
-                sacrifice_roll
-            } else {
-                rng.chance(1, 8)
-            })
+        && (has(flags, "sacrifice_pit") || sacrifice_roll.unwrap_or_else(|| rng.chance(1, 8)))
     {
         while pit == start {
             pit = rng.range(4) as usize;
         }
-        for row in 0..4 {
-            path.rooms[row][pit] = if row == 0 {
-                7
-            } else if row == 3 {
-                9
-            } else {
-                8
-            };
+        for (row, room) in path.rooms.iter_mut().zip([7, 8, 8, 9]) {
+            row[pit] = room;
         }
         flags.insert("sacrifice_pit".into());
     }
     while y < 4 {
-        let mut n = if x == 0 {
-            rand(rng, 3, 5)
-        } else if x == 3 {
-            rand(rng, 5, 7)
-        } else {
-            rand(rng, 1, 5)
-        };
-        if source_classic {
-            // Preserve scrLevelGen's literal nested if/else binding. If the
-            // requested neighbor is occupied, its inner `else if` tries the
-            // opposite side; two occupied sides change n to 5 and descend.
-            if n < 3 || n > 5 {
-                if x > 0 {
-                    if path.rooms[y][x - 1] == 0 {
-                        x -= 1;
-                    } else if x < 3 {
-                        if path.rooms[y][x + 1] == 0 {
-                            x += 1;
-                        } else {
-                            n = 5;
-                        }
-                    }
-                }
-            } else if n == 3 || n == 4 {
-                if x < 3 {
-                    if path.rooms[y][x + 1] == 0 {
-                        x += 1;
-                    } else if x > 0 {
-                        if path.rooms[y][x - 1] == 0 {
-                            x -= 1;
-                        } else {
-                            n = 5;
-                        }
-                    }
-                }
-            }
-        } else if n != 5 {
-            let next = if n < 3 || n > 5 {
-                x.saturating_sub(1)
-            } else {
-                (x + 1).min(3)
-            };
-            if path.rooms[y][next] == 0 {
-                x = next;
-            }
-        }
-        if n == 5 {
-            if y < 3 {
-                path.rooms[y][x] = 2;
-                path.rooms[y + 1][x] = 3;
-            } else {
-                path.end = x;
-            }
-            y += 1;
-        } else {
+        if let Some(next) = next_path_column(rng, &path.rooms[y], x, source_classic) {
+            x = next;
             path.rooms[y][x] = 1;
+            continue;
         }
+        if y < 3 {
+            path.rooms[y][x] = 2;
+            path.rooms[y + 1][x] = 3;
+        } else {
+            path.end = x;
+        }
+        y += 1;
     }
     if has(flags, "city_of_gold") {
         path.rooms[2][rng.range(4) as usize] = 6;
@@ -324,14 +287,9 @@ fn room_path_with_probabilities(
                 // Every visited source condition evaluates rand, including
                 // cells whose occupied room guards prevent a pit.
                 let snake_roll =
-                    source_classic && source_probability_roll(rng, probabilities.snake_pit);
+                    source_classic.then(|| source_probability_roll(rng, probabilities.snake_pit));
                 if (row..row + 3).all(|r| path.rooms[r][col] == 0)
-                    && (has(flags, "snake_pit")
-                        || if source_classic {
-                            snake_roll
-                        } else {
-                            rng.chance(1, 8)
-                        })
+                    && (has(flags, "snake_pit") || snake_roll.unwrap_or_else(|| rng.chance(1, 8)))
                 {
                     path.rooms[row][col] = 7;
                     path.rooms[row + 1][col] = 8;
@@ -362,29 +320,13 @@ fn room_path_with_probabilities(
     // Entering the outer Moai body excludes both else-if statements, even
     // when this level's placement chance fails.
     if moai_eligible {
+        // Classic rolls each reached branch before testing the level.
         let moai = has(flags, "moai")
-            || if source_classic {
-                let nine = rng.chance(1, 4);
-                if level == 9 && nine {
-                    true
-                } else {
-                    let ten = rng.chance(1, 3);
-                    if level == 10 && ten {
-                        true
-                    } else {
-                        let eleven = rng.chance(1, 2);
-                        (level == 11 && eleven) || level == 12
-                    }
-                }
-            } else {
-                match level {
-                    9 => rng.chance(1, 4),
-                    10 => rng.chance(1, 3),
-                    11 => rng.chance(1, 2),
-                    12 => true,
-                    _ => false,
-                }
-            };
+            || [(9, 4), (10, 3), (11, 2)]
+                .into_iter()
+                .filter(|&(candidate, _)| source_classic || level == candidate)
+                .any(|(candidate, width)| rng.chance(1, width) && level == candidate)
+            || level == 12;
         if moai {
             let col = rng.range(4) as usize;
             let row = rand(rng, 1, 2) as usize;
@@ -392,37 +334,22 @@ fn room_path_with_probabilities(
             flags.insert("moai".into());
         }
     } else {
-        let alien_roll = source_classic && source_probability_roll(rng, probabilities.alien);
+        let alien_roll = source_classic.then(|| source_probability_roll(rng, probabilities.alien));
         if area == Area::Ice
             && (has(flags, "alien_ship")
-                || (!has(flags, "yeti_lair")
-                    && if source_classic {
-                        alien_roll
-                    } else {
-                        rng.chance(1, 10)
-                    }))
+                || (!has(flags, "yeti_lair") && alien_roll.unwrap_or_else(|| rng.chance(1, 10))))
         {
             let col = rng.range(3) as usize;
             let row = rand(rng, 1, 2) as usize;
-            for x in col..4 {
-                path.rooms[row][x] = if x == col {
-                    7
-                } else if x == 3 {
-                    9
-                } else {
-                    8
-                };
-            }
+            path.rooms[row][col] = 7;
+            path.rooms[row][col + 1..3].fill(8);
+            path.rooms[row][3] = 9;
             flags.insert("alien_ship".into());
         } else {
-            let yeti_roll = source_classic && source_probability_roll(rng, probabilities.yeti_lair);
+            let yeti_roll =
+                source_classic.then(|| source_probability_roll(rng, probabilities.yeti_lair));
             if area == Area::Ice
-                && (has(flags, "yeti_lair")
-                    || if source_classic {
-                        yeti_roll
-                    } else {
-                        rng.chance(1, 6)
-                    })
+                && (has(flags, "yeti_lair") || yeti_roll.unwrap_or_else(|| rng.chance(1, 6)))
             {
                 flags.insert("yeti_lair".into());
             }
@@ -432,16 +359,12 @@ fn room_path_with_probabilities(
     // canonical scrTutorialGen never calls the campaign rand(1, currLevel).
     if level != 0 && rand(rng, 1, level) <= 2 && level > 1 && !has(flags, "made_black_market") {
         let mut candidates = Vec::new();
-        for row in 0..4 {
-            for col in 0..4 {
-                if path.rooms[row][col] != 0 {
-                    continue;
-                }
-                // Preserve Classic's right-neighbor preference and edge-only left fallback.
-                if col < 3 && matches!(path.rooms[row][col + 1], 1 | 2) {
-                    candidates.push((col, row, 4));
-                } else if col == 3 && matches!(path.rooms[row][col - 1], 1 | 2) {
-                    candidates.push((col, row, 5));
+        for (row, rooms) in path.rooms[..4].iter().enumerate() {
+            for (col, &room) in rooms.iter().enumerate() {
+                // Only the rightmost column can attach a shop to its left.
+                let (neighbor, shop) = if col == 3 { (col - 1, 5) } else { (col + 1, 4) };
+                if room == 0 && matches!(rooms[neighbor], 1 | 2) {
+                    candidates.push((col, row, shop));
                 }
             }
         }
@@ -659,14 +582,8 @@ fn select_cemetery_with_probability(
 ) -> bool {
     // scrInitLevel149 reaches this rand for every area. Explicit fixture flags
     // do not suppress that source call; HistoricalV1 retains its old tape.
-    let roll = source_classic && source_probability_roll(rng, probability);
-    area == Area::Jungle
-        && !forced
-        && if source_classic {
-            roll
-        } else {
-            rng.chance(1, 10)
-        }
+    let roll = source_classic.then(|| source_probability_roll(rng, probability));
+    area == Area::Jungle && !forced && roll.unwrap_or_else(|| rng.chance(1, 10))
 }
 
 /// Generate a seeded Classic level with fresh-run Create context.
@@ -719,7 +636,8 @@ pub(crate) fn generate_campaign_result_for_route(
     let area = Area::for_level(level);
     // Validate before room construction, callbacks, or RNG draws. Historical
     // serialized state remains historical even if its RNG is canonical.
-    if state.revision == crate::GenerationRevision::SourceClassicV2 {
+    let source_classic = state.revision == crate::GenerationRevision::SourceClassicV2;
+    if source_classic {
         assert_eq!(
             rng.algorithm(),
             crate::RngAlgorithm::Gm8Lcg32V1,
@@ -737,9 +655,8 @@ pub(crate) fn generate_campaign_result_for_route(
         }
         state.probabilities.validate();
     }
-    let source_classic = state.revision == crate::GenerationRevision::SourceClassicV2;
     let mut selected = flags.clone();
-    if state.revision == crate::GenerationRevision::SourceClassicV2 {
+    if source_classic {
         reset_dark_history(&mut selected, level);
     }
     if area == Area::Jungle
@@ -756,22 +673,11 @@ pub(crate) fn generate_campaign_result_for_route(
     {
         selected.insert("lake".into());
     }
-    let mut world = World::new(42, 34, area, level);
-    world.source_create_projection = source_classic;
-    if special::generate_special(&mut world, rng, flags) {
+    if flags.contains("tutorial") {
+        let mut world = special::tutorial();
+        world.source_create_projection = source_classic;
         if source_classic {
-            // The special room replaces the initial World. Restore its
-            // generation revision so any generated children use the same
-            // source Create projection as ordinary campaign rooms.
-            world.source_create_projection = true;
-            if has(flags, "tutorial") {
-                return initialize_source_tutorial(world, rng, &selected, context, state);
-            }
-            for entity in &mut world.entities {
-                crate::world_events::initialize_source_generated_create(entity);
-            }
-            initialize_generated_item_depths(&mut world, context.has_spectacles);
-            initialize_generated_source_exit_creates(&mut world);
+            return initialize_source_tutorial(world, rng, selected, context, state);
         }
         world.fluid_dirty = false;
         return GeneratedLevel {
@@ -781,54 +687,26 @@ pub(crate) fn generate_campaign_result_for_route(
             sacrifice_pit_selected: false,
         };
     }
-    // rOlmec's static Temples, Olmec, and Lava instances finish their Create
-    // events before oGame.Create reaches scrInitLevel/scrLevelGen. Preserve
-    // that RNG prefix now, then attach its results to the authored instances.
-    let boss_create_tape = if source_classic && area == Area::Boss {
-        Some(special::create_source_boss_tape(
+    let lake = has(&selected, "lake");
+    let height = room_height(area, lake);
+    let mut world = World::new(42, height, area, level);
+    world.source_create_projection = source_classic;
+
+    // rOlmec's authored Temples, Olmec, and Lava draw before oGame.Create.
+    // The Temple births must also precede the boundaries for SetupWalls.
+    let boss_create_tape = (source_classic && area == Area::Boss).then(|| {
+        let tape = special::create_source_boss_tape(
             rng,
             has(&selected, "city_of_gold"),
             context.has_spectacles,
-        ))
-    } else {
-        None
-    };
-    let height = if area == Area::Boss {
-        55
-    } else if area == Area::Ice {
-        // Ice uses rLevel2 (608 px); rLevel3 is the 672 px Jungle lake.
-        // The source creates a dark floor at y=640 outside the Ice room,
-        // below its y>room_height+16 falling-death threshold.
-        38
-    } else if has(&selected, "lake") {
-        42
-    } else {
-        34
-    };
+        );
+        special::create_source_boss_temples(&mut world, rng, &tape);
+        tape
+    });
     if source_classic {
-        world = World::new(42, height, area, level);
-        world.source_create_projection = true;
-        if area == Area::Boss {
-            // rOlmec's authored Temple instances and their child Creates run
-            // before oGame.Create starts scrInitLevel. Keep their birth serials
-            // ahead of controller boundaries and generated room terrain, so
-            // the later SetupWalls family pass sees the source receiver order.
-            special::create_source_boss_temples(
-                &mut world,
-                rng,
-                boss_create_tape
-                    .as_ref()
-                    .expect("SourceClassic Boss captures authored Temple Creates"),
-            );
-        }
         // scrInitLevel completes real boundary Create calls and producer
         // overrides before scrLevelGen, including out-of-storage instances.
-        source_boundaries(
-            &mut world,
-            rng,
-            has(&selected, "lake"),
-            has(&selected, "city_of_gold"),
-        );
+        source_boundaries(&mut world, rng, lake, has(&selected, "city_of_gold"));
         #[cfg(test)]
         source_boundary_tests::observe_before_path(&world, rng);
     }
@@ -861,10 +739,6 @@ pub(crate) fn generate_campaign_result_for_route(
         has_city_of_gold: has(&selected, "city_of_gold"),
         ..context
     };
-    if !source_classic {
-        // Explicit HistoricalV1 retains its old construction order and draws.
-        world = World::new(42, height, area, level);
-    }
     let black_market = if source_classic {
         source_black_market_active(&selected, area)
     } else {
@@ -927,42 +801,31 @@ pub(crate) fn generate_campaign_result_for_route(
     }
     let script_name = match area {
         Area::Mines => "scrRoomGen",
-        Area::Jungle => {
-            if has(&selected, "black_market") {
-                "scrRoomGenMarket"
-            } else {
-                "scrRoomGen2"
-            }
-        }
-        Area::Ice => {
-            if has(&selected, "yeti_lair") {
-                "scrRoomGenYeti"
-            } else {
-                "scrRoomGen3"
-            }
-        }
+        Area::Jungle if black_market => "scrRoomGenMarket",
+        Area::Jungle => "scrRoomGen2",
+        Area::Ice if has(&selected, "yeti_lair") => "scrRoomGenYeti",
+        Area::Ice => "scrRoomGen3",
         Area::Temple => "scrRoomGen4",
         Area::Boss => "scrRoomGen5",
     };
     let script = &ARCHIVE.scripts[script_name];
-    let mut features = Features::default();
-    features.idol = has(&selected, "sacrifice_pit");
-    // scrLevelGen87 sets the room-generation latch before stamping the pit.
-    // It is unrelated to the selected playable character.
-    features.damsel = state.revision == crate::GenerationRevision::SourceClassicV2
-        && has(&selected, "sacrifice_pit");
-    let room_order = if source_classic && area == Area::Boss {
-        // rOlmec.xml's static oRoom instance order is not spatial row-major:
-        // its two interior top rooms are declared after rows 1 and 2. Since
-        // each scrRoomGen5 callback draws and creates synchronously, dispatch
-        // them in resource order before continuing the shared RNG stream.
-        special::BOSS_ROOM_ORDER.to_vec()
-    } else {
-        (0..if has(&selected, "lake") { 5 } else { 4 })
-            .flat_map(|row| (0..4).map(move |col| (row, col)))
-            .collect()
+    let sacrifice_pit_selected = has(&selected, "sacrifice_pit");
+    let mut features = Features {
+        idol: sacrifice_pit_selected,
+        // scrLevelGen sets the damsel latch before stamping the shaft.
+        damsel: source_classic && sacrifice_pit_selected,
+        ..Features::default()
     };
-    for (row, col) in room_order {
+    // rOlmec.xml declares the two interior top rooms after rows 1 and 2.
+    // Each room consumes RNG and creates its actors in this resource order.
+    let authored_order = boss_create_tape.is_some();
+    let room_count = if !authored_order && lake { 20 } else { 16 };
+    for index in 0..room_count {
+        let (row, col) = if authored_order {
+            special::BOSS_ROOM_ORDER[index]
+        } else {
+            (index / 4, index % 4)
+        };
         #[cfg(test)]
         source_room_dispatch_tests::observe(row, col);
         let start = row == 0 && col == path.start;
@@ -1001,7 +864,7 @@ pub(crate) fn generate_campaign_result_for_route(
             },
         );
     }
-    let dark_roll_selected = if state.revision == crate::GenerationRevision::SourceClassicV2 {
+    let dark_roll_selected = if source_classic {
         let (visible, selected_roll) = select_dark_level_with_probability(
             rng,
             level,
@@ -1031,7 +894,6 @@ pub(crate) fn generate_campaign_result_for_route(
         boss_create_tape.as_ref(),
     );
     apply_wanted_posters(&mut world, &selected);
-    let graphics_high = !has(&selected, "low_graphics");
     terrain::create_generated_with_context(&mut world, rng, context);
     // Construction/carving does not dispatch source Solid Destroy events.
     // Population does; preserve any real parent checkWater request it emits.
@@ -1039,31 +901,12 @@ pub(crate) fn generate_campaign_result_for_route(
     population::populate_with_campaign(&mut world, rng, &selected, context, state, &path.rooms);
     #[cfg(test)]
     source_boundary_tests::observe_before_setup(&world, rng);
-    terrain::setup_generated_with_revision(
-        &mut world,
-        rng,
-        graphics_high,
-        state.revision,
-        has(&selected, "cemetery"),
-    );
-    if graphics_high {
-        background_extras(&mut world, rng, source_classic);
-    }
-    #[cfg(test)]
-    terrain::observe_init_cleanup(&world, false);
-    init_cleanup::cleanup(&mut world, state.revision);
-    #[cfg(test)]
-    terrain::observe_init_cleanup(&world, true);
-    terrain::finalize_generated(&mut world, state.revision);
-    if source_classic {
-        initialize_generated_item_depths(&mut world, context.has_spectacles);
-        initialize_generated_source_exit_creates(&mut world);
-    }
+    finish_generated_room(&mut world, rng, &selected, state.revision, context);
     GeneratedLevel {
         world,
         dark_roll_selected,
-        cemetery_selected: has(&selected, "cemetery"),
-        sacrifice_pit_selected: has(&selected, "sacrifice_pit"),
+        cemetery_selected: context.has_cemetery,
+        sacrifice_pit_selected,
     }
 }
 
@@ -1074,7 +917,7 @@ pub(crate) fn generate_campaign_result_for_route(
 fn initialize_source_tutorial(
     mut world: World,
     rng: &mut Rng,
-    flags: &BTreeSet<String>,
+    mut selected: BTreeSet<String>,
     context: GenerationContext,
     state: &GenerationState,
 ) -> GeneratedLevel {
@@ -1084,7 +927,6 @@ fn initialize_source_tutorial(
     special::create_tutorial_source_terrain(&mut world, rng, context);
     source_tutorial_boundaries(&mut world, rng);
 
-    let mut selected = flags.clone();
     let _path = room_path_with_probabilities(
         rng,
         Area::Mines,
@@ -1121,21 +963,7 @@ fn initialize_source_tutorial(
     );
     population::initialize_source_schedules(rng, 0, &selected);
 
-    let graphics_high = !has(&selected, "low_graphics");
-    terrain::setup_generated_with_revision(
-        &mut world,
-        rng,
-        graphics_high,
-        state.revision,
-        has(&selected, "cemetery"),
-    );
-    if graphics_high {
-        background_extras(&mut world, rng, true);
-    }
-    init_cleanup::cleanup(&mut world, state.revision);
-    terrain::finalize_generated(&mut world, state.revision);
-    initialize_generated_item_depths(&mut world, context.has_spectacles);
-    initialize_generated_source_exit_creates(&mut world);
+    finish_generated_room(&mut world, rng, &selected, state.revision, context);
     world.fluid_dirty = false;
     GeneratedLevel {
         world,
@@ -1145,21 +973,43 @@ fn initialize_source_tutorial(
     }
 }
 
-/// Generated worlds run local enemy/trap Creates as their producers execute,
-/// but are assembled outside `Game::spawn`, so inherited item Create depth
-/// must be projected from the same room context before the first Draw.
-fn initialize_generated_item_depths(world: &mut World, has_spectacles: bool) {
-    for entity in &mut world.entities {
-        crate::items::initialize_inherited_depth(entity, has_spectacles);
+fn finish_generated_room(
+    world: &mut World,
+    rng: &mut Rng,
+    flags: &BTreeSet<String>,
+    revision: crate::GenerationRevision,
+    context: GenerationContext,
+) {
+    let graphics_high = !has(flags, "low_graphics");
+    let source_classic = revision == crate::GenerationRevision::SourceClassicV2;
+    terrain::setup_generated_with_revision(
+        world,
+        rng,
+        graphics_high,
+        revision,
+        has(flags, "cemetery"),
+    );
+    if graphics_high {
+        background_extras(world, rng, source_classic);
     }
-}
+    #[cfg(test)]
+    if !flags.contains("tutorial") {
+        terrain::observe_init_cleanup(world, false);
+    }
+    init_cleanup::cleanup(world, revision);
+    #[cfg(test)]
+    if !flags.contains("tutorial") {
+        terrain::observe_init_cleanup(world, true);
+    }
+    terrain::finalize_generated(world, revision);
 
-/// Generated worlds bypass `Game::spawn`, so project the source portal Create
-/// fields before the completed room becomes playable. Existing producer
-/// overrides (for example the Moai Exit type) remain authoritative.
-fn initialize_generated_source_exit_creates(world: &mut World) {
-    for entity in &mut world.entities {
-        crate::creation::initialize_source_exit_create(entity);
+    // Generated entities bypass Game::spawn. Project inherited Create defaults
+    // without replacing producer overrides such as a Moai Exit's type.
+    if source_classic {
+        for entity in &mut world.entities {
+            crate::items::initialize_inherited_depth(entity, context.has_spectacles);
+            crate::creation::initialize_source_exit_create(entity);
+        }
     }
 }
 
@@ -1307,35 +1157,35 @@ fn base_room_material(area: Area) -> &'static str {
     }
 }
 
-// scrInitLevel:75-140. The loop is column-major, includes x=672, and
-// creates its Ice floor below (not instead of) rLevel2's falling threshold.
+fn room_height(area: Area, lake: bool) -> usize {
+    match area {
+        Area::Boss => 55,
+        Area::Ice => 38,
+        _ if lake => 42,
+        _ => 34,
+    }
+}
+
+// scrInitLevel builds column-major through x=672. Ice extends its walls
+// one row beyond rLevel2 and places its floor below the falling threshold.
+fn boundary_cells(area: Area, lake: bool) -> impl Iterator<Item = (usize, usize)> {
+    let last = room_height(area, lake) - 1 + usize::from(area == Area::Ice);
+    let floor = !matches!(area, Area::Ice | Area::Boss);
+    (0..=42).flat_map(move |x| {
+        (0..=last)
+            .filter(move |&y| matches!(x, 0 | 41) || y == 0 || (floor && y == last))
+            .map(move |y| (x, y))
+    })
+}
+
 fn source_boundaries(world: &mut World, rng: &mut Rng, lake: bool, city: bool) {
-    let k = if world.area == Area::Boss {
-        54
-    } else if world.area == Area::Ice {
-        38
-    } else if lake {
-        41
-    } else {
-        33
-    };
     let object = if lake && !matches!(world.area, Area::Ice | Area::Boss) {
         "oLush"
     } else {
         base_room_material(world.area)
     };
-    for i in 0..=42 {
-        for j in 0..=k {
-            let side_or_top = i == 0 || i == 41 || j == 0;
-            let floor = match world.area {
-                Area::Ice | Area::Boss => false,
-                _ if lake => j >= 41,
-                _ => j >= 33,
-            };
-            if side_or_top || floor {
-                terrain::create_source_boundary(world, rng, i, j, object, city, true);
-            }
-        }
+    for (x, y) in boundary_cells(world.area, lake) {
+        terrain::create_source_boundary(world, rng, x, y, object, city, true);
     }
     if world.area == Area::Ice {
         for i in 0..=42 {
@@ -1348,12 +1198,8 @@ fn source_boundaries(world: &mut World, rng: &mut Rng, lake: bool, city: bool) {
 /// boundary positions. Classic creates a second invincible object there, so
 /// retain those room instances and add the boundary as a separate entity.
 fn source_tutorial_boundaries(world: &mut World, rng: &mut Rng) {
-    for i in 0..=42 {
-        for j in 0..=33 {
-            if i == 0 || i == 41 || j == 0 || j >= 33 {
-                terrain::create_source_boundary_instance(world, rng, i, j, "oBrick", false, true);
-            }
-        }
+    for (x, y) in boundary_cells(Area::Mines, false) {
+        terrain::create_source_boundary_instance(world, rng, x, y, "oBrick", false, true);
     }
 }
 

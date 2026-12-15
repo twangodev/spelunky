@@ -1,6 +1,6 @@
 //! Block replacements in scrEntityGen and scrSetupWalls.
 use super::receivers::{self, Activity, Instance, Receiver, Selection};
-use crate::{Entity, GenerationRevision, Rng, Vec2, World, catalog};
+use crate::{Entity, GenerationRevision, Rng, Vec2, World, catalog, items::explosives};
 
 const BLOCK: Selection<'static> = Selection::Exact("oBlock");
 
@@ -79,25 +79,12 @@ impl Block {
         }
         let city = world.name == "City of Gold";
         // The replacement is already live during the old Block's Destroy.
-        match replacement {
-            BlockReplacement::PushBlock => {
-                crate::items::explosives::destroy_generated_block_literal(
-                    world,
-                    rng,
-                    &self.source,
-                    city,
-                );
-            }
-            BlockReplacement::ArrowTrap => {
-                // Arrow replacement retains deferred contents from legacy maps.
-                crate::items::explosives::destroy_generated_block_own(
-                    world,
-                    rng,
-                    &self.source,
-                    city,
-                );
-            }
-        }
+        let destroy = match replacement {
+            BlockReplacement::PushBlock => explosives::destroy_generated_block_literal,
+            // Arrow replacement retains deferred contents from legacy maps.
+            BlockReplacement::ArrowTrap => explosives::destroy_generated_block_own,
+        };
+        destroy(world, rng, &self.source, city);
         let state_id = match self.receiver.instance {
             Instance::Tile(index) => {
                 // oBlock's own Destroy does not schedule a fluid check.
@@ -135,20 +122,12 @@ pub(super) fn setup(world: &mut World, rng: &mut Rng, revision: GenerationRevisi
             continue;
         };
         let below = Vec2::new(origin.x, origin.y + 16.0);
-        let supported = point(world, below, "oBrick", revision)
-            || point(world, below, "oTemple", revision)
-            || point(world, below, "oHardBlock", revision);
-        let beside_lava = point(
-            world,
-            Vec2::new(origin.x - 16.0, origin.y),
-            "oLava",
-            revision,
-        ) || point(
-            world,
-            Vec2::new(origin.x + 16.0, origin.y),
-            "oLava",
-            revision,
-        );
+        let supported = ["oBrick", "oTemple", "oHardBlock"]
+            .into_iter()
+            .any(|family| point(world, below, family, revision));
+        let beside_lava = [origin.x - 16.0, origin.x + 16.0]
+            .into_iter()
+            .any(|x| point(world, Vec2::new(x, origin.y), "oLava", revision));
         // Source and/or are eager: every live Block consumes this roll,
         // including unsupported receivers and those beside lava.
         let promotes = rng.range(4) == 0;

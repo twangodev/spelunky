@@ -157,24 +157,20 @@ pub(super) fn draw(_game: &mut Game, e: &mut Entity) {
 }
 
 pub(super) fn animation_end(e: &mut Entity, sprite: &str) {
-    if e.object == "oGhost" {
-        match sprite {
-            "sGhostDisappear" => e.alive = false,
-            "sGhostTurnLeft" => e.set_sprite("sGhostLeft"),
-            "sGhostTurnRight" => e.set_sprite("sGhostRight"),
-            _ => {}
+    match (e.object.as_str(), sprite) {
+        ("oGhost", "sGhostDisappear") | ("oDamsel", "sDamselExit2" | "sPExit") => e.alive = false,
+        ("oGhost", "sGhostTurnLeft") => e.set_sprite("sGhostLeft"),
+        ("oGhost", "sGhostTurnRight") => e.set_sprite("sGhostRight"),
+        ("oDamsel", _) if e.state == 3 => {
+            e.state = 0;
+            e.timer = 200;
         }
-    } else if e.object == "oDamsel" && matches!(sprite, "sDamselExit2" | "sPExit") {
-        e.alive = false;
-    } else if e.object == "oDamsel" && e.state == 3 {
-        e.state = 0;
-        e.timer = 200;
-    } else if e.object == "oDamsel" && e.state == 6 {
-        e.state = 5;
-    } else if matches!(e.object.as_str(), "oShopkeeper" | "oShopkeeper2") && sprite == "sShopThrowL"
-    {
-        e.state = 2;
-        e.set_sprite("sShopLeft");
+        ("oDamsel", _) if e.state == 6 => e.state = 5,
+        ("oShopkeeper" | "oShopkeeper2", "sShopThrowL") => {
+            e.state = 2;
+            e.set_sprite("sShopLeft");
+        }
+        _ => {}
     }
 }
 
@@ -190,34 +186,15 @@ pub(super) fn collision(
         return true;
     }
     match (e.object.as_str(), other) {
-        ("oGhost", Instance::Player) => {
-            ghost_player_collision(game, e);
-            true
-        }
-        ("oScarab", Instance::Player) => {
-            collect_scarab(game, e);
-            true
-        }
-        ("oBarrier", Instance::Player) => {
-            barrier_player_collision(game, e);
-            true
-        }
-        ("oShopkeeper" | "oShopkeeper2", Instance::Player) => {
-            keeper_player_collision(game, e);
-            true
-        }
+        ("oGhost", Instance::Player) => ghost_player_collision(game, e),
+        ("oScarab", Instance::Player) => collect_scarab(game, e),
+        ("oBarrier", Instance::Player) => barrier_player_collision(game, e),
+        ("oShopkeeper" | "oShopkeeper2", Instance::Player) => keeper_player_collision(game, e),
         ("oDamsel", Instance::Entity(id)) => {
-            let Some(attack) = game.world.entity(id).cloned() else {
+            let Some(hit) = game.world.entity(id).and_then(contact::melee_hit) else {
                 return false;
             };
-            if crate::catalog::is_a(&attack.object, "oWhip")
-                || crate::catalog::is_a(&attack.object, "oWhipPre")
-            {
-                damsel_melee(game, e, &attack);
-                true
-            } else {
-                false
-            }
+            damsel_melee(game, e, hit);
         }
         ("oBarrierEmitter", Instance::Entity(id)) => {
             let hit = game.world.entity(id).is_some_and(|item| {
@@ -228,75 +205,63 @@ pub(super) fn collision(
             if hit {
                 destroy_emitter(game, e);
             }
-            true
         }
-        ("oBarrier", Instance::Entity(id)) => {
-            barrier_item_collision(game, id);
-            true
-        }
+        ("oBarrier", Instance::Entity(id)) => barrier_item_collision(game, id),
         ("oShopkeeper" | "oShopkeeper2", Instance::Entity(id)) => {
-            if let Some(weapon) = game
-                .world
-                .entity(id)
-                .filter(|weapon| {
-                    crate::catalog::is_a(&weapon.object, "oWhip")
-                        || crate::catalog::is_a(&weapon.object, "oWhipPre")
-                })
-                .cloned()
-            {
-                keeper_melee(game, e, &weapon);
-                return true;
-            }
-            if game
-                .world
-                .entity(id)
-                .is_some_and(|gun| crate::catalog::is_a(&gun.object, "oShotgun"))
-            {
-                if e.health > 0 && e.state == 2 && e.value("has_gun") == 0.0 {
-                    let gun = game.world.entity_mut(id).unwrap();
-                    if gun.held {
-                        game.player.held = game.player.held.filter(|held| *held != id);
-                        game.player.pickup_item_type.clear();
-                        gun.held = false;
-                    }
-                    gun.alive = false;
-                    e.data.insert("has_gun".into(), 1.0);
-                }
-                true
-            } else {
-                false
+            let Some(item) = game.world.entity_mut(id) else {
+                return false;
+            };
+            if let Some(hit) = contact::melee_hit(item) {
+                keeper_melee(game, e, hit);
+            } else if !crate::catalog::is_a(&item.object, "oShotgun") {
+                return false;
+            } else if e.health > 0 && e.state == 2 && e.value("has_gun") == 0.0 {
+                release_from_player(&mut game.player, item);
+                item.alive = false;
+                e.data.insert("has_gun".into(), 1.0);
             }
         }
-        _ => false,
+        _ => return false,
+    }
+    true
+}
+
+fn release_from_player(player: &mut Player, item: &mut Entity) {
+    if item.held {
+        item.held = false;
+        player.held = player.held.filter(|id| *id != item.id);
+        player.pickup_item_type.clear();
     }
 }
 
-fn damsel_melee(game: &mut Game, damsel: &mut Entity, attack: &Entity) {
-    let machete = contact::is_machete(attack);
-    if machete && damsel.value("hit_cooldown") == 0.0 {
-        damsel.health -= contact::melee_damage(attack);
-        damsel.data.insert("hit_cooldown".into(), 10.0);
-        game.sound("sndHit", damsel.pos);
-        game.sound("sndDamsel", damsel.pos);
-        if damsel.value("blood_left") > 0.0 {
-            create_blood(game, damsel, super::sprite_blood_center(damsel), 1);
-            if damsel.health < 0 {
-                damsel
-                    .data
-                    .insert("blood_left".into(), damsel.value("blood_left") - 1.0);
-            }
+fn machete_blood(game: &mut Game, target: &mut Entity) {
+    let remaining = target.value("blood_left");
+    if remaining > 0.0 {
+        create_blood(game, target, super::sprite_blood_center(target), 1);
+        if target.health < 0 {
+            target.data.insert("blood_left".into(), remaining - 1.0);
         }
-    } else if damsel.state != 2
-        && (damsel.state < 4 || damsel.state == 5 || damsel.state == 6)
-        && damsel.value("hit_cooldown") == 0.0
-    {
+    }
+}
+
+fn damsel_melee(game: &mut Game, damsel: &mut Entity, hit: contact::MeleeHit) {
+    if damsel.value("hit_cooldown") != 0.0 {
+        return;
+    }
+    if hit.machete {
+        damsel.health -= hit.damage;
+    } else if damsel.state <= 1 || matches!(damsel.state, 3 | 5 | 6) {
         damsel.vel.y = -2.0;
-        damsel.data.insert("hit_cooldown".into(), 10.0);
-        game.sound("sndHit", damsel.pos);
-        game.sound("sndDamsel", damsel.pos);
-        if damsel.value("forSale") != 0.0 {
-            crate::economy::anger(game, damsel.pos, "HEY, ONLY I CAN DO THAT!");
-        }
+    } else {
+        return;
+    }
+    damsel.data.insert("hit_cooldown".into(), 10.0);
+    game.sound("sndHit", damsel.pos);
+    game.sound("sndDamsel", damsel.pos);
+    if hit.machete {
+        machete_blood(game, damsel);
+    } else if damsel.value("forSale") != 0.0 {
+        crate::economy::anger(game, damsel.pos, "HEY, ONLY I CAN DO THAT!");
     }
 }
 
@@ -319,6 +284,18 @@ fn collect_scarab(game: &mut Game, e: &mut Entity) {
     destroyed_with_other(game, e, Some(e.pos));
 }
 
+fn falling_sparks(game: &mut Game, origin: Vec2, count: u32) {
+    for _ in 0..count {
+        let pos = Vec2::new(
+            origin.x + 2.0 + f64::from(game.rng.range(15)),
+            origin.y + 2.0 + f64::from(game.rng.range(15)),
+        );
+        let id = game.spawn("oFlareSpark", pos);
+        let vy = f64::from(1 + game.rng.range(3));
+        game.world.entity_mut(id).unwrap().vel.y = vy;
+    }
+}
+
 fn destroy_emitter(game: &mut Game, e: &mut Entity) {
     e.alive = false;
     destroyed(game, e);
@@ -337,15 +314,7 @@ pub(super) fn destroyed_with_other(game: &mut Game, e: &mut Entity, other_pos: O
     match e.object.as_str() {
         "oBarrierEmitter" => {
             e.data.insert("npc_destroyed".into(), 1.0);
-            for _ in 0..6 {
-                let pos = Vec2::new(
-                    e.pos.x + 2.0 + f64::from(game.rng.range(15)),
-                    e.pos.y + 2.0 + f64::from(game.rng.range(15)),
-                );
-                let id = game.spawn("oFlareSpark", pos);
-                let vy = f64::from(1 + game.rng.range(3));
-                game.world.entity_mut(id).unwrap().vel.y = vy;
-            }
+            falling_sparks(game, e.pos, 6);
             crate::camera_shake::request(game, 10.0);
             game.sound("sndSmallExplode", e.pos);
             for barrier in &mut game.world.entities {
@@ -444,7 +413,7 @@ fn ghost_player_collision(game: &mut Game, e: &mut Entity) {
     game.sound("sndGhost", e.pos);
     e.state = 0;
     e.set_sprite("sGhostDisappear");
-    e.data.insert("animation_speed".into(), 0.2);
+    e.set_image_speed(0.2);
 }
 
 fn damsel_death_anger(game: &mut Game, damsel: &Entity) {
@@ -464,6 +433,33 @@ fn damsel_water(game: &mut Game, e: &mut Entity) {
         .insert("gravity".into(), if swimming { 0.2 } else { 0.6 });
 }
 
+fn damsel_hazard_death(game: &mut Game, e: &mut Entity) {
+    if e.health > 0 {
+        super::record_damsel_death(game, e, false);
+        e.health = 0;
+    }
+    e.state = 99;
+    e.data.insert("dead".into(), 1.0);
+    e.data.insert("death_recorded".into(), 1.0);
+}
+
+fn damsel_spear_hit(game: &mut Game, origin: Vec2) -> Option<Vec2> {
+    crate::dispatcher::register_instances(game);
+    if !game.world.rectangle_family_except(
+        Vec2::new(origin.x - 3.0, origin.y - 3.0),
+        Vec2::new(origin.x + 3.0, origin.y + 3.0),
+        "oSpearsLeft",
+        None,
+        CollisionPrecision::BoundingBox,
+    ) {
+        return None;
+    }
+    let spears = crate::dispatcher::active_descendant_entities(game, "oSpearsLeft");
+    crate::collision_queries::nearest_by_origin(origin, spears)
+        .filter(|spear| (19.0..28.0).contains(&spear.animation))
+        .map(|spear| spear.pos)
+}
+
 fn damsel(game: &mut Game, e: &mut Entity) {
     // Damsel's Step starts with action_inherited, so oItem runs on every tick
     // before any child status handling, including the saved EXIT state.
@@ -475,10 +471,7 @@ fn damsel(game: &mut Game, e: &mut Entity) {
     }
 
     if e.state == 4 {
-        if e.value("hit_cooldown") > 0.0 {
-            e.data
-                .insert("hit_cooldown".into(), e.value("hit_cooldown") - 1.0);
-        }
+        super::countdown(e, "hit_cooldown");
         e.data.insert("depth".into(), 1000.0);
         e.data.insert("invincible".into(), 1.0);
         // Source still runs its water check throughout the saved exit
@@ -490,27 +483,20 @@ fn damsel(game: &mut Game, e: &mut Entity) {
     // The inherited oItem Step above owns held attachment, movement, bouncing,
     // lava sinking, economics and its explicit impact queries. Only that
     // parent event is viewport-gated; child Damsel events continue outside it.
-    let body = e.bounds();
-    let grounded = super::solid_mask(
-        &game.world,
-        Rect::new(body.x, body.y + body.h, body.w, 1.0),
-        e.id,
-    );
+    let grounded = motion::solid_below(&game.world, e);
     // Source first gates on any origin-point hit, then instance_place selects
     // the first full native-mask overlap in the current active Exit array.
     crate::dispatcher::register_instances(game);
     let exit =
         crate::collision_queries::gated_registered_overlap(game, "oExit", e.pos, e, e.pos, None)
             .map(|target| target.origin);
+    let rescuing_explorer = game.flags.contains("character_damsel");
+    let rescue_sprite = |explorer, damsel| if rescuing_explorer { explorer } else { damsel };
     if let Some(exit) = exit.filter(|_| e.health > 0 && e.state != 2 && !e.held) {
         e.state = 4;
         e.vel = Vec2::default();
         e.place_at(Vec2::new(exit.x + 8.0, exit.y + 8.0));
-        e.set_sprite(if game.flags.contains("character_damsel") {
-            "sPExit"
-        } else {
-            "sDamselExit2"
-        });
+        e.set_sprite(rescue_sprite("sPExit", "sDamselExit2"));
         e.data.insert("inactive".into(), 1.0);
         e.data.insert("canPickUp".into(), 0.0);
         e.data.insert("depth".into(), 1000.0);
@@ -520,10 +506,7 @@ fn damsel(game: &mut Game, e: &mut Entity) {
             .increment(LifetimeCounter::DamselsSavedTotal);
         game.sound("sndSteps", e.pos);
     }
-    if e.value("hit_cooldown") > 0.0 {
-        e.data
-            .insert("hit_cooldown".into(), e.value("hit_cooldown") - 1.0);
-    }
+    super::countdown(e, "hit_cooldown");
     damsel_water(game, e);
     damsel_death_anger(game, e);
     if e.value("invincible") == 0.0
@@ -543,76 +526,32 @@ fn damsel(game: &mut Game, e: &mut Entity) {
     }
     if e.value("invincible") == 0.0 {
         if e.value("burning") > 0.0 {
-            if game.rng.chance(1, 5) {
-                let pos = Vec2::new(
-                    e.pos.x + f64::from(4 + game.rng.range(9)),
-                    e.pos.y + f64::from(4 + game.rng.range(9)),
-                );
-                game.spawn("oBurn", pos);
-            }
-            e.data.insert("burning".into(), e.value("burning") - 1.0);
+            super::tick_body_burn(game, e, 5);
         }
-        if super::inherited::lava_point_bbox(&game.world, Vec2::new(e.pos.x, e.pos.y + 6.0)) {
-            if e.health > 0 {
-                super::record_damsel_death(game, e, false);
-                e.health = 0;
-            }
-            e.state = 99;
-            e.data.insert("dead".into(), 1.0);
-            e.data.insert("death_recorded".into(), 1.0);
+        let feet = Vec2::new(e.pos.x, e.pos.y + 6.0);
+        if super::inherited::lava_point_bbox(&game.world, feet) {
+            damsel_hazard_death(game, e);
             e.vel = Vec2::new(0.0, 0.1);
             e.data.insert("gravity".into(), 0.0);
             e.data.insert("burning".into(), 1.0);
             e.data.insert("depth".into(), 999.0);
         }
-        if e.vel.y > 2.0
-            && game
-                .world
-                .point_family_active(Vec2::new(e.pos.x, e.pos.y + 6.0), "oSpikes")
-        {
-            super::inherited::stain_spike_at(game, e, Vec2::new(e.pos.x, e.pos.y + 6.0));
+        if e.vel.y > 2.0 && game.world.point_family_active(feet, "oSpikes") {
+            super::inherited::stain_spike_at(game, e, feet);
             if e.health > 0 {
                 create_blood(game, e, e.pos, 3);
-                super::record_damsel_death(game, e, false);
-                e.health = 0;
             }
-            e.state = 99;
-            e.data.insert("dead".into(), 1.0);
-            e.data.insert("death_recorded".into(), 1.0);
-            e.set_sprite(if game.flags.contains("character_damsel") {
-                "sDieL"
-            } else {
-                "sDamselDieL"
-            });
+            damsel_hazard_death(game, e);
+            e.set_sprite(rescue_sprite("sDieL", "sDamselDieL"));
             e.vel = Vec2::new(0.0, 0.2);
             e.data.insert("gravity".into(), 0.0);
         }
-        crate::dispatcher::register_instances(game);
-        let spear = if game.world.rectangle_family_except(
-            Vec2::new(e.pos.x - 3.0, e.pos.y - 3.0),
-            Vec2::new(e.pos.x + 3.0, e.pos.y + 3.0),
-            "oSpearsLeft",
-            None,
-            CollisionPrecision::BoundingBox,
-        ) {
-            let spears = crate::dispatcher::active_descendant_entities(game, "oSpearsLeft");
-            crate::collision_queries::nearest_by_origin(e.pos, spears)
-                .map(|target| (target.pos, target.animation))
-        } else {
-            None
-        };
-        if let Some((pos, _)) =
-            spear.filter(|(_, frame)| *frame >= 19.0 && *frame < 28.0 && (e.state != 2 || grounded))
-        {
+        if let Some(pos) = damsel_spear_hit(game, e.pos).filter(|_| e.state != 2 || grounded) {
             e.health -= 2;
             e.state = 2;
             e.timer = 120;
             e.vel = Vec2::new(if pos.x < e.pos.x { 4.0 } else { -4.0 }, -6.0);
-            if e.held {
-                e.held = false;
-                game.player.held = game.player.held.filter(|id| *id != e.id);
-                game.player.pickup_item_type.clear();
-            }
+            release_from_player(&mut game.player, e);
             e.set_image_speed(0.5);
             game.sound("sndHit", e.pos);
             game.spawn("oBlood", Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0));
@@ -630,20 +569,12 @@ fn damsel(game: &mut Game, e: &mut Entity) {
     }
     match e.state {
         0 => {
-            e.set_sprite(if game.flags.contains("character_damsel") {
-                "sStandLeft"
-            } else {
-                "sDamselLeft"
-            });
+            e.set_sprite(rescue_sprite("sStandLeft", "sDamselLeft"));
             if e.timer > 0 {
                 e.timer -= 1;
             } else {
                 e.state = 3;
-                e.set_sprite(if game.flags.contains("character_damsel") {
-                    "sYellLeft"
-                } else {
-                    "sDamselYellL"
-                });
+                e.set_sprite(rescue_sprite("sYellLeft", "sDamselYellL"));
                 let pan = if game.player.pos.x < e.pos.x {
                     -1.0
                 } else if game.player.pos.x > e.pos.x {
@@ -657,32 +588,15 @@ fn damsel(game: &mut Game, e: &mut Entity) {
         }
         1 => {
             e.set_image_speed(0.8);
-            e.set_sprite(if game.flags.contains("character_damsel") {
-                "sRunLeft"
-            } else {
-                "sDamselRunL"
-            });
+            e.set_sprite(rescue_sprite("sRunLeft", "sDamselRunL"));
             // Source RUN uses two independent precise custom-edge checks.
             // Left omits Right's -1 term; round each complete endpoint.
             let body = e.bounds();
-            let top = body.y.round_ties_even();
-            let bottom = (body.y + body.h - 1.0).round_ties_even();
-            let left = (body.x - 2.0).round_ties_even();
-            if e.facing < 0
-                && game
-                    .world
-                    .solid_line_except(Vec2::new(left, top), Vec2::new(left, bottom), e.id)
-            {
+            let wall_at = |x| motion::side_contact_at(&game.world, e.id, body, x);
+            if e.facing < 0 && wall_at(body.x - 2.0) {
                 e.facing = 1;
             }
-            let right = (body.x + body.w + 2.0 - 1.0).round_ties_even();
-            if e.facing > 0
-                && game.world.solid_line_except(
-                    Vec2::new(right, top),
-                    Vec2::new(right, bottom),
-                    e.id,
-                )
-            {
+            if e.facing > 0 && wall_at(body.x + body.w + 2.0 - 1.0) {
                 e.facing = -1;
             }
             e.vel.x = f64::from(e.facing) * 1.5;
@@ -693,27 +607,18 @@ fn damsel(game: &mut Game, e: &mut Entity) {
                     .increment(LifetimeCounter::DamselsGrabbed);
                 e.data.insert("startled".into(), 1.0);
             }
-            let male = game.flags.contains("character_damsel");
             e.set_sprite(if e.vel.x == 0.0 {
-                if male { "sStunL" } else { "sDamselStunL" }
+                rescue_sprite("sStunL", "sDamselStunL")
             } else if e.value("bounced") != 0.0 {
                 if e.vel.y < 0.0 {
-                    if male {
-                        "sDieLBounce"
-                    } else {
-                        "sDamselBounceL"
-                    }
-                } else if male {
-                    "sDieLFall"
+                    rescue_sprite("sDieLBounce", "sDamselBounceL")
                 } else {
-                    "sDamselFallL"
+                    rescue_sprite("sDieLFall", "sDamselFallL")
                 }
             } else if e.vel.x < 0.0 {
-                if male { "sDieLL" } else { "sDamselDieLL" }
-            } else if male {
-                "sDieLR"
+                rescue_sprite("sDieLL", "sDamselDieLL")
             } else {
-                "sDamselDieLR"
+                rescue_sprite("sDieLR", "sDamselDieLR")
             });
             if grounded && e.value("bounced") == 0.0 {
                 e.data.insert("bounced".into(), 1.0);
@@ -738,11 +643,7 @@ fn damsel(game: &mut Game, e: &mut Entity) {
                 }
                 if e.health <= 0 {
                     e.state = 99;
-                    e.set_sprite(if game.flags.contains("character_damsel") {
-                        "sDieL"
-                    } else {
-                        "sDamselDieL"
-                    });
+                    e.set_sprite(rescue_sprite("sDieL", "sDamselDieL"));
                     super::record_damsel_death(game, e, true);
                 }
             }
@@ -755,11 +656,7 @@ fn damsel(game: &mut Game, e: &mut Entity) {
         5 => {
             e.facing = if game.player.pos.x < e.pos.x { -1 } else { 1 };
             e.vel.x = 0.0;
-            e.set_sprite(if game.flags.contains("character_damsel") {
-                "sStandLeft"
-            } else {
-                "sDamselLeft"
-            });
+            e.set_sprite(rescue_sprite("sStandLeft", "sDamselLeft"));
         }
         6 => {
             if e.animation == 7.0 {
@@ -817,6 +714,16 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
         e.state = 2;
     }
     super::shop_dialogue::tick(game, e, !angry);
+    let player = game.player.pos;
+    let turn_toward_player = |e: &mut Entity, origin: Vec2, cooldown: f64| {
+        let timer = e.value("turn_timer");
+        if timer > 0.0 {
+            e.data.insert("turn_timer".into(), timer - 1.0);
+        } else if motion.grounded && (player.y - origin.y).abs() < 8.0 && distance > 16.0 {
+            e.facing = if player.x < origin.x { -1 } else { 1 };
+            e.data.insert("turn_timer".into(), cooldown);
+        }
+    };
     if e.state >= 98 {
         if e.state == 99 {
             let first_death = e.value("dead") == 0.0;
@@ -859,11 +766,7 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
                     e.timer -= 1;
                 } else if e.health > 0 {
                     e.state = 2;
-                    if e.held {
-                        e.held = false;
-                        game.player.held = game.player.held.filter(|id| *id != e.id);
-                        game.player.pickup_item_type.clear();
-                    }
+                    release_from_player(&mut game.player, e);
                 }
             }
         }
@@ -872,29 +775,9 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
             if e.value("has_gun") > 0.0 {
                 keeper_drop_gun(game, e);
             }
-            super::settle_body(e, contacts, impact_y);
-            if e.vel.x == 0.0 && e.vel.y == 0.0 && e.health <= 0 {
-                e.state = 99;
-            }
+            motion::settle_stunned(e, contacts, impact_y);
         }
-        motion::apply_walking_friction(e);
-        if e.state < 98 && e.state != 3 {
-            e.set_sprite(if e.vel.x.abs() > 0.0 {
-                "sShopRunLeft"
-            } else {
-                "sShopLeft"
-            });
-        }
-        if e.held {
-            e.set_sprite(if e.health > 0 {
-                "sShopHeldL"
-            } else {
-                "sShopDHeldL"
-            });
-        }
-        return;
-    }
-    if e.state == 0 {
+    } else if e.state == 0 {
         e.data.insert("bounced".into(), 0.0);
         if contacts.left {
             e.pos.x += 1.0;
@@ -924,22 +807,16 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
             e.state = 5;
         }
     } else if e.state == 5 {
-        e.data.insert("animation_speed".into(), 0.5);
-        let d = distance;
+        e.set_image_speed(0.5);
         if contacts.left || contacts.right {
             e.facing *= -1;
         }
-        if e.value("turn_timer") > 0.0 {
-            e.data
-                .insert("turn_timer".into(), e.value("turn_timer") - 1.0);
-        } else if (game.player.pos.y - (e.pos.y + 8.0)).abs() < 8.0 && motion.grounded && d > 16.0 {
-            e.facing = if game.player.pos.x < e.pos.x { -1 } else { 1 };
-            e.data.insert("turn_timer".into(), 10.0);
-        }
-        e.vel.x = if d < 12.0 || game.player.pos.y < e.pos.y {
+        let origin = Vec2::new(e.pos.x, e.pos.y + 8.0);
+        turn_toward_player(e, origin, 10.0);
+        e.vel.x = if distance < 12.0 || game.player.pos.y < e.pos.y {
             0.0
         } else {
-            f64::from(e.facing) * (d / 16.0 * 1.5).min(3.0)
+            f64::from(e.facing) * (distance / 16.0 * 1.5).min(3.0)
         };
         if !game
             .player
@@ -959,16 +836,14 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
         }
         if e.timer == 0 {
             e.state = 1;
-            e.facing = if game.rng.range(2) == 0 { -1 } else { 1 };
+            e.facing = super::random_facing(game);
         }
     } else if e.state == 1 {
-        e.data.insert("animation_speed".into(), 0.5);
+        e.set_image_speed(0.5);
         if contacts.left || contacts.right {
             e.facing *= -1;
         }
-        let edge = Vec2::new(e.pos.x + if e.facing < 0 { -1.0 } else { 16.0 }, e.pos.y);
-        // Native collision_point flags test >=0.5; source -1 means bbox/notme=false.
-        if !keeper_solid_point(game, edge, CollisionPrecision::BoundingBox) {
+        if !motion::wall_ahead(&game.world, e, e.facing) {
             e.state = 4;
             e.timer = 20 + game.rng.range(31);
             e.vel.x = 0.0;
@@ -980,101 +855,36 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
             e.timer = 20 + game.rng.range(31);
             e.vel.x = 0.0;
         }
-    } else if e.state == 3 {
     } else if e.state == 2 {
-        e.data.insert("animation_speed".into(), 1.0);
+        e.set_image_speed(1.0);
         crate::economy::keeper_attack_step(game, e);
-        if e.value("turn_timer") > 0.0 {
-            e.data
-                .insert("turn_timer".into(), e.value("turn_timer") - 1.0);
-        } else if motion.grounded
-            && (game.player.pos.y - center(e).y).abs() < 8.0
-            && distance > 16.0
-        {
-            e.facing = if game.player.pos.x < center(e).x {
-                -1
-            } else {
-                1
-            };
-            e.data.insert("turn_timer".into(), 20.0);
-        }
+        let aim = center(e);
+        turn_toward_player(e, aim, 20.0);
         if motion.hit_wall {
             e.facing *= -1;
         }
         e.vel.x = f64::from(e.facing) * 3.0;
+        let has_gun = e.value("has_gun") > 0.0;
         let cooldown = e.value("firing");
-        if e.value("has_gun") > 0.0 && cooldown > 0.0 {
+        if has_gun && cooldown > 0.0 {
             e.data.insert("firing".into(), cooldown - 1.0);
-        } else if e.value("has_gun") > 0.0
-            && (game.player.pos.y - center(e).y).abs() < 32.0
+        } else if has_gun
+            && (game.player.pos.y - aim.y).abs() < 32.0
             && distance < 96.0
-            && (game.player.pos.x - center(e).x) * f64::from(e.facing) > 0.0
+            && (game.player.pos.x - aim.x) * f64::from(e.facing) > 0.0
         {
-            game.spawn(
-                if e.facing < 0 {
-                    "oShotgunBlastLeft"
-                } else {
-                    "oShotgunBlastRight"
-                },
-                Vec2::new(
-                    e.pos.x + if e.facing < 0 { 0.0 } else { 16.0 },
-                    e.pos.y + 9.0,
-                ),
-            );
-            for _ in 0..6 {
-                let id = game.spawn(
-                    "oBullet",
-                    Vec2::new(
-                        e.pos.x + if e.facing < 0 { 4.0 } else { 12.0 },
-                        e.pos.y + 8.0,
-                    ),
-                );
-                let speed = f64::from(6 + game.rng.range(3));
-                let spread = game.rng.unit() - game.rng.unit();
-                if let Some(b) = game.world.entity_mut(id) {
-                    b.vel = Vec2::new(f64::from(e.facing) * (speed + 3.0), spread);
-                    b.data.insert("safe".into(), 1.0);
-                    b.data.insert("owner_player".into(), 0.0);
-                    b.data.insert("damage".into(), 4.0);
-                }
-                let origin = game.world.entity(id).unwrap().pos;
-                if keeper_solid_point(game, origin, CollisionPrecision::BoundingBox) {
-                    // Bullet has no Destroy event or parent. This source
-                    // instance_destroy is not its later Solid collision callback.
-                    game.world.entity_mut(id).unwrap().alive = false;
-                }
-            }
-            e.vel.y -= 1.0;
-            e.vel.x -= f64::from(e.facing) * 3.0;
-            e.data.insert("firing".into(), 30.0);
-            game.sound("sndShotgun", e.pos);
+            keeper_fire(game, e);
         }
-        // Source first suppresses both jump branches for a close lower player.
-        if !(game.player.pos.y > e.pos.y && (game.player.pos.x - (e.pos.x + 8.0)).abs() < 64.0) {
-            let far_x = e.pos.x + if e.facing < 0 { -16.0 } else { 32.0 };
-            let far_wall = keeper_solid_point(
-                game,
-                Vec2::new(far_x, e.pos.y),
-                CollisionPrecision::BoundingBox,
+        if keeper_jump_obstacle(game, e) && contacts.bottom {
+            let b = e.bounds();
+            let top_y = (b.y - 4.0).round_ties_even();
+            let blocked_top = game.world.solid_line_except(
+                Vec2::new(b.x.round_ties_even(), top_y),
+                Vec2::new((b.x + b.w - 1.0).round_ties_even(), top_y),
+                e.id,
             );
-            let missing_ledge = !far_wall
-                && game.player.pos.y <= e.pos.y + 16.0
-                && !keeper_solid_point(
-                    game,
-                    Vec2::new(far_x, e.pos.y + 16.0),
-                    CollisionPrecision::BoundingBox,
-                );
-            if contacts.bottom && (far_wall || missing_ledge) {
-                let b = e.bounds();
-                let top_y = (b.y - 4.0).round_ties_even();
-                let blocked_top = game.world.solid_line_except(
-                    Vec2::new(b.x.round_ties_even(), top_y),
-                    Vec2::new((b.x + b.w - 1.0).round_ties_even(), top_y),
-                    e.id,
-                );
-                if !blocked_top {
-                    e.vel.y = -f64::from(7 + game.rng.range(2));
-                }
+            if !blocked_top {
+                e.vel.y = -f64::from(7 + game.rng.range(2));
             }
         }
         // Source ATTACK tail uses colBot cached before shooting/jump selection.
@@ -1108,37 +918,57 @@ fn shopkeeper(game: &mut Game, e: &mut Entity) {
     }
 }
 
+fn keeper_fire(game: &mut Game, e: &mut Entity) {
+    let (blast, flash_x, muzzle_x) = if e.facing < 0 {
+        ("oShotgunBlastLeft", 0.0, 4.0)
+    } else {
+        ("oShotgunBlastRight", 16.0, 12.0)
+    };
+    game.spawn(blast, Vec2::new(e.pos.x + flash_x, e.pos.y + 9.0));
+    let muzzle = Vec2::new(e.pos.x + muzzle_x, e.pos.y + 8.0);
+    for _ in 0..6 {
+        let id = game.spawn("oBullet", muzzle);
+        let speed = f64::from(6 + game.rng.range(3));
+        let spread = game.rng.unit() - game.rng.unit();
+        let bullet = game.world.entity_mut(id).unwrap();
+        bullet.vel = Vec2::new(f64::from(e.facing) * (speed + 3.0), spread);
+        bullet.data.insert("safe".into(), 1.0);
+        bullet.data.insert("owner_player".into(), 0.0);
+        bullet.data.insert("damage".into(), 4.0);
+        let origin = bullet.pos;
+        if keeper_solid_point(game, origin, CollisionPrecision::BoundingBox) {
+            // The birth check retires the bullet without a later Solid collision.
+            game.world.entity_mut(id).unwrap().alive = false;
+        }
+    }
+    e.vel.y -= 1.0;
+    e.vel.x -= f64::from(e.facing) * 3.0;
+    e.data.insert("firing".into(), 30.0);
+    game.sound("sndShotgun", e.pos);
+}
+
+fn keeper_jump_obstacle(game: &Game, e: &Entity) -> bool {
+    if game.player.pos.y > e.pos.y && (game.player.pos.x - (e.pos.x + 8.0)).abs() < 64.0 {
+        return false;
+    }
+    let x = e.pos.x + if e.facing < 0 { -16.0 } else { 32.0 };
+    let solid_at = |y| keeper_solid_point(game, Vec2::new(x, y), CollisionPrecision::BoundingBox);
+    solid_at(e.pos.y) || (game.player.pos.y <= e.pos.y + 16.0 && !solid_at(e.pos.y + 16.0))
+}
+
 /// The native distance_to_object(oPlayer1) kernel reads cached inclusive
 /// integer envelopes, independent of the selected Collision mask frame.
 fn keeper_player_distance(game: &Game, e: &Entity) -> f64 {
     if !game.player.engine_active {
         return 1_000_000.0;
     }
-    crate::world_events::mask_distance(
-        e.collision_mask().point_bounds(),
-        game.player.collision_mask().point_bounds(),
-    )
-    .min(1_000_000.0)
+    super::distance_to_player(game, e).min(1_000_000.0)
 }
 
 /// Literal keeper collision_point queries use active oSolid descendants,
 /// including held ones, independently of the engine solid flag.
 fn keeper_solid_point(game: &Game, point: Vec2, precision: CollisionPrecision) -> bool {
-    game.world.width > 0
-        && game.world.tiles.iter().enumerate().any(|(index, tile)| {
-            tile.engine_active
-                && crate::catalog::is_a(&tile.object, "oSolid")
-                && game
-                    .world
-                    .tile_mask_at_index(index)
-                    .contains(point, precision)
-        })
-        || game.world.entities.iter().any(|solid| {
-            solid.alive
-                && solid.engine_active
-                && crate::catalog::is_a(&solid.object, "oSolid")
-                && solid.mask_contains(point, precision)
-        })
+    game.world.solid_point_active(point, precision, None)
 }
 
 fn keeper_drop_gun(game: &mut Game, e: &mut Entity) {
@@ -1166,27 +996,17 @@ fn scarab(game: &mut Game, e: &mut Entity) {
     }
     if e.health < 1 {
         // The Step death burst is separate from its three-spark Destroy event.
-        for _ in 0..3 {
-            let pos = Vec2::new(
-                e.pos.x + 2.0 + f64::from(game.rng.range(15)),
-                e.pos.y + 2.0 + f64::from(game.rng.range(15)),
-            );
-            let id = game.spawn("oFlareSpark", pos);
-            let vy = f64::from(1 + game.rng.range(3));
-            game.world.entity_mut(id).unwrap().vel.y = vy;
-        }
+        falling_sparks(game, e.pos, 3);
         e.alive = false;
         destroyed(game, e);
         // instance_destroy executes Destroy synchronously, then resumes Step.
     }
     if e.state == 0 {
-        e.vel.x = (e.vel.x.abs() - 0.5).max(0.0) * e.vel.x.signum();
-        e.vel.y = (e.vel.y.abs() - 0.5).max(0.0) * e.vel.y.signum();
-        if e.vel.x.abs() < 1.0 {
-            e.vel.x = 0.0;
-        }
-        if e.vel.y.abs() < 1.0 {
-            e.vel.y = 0.0;
+        for speed in [&mut e.vel.x, &mut e.vel.y] {
+            *speed = (speed.abs() - 0.5).max(0.0) * speed.signum();
+            if speed.abs() < 1.0 {
+                *speed = 0.0;
+            }
         }
         if e.vel == Vec2::default() && e.timer > 0 {
             e.timer -= 1;
@@ -1206,24 +1026,18 @@ fn scarab(game: &mut Game, e: &mut Entity) {
         }
         // Source checks each edge after decay and any new launch, in this order.
         let b = e.bounds();
-        if super::solid_mask(&game.world, Rect::new(b.x + b.w, b.y, 1.0, b.h), e.id)
-            && e.vel.x > 0.0
-        {
+        let vertical_edge = |x| super::solid_mask(&game.world, Rect::new(x, b.y, 1.0, b.h), e.id);
+        let horizontal_edge = |y| super::solid_mask(&game.world, Rect::new(b.x, y, b.w, 1.0), e.id);
+        if vertical_edge(b.x + b.w) && e.vel.x > 0.0 {
             e.vel.x = -e.vel.x;
         }
-        if super::solid_mask(&game.world, Rect::new(b.x - 1.0, b.y, 1.0, b.h), e.id)
-            && e.vel.x < 0.0
-        {
+        if vertical_edge(b.x - 1.0) && e.vel.x < 0.0 {
             e.vel.x = -e.vel.x;
         }
-        if super::solid_mask(&game.world, Rect::new(b.x, b.y - 1.0, b.w, 1.0), e.id)
-            && e.vel.y < 0.0
-        {
+        if horizontal_edge(b.y - 1.0) && e.vel.y < 0.0 {
             e.vel.y = -e.vel.y;
         }
-        if super::solid_mask(&game.world, Rect::new(b.x, b.y + b.h, b.w, 1.0), e.id)
-            && e.vel.y > 0.0
-        {
+        if horizontal_edge(b.y + b.h) && e.vel.y > 0.0 {
             e.vel.y = -e.vel.y;
         }
     }
@@ -1243,10 +1057,7 @@ fn dead_fish(game: &mut Game, e: &mut Entity) {
                 Vec2::new(e.pos.x + 4.0, e.pos.y + 4.0),
             );
         }
-        super::record_death(game, e);
-        e.alive = false;
-        // Own instance_destroy finishes Enemy Destroy before this Step resumes.
-        super::destroyed(game, e);
+        super::record_death_and_destroy(game, e);
     }
     let swimming = game.player.data.get("swimming").copied().unwrap_or(0.0) != 0.0;
     let dist = e.pos.distance(game.player.pos);
@@ -1329,23 +1140,16 @@ fn barrier(game: &mut Game, e: &mut Entity) {
     }
 }
 
-fn keeper_melee(game: &mut Game, e: &mut Entity, weapon: &Entity) {
+fn keeper_melee(game: &mut Game, e: &mut Entity, hit: contact::MeleeHit) {
     if e.value("whipped") != 0.0 {
         return;
     }
-    let machete = contact::is_machete(weapon);
-    if machete {
-        e.health -= contact::melee_damage(weapon);
-        if e.value("blood_left") > 0.0 {
-            super::create_blood(game, e, super::sprite_blood_center(e), 1);
-            if e.health < 0 {
-                e.data
-                    .insert("blood_left".into(), e.value("blood_left") - 1.0);
-            }
-        }
+    if hit.machete {
+        e.health -= hit.damage;
+        machete_blood(game, e);
     }
     e.vel.y = -2.0;
-    e.vel.x = if weapon.pos.x < e.pos.x { 1.0 } else { -1.0 };
+    e.vel.x = if hit.x < e.pos.x { 1.0 } else { -1.0 };
     game.sound("sndHit", e.pos);
     e.data.insert("whipped".into(), 1.0);
     e.data.insert("hit_cooldown".into(), 10.0);
@@ -1354,27 +1158,20 @@ fn keeper_melee(game: &mut Game, e: &mut Entity, weapon: &Entity) {
 }
 
 fn keeper_player_collision(game: &mut Game, e: &mut Entity) {
-    if matches!(e.state, 0 | 5 | 98 | 99)
+    if matches!(e.state, 0 | 5 | 98..)
         || e.health < 1
-        || !super::player_alive(game)
-        || if game.generation_revision == GenerationRevision::SourceClassicV2 {
-            game.player.is_stunned()
-        } else {
-            game.player.stun > 0 || game.player.state == PlayerState::Stunned
-        }
+        || !contact::player_alive_and_unstunned(game)
         || (game.player.pos.x - (e.pos.x + 8.0)).abs() > 8.0
     {
         return;
     }
     if contact::airborne_above(game, e.pos.y + 5.0) {
-        if e.state < 98 {
-            contact::stomp(game, e, Stomp::CeilDirect);
-            contact::stun_from_stomp(game, e);
-            game.sound("sndHit", e.pos);
-        }
+        contact::stomp(game, e, Stomp::CeilDirect);
+        contact::stun_from_stomp(game, e);
+        game.sound("sndHit", e.pos);
         return;
     }
-    if game.player.invincible != 0 || e.state >= 98 {
+    if game.player.invincible != 0 {
         return;
     }
     if contact::throw_blocked(game, e) {
@@ -1406,20 +1203,12 @@ fn barrier_player_collision(game: &mut Game, e: &Entity) {
     }
     game.events.push(GameEvent::Damage { amount: 1 });
     game.sound("sndHurt", game.player.pos);
-    game.player.invincible = 30;
-    game.player.data.insert("blink".into(), 30.0);
-    game.player.vel = Vec2::new(
-        if game.player.pos.x < e.pos.x {
-            -6.0
-        } else {
-            6.0
-        },
-        -2.0,
-    );
+    contact::push_sideways(game, e);
+    game.player.vel.y = -2.0;
 }
 
 fn barrier_item_collision(game: &mut Game, id: u64) {
-    let Some(item) = game.world.entity(id) else {
+    let Some(item) = game.world.entity_mut(id) else {
         return;
     };
     if item.object == "oBullet" {
@@ -1430,7 +1219,7 @@ fn barrier_item_collision(game: &mut Game, id: u64) {
         return;
     }
     if item.object == "oWebBall" {
-        game.world.entity_mut(id).unwrap().alive = false;
+        item.alive = false;
         return;
     }
     if !crate::catalog::is_a(&item.object, "oItem") {
@@ -1440,14 +1229,12 @@ fn barrier_item_collision(game: &mut Game, id: u64) {
     // separate `armed` flag used by the Shopkeeper warning check.
     if crate::items::explosives::source_type(item) == "Bomb" {
         let alarm = 4 + game.rng.range(5);
-        let item = game.world.entity_mut(id).unwrap();
         item.set_sprite("sBombArmed");
-        item.data.insert("animation_speed".into(), 1.0);
+        item.set_image_speed(1.0);
         item.timer = alarm;
         item.alarms[1] = alarm as i32;
     }
     let vx = -f64::from(4 + game.rng.range(3));
-    let item = game.world.entity_mut(id).unwrap();
     item.vel = Vec2::new(vx, -2.0);
     if item.held {
         // oItem Step releases the held flag after observing holdItem == 0.

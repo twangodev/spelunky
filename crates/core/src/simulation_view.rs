@@ -50,14 +50,10 @@ pub struct SimulationViewExtent {
     height: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("Simulation view must have finite width >= 320 and height >= 240")]
 pub struct SimulationViewError;
-impl std::fmt::Display for SimulationViewError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Simulation view must have finite width >= 320 and height >= 240")
-    }
-}
-impl std::error::Error for SimulationViewError {}
+
 impl<'de> Deserialize<'de> for SimulationViewExtent {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]

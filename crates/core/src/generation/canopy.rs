@@ -11,9 +11,7 @@ fn receiver_state_mut(world: &mut World, receiver: Receiver) -> &mut crate::Enti
 fn record_neighbors(world: &mut World, receiver: Receiver, sides: [bool; 4]) {
     let entity = receiver_state_mut(world, receiver);
     for (name, present) in ["up", "down", "left", "right"].into_iter().zip(sides) {
-        entity
-            .data
-            .insert(name.into(), f64::from(u8::from(present)));
+        entity.data.insert(name.into(), f64::from(present));
     }
 }
 
@@ -91,19 +89,15 @@ pub(super) fn trees_and_branches(world: &mut World, rng: &mut Rng, cemetery: boo
             // assignment. It reads the old sprite; dead branches emit nothing.
             let old_sprite = match receiver.instance {
                 Instance::Tile(index) => {
-                    let override_sprite = receiver_state_mut(world, receiver)
+                    let fallback = catalog::sprite(&world.tiles[index].object).unwrap_or("");
+                    receiver_state_mut(world, receiver)
                         .text
                         .get("terrain_sprite")
-                        .cloned();
-                    override_sprite.unwrap_or_else(|| {
-                        catalog::sprite(&world.tiles[index].object)
-                            .unwrap_or("")
-                            .into()
-                    })
+                        .map_or(fallback, String::as_str)
                 }
-                Instance::Entity(id) => world.entity(id).unwrap().sprite.clone(),
+                Instance::Entity(id) => world.entity(id).unwrap().sprite.as_str(),
             };
-            if !matches!(old_sprite.as_str(), "sTreeBranchDeadL" | "sTreeBranchDeadR") {
+            if !matches!(old_sprite, "sTreeBranchDeadL" | "sTreeBranchDeadR") {
                 let x = p.x + 8.0 + f64::from(rng.range(9)) - f64::from(rng.range(9));
                 let y = p.y + 8.0 + f64::from(rng.range(9)) - f64::from(rng.range(9));
                 crate::creation::spawn_generated_entity(world, rng, "oLeaf", Vec2::new(x, y));

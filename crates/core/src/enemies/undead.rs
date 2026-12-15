@@ -1,7 +1,7 @@
 //! Classic 1.1 Skeleton, Zombie and Vampire Create/Step event translations.
 //! Source instance origins and the separate movement/collision masks are retained.
 //! Automatic animation and paired Collision events belong to the engine dispatcher.
-use super::contact::{self, Stomp};
+use super::contact;
 use super::motion::{self, solid_above, solid_below};
 use super::{bounds, move_body};
 #[cfg(test)]
@@ -70,17 +70,16 @@ fn first_active_player_position(game: &Game) -> Option<Vec2> {
         .player
         .engine_active
         .then_some(((rank(Instance::Player), 0), game.player.pos));
+    let actors = game
+        .world
+        .active_family_entities("oPlayer1", None)
+        .map(|target| {
+            let key = (rank(Instance::Entity(target.id)), target.creation_serial);
+            (key, target.pos)
+        });
     primary
         .into_iter()
-        .chain(game.world.entities.iter().filter_map(|target| {
-            (target.alive
-                && target.engine_active
-                && crate::catalog::is_a(&target.object, "oPlayer1"))
-            .then_some((
-                (rank(Instance::Entity(target.id)), target.creation_serial),
-                target.pos,
-            ))
-        }))
+        .chain(actors)
         .min_by_key(|(rank, _)| *rank)
         .map(|(_, position)| position)
 }
@@ -143,22 +142,6 @@ fn side(world: &World, e: &Entity, direction: i8, distance: f64) -> bool {
 fn solid_at(world: &World, e: &Entity, x: f64, y: f64) -> bool {
     world.solid_point_except(Vec2::new(x, y), e.id)
 }
-fn source_move(world: &World, e: &mut Entity, gravity: f64) {
-    // moveTo only moves; unlike move_body it does not zero vertical velocity.
-    // Step applies gravity afterward, and scrCheckCollisions needs the impact speed.
-    let y_velocity = e.vel.y;
-    move_body(world, e, 0.0);
-    let gravity = if e.object == "oVampire" {
-        // Vampire's child Step uses the instance myGrav assigned by the
-        // inherited Step and then possibly raised while STUNNED.
-        gravity
-    } else if gravity > 0.0 {
-        super::inherited::gravity(e, gravity)
-    } else {
-        gravity
-    };
-    e.vel.y = (y_velocity + gravity).min(10.0);
-}
 fn water(world: &World, p: Vec2) -> bool {
     // Vampire's six own Step probes select the oWater family, including Lava.
     world.point_family_active(p, "oWater")
@@ -210,7 +193,7 @@ fn skeleton(game: &mut Game, e: &mut Entity) {
                     .bounds()
                     .contains(Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0))
         });
-    source_move(&game.world, e, if swimming { 0.2 } else { 0.6 });
+    motion::move_body_preserving_velocity(&game.world, e, if swimming { 0.2 } else { 0.6 });
     if game.world.solid_point_active(
         Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0),
         CollisionPrecision::BoundingBox,
@@ -220,10 +203,7 @@ fn skeleton(game: &mut Game, e: &mut Entity) {
     }
     if e.health < 1 {
         debris(game, e);
-        super::record_death(game, e);
-        e.alive = false;
-        // Own instance_destroy finishes Enemy Destroy before this Step resumes.
-        super::destroyed(game, e);
+        super::record_death_and_destroy(game, e);
     }
     if solid_below(&game.world, e) && e.state != 98 {
         e.vel.y = 0.0;
@@ -253,7 +233,7 @@ fn skeleton(game: &mut Game, e: &mut Entity) {
     }
 }
 fn zombie(game: &mut Game, e: &mut Entity) {
-    source_move(&game.world, e, 0.2);
+    motion::move_body_preserving_velocity(&game.world, e, 0.2);
     if game.world.solid_point_active(
         Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0),
         CollisionPrecision::BoundingBox,
@@ -264,10 +244,7 @@ fn zombie(game: &mut Game, e: &mut Entity) {
     if e.health < 1 {
         create_blood(game, e);
         debris(game, e);
-        super::record_death(game, e);
-        e.alive = false;
-        // Own instance_destroy finishes Enemy Destroy before this Step resumes.
-        super::destroyed(game, e);
+        super::record_death_and_destroy(game, e);
     }
     if side(&game.world, e, 1, 1.0) {
         e.vel.x = -1.0;
@@ -341,20 +318,15 @@ fn vampire(game: &mut Game, e: &mut Entity) {
     } else {
         my_grav
     };
-    source_move(&game.world, e, gravity);
+    // Vampire uses its own myGrav, even when inherited_gravity differs.
+    let incoming_y = e.vel.y;
+    move_body(&game.world, e, 0.0);
+    e.vel.y = (incoming_y + gravity).min(10.0);
     let grounded = solid_below(&game.world, e);
     let ceiling = solid_above(&game.world, e);
     let left = side(&game.world, e, -1, 1.0);
     let right = side(&game.world, e, 1, 1.0);
-    let crushed = game.world.solid_point_active(
-        Vec2::new(
-            e.pos.x + 8.0,
-            e.pos.y + if e.state >= 98 { 12.0 } else { 8.0 },
-        ),
-        CollisionPrecision::BoundingBox,
-        None,
-    );
-    if crushed && (e.state >= 98 || !e.held) {
+    if motion::walker_crushed(&game.world, e) {
         game.spawn("oSmokePuff", Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0));
         game.sound("sndCavemanDie", e.pos);
         e.alive = false;
@@ -367,46 +339,15 @@ fn vampire(game: &mut Game, e: &mut Entity) {
     if e.state < 98 && e.health < 1 {
         e.state = 99;
     }
-    let burning = e.value("burning");
-    if burning > 0.0 {
-        if game.rng.chance(1, 5) {
-            let p = Vec2::new(
-                e.pos.x + f64::from(4 + game.rng.range(9)),
-                e.pos.y + f64::from(4 + game.rng.range(9)),
-            );
-            game.spawn("oBurn", p);
-        }
-        e.data.insert("burning".into(), burning - 1.0);
+    if e.value("burning") > 0.0 {
+        super::tick_body_burn(game, e, 5);
     }
     let target = game.player.pos;
     let distance = distance_to_point(e, Vec2::new(target.x - 8.0, target.y - 8.0));
     match e.state {
         0 => {
             e.data.insert("bounced".into(), 0.0);
-            if grounded
-                && (game.world.solid_point_active(
-                    Vec2::new(e.pos.x - 1.0, e.pos.y),
-                    CollisionPrecision::BoundingBox,
-                    None,
-                ) || game.world.solid_point_active(
-                    Vec2::new(e.pos.x + 16.0, e.pos.y),
-                    CollisionPrecision::BoundingBox,
-                    None,
-                ))
-            {
-                e.vel = Vec2::new(f64::from(e.facing), -6.0);
-                e.timer = e.timer.saturating_sub(10);
-            }
-            if e.vel.y < 0.0 && ceiling {
-                e.vel.y = 0.0;
-            }
-            if grounded {
-                e.timer = e.timer.saturating_sub(1);
-            }
-            if e.timer == 0 {
-                e.facing = super::random_facing(game);
-                e.state = 1;
-            }
+            motion::idle_walker(game, e, grounded, ceiling);
             if distance < 96.0 {
                 if target.x < e.pos.x + 8.0 {
                     e.facing = -1;
@@ -422,14 +363,7 @@ fn vampire(game: &mut Game, e: &mut Entity) {
             }
             if grounded {
                 let stop = game.rng.chance(1, 100);
-                let ahead_x = e.pos.x + if e.facing < 0 { -1.0 } else { 16.0 };
-                if stop
-                    || !game.world.solid_point_active(
-                        Vec2::new(ahead_x, e.pos.y + 16.0),
-                        CollisionPrecision::BoundingBox,
-                        None,
-                    )
-                {
+                if stop || !motion::floor_ahead(&game.world, e, e.facing) {
                     e.state = 0;
                     e.timer = 20 + game.rng.range(31);
                     e.vel.x = 0.0;
@@ -599,34 +533,14 @@ fn vampire(game: &mut Game, e: &mut Entity) {
         _ => {}
     }
     if e.state >= 98 {
-        // scrCheckCollisions.gml: shorter corpse body, wall reflection, floor bounce
-        // and strong floor friction occur before the stationary DEAD transition.
-        e.set_movement_bounds([2.0, 6.0, 14.0, 16.0]);
-        if left && !right {
-            e.pos.x += 1.0;
-        } else if right {
-            e.pos.x -= 1.0;
-        }
-        if left || right {
-            e.vel.x *= -0.5;
-        }
-        if ceiling && !grounded {
-            e.pos.y += 1.0;
-        } else if grounded {
-            if e.vel.y > 1.0 {
-                e.vel.y *= -0.5;
-            } else if e.vel.y.abs() < 1.0 {
-                e.vel.y = 0.0;
-            }
-            if e.vel.x.abs() < 0.1 {
-                e.vel.x = 0.0;
-            } else if e.vel.x != 0.0 {
-                e.vel.x *= 0.3;
-            }
-        }
-    }
-    if e.state >= 98 && e.vel.x == 0.0 && e.vel.y == 0.0 && e.health < 1 {
-        e.state = 99;
+        let contacts = motion::BodyContacts {
+            left,
+            right,
+            top: ceiling,
+            bottom: grounded,
+        };
+        let impact_y = e.vel.y;
+        motion::settle_stunned(e, contacts, impact_y);
     }
     // Source applies friction even in bat form.
     motion::apply_walking_friction(e);
@@ -663,17 +577,14 @@ pub(super) fn collision(
         vampire_character_collision(game, e);
         return true;
     }
-    if let crate::dispatcher::Instance::Entity(id) = other {
-        let weapon = game.world.entity(id).filter(|weapon| {
-            (crate::catalog::is_a(&weapon.object, "oWhip")
-                || crate::catalog::is_a(&weapon.object, "oWhipPre"))
-                && crate::dispatcher::collision_owner(&e.object, &weapon.object) == Some("oVampire")
-        });
-        if let Some(weapon) = weapon.cloned() {
-            vampire_melee_collision(game, e, &weapon);
-            // The selected own event overrides the parent even when ignored.
-            return true;
-        }
+    if let crate::dispatcher::Instance::Entity(id) = other
+        && let Some(weapon) = game.world.entity(id)
+        && let Some(hit) = contact::melee_hit(weapon)
+        && crate::dispatcher::collision_owner(&e.object, &weapon.object) == Some("oVampire")
+    {
+        vampire_melee_collision(game, e, hit);
+        // The selected own event overrides the parent even when ignored.
+        return true;
     }
     if other.object(game) != "oBlood" {
         return false;
@@ -681,61 +592,44 @@ pub(super) fn collision(
     let crate::dispatcher::Instance::Entity(id) = other else {
         return true;
     };
-    if e.alive {
-        if let Some(blood) = game.world.entity_mut(id) {
-            e.health += 1;
-            blood.alive = false;
-        }
+    if e.alive
+        && let Some(blood) = game.world.entity_mut(id)
+    {
+        e.health += 1;
+        blood.alive = false;
     }
     true
 }
 
 /// Vampire's front and rear events have the same literal body. The Machete
 /// type allows another hit while stunned; puncture and invincibility are absent.
-fn vampire_melee_collision(game: &mut Game, e: &mut Entity, weapon: &Entity) {
-    let machete = contact::is_machete(weapon);
-    if e.state >= 98 && !machete {
+fn vampire_melee_collision(game: &mut Game, e: &mut Entity, hit: contact::MeleeHit) {
+    if e.state >= 98 && !hit.machete {
         return;
     }
-    e.health -= contact::melee_damage(weapon);
+    e.health -= hit.damage;
     // This script call is unconditional: source bloodless/cap guards belong to
     // scrCreateBlood, and neither event reads or decrements bloodLeft.
     super::create_blood(game, e, super::sprite_blood_center(e), 1);
     super::set_counts_as_kill(e, true);
     e.state = 98;
     e.timer = e.value("stun_time") as u32;
-    e.vel = Vec2::new(
-        if weapon.pos.x < e.pos.x + 8.0 {
-            2.0
-        } else {
-            -2.0
-        },
-        -3.0,
-    );
+    e.vel = Vec2::new(if hit.x < e.pos.x + 8.0 { 2.0 } else { -2.0 }, -3.0);
     e.set_image_speed(0.5);
     game.sound("sndHit", e.pos);
 }
 
 fn vampire_character_collision(game: &mut Game, e: &mut Entity) {
-    if (game.player.pos.x - (e.pos.x + 8.0)).abs() > 8.0 {
+    if e.state >= 98 || (game.player.pos.x - (e.pos.x + 8.0)).abs() > 8.0 {
         return;
     }
-    let jumped_on = contact::jumping_on(game, e.pos.y + 5.0);
-    if jumped_on {
-        if e.state < 98 {
-            contact::stomp(game, e, Stomp::FloorGuarded);
-            super::set_counts_as_kill(e, true);
-            contact::stun_from_stomp(game, e);
-            game.sound("sndHit", e.pos);
-        }
-    } else if game.player.invincible == 0 && e.state < 98 {
+    if contact::jumping_on(game, e.pos.y + 5.0) {
+        contact::stomp_for_credit(game, e);
+    } else if game.player.invincible == 0 {
         contact::knock_back(game, e);
         game.spawn("oBlood", game.player.pos);
-        if game.player.health > 0.0 {
-            game.player.lose_health(1);
-            game.events.push(crate::GameEvent::Damage { amount: 1 });
-        }
         // This particular source override has no enemyDeaths[7] producer.
+        super::damage_living_player(game, 1, None);
         game.sound("sndHurt", game.player.pos);
     }
 }

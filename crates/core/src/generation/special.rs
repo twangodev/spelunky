@@ -101,20 +101,7 @@ pub(super) fn create_source_boss_temples(world: &mut World, rng: &mut Rng, tape:
     }
 }
 
-/// Replace the normal layout only for the authored tutorial cave.
-pub(super) fn generate_special(
-    world: &mut World,
-    _rng: &mut Rng,
-    flags: &BTreeSet<String>,
-) -> bool {
-    if !flags.contains("tutorial") {
-        return false;
-    }
-    *world = tutorial();
-    true
-}
-
-fn tutorial() -> World {
+pub(super) fn tutorial() -> World {
     let mut world = World::new(42, 19, Area::Mines, 0);
     world.name = "Tutorial Cave".into();
     world.entrance = Vec2::new(24.0, 72.0);

@@ -3,7 +3,7 @@
 use crate::dispatcher::{self, Instance};
 use crate::model::{Area, Game, Vec2};
 
-use super::active_family_entities;
+use super::active_entity_id;
 
 /// oFinalBoss Step opens the authored right-hand door after lava kills Olmec.
 pub(crate) fn final_boss_step(game: &mut Game, id: Option<u64>) {
@@ -35,24 +35,20 @@ pub(crate) fn final_boss_step(game: &mut Game, id: Option<u64>) {
         exit.text.insert("type".into(), String::new());
         exit.data.insert("blinkToggle".into(), 0.0);
     }
-    let (x, y) = (40, 35);
     let point = Vec2::new(640.0, 560.0);
-    let solid = crate::collision_queries::first_registered_point(game, "oSolid", point);
-    if let Some(instance) = solid {
-        match instance {
-            crate::dispatcher::Instance::Entity(id) => {
-                if let Some(entity) = game.world.entity_mut(id) {
-                    entity.data.insert("invincible".into(), 1.0);
-                }
+    match crate::collision_queries::first_registered_point(game, "oSolid", point) {
+        Some(Instance::Entity(id)) => {
+            if let Some(entity) = game.world.entity_mut(id) {
+                entity.data.insert("invincible".into(), 1.0);
             }
-            crate::dispatcher::Instance::Terrain(index) => {
-                set_terrain_instance_invincible(game, index);
-            }
-            crate::dispatcher::Instance::Player => unreachable!(),
         }
-    } else {
-        crate::generation::create_runtime_boss_temple(game, x, y);
-        set_terrain_instance_invincible(game, y * game.world.width + x);
+        Some(Instance::Terrain(index)) => set_terrain_instance_invincible(game, index),
+        Some(Instance::Player) => unreachable!(),
+        None => {
+            let (x, y) = (40, 35);
+            crate::generation::create_runtime_boss_temple(game, x, y);
+            set_terrain_instance_invincible(game, y * game.world.width + x);
+        }
     }
     game.sound("sndThump", position);
 }
@@ -61,10 +57,8 @@ fn set_terrain_instance_invincible(game: &mut Game, index: usize) {
     if game.world.width == 0 || index >= game.world.tiles.len() {
         return;
     }
-    let center = Vec2::new(
-        (index % game.world.width) as f64 * 16.0 + 8.0,
-        (index / game.world.width) as f64 * 16.0 + 8.0,
-    );
+    let origin = game.world.tile_origin(index);
+    let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
     let existing = game
         .world
         .terrain_metadata_at_center(center)
@@ -80,20 +74,13 @@ pub(crate) fn gold_door_collision(game: &mut Game, door_id: u64, other: Instance
     let Instance::Entity(sceptre_id) = other else {
         return;
     };
-    let Some(door) = game
-        .world
-        .entity(door_id)
-        .filter(|entity| entity.alive && entity.object == "oGoldDoor")
+    let (Some(door), Some(sceptre)) = (game.world.entity(door_id), game.world.entity(sceptre_id))
     else {
         return;
     };
-    let Some(sceptre) = game
-        .world
-        .entity(sceptre_id)
-        .filter(|entity| entity.alive && crate::catalog::is_a(&entity.object, "oSceptre"))
-    else {
+    if door.object != "oGoldDoor" || !crate::catalog::is_a(&sceptre.object, "oSceptre") {
         return;
-    };
+    }
     // The source handler tests other.held on the actual Collision pair. The
     // dispatcher normally guarantees overlap; keep that guard for adapter calls.
     if !sceptre.held || !door.event_intersects(sceptre) {
@@ -129,19 +116,14 @@ pub(crate) fn gold_door_collision(game: &mut Game, door_id: u64, other: Instance
 /// Derive GoldDoor callbacks from the same active, overlapping instance pairs.
 pub(super) fn gold_door_collisions(game: &mut Game) {
     dispatcher::register_instances(game);
-    let doors = active_family_entities(game, "oGoldDoor");
-    let sceptres = active_family_entities(game, "oSceptre");
+    let [doors, sceptres] = dispatcher::descendant_families(game, ["oGoldDoor", "oSceptre"]);
+    let live_actor = |instance| game.world.entity(active_entity_id(game, instance)?);
+    let doors: Vec<_> = doors.into_iter().filter_map(live_actor).collect();
     let mut pairs = Vec::new();
-    for &sceptre_id in &sceptres {
-        let Some(sceptre) = game.world.entity(sceptre_id) else {
-            continue;
-        };
-        for &door_id in &doors {
-            let Some(door) = game.world.entity(door_id) else {
-                continue;
-            };
+    for sceptre in sceptres.into_iter().filter_map(live_actor) {
+        for door in &doors {
             if door.event_intersects(sceptre) {
-                pairs.push((door_id, sceptre_id));
+                pairs.push((door.id, sceptre.id));
             }
         }
     }

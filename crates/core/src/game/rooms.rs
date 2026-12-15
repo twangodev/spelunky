@@ -17,22 +17,19 @@ pub(super) fn is_transition_carry_flag(flag: &str) -> bool {
     flag.starts_with(TRANSITION_CARRY_PREFIX)
 }
 
-pub(crate) fn set_transition_carry(flags: &mut BTreeSet<String>, object: Option<&str>) {
-    flags.retain(|flag| !is_transition_carry_flag(flag));
-    if let Some(object) = object {
-        flags.insert(format!("{TRANSITION_CARRY_PREFIX}{object}"));
+fn set_room_flag(flags: &mut BTreeSet<String>, prefix: &str, value: Option<&str>) {
+    flags.retain(|flag| !flag.starts_with(prefix));
+    if let Some(value) = value {
+        flags.insert(format!("{prefix}{value}"));
     }
+}
+
+pub(crate) fn set_transition_carry(flags: &mut BTreeSet<String>, object: Option<&str>) {
+    set_room_flag(flags, TRANSITION_CARRY_PREFIX, object);
 }
 
 pub(crate) fn set_custom_exit_target(flags: &mut BTreeSet<String>, target: Option<&str>) {
-    flags.retain(|flag| !flag.starts_with(CUSTOM_EXIT_TARGET_PREFIX));
-    if let Some(target) = target {
-        flags.insert(format!("{CUSTOM_EXIT_TARGET_PREFIX}{target}"));
-    }
-}
-
-fn is_custom_level_target_flag(flag: &str) -> bool {
-    flag.starts_with(CUSTOM_EXIT_TARGET_PREFIX) || flag.starts_with(DEFAULT_CUSTOM_TARGET_PREFIX)
+    set_room_flag(flags, CUSTOM_EXIT_TARGET_PREFIX, target);
 }
 
 pub(super) const SOURCE_CUSTOM_ROOM_LAYOUT_FLAGS: [&str; 10] = [
@@ -114,10 +111,16 @@ impl Game {
     }
 
     pub fn set_custom_previous_level(&mut self, name: &str) {
-        self.flags
-            .retain(|flag| !flag.starts_with(CUSTOM_PREVIOUS_LEVEL_PREFIX));
-        self.flags
-            .insert(format!("{CUSTOM_PREVIOUS_LEVEL_PREFIX}{name}"));
+        set_room_flag(&mut self.flags, CUSTOM_PREVIOUS_LEVEL_PREFIX, Some(name));
+    }
+
+    fn clear_room_routes(&mut self) {
+        self.flags.retain(|flag| {
+            flag != "tutorial"
+                && !flag.starts_with("hub_")
+                && !flag.starts_with(CUSTOM_EXIT_TARGET_PREFIX)
+                && !flag.starts_with(DEFAULT_CUSTOM_TARGET_PREFIX)
+        });
     }
 
     fn finish_custom_room_init(&mut self) {
@@ -150,9 +153,10 @@ impl Game {
         // scrInitLevel resets roomPath before scrLevelGen on each custom load.
         // Historical snapshots retain the old adapter grid because their
         // custom path predates the SourceClassic lifecycle.
-        let historical_room_path = (self.generation_revision == GenerationRevision::HistoricalV1)
-            .then(|| self.world.source_room_path.unwrap_or([[0; 4]; 5]));
-        if self.generation_revision == GenerationRevision::SourceClassicV2 {
+        let source_classic = self.generation_revision == GenerationRevision::SourceClassicV2;
+        let historical_room_path =
+            (!source_classic).then(|| self.world.source_room_path.unwrap_or([[0; 4]; 5]));
+        if source_classic {
             // oLoadLevel Create clears global.cleanSolids before the custom
             // room is constructed. Exit animation sets it to suppress Destroy
             // drops while leaving the old room, so linked custom rooms must
@@ -167,23 +171,19 @@ impl Game {
         // load, independently of any campaign that was open before it.
         self.data.insert("currLevel".into(), 1.0);
         self.data.insert("levelType".into(), 0.0);
-        self.world.source_create_projection =
-            self.generation_revision == GenerationRevision::SourceClassicV2;
+        self.world.source_create_projection = source_classic;
         self.world.source_room_path = historical_room_path;
         let context = self.generation_context();
         generation::initialize_custom_terrain_with_context(&mut self.world, &mut self.rng, context);
         self.world.name = name.to_owned();
-        self.flags.retain(|flag| {
-            flag != "hub" && !flag.starts_with("hub_") && !flag.starts_with("hub_destination:")
-        });
+        self.clear_room_routes();
+        self.flags.remove("hub");
         self.flags.insert("custom".into());
         self.flags.insert("custom_level".into());
         // rLoadLevel Create sets global.keepScore=false, and only oTitle Create
         // turns it back on. This flag survives the custom ending's return to
         // the score room and any challenge rooms entered from there.
         self.flags.insert("scores_disabled".into());
-        self.flags.remove("tutorial");
-        self.flags.retain(|flag| !is_custom_level_target_flag(flag));
         if let Some([health, bombs, ropes]) = starting_inventory {
             self.player.health = health;
             self.player.bombs = bombs;
@@ -216,12 +216,9 @@ impl Game {
         if self.state == RunState::Dead || self.player.state == PlayerState::Dead {
             self.flags.insert("reset_run_on_hub".into());
         }
-        self.flags.retain(|flag| {
-            !flag.starts_with("hub_")
-                && !flag.starts_with("hub_destination:")
-                && !is_custom_level_target_flag(flag)
-                && !matches!(flag.as_str(), "custom" | "custom_level" | "tutorial")
-        });
+        self.clear_room_routes();
+        self.flags.remove("custom");
+        self.flags.remove("custom_level");
         if completed_campaign {
             // Host persistence snapshots the finished run before routing to
             // Scores. Classic then calls scrClearGlobals before room_goto.
@@ -377,14 +374,16 @@ impl Game {
             .find_map(|flag| flag.strip_prefix(TRANSITION_CARRY_PREFIX))
     }
 
-    pub(super) fn take_transition_carry(&mut self) -> Option<String> {
-        let carry = self.transition_carry().map(str::to_owned);
+    pub(super) fn take_transition_carry(&mut self) -> Option<&'static str> {
+        let item_type = self
+            .transition_carry()
+            .and_then(items::explosives::object_type);
         set_transition_carry(&mut self.flags, None);
-        carry
+        item_type
     }
 
-    pub(super) fn restore_transition_carry(&mut self, carry: Option<String>) {
-        if let Some(item_type) = carry.as_deref().and_then(items::explosives::object_type) {
+    pub(super) fn restore_transition_carry(&mut self, item_type: Option<&str>) {
+        if let Some(item_type) = item_type {
             items::explosives::hold_item_type(self, item_type);
         }
     }

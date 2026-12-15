@@ -49,6 +49,23 @@ impl Rect {
     pub const fn new(x: f64, y: f64, w: f64, h: f64) -> Self {
         Self { x, y, w, h }
     }
+    pub(crate) fn axis_line_bounds(first: Vec2, second: Vec2) -> Option<Self> {
+        if !first.x.is_finite()
+            || !first.y.is_finite()
+            || !second.x.is_finite()
+            || !second.y.is_finite()
+            || (first.x != second.x && first.y != second.y)
+        {
+            return None;
+        }
+        Some(Self::new(
+            first.x.min(second.x),
+            first.y.min(second.y),
+            (first.x - second.x).abs() + 1.0,
+            (first.y - second.y).abs() + 1.0,
+        ))
+    }
+
     pub fn intersects(self, other: Self) -> bool {
         self.is_valid()
             && other.is_valid()
@@ -587,11 +604,11 @@ impl Tile {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Area {
-    Mines,
-    Jungle,
-    Ice,
-    Temple,
-    Boss,
+    Mines = 0,
+    Jungle = 1,
+    Ice = 2,
+    Temple = 3,
+    Boss = 4,
 }
 impl Area {
     pub fn for_level(level: u32) -> Self {
@@ -605,13 +622,7 @@ impl Area {
     }
 
     pub(crate) fn classic_level_type(self) -> u32 {
-        match self {
-            Self::Mines => 0,
-            Self::Jungle => 1,
-            Self::Ice => 2,
-            Self::Temple => 3,
-            Self::Boss => 4,
-        }
+        self as u32
     }
 }
 
@@ -642,19 +653,14 @@ pub struct GeneratedGraphicTile {
     pub graphic: GeneratedGraphicTileSpec,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum GraphicTileAllocationError {
+    #[error("generated graphic adapter handle space exhausted")]
     HandleExhausted,
 }
-impl std::fmt::Display for GraphicTileAllocationError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("generated graphic adapter handle space exhausted")
-    }
-}
-impl std::error::Error for GraphicTileAllocationError {}
 
-fn generated_graphic_counter_is_zero(value: &u64) -> bool {
-    *value == 0
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -667,7 +673,7 @@ pub struct World {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub generated_graphic_tiles: Vec<GeneratedGraphicTile>,
     /// World-scoped adapter sequence; unrelated to any native per-room counter.
-    #[serde(default, skip_serializing_if = "generated_graphic_counter_is_zero")]
+    #[serde(default, skip_serializing_if = "is_default")]
     generated_graphic_serial: u64,
     pub entrance: Vec2,
     pub exit: Vec2,
@@ -965,25 +971,12 @@ impl World {
         precision: CollisionPrecision,
         scope: TileMaskScope,
     ) -> bool {
-        if !first.x.is_finite()
-            || !first.y.is_finite()
-            || !second.x.is_finite()
-            || !second.y.is_finite()
-            || (first.x != second.x && first.y != second.y)
-        {
+        let Some(bounds) = Rect::axis_line_bounds(first, second) else {
             return false;
-        }
-        self.any_tile_mask(
-            Rect::new(
-                first.x.min(second.x),
-                first.y.min(second.y),
-                (first.x - second.x).abs() + 1.0,
-                (first.y - second.y).abs() + 1.0,
-            ),
-            group,
-            scope,
-            |_, mask| mask.intersects_axis_line(first, second, precision),
-        )
+        };
+        self.any_tile_mask(bounds, group, scope, |_, mask| {
+            mask.intersects_axis_line(first, second, precision)
+        })
     }
 
     /// Source collision_line(..., oSolid, true, true) for axis-aligned script
@@ -1355,38 +1348,19 @@ pub struct Rng {
     state: RngState,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("Canonical seed {seed} exceeds {}", u32::MAX)]
 pub struct RngSeedError {
     pub seed: u64,
 }
-impl std::fmt::Display for RngSeedError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Canonical seed {} exceeds {}", self.seed, u32::MAX)
-    }
-}
-impl std::error::Error for RngSeedError {}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SourceRandError {
+    #[error("Signed source rand requires the canonical RNG")]
     RequiresCanonicalAlgorithm,
+    #[error("Source rand width {0} exceeds the exact supported domain")]
     UnsupportedWidth(i64),
 }
-impl std::fmt::Display for SourceRandError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::RequiresCanonicalAlgorithm => {
-                f.write_str("Signed source rand requires the canonical RNG")
-            }
-            Self::UnsupportedWidth(width) => {
-                write!(
-                    f,
-                    "Source rand width {width} exceeds the exact supported domain"
-                )
-            }
-        }
-    }
-}
-impl std::error::Error for SourceRandError {}
 
 impl Serialize for Rng {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -1488,13 +1462,8 @@ impl Rng {
     /// selection and its historical no-draw upper0 behavior.
     pub fn range(&mut self, upper: u32) -> u32 {
         match self.algorithm() {
-            RngAlgorithm::LegacySplitMix64V1 => {
-                if upper == 0 {
-                    0
-                } else {
-                    (self.next_u64() % u64::from(upper)) as u32
-                }
-            }
+            RngAlgorithm::LegacySplitMix64V1 if upper == 0 => 0,
+            RngAlgorithm::LegacySplitMix64V1 => (self.next_u64() % u64::from(upper)) as u32,
             RngAlgorithm::Gm8Lcg32V1 => ((self.next_u64() * u64::from(upper)) >> 32) as u32,
         }
     }
@@ -1651,11 +1620,6 @@ pub enum GenerationRevision {
     HistoricalV1,
     SourceClassicV2,
 }
-impl GenerationRevision {
-    fn is_historical(&self) -> bool {
-        *self == Self::HistoricalV1
-    }
-}
 
 fn classic_down_to_run() -> bool {
     true
@@ -1668,11 +1632,6 @@ pub enum ViewTarget {
     Player,
     Object(String),
     None,
-}
-impl ViewTarget {
-    fn is_player(&self) -> bool {
-        *self == Self::Player
-    }
 }
 
 /// Previous source Draw samples used only to smooth selected visual effects
@@ -1696,38 +1655,32 @@ pub struct RenderHistory {
 }
 impl RenderHistory {
     fn from_game(game: &Game) -> Self {
-        let entities = game
+        let mut history = Self {
+            player_red_color: game.player.data.get("red_color").copied().unwrap_or(0.0),
+            arrow_level_tick: game.level_tick,
+            ..Self::default()
+        };
+        for actor in game
             .world
             .entities
             .iter()
-            .chain(game.dispatcher.hidden_entities());
-        let web_alpha = entities
-            .clone()
-            .filter(|entity| entity.object == "oWeb")
-            .map(|entity| {
-                (
-                    entity.id,
-                    entity.data.get("image_alpha").copied().unwrap_or(1.0),
-                )
-            })
-            .collect();
-        let arrow_rotation = entities
-            .filter(|entity| entity.object == "oArrow")
-            .map(|entity| {
-                (
-                    (entity.id, entity.creation_serial),
-                    entity.value("rotation"),
-                )
-            })
-            .collect();
-        Self {
-            player_red_color: game.player.data.get("red_color").copied().unwrap_or(0.0),
-            web_alpha,
-            arrow_rotation,
-            arrow_level_tick: game.level_tick,
-            price_marker_frames: BTreeMap::new(),
-            price_marker_tick: None,
+            .chain(game.dispatcher.hidden_entities())
+        {
+            match actor.object.as_str() {
+                "oWeb" => {
+                    let alpha = actor.data.get("image_alpha").copied().unwrap_or(1.0);
+                    history.web_alpha.insert(actor.id, alpha);
+                }
+                "oArrow" => {
+                    let identity = (actor.id, actor.creation_serial);
+                    history
+                        .arrow_rotation
+                        .insert(identity, actor.value("rotation"));
+                }
+                _ => {}
+            }
         }
+        history
     }
 }
 
@@ -1756,7 +1709,7 @@ pub struct Game {
     pub player: Player,
     pub world: World,
     pub rng: Rng,
-    #[serde(default, skip_serializing_if = "GenerationRevision::is_historical")]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub generation_revision: GenerationRevision,
     pub events: Vec<GameEvent>,
     pub state: RunState,
@@ -1766,7 +1719,7 @@ pub struct Game {
     pub death_stats_snapshot: Option<DeathStatsSnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ending: Option<crate::ending::EndingState>,
-    #[serde(default, skip_serializing_if = "ViewTarget::is_player")]
+    #[serde(default, skip_serializing_if = "is_default")]
     pub view_target: ViewTarget,
     pub camera: Vec2,
     pub previous_camera: Vec2,
@@ -1794,6 +1747,19 @@ pub struct DeathStatsSnapshot {
     pub saves: u32,
 }
 
+pub use DeathStatsSnapshot as RunStats;
+
+impl RunStats {
+    pub fn capture(game: &Game) -> Self {
+        let count = |key: &str| game.data.get(key).copied().unwrap_or_default().max(0.0) as u32;
+        Self {
+            money: game.player.money,
+            kills: count("kills"),
+            saves: count("damsels"),
+        }
+    }
+}
+
 impl Game {
     pub fn set_simulation_view_extent(
         &mut self,
@@ -1805,14 +1771,15 @@ impl Game {
     }
     /// Evaluate at each source callback; do not cache the interpolated Draw camera.
     pub fn simulation_view_rect(&self) -> Rect {
-        let ending_is_cinematic = self
-            .ending
-            .as_ref()
-            .is_some_and(|ending| !ending.is_live_exit());
-        let policy = if !self.is_level() || self.opening.is_some() || ending_is_cinematic {
-            crate::SimulationView::Original
-        } else {
+        let active_level = self.is_level()
+            && self
+                .ending
+                .as_ref()
+                .is_none_or(crate::ending::EndingState::is_live_exit);
+        let policy = if active_level {
             self.simulation_view
+        } else {
+            crate::SimulationView::Original
         };
         policy.rect(
             self.camera,
@@ -1854,40 +1821,33 @@ impl Game {
         id
     }
     pub fn is_level(&self) -> bool {
-        if [
+        const HUB_FLAGS: [&str; 6] = [
             "hub",
             "hub_title",
             "hub_scores",
             "hub_sun",
             "hub_moon",
             "hub_stars",
-        ]
-        .iter()
-        .any(|flag| self.flags.contains(*flag))
-            || self.opening.is_some()
+        ];
+        if self.opening.is_some()
+            || self
+                .ending
+                .as_ref()
+                .is_some_and(|ending| ending.stage != crate::ending::EndingStage::Exit)
+            || HUB_FLAGS.into_iter().any(|flag| self.flags.contains(flag))
         {
             return false;
         }
-        if self
-            .ending
-            .as_ref()
-            .is_some_and(|ending| ending.stage != crate::ending::EndingStage::Exit)
-        {
-            return false;
-        }
-        if self.flags.contains("tutorial")
-            || self.flags.contains("custom_level")
-            || self.flags.contains("custom")
-        {
-            return true;
-        }
-        if self.world.name.starts_with('r') {
-            return matches!(
-                self.world.name.as_str(),
-                "rTutorial" | "rLoadLevel" | "rLevel" | "rLevel2" | "rLevel3" | "rOlmec"
-            );
-        }
-        (1..=16).contains(&self.world.level)
+        self.is_tutorial()
+            || self.is_load_level()
+            || match self.world.name.as_str() {
+                "rLevel" | "rLevel2" | "rLevel3" | "rOlmec" => true,
+                name if name.starts_with('r') => false,
+                _ => (1..=16).contains(&self.world.level),
+            }
+    }
+    fn is_tutorial(&self) -> bool {
+        self.world.name == "rTutorial" || self.flags.contains("tutorial")
     }
     pub fn is_load_level(&self) -> bool {
         self.world.name == "rLoadLevel"
@@ -1895,11 +1855,7 @@ impl Game {
             || self.flags.contains("custom_level")
     }
     pub fn is_real_level(&self) -> bool {
-        self.is_level()
-            && !self.flags.contains("tutorial")
-            && !self.flags.contains("custom")
-            && !self.flags.contains("custom_level")
-            && !matches!(self.world.name.as_str(), "rTutorial" | "rLoadLevel")
+        self.is_level() && !self.is_tutorial() && !self.is_load_level()
     }
     /// The oGame source clock starts at 1 on every room entry, then
     /// increments before simulation and wraps after 100,000,000.

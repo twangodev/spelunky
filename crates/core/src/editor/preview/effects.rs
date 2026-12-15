@@ -31,15 +31,7 @@ pub(super) fn inherited_spike_target(
         return None;
     }
     let probe = Vec2::new(receiver.pos.x + 8.0, receiver.pos.y - 1.0);
-    let gated = room.family_order.iter().copied().any(|id| {
-        room.instance(id).is_some_and(|candidate| {
-            catalog::is_a(candidate.object, "oSpikes")
-                && candidate
-                    .mask()
-                    .contains(probe, CollisionPrecision::BoundingBox)
-        })
-    });
-    if !gated {
+    if !room.family_bbox_contains(probe, "oSpikes") {
         return None;
     }
     let translated = catalog::instance_mask(
@@ -50,26 +42,18 @@ pub(super) fn inherited_spike_target(
         Vec2::new(1.0, 1.0),
         0.0,
     );
-    room.family_order.iter().copied().find(|&id| {
-        id != receiver.id
-            && room.instance(id).is_some_and(|candidate| {
-                catalog::is_a(candidate.object, "oSpikes")
-                    && translated.intersects_mask(&candidate.mask())
-            })
-    })
+    room.family("oSpikes")
+        .find(|spike| spike.id != receiver.id && translated.intersects_mask(&spike.mask()))
+        .map(|spike| spike.id)
 }
 
 /// Run the two Block/Destroy child families before resource812 Editor/Step.
 /// `treasure_vision` is global.hasSpectacles || global.hasUdjatEye.
 pub(super) fn step(room: &mut PreviewRoom, camera: Vec2, treasure_vision: bool) {
     let mut receivers: Vec<_> = room
-        .family_order
-        .iter()
-        .copied()
-        .filter(|&id| {
-            room.instance(id)
-                .is_some_and(|instance| instance.body.is_some())
-        })
+        .ordered_instances()
+        .filter(|instance| instance.body.is_some())
+        .map(|instance| instance.id)
         .collect();
     // The engine visits object resources ascending, preserving each current
     // descendant-array order. All four child resources precede Editor812.
@@ -102,34 +86,17 @@ pub(super) fn step(room: &mut PreviewRoom, camera: Vec2, treasure_vision: bool) 
 }
 
 fn point_family(room: &PreviewRoom, point: Vec2, family: &str) -> bool {
-    room.family_order.iter().copied().any(|id| {
-        room.instance(id).is_some_and(|instance| {
-            catalog::is_a(instance.object, family)
-                && instance
-                    .mask()
-                    .contains(point, CollisionPrecision::BoundingBox)
-        })
-    }) || (family == "oSolid"
-        && border_masks().any(|mask| mask.contains(point, CollisionPrecision::BoundingBox)))
+    room.family_bbox_contains(point, family)
+        || (family == "oSolid"
+            && border_masks().any(|mask| mask.contains(point, CollisionPrecision::BoundingBox)))
 }
 
 /// The 148 literal oHardBlock room instances in rLevelEditor are independent
 /// of the authored 40x32 grid. Their oSolid ancestry matters even though the
 /// resource's engine `solid` property is false.
 fn border_masks() -> impl Iterator<Item = catalog::CollisionMask> {
-    (0..34).flat_map(|y| {
-        (0..42).filter_map(move |x| {
-            (x == 0 || x == 41 || y == 0 || y == 33).then(|| {
-                catalog::instance_mask(
-                    "oHardBlock",
-                    "sBrick",
-                    Vec2::new(x as f64 * 16.0, y as f64 * 16.0),
-                    0.0,
-                    Vec2::new(1.0, 1.0),
-                    0.0,
-                )
-            })
-        })
+    super::border_positions().map(|pos| {
+        catalog::instance_mask("oHardBlock", "sBrick", pos, 0.0, Vec2::new(1.0, 1.0), 0.0)
     })
 }
 
@@ -156,16 +123,11 @@ fn rubble_step(room: &PreviewRoom, receiver: &mut PreviewInstance, camera: Vec2)
 }
 
 fn solid_line(room: &PreviewRoom, excluded: u64, first: Vec2, second: Vec2) -> bool {
-    room.family_order.iter().copied().any(|id| {
-        id != excluded
-            && room.instance(id).is_some_and(|instance| {
-                catalog::is_a(instance.object, "oSolid")
-                    && instance.mask().intersects_axis_line(
-                        first,
-                        second,
-                        CollisionPrecision::Precise,
-                    )
-            })
+    room.family("oSolid").any(|solid| {
+        solid.id != excluded
+            && solid
+                .mask()
+                .intersects_axis_line(first, second, CollisionPrecision::Precise)
     }) || border_masks()
         .any(|mask| mask.intersects_axis_line(first, second, CollisionPrecision::Precise))
 }
@@ -221,42 +183,29 @@ fn treasure_step(
     let left = contact(room, receiver, -1, 0, false);
     let right = contact(room, receiver, 1, 0, false);
     let bottom = contact(room, receiver, 0, 1, false);
-    let velocity = receiver.body.as_ref().unwrap().vel;
-    {
-        let body = receiver.body.as_mut().unwrap();
-        body.data.insert("colLeft".into(), f64::from(left));
-        body.data.insert("colRight".into(), f64::from(right));
-        body.data.insert("colBot".into(), f64::from(bottom));
-        body.data.insert("mtXPrev".into(), receiver.pos.x);
-        body.data.insert("mtYPrev".into(), receiver.pos.y);
-        body.data
-            .insert("xVelFrac".into(), velocity.x.abs().fract());
-        body.data
-            .insert("yVelFrac".into(), velocity.y.abs().fract());
-        body.data.insert("xVelInteger".into(), 0.0);
-        body.data.insert("yVelInteger".into(), 0.0);
-    }
+    let body = receiver.body.as_mut().unwrap();
+    let x_fraction = body.vel.x.abs().fract();
+    let y_fraction = body.vel.y.abs().fract();
+    body.data.insert("colLeft".into(), f64::from(left));
+    body.data.insert("colRight".into(), f64::from(right));
+    body.data.insert("colBot".into(), f64::from(bottom));
+    body.data.insert("mtXPrev".into(), receiver.pos.x);
+    body.data.insert("mtYPrev".into(), receiver.pos.y);
+    body.data.insert("xVelFrac".into(), x_fraction);
+    body.data.insert("yVelFrac".into(), y_fraction);
+    body.data.insert("xVelInteger".into(), 0.0);
+    body.data.insert("yVelInteger".into(), 0.0);
     // moveTo reads oGame.time only for a nonzero fractional component.
     // rLevelEditor contains no oGame, which is nonpersistent. The sealed GM8
     // getter proof establishes a source code-block error, not numeric zero.
     // Preserve all preceding writes and stop before displacement/movement.
-    if velocity.x.abs().fract() != 0.0 || velocity.y.abs().fract() != 0.0 {
+    if x_fraction != 0.0 || y_fraction != 0.0 {
         return Some(PreviewSourceError::MissingGameClock);
     }
-    let dx = velocity.x as i32;
-    let dy = velocity.y as i32;
-    receiver
-        .body
-        .as_mut()
-        .unwrap()
-        .data
-        .insert("xVelInteger".into(), dx as f64);
-    receiver
-        .body
-        .as_mut()
-        .unwrap()
-        .data
-        .insert("yVelInteger".into(), dy as f64);
+    let dx = body.vel.x as i32;
+    let dy = body.vel.y as i32;
+    body.data.insert("xVelInteger".into(), f64::from(dx));
+    body.data.insert("yVelInteger".into(), f64::from(dy));
     for _ in 0..dx.unsigned_abs() {
         if contact(room, receiver, dx.signum() as i8, 0, true) {
             break;
@@ -269,20 +218,20 @@ fn treasure_step(
         }
         receiver.pos.y += dy.signum() as f64;
     }
-    {
-        let body = receiver.body.as_mut().unwrap();
-        if !bottom {
-            body.vel.y += body
-                .data
-                .get("myGrav")
-                .or_else(|| body.data.get("gravity"))
-                .copied()
-                .unwrap_or(0.6);
-        }
-        body.vel.y = body.vel.y.min(8.0);
+    let body = receiver.body.as_mut().unwrap();
+    if !bottom {
+        body.vel.y += body
+            .data
+            .get("myGrav")
+            .or_else(|| body.data.get("gravity"))
+            .copied()
+            .unwrap_or(0.6);
     }
-    if contact(room, receiver, 0, -1, false) {
-        let body = receiver.body.as_mut().unwrap();
+    body.vel.y = body.vel.y.min(8.0);
+
+    let ceiling = contact(room, receiver, 0, -1, false);
+    let body = receiver.body.as_mut().unwrap();
+    if ceiling {
         if body.vel.y < 0.0 {
             body.vel.y *= -0.8;
         } else {
@@ -290,45 +239,36 @@ fn treasure_step(
         }
     }
     if left || right {
-        receiver.body.as_mut().unwrap().vel.x *= -0.5;
+        body.vel.x *= -0.5;
     }
     if bottom {
-        let body = receiver.body.as_mut().unwrap();
         body.vel.x = if body.vel.x.abs() < 0.1 {
             0.0
         } else {
             body.vel.x * 0.3
         };
         receiver.pos.y -= 1.0;
-        if !contact(room, receiver, 0, 1, false) {
+        let clear = !contact(room, receiver, 0, 1, false);
+        let body = receiver.body.as_mut().unwrap();
+        if clear {
             receiver.pos.y += 1.0;
             // The original writes `status`, not `state`; do not deactivate it.
-            receiver
-                .body
-                .as_mut()
-                .unwrap()
-                .data
-                .insert("status".into(), 0.0);
+            body.data.insert("status".into(), 0.0);
         }
-        receiver.body.as_mut().unwrap().vel.y = 0.0;
+        body.vel.y = 0.0;
     }
-    if left {
-        if !right {
-            receiver.pos.x += 1.0;
-        }
-    } else if right {
-        receiver.pos.x -= 1.0;
+    match (left, right) {
+        (true, false) => receiver.pos.x += 1.0,
+        (false, true) => receiver.pos.x -= 1.0,
+        _ => {}
     }
     receiver.depth = if vision { 0 } else { 101 };
     // Palette LavaTile is not oLava; retain the literal family selection.
-    let lava = room.family_order.iter().copied().any(|id| {
-        room.instance(id).is_some_and(|instance| {
-            catalog::is_a(instance.object, "oLava")
-                && instance.mask().intersects_rectangle_bbox(
-                    Vec2::new(receiver.pos.x - 3.0, receiver.pos.y - 3.0),
-                    Vec2::new(receiver.pos.x + 3.0, receiver.pos.y + 3.0),
-                )
-        })
+    let lava = room.family("oLava").any(|instance| {
+        instance.mask().intersects_rectangle_bbox(
+            Vec2::new(receiver.pos.x - 3.0, receiver.pos.y - 3.0),
+            Vec2::new(receiver.pos.x + 3.0, receiver.pos.y + 3.0),
+        )
     });
     if lava {
         let body = receiver.body.as_mut().unwrap();
