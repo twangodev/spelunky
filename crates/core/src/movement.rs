@@ -19,8 +19,12 @@ pub(crate) fn displacement(velocity: f64, tick: u64) -> i32 {
     pixels * if velocity < 0.0 { -1 } else { 1 }
 }
 
+pub(crate) fn at_rest(speed: f64) -> bool {
+    speed.abs() < 0.1
+}
+
 pub(crate) fn floor_friction(speed: f64, friction: f64) -> f64 {
-    if speed.abs() < 0.1 {
+    if at_rest(speed) {
         0.0
     } else {
         speed * friction

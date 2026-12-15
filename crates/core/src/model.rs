@@ -1211,41 +1211,36 @@ impl World {
             (x0, y0, x1, y1)
         };
         let (x0, y0, x1, y1) = candidate_origins(crate::catalog::all_sprite_bounds());
-        // The first sprite provider owns its cell even if its mask misses.
+        let cell_in_range = |position: f64, min, max| {
+            let cell = position / TILE_SIZE;
+            if cell < 0.0 {
+                return None;
+            }
+            let index = cell as i32;
+            (min..=max).contains(&index).then_some(index)
+        };
         let mut overridden = bit_vec::BitVec::from_elem(self.tiles.len(), false);
-        for metadata in self.live_named("oTerrainMetadata") {
-            let x = (metadata.pos.x / TILE_SIZE).floor() as i32;
-            let y = (metadata.pos.y / TILE_SIZE).floor() as i32;
-            if !(x0..=x1).contains(&x) || !(y0..=y1).contains(&y) {
-                continue;
-            }
-            let Some(sprite) = metadata.text.get("terrain_sprite") else {
-                continue;
-            };
-            let Some(tile) = self.tile(x, y) else {
-                continue;
-            };
-            if tile
-                .source_metadata_id
-                .is_some_and(|source_id| source_id != metadata.id)
-            {
-                continue;
-            }
+        let mut sprite_masks = self.live_named("oTerrainMetadata").filter_map(|metadata| {
+            let y = cell_in_range(metadata.pos.y, y0, y1)?;
+            let x = cell_in_range(metadata.pos.x, x0, x1)?;
+            let sprite = metadata.text.get("terrain_sprite")?;
+            let tile = self.tile(x, y)?;
             let index = y as usize * self.width + x as usize;
-            if overridden[index] {
-                continue;
+            if overridden[index] || tile.source_metadata_id.is_some_and(|id| id != metadata.id) {
+                return None;
             }
+            // The first sprite provider owns its cell even if its mask misses.
             overridden.set(index, true);
             let origin = Vec2::new(f64::from(x) * TILE_SIZE, f64::from(y) * TILE_SIZE);
-            let sprite_envelope =
-                crate::catalog::terrain_mask_envelope(&tile.object, sprite, origin);
-            if !sprite_envelope.intersects(bounds) || !tile_eligible(tile) {
-                continue;
+            let envelope = crate::catalog::terrain_mask_envelope(&tile.object, sprite, origin);
+            if !envelope.intersects(bounds) || !tile_eligible(tile) {
+                return None;
             }
             let mask = tile.collision_mask(origin, Some((sprite, metadata.animation)));
-            if matches(index, &mask) {
-                return true;
-            }
+            Some((index, mask))
+        });
+        if sprite_masks.any(|(index, mask)| matches(index, &mask)) {
+            return true;
         }
 
         let rows = match scope {

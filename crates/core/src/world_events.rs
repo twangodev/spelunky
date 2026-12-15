@@ -98,57 +98,6 @@ fn terrain_origin(actor: &Entity) -> Vec2 {
     }
 }
 
-pub(crate) fn handles(object: &str) -> bool {
-    matches!(
-        object,
-        "oMsgSign"
-            | "oEntranceCheck"
-            | "oGrave"
-            | "oTempleFake"
-            | "oTemple"
-            | "oCape"
-            | "oLamp"
-            | "oLampRed"
-            | "oTikiTorch"
-            | "oHintHand"
-            | "oYellHelp"
-            | "oLeaves"
-            | "oTreeBranch"
-            | "oTree"
-            | "oPsychicCreateP"
-            | "oPsychicCreate2"
-            | "oIceBottom"
-            | "oFrozenCaveman"
-            | "oBlood"
-            | "oBone"
-            | "oDetritus"
-            | "oFlame"
-            | "oLava"
-            | "oPoof"
-            | "oSmokePuff"
-            | "oBloodSpark"
-            | "oBloodTrail"
-            | "oBubble"
-            | "oSplash"
-            | "oBurn"
-            | "oFlareSpark"
-            | "oLaserExplode"
-            | "oFlameTrail"
-            | "oYellowTrail"
-            | "oLaserTrail"
-            | "oWeb"
-            | "oBones"
-            | "oFakeBones"
-            | "oParaUsed"
-            | "oParachute"
-            | "oSmallCollect"
-            | "oBigCollect"
-            | "oHeart"
-            | "oItemsGet"
-            | "oRubbleDark"
-    ) || catalog::is_a(object, "oRubblePiece")
-}
-
 pub(crate) fn follow_dummy_cape(cape: &mut Entity, dummy: &Entity) {
     let (sprite, dx, dy, depth) = match dummy.sprite.as_str() {
         "sPExit" | "sDamselExit" | "sTunnelExit" => ("sCapeBack", 0.0, 4.0, 0.0),
@@ -170,10 +119,7 @@ fn step_cape(game: &Game, cape: &mut Entity) {
     }
 
     let player = &game.player;
-    let open = player
-        .data
-        .get("cape_open")
-        .is_some_and(|&value| value > 0.0);
+    let open = player.value("cape_open") > 0.0;
     cape.set_value("open", f64::from(open));
     if (crate::player::source_climbing(game) || player.is_exiting()) && player.attack_timer == 0 {
         cape.pos = Vec2::new(player.pos.x, player.pos.y + 4.0);
@@ -201,101 +147,118 @@ fn step_cape(game: &Game, cape: &mut Entity) {
     }
 }
 
+enum Behavior {
+    NoStep,
+    TimedPopup,
+    OneShotAnimation,
+    InPlace(fn(&mut Game, usize)),
+    Snapshot(fn(&mut Game, &mut Entity)),
+}
+
+pub(crate) fn handles(object: &str) -> bool {
+    behavior(object).is_some()
+}
+
 pub(crate) fn step_instance(game: &mut Game, id: u64) {
-    let Some(index) = game
-        .world
-        .entities
-        .iter()
-        .position(|e| e.id == id && e.alive)
-    else {
+    use Behavior::*;
+    let Some((index, object)) = crate::dispatcher::live_entity_source(game, id) else {
         return;
     };
-    let mut e = game.world.entities[index].clone();
-    let Some(object) = crate::dispatcher::live_entity_source_name(game, id) else {
-        return;
-    };
-    match object {
-        "oCape" => step_cape(game, &mut e),
-        "oEntranceCheck" => {
-            // This parentless object has no Create default for dir.
-            let Some(dir) = e.data.get("dir") else {
-                game.source_runtime_error(
-                    "oEntranceCheck Step reads undefined dir; code block aborted.",
-                );
-                return;
-            };
-            e.pos.x += if *dir == 0.0 { -16.0 } else { 16.0 };
-        }
-        "oTempleFake" => temple::fake_step(game, &mut e),
-        "oGrave" => {
-            let view = game.simulation_view_rect();
-            // oGrave owns Step: no inherited Solid Step or clean-death gate.
-            // Its source query uses the origin, not the sprite center.
-            if e.pos.x > view.x - 20.0
-                && e.pos.x < view.x + view.w + 4.0
-                && e.pos.y > view.y - 20.0
-                && e.pos.y < view.y + view.h + 4.0
-                && !point_family(game, Vec2::new(e.pos.x, e.pos.y + 16.0), "oSolid")
-            {
-                crate::items::explosives::destroy_solid_self(game, id);
-            }
-            // Destroy can append rubble and retire this receiver. Do not write
-            // the pre-callback clone back over the marked/dead instance.
-            return;
-        }
-        "oTree" => vegetation::tree(game, &mut e),
-        "oLeaves" | "oTreeBranch" => {
-            if object == "oLeaves" && e.value("leaves_initialized") == 0.0 {
-                vegetation::create_runtime_leaves(game, id);
-                e = game.world.entities[index].clone();
-            }
-            vegetation::canopy(game, &mut e);
-        }
-        "oPsychicCreateP" | "oPsychicCreate2" => psychic::psychic_create(game, &mut e),
-        "oIceBottom" => e.alive = point_family(game, e.pos.offset(8.0, -1.0), "oSolid"),
-        "oFrozenCaveman" => {
-            if !point_family(game, e.pos, "oIce") {
-                destroy_frozen_caveman(game, id);
-            }
-            // The shared Destroy callback owns the stored receiver, including
-            // its retirement before the synchronous Caveman Create.
-            return;
-        }
-        "oDetritus" | "oBlood" | "oBone" => detritus(game, &mut e),
-        "oFlame" => particles::flame(game, &mut e),
-        "oWeb" => {
-            // Classic updates alpha from the current life before aging the
-            // dying web, then destroys it once life reaches one.
-            let life = e.value("life");
-            e.set_value("image_alpha", life / 12.0);
-            if e.value("dying") != 0.0 {
-                e.set_value("life", life - 0.02);
-            }
-            if e.value("life") <= 1.0 {
-                e.alive = false;
-            }
-        }
-        "oLava" => fluid::lava(game, &mut e),
+    match behavior(object) {
+        Some(TimedPopup) => particles::popup(&mut game.world.entities[index]),
+        Some(OneShotAnimation) => step_snapshot(game, index, particles::effect),
+        Some(InPlace(step)) => step(game, index),
+        Some(Snapshot(step)) => step_snapshot(game, index, step),
+        Some(NoStep) | None => {}
+    }
+}
+
+fn behavior(object: &str) -> Option<Behavior> {
+    use Behavior::*;
+    Some(match object {
         "oPoof" | "oSmokePuff" | "oBloodSpark" | "oBloodTrail" | "oBubble" | "oSplash"
         | "oBurn" | "oFlareSpark" | "oLaserExplode" | "oFlameTrail" | "oYellowTrail"
-        | "oLaserTrail" => particles::effect(game, &mut e),
-        "oBones" | "oFakeBones" | "oParaUsed" => particles::fallen_decoration(game, &mut e),
-        "oParachute" => e.pos = game.player.pos.offset(-8.0, -16.0),
-        "oYellHelp" => e.pos.y -= 0.1,
-        "oSmallCollect" | "oBigCollect" | "oHeart" | "oItemsGet" => {
-            particles::collect_effect(&mut e)
-        }
-        "oRubbleDark" => {
+        | "oLaserTrail" => OneShotAnimation,
+        "oSmallCollect" | "oBigCollect" | "oHeart" | "oItemsGet" | "oYellHelp" => TimedPopup,
+        "oMsgSign" | "oTemple" | "oLamp" | "oLampRed" | "oTikiTorch" | "oHintHand" => NoStep,
+        "oEntranceCheck" => InPlace(|game, index| {
+            let e = &mut game.world.entities[index];
+            let Some(dir) = e.data.get("dir") else {
+                return game.source_runtime_error(
+                    "oEntranceCheck Step reads undefined dir; code block aborted.",
+                );
+            };
+            e.pos.x += if *dir == 0.0 { -16.0 } else { 16.0 };
+        }),
+        "oGrave" => InPlace(|game, index| {
+            let grave = &game.world.entities[index];
+            let pos = grave.pos;
+            // Grave uses its origin and bypasses the inherited clean-death gate.
+            if in_view(game, pos, 20.0, 4.0)
+                && !point_family(game, Vec2::new(pos.x, pos.y + 16.0), "oSolid")
+            {
+                crate::items::explosives::destroy_solid_self(game, grave.id);
+            }
+        }),
+        "oTree" | "oLeaves" | "oTreeBranch" => InPlace(vegetation::step),
+        "oIceBottom" => InPlace(|game, index| {
+            let point = game.world.entities[index].pos.offset(8.0, -1.0);
+            game.world.entities[index].alive = point_family(game, point, "oSolid");
+        }),
+        "oFrozenCaveman" => InPlace(|game, index| {
+            let e = &game.world.entities[index];
+            if !point_family(game, e.pos, "oIce") {
+                destroy_frozen_caveman(game, e.id);
+            }
+        }),
+        "oWeb" => InPlace(|game, index| {
+            let web = &mut game.world.entities[index];
+            let life = web.value("life");
+            web.set_value("image_alpha", life / 12.0);
+            if web.value("dying") != 0.0 {
+                web.set_value("life", life - 0.02);
+            }
+            if web.value("life") <= 1.0 {
+                web.alive = false;
+            }
+        }),
+        "oParachute" => InPlace(|game, index| {
+            game.world.entities[index].pos = game.player.pos.offset(-8.0, -16.0)
+        }),
+        "oRubbleDark" => Snapshot(|game, e| {
             e.pos.y += e.vel.y;
             e.vel.y += 0.6;
             if point_family(game, e.pos, "oBrick") || point_family(game, e.pos, "oBlock") {
                 e.alive = false;
             }
+        }),
+        "oCape" => Snapshot(|game, e| step_cape(game, e)),
+        "oTempleFake" => Snapshot(temple::fake_step),
+        "oPsychicCreateP" | "oPsychicCreate2" => Snapshot(psychic::psychic_create),
+        "oDetritus" | "oBlood" | "oBone" => Snapshot(detritus),
+        "oFlame" => Snapshot(particles::flame),
+        "oLava" => Snapshot(fluid::lava),
+        "oBones" | "oFakeBones" | "oParaUsed" => Snapshot(particles::fallen_decoration),
+        _ if catalog::is_a(object, "oRubblePiece") => {
+            Snapshot(|game, e| particles::rubble(game, e))
         }
-        _ if catalog::is_a(object, "oRubblePiece") => particles::rubble(game, &mut e),
-        _ => {}
-    }
-    game.world.entities[index] = e;
+        _ => return None,
+    })
+}
+
+fn in_view(game: &Game, pos: Vec2, before: f64, after: f64) -> bool {
+    let view = game.simulation_view_rect();
+    pos.x > view.x - before
+        && pos.x < view.x + view.w + after
+        && pos.y > view.y - before
+        && pos.y < view.y + view.h + after
+}
+
+/// Nested callbacks and world queries still observe the original receiver until Step completes.
+fn step_snapshot(game: &mut Game, index: usize, step: impl FnOnce(&mut Game, &mut Entity)) {
+    let mut receiver = game.world.entities[index].clone();
+    step(game, &mut receiver);
+    game.world.entities[index] = receiver;
 }
 
 pub(crate) fn alarm(game: &mut Game, id: u64, index: u8) {
@@ -303,9 +266,7 @@ pub(crate) fn alarm(game: &mut Game, id: u64, index: u8) {
         return;
     };
     match (e.object.as_str(), index) {
-        ("oSmallCollect" | "oBigCollect" | "oHeart" | "oItemsGet" | "oYellHelp", 0) => {
-            e.alive = false
-        }
+        (object, 0) if matches!(behavior(object), Some(Behavior::TimedPopup)) => e.alive = false,
         ("oBlood", 1) => {
             e.set_value("invincible", 0.0);
             e.set_value("bounce", 1.0);
@@ -348,9 +309,8 @@ pub(crate) fn animation_end(game: &mut Game, id: u64) {
     };
     let e = &mut game.world.entities[slot];
     match e.object.as_str() {
-        "oPoof" | "oSmokePuff" | "oBloodSpark" | "oBloodTrail" | "oBubble" | "oSplash"
-        | "oBurn" | "oFlareSpark" | "oLaserExplode" | "oFlameTrail" | "oYellowTrail"
-        | "oLaserTrail" | "oLavaDrip" | "oPsychicCreateP" | "oPsychicCreate2" => e.alive = false,
+        "oLavaDrip" | "oPsychicCreateP" | "oPsychicCreate2" => e.alive = false,
+        object if matches!(behavior(object), Some(Behavior::OneShotAnimation)) => e.alive = false,
         "oBone" if e.value("dying") != 0.0 => e.alive = false,
         "oParachute" if e.sprite == "sParaOpen" => e.set_sprite("sParachute"),
         _ => {}
@@ -424,17 +384,15 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Inst
             particles::destroy_detritus(game, &mut e);
         }
         "oMsgSign" if families.contains(&"oCharacter") => messages::sign(game, &e),
-        "oParachute" if families.contains(&"oItem") => {
-            if let crate::dispatcher::Instance::Entity(other_id) = other
-                && game
-                    .world
-                    .entity(other_id)
-                    .is_some_and(|other| other.vel.x > 0.0 || other.vel.y > 0.0)
-            {
-                spawn_runtime_object(game, "oParaUsed", e.pos);
-                e.alive = false;
-                game.player.set_value("parachute_open", 0.0);
-            }
+        "oParachute"
+            if families.contains(&"oItem")
+                && other
+                    .live_entity(&game.world)
+                    .is_some_and(|item| item.vel.x > 0.0 || item.vel.y > 0.0) =>
+        {
+            spawn_runtime_object(game, "oParaUsed", e.pos);
+            e.alive = false;
+            game.player.set_value("parachute_open", 0.0);
         }
         _ => {}
     }
@@ -454,8 +412,8 @@ pub fn tick(game: &mut Game, _input: &InputFrame) {
         .take(count)
         .filter(|e| {
             !matches!(
-                crate::dispatcher::live_entity_source_name(game, e.id),
-                Some("oTree" | "oLeaves" | "oTreeBranch")
+                crate::dispatcher::live_entity_source(game, e.id),
+                Some((_, "oTree" | "oLeaves" | "oTreeBranch"))
             )
         })
         .map(|e| e.id)

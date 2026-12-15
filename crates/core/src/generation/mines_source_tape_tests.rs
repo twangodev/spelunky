@@ -299,7 +299,7 @@ fn source_seed0_mines_route_first_room_and_create_tape_match_fixed_values() {
     let script = &ARCHIVE.scripts["scrRoomGen"];
     let room = selectors::Context {
         revision: crate::GenerationRevision::SourceClassicV2,
-        script_name: "scrRoomGen",
+        generator: selectors::Generator::Mines,
         path: production_path.rooms[0][0],
         above: 0,
         start: false,

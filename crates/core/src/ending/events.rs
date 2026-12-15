@@ -1,3 +1,4 @@
+use self::DispatchTarget::{Actor, Controller};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::BTreeMap;
 
@@ -40,88 +41,96 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
         game.ending = Some(s);
         return;
     }
-    let room = game.world.name.clone();
-    if run_alarms(game, &mut s, &room) {
-        if input.music_pressed {
-            crate::music::key_pressed(game);
-        }
-        if run_steps(game, &mut s, input, &room) {
-            capture_and_animate(game, &mut s);
-            s.previous_up = input.up;
-            s.previous_down = input.down;
-            game.world.entities.retain(|e| e.alive);
-        }
+    if run_events(game, &mut s, input) {
+        capture_and_animate(game, &mut s);
+        s.previous_up = input.up;
+        s.previous_down = input.down;
+        game.world.entities.retain(|e| e.alive);
     }
     game.ending = Some(s);
 }
 
-fn room_still_running(game: &Game, state: &EndingState, room: &str) -> bool {
-    game.world.name == room && state.stage != EndingStage::Complete
-}
-
-fn run_alarms(game: &mut Game, state: &mut EndingState, room: &str) -> bool {
-    // GM8 dispatches one alarm number across object resources before moving
-    // to the next alarm number. Fire immediately: a callback can set a later
-    // alarm which is then decremented during this same source frame.
+fn run_events(game: &mut Game, state: &mut EndingState, input: &InputFrame) -> bool {
+    let room = game.world.name.clone();
+    // An alarm can start a higher-numbered slot in this same frame. Zero retires to -1.
     for index in 0..state.alarms.len() {
-        // Zero still needs a pass to retire to -1.
-        if state.alarms[index] < 0 && state.actor_alarms.values().all(|alarms| alarms[index] < 0) {
+        if state.alarms[index] < 0 && state.actor_alarms.values().all(|a| a[index] < 0) {
             continue;
         }
-        let mut queue = DispatchQueue::new(game, state);
-        while let Some((key, target)) = queue.pending.pop_first() {
-            let due = match target {
-                DispatchTarget::Controller => advance_alarm(&mut state.alarms[index]),
-                DispatchTarget::Actor(id) => {
-                    game.world.entity(id).is_some()
-                        && state
-                            .actor_alarms
-                            .get_mut(&id)
-                            .is_some_and(|alarms| advance_alarm(&mut alarms[index]))
-                }
-            };
-            if due {
-                match target {
-                    DispatchTarget::Controller => controller_alarm(game, state, index),
-                    DispatchTarget::Actor(id) => actor_alarm(game, state, id, index),
-                }
-                if !room_still_running(game, state, room) {
-                    return false;
-                }
-                queue.register_later_births(game, key);
-            }
+        if !dispatch(game, state, &room, Event::Alarm(index)) {
+            return false;
         }
     }
-    true
+    if input.music_pressed {
+        crate::music::key_pressed(game);
+    }
+    dispatch(game, state, &room, Event::Step(input))
 }
 
-fn run_steps(game: &mut Game, state: &mut EndingState, input: &InputFrame, room: &str) -> bool {
-    // Step follows the same resource/creation ordering. The controller is an
-    // instance at its own resource position, not a before/after-actor hook.
-    let mut queue = DispatchQueue::new(game, state);
-    while let Some((key, target)) = queue.pending.pop_first() {
-        match target {
-            DispatchTarget::Controller => controller_step(game, state, input),
-            DispatchTarget::Actor(id) => {
-                if let Some(index) = game
+#[derive(Clone, Copy)]
+enum Event<'a> {
+    Alarm(usize),
+    Step(&'a InputFrame),
+}
+
+fn dispatch(game: &mut Game, state: &mut EndingState, room: &str, event: Event<'_>) -> bool {
+    use Event::{Alarm, Step};
+
+    let running = |game: &Game, state: &EndingState| {
+        game.world.name == room && state.stage != EndingStage::Complete
+    };
+    let mut pending = event_order(game, state);
+    while let Some(((resource, id), target)) = pending.pop_first() {
+        let first_birth = game.world.next_id;
+        match (event, target) {
+            (Alarm(index), Controller) if advance_alarm(&mut state.alarms[index]) => {
+                controller_alarm(game, state, index);
+            }
+            (Alarm(index), Actor) => {
+                let Some(slots) = state.actor_alarms.get_mut(&id) else {
+                    continue;
+                };
+                if game.world.entity(id).is_none() || !advance_alarm(&mut slots[index]) {
+                    continue;
+                }
+                actor_alarm(game, state, id, index);
+            }
+            (Alarm(_), Controller) => continue,
+            (Step(input), Controller) => controller_step(game, state, input),
+            (Step(input), Actor) => {
+                let Some(index) = game
                     .world
                     .entities
                     .iter()
                     .position(|e| e.id == id && e.alive)
-                {
-                    let mut entity = game.world.entities.remove(index);
-                    actor_step(game, state, &mut entity, input);
-                    if room_still_running(game, state, room) && entity.alive {
-                        let actors = &mut game.world.entities;
-                        actors.insert(index.min(actors.len()), entity);
-                    }
+                else {
+                    continue;
+                };
+                let mut entity = game.world.entities.remove(index);
+                actor_step(game, state, &mut entity, input);
+                if running(game, state) && entity.alive {
+                    let actors = &mut game.world.entities;
+                    actors.insert(index.min(actors.len()), entity);
                 }
             }
         }
-        if !room_still_running(game, state, room) {
+        if !running(game, state) {
             return false;
         }
-        queue.register_later_births(game, key);
+        // A birth can still receive this event if its resource turn hasn't passed.
+        if first_birth != game.world.next_id {
+            for e in game
+                .world
+                .entities
+                .iter()
+                .filter(|e| e.alive && e.id >= first_birth)
+            {
+                let next = resource_index(&e.object);
+                if next > resource {
+                    pending.insert((next, e.id), Actor);
+                }
+            }
+        }
     }
     true
 }
@@ -167,76 +176,41 @@ fn prepare_draw_order(game: &Game, state: &mut EndingState) {
         .sort_by(|a, b| depths[b].total_cmp(&depths[a]));
 }
 
-#[derive(Clone, Copy)]
 enum DispatchTarget {
     Controller,
-    Actor(u64),
+    Actor,
 }
-type DispatchOrder = (i32, u64);
 
-struct DispatchQueue {
-    pending: BTreeMap<DispatchOrder, DispatchTarget>,
-    next_birth_id: u64,
-}
+type EventOrder = BTreeMap<(i32, u64), DispatchTarget>;
 
 fn resource_index(object: &str) -> i32 {
     crate::catalog::object(object).map_or(i32::MAX, |definition| definition.id)
 }
+
 fn controller_object(state: &EndingState) -> &'static str {
     match state.stage {
         EndingStage::Exit => "oTitle",
         EndingStage::Chamber => "oEnd",
         EndingStage::Volcano => "oEnd2",
-        EndingStage::Landing => "oEnd3",
         EndingStage::Summary if state.kind == EndingKind::Custom => "oEndCustom",
-        EndingStage::Summary => "oEnd3",
         EndingStage::Transition => "oTransition",
         EndingStage::Credits if state.kind == EndingKind::TitleCredits => "oCredits1",
         EndingStage::Credits => "oCredits2",
-        EndingStage::Complete => "oEnd3",
+        EndingStage::Landing | EndingStage::Summary | EndingStage::Complete => "oEnd3",
     }
 }
-impl DispatchQueue {
-    fn new(game: &Game, state: &EndingState) -> Self {
-        let controller = controller_object(state);
-        let mut pending = BTreeMap::new();
-        let mut controller_id = 0;
-        for entity in game.world.entities.iter().filter(|entity| entity.alive) {
-            if entity.object == controller {
-                controller_id = entity.id;
-            } else {
-                pending.insert(
-                    (resource_index(&entity.object), entity.id),
-                    DispatchTarget::Actor(entity.id),
-                );
-            }
-        }
-        pending.insert(
-            (resource_index(controller), controller_id),
-            DispatchTarget::Controller,
-        );
-        Self {
-            pending,
-            next_birth_id: game.world.next_id,
+
+fn event_order(game: &Game, state: &EndingState) -> EventOrder {
+    let controller = controller_object(state);
+    let mut pending = EventOrder::new();
+    let mut controller_id = 0;
+    for entity in game.world.entities.iter().filter(|entity| entity.alive) {
+        if entity.object == controller {
+            controller_id = entity.id;
+        } else {
+            pending.insert((resource_index(&entity.object), entity.id), Actor);
         }
     }
-    // The current event has already passed this resource's position. Only
-    // newborns in later resource families can join the same event pass.
-    fn register_later_births(&mut self, game: &Game, cursor: DispatchOrder) {
-        if game.world.next_id == self.next_birth_id {
-            return;
-        }
-        for entity in game
-            .world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && entity.id >= self.next_birth_id)
-        {
-            let key = (resource_index(&entity.object), entity.id);
-            if key.0 > cursor.0 {
-                self.pending.insert(key, DispatchTarget::Actor(entity.id));
-            }
-        }
-        self.next_birth_id = game.world.next_id;
-    }
+    pending.insert((resource_index(controller), controller_id), Controller);
+    pending
 }

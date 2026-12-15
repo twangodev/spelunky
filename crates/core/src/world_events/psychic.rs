@@ -1,7 +1,7 @@
 //! Psychic effects from the player and Olmec, including Create ownership.
 use crate::{Entity, Game, Vec2};
 
-use super::{initialize_source_drawn_sprite_create, spawn_runtime_object};
+use super::{source_create::reset_drawn_sprite, spawn_runtime_object};
 
 pub(crate) fn spawn_psychic_create_p(game: &mut Game, pos: Vec2, velocity: Vec2) -> u64 {
     let id = spawn_runtime_object(game, "oPsychicCreateP", pos);
@@ -39,9 +39,7 @@ pub(crate) fn psychic_direction(pos: Vec2, target: Vec2) -> f64 {
 }
 
 fn initialize_psychic_create_2(e: &mut Entity, target: Option<Vec2>) {
-    // DrawnSprite inherited Create, then PsychicCreate2's own prefix.
-    e.text.insert("type".into(), String::new());
-    e.set_value("blinkToggle", 0.0);
+    reset_drawn_sprite(e);
     e.vel.y = 0.0;
     e.set_value("y_acc", 0.6);
     e.set_value("y_vel", 0.0);
@@ -76,9 +74,6 @@ pub(crate) fn spawn_psychic_create_2_without_owner(game: &mut Game, pos: Vec2) -
 fn spawn_olmec_effect(game: &mut Game, pos: Vec2, target: Option<Vec2>) -> u64 {
     let id = game.world.spawn("oPsychicCreate2", pos);
     let effect = game.world.entity_mut(id).unwrap();
-    if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
-        initialize_source_drawn_sprite_create(effect);
-    }
     initialize_psychic_create_2(effect, target);
     if target.is_none() {
         report_psychic_create_missing_owner(game);

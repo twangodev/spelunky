@@ -12,6 +12,7 @@ mod init_cleanup;
 mod population;
 mod receivers;
 mod selectors;
+use selectors::Generator;
 #[cfg(test)]
 #[path = "generation/selectors_tests.rs"]
 mod selectors_tests;
@@ -142,6 +143,29 @@ impl SourceProbabilities {
             ("probAlien", self.alien),
             ("probSacPit", self.sacrifice_pit),
         ]
+    }
+
+    // Tutorial (0) and custom (1) rooms both roll darkness without being
+    // eligible. No room templates intervene before the item schedules.
+    fn initialize_authored_layout(
+        self,
+        rng: &mut Rng,
+        level: u32,
+        area: Area,
+        flags: &mut BTreeSet<String>,
+    ) -> (bool, bool) {
+        let forced = has(flags, "cemetery");
+        if select_cemetery_with_probability(rng, area, forced, true, self.cemetery) {
+            flags.insert("cemetery".into());
+        }
+        let darkness = select_dark_level_with_probability(rng, level, area, flags, self.dark_level);
+        debug_assert_eq!(
+            darkness,
+            (false, false),
+            "tutorial and custom entry levels suppress darkness"
+        );
+        population::initialize_source_schedules(rng, level, flags);
+        darkness
     }
 
     fn validate(self) {
@@ -386,8 +410,8 @@ fn choose_room<'a>(
     context: selectors::Context<'_>,
     features: &mut Features,
 ) -> (&'a str, &'static str) {
-    let jungle = context.script_name == "scrRoomGen2";
-    let market = context.script_name == "scrRoomGenMarket";
+    let jungle = context.generator == Generator::Jungle;
+    let market = context.generator == Generator::Market;
     let selectors::Selection { kind, number, shop } = selectors::select(rng, &context, features);
     let templates = script
         .rooms
@@ -672,16 +696,13 @@ pub(crate) fn generate_campaign_result_for_route(
     let mut world = World::new(42, height, area, level);
     world.source_create_projection = source_classic;
 
-    // rOlmec's authored Temples, Olmec, and Lava draw before oGame.Create.
-    // The Temple births must also precede the boundaries for SetupWalls.
     let boss_create_tape = (source_classic && area == Area::Boss).then(|| {
-        let tape = special::create_source_boss_tape(
+        special::initialize_source_boss(
+            &mut world,
             rng,
             has(&selected, "city_of_gold"),
             context.has_spectacles,
-        );
-        special::create_source_boss_temples(&mut world, rng, &tape);
-        tape
+        )
     });
     if source_classic {
         // scrInitLevel completes real boundary Create calls and producer
@@ -767,16 +788,8 @@ pub(crate) fn generate_campaign_result_for_route(
             }
         }
     }
-    let script_name = match area {
-        Area::Mines => "scrRoomGen",
-        Area::Jungle if black_market => "scrRoomGenMarket",
-        Area::Jungle => "scrRoomGen2",
-        Area::Ice if yeti_lair => "scrRoomGenYeti",
-        Area::Ice => "scrRoomGen3",
-        Area::Temple => "scrRoomGen4",
-        Area::Boss => "scrRoomGen5",
-    };
-    let script = &ARCHIVE.scripts[script_name];
+    let generator = Generator::for_area(area, yeti_lair, black_market);
+    let script = &ARCHIVE.scripts[generator.as_ref()];
     let mut features = Features {
         idol: sacrifice_pit_selected,
         // scrLevelGen sets the damsel latch before stamping the shaft.
@@ -798,7 +811,7 @@ pub(crate) fn generate_campaign_result_for_route(
         let start = row == 0 && col == path.start;
         let room = selectors::Context {
             revision: state.revision,
-            script_name,
+            generator,
             path: path.rooms[row][col],
             above: if row > 0 { path.rooms[row - 1][col] } else { 0 },
             start,
@@ -908,28 +921,10 @@ fn initialize_source_tutorial(
         .source_rand(1, 0)
         .expect("tutorial shop predicate uses the canonical zero-width source draw");
 
-    if select_cemetery_with_probability(
-        rng,
-        Area::Mines,
-        has(&selected, "cemetery"),
-        true,
-        state.probabilities.cemetery,
-    ) {
-        selected.insert("cemetery".into());
-    }
-    let (dark, dark_roll_selected) = select_dark_level_with_probability(
-        rng,
-        0,
-        Area::Mines,
-        &selected,
-        state.probabilities.dark_level,
-    );
-    debug_assert!(
-        !dark,
-        "the source tutorial suppresses dark levels at level 0"
-    );
-    population::initialize_source_schedules(rng, 0, &selected);
-
+    let (_, dark_roll_selected) =
+        state
+            .probabilities
+            .initialize_authored_layout(rng, 0, Area::Mines, &mut selected);
     finish_generated_room(&mut world, rng, &selected, state.revision, context);
     world.fluid_dirty = false;
     GeneratedLevel {
@@ -1191,15 +1186,6 @@ pub(crate) fn tutorial_with_context(
 /// post-path selectors and SetupWalls, places high-graphics details, and
 /// performs the ordinary room cleanup.
 pub(crate) fn initialize_custom_source_setup(game: &mut crate::Game) {
-    if game.generation_revision != crate::GenerationRevision::SourceClassicV2 {
-        return;
-    }
-
-    // oLoadLevel Create resets these source globals on every custom-room
-    // entry; scrInitLevel then derives levelType zero and clears dark history
-    // for the reset currLevel one before building boundaries and roomPath.
-    game.set_value("currLevel", 1.0);
-    game.set_value("levelType", 0.0);
     reset_dark_history(&mut game.flags, 1);
 
     // `Level::to_world` uses hard blocks as a temporary closed perimeter.
@@ -1217,16 +1203,14 @@ pub(crate) fn initialize_custom_source_setup(game: &mut crate::Game) {
     source_boundaries(&mut game.world, &mut game.rng, false, false);
 
     let probabilities = SourceProbabilities::from_globals(&game.data);
-    let mut source_flags = game.flags.clone();
     let path = room_path_with_probabilities(
         &mut game.rng,
         game.world.area,
         game.world.level,
-        &mut source_flags,
+        &mut game.flags,
         true,
         probabilities,
     );
-    game.flags = source_flags;
     game.world.source_room_path = Some(path.rooms);
 
     initialize_custom_source_predicates(game, probabilities);
@@ -1247,47 +1231,29 @@ pub(crate) fn initialize_custom_source_setup(game: &mut crate::Game) {
     game.world.fluid_dirty = false;
 }
 
-/// Apply the selectors that `scrInitLevel` reaches between `scrLevelGen` and
-/// `scrSetupWalls` for rLoadLevel's custom rooms. Keep these draws in one
-/// production helper so the level-one tape can be audited independently.
-fn initialize_custom_source_predicates(
-    game: &mut crate::Game,
-    probabilities: SourceProbabilities,
-) -> bool {
-    game.flags
-        .retain(|flag| !matches!(flag.as_str(), "cemetery" | "cemetary"));
-    if select_cemetery_with_probability(
-        &mut game.rng,
-        game.world.area,
-        false,
-        true,
-        probabilities.cemetery,
-    ) {
-        game.flags.insert("cemetery".into());
+fn initialize_custom_source_predicates(game: &mut crate::Game, probabilities: SourceProbabilities) {
+    for flag in [
+        "cemetery",
+        "cemetary",
+        "dark",
+        "darkLevel",
+        "gen_udjat_eye",
+        "genUdjatEye",
+        "gen_market_entrance",
+        "genMarketEntrance",
+    ] {
+        game.flags.remove(flag);
     }
-
-    game.flags
-        .retain(|flag| !matches!(flag.as_str(), "dark" | "darkLevel"));
-    let (dark, dark_roll_selected) = select_dark_level_with_probability(
+    let (dark, selected) = probabilities.initialize_authored_layout(
         &mut game.rng,
         1,
         game.world.area,
-        &game.flags,
-        probabilities.dark_level,
+        &mut game.flags,
     );
     game.world.dark = dark;
-    if dark_roll_selected {
+    if selected {
         game.flags.insert("had_dark_level".into());
     }
-
-    game.flags.retain(|flag| {
-        !matches!(
-            flag.as_str(),
-            "gen_udjat_eye" | "genUdjatEye" | "gen_market_entrance" | "genMarketEntrance"
-        )
-    });
-    population::initialize_source_schedules(&mut game.rng, 1, &game.flags);
-    dark
 }
 
 #[cfg(test)]
@@ -1295,7 +1261,8 @@ fn initialize_custom_source_predicates_for_test(
     game: &mut crate::Game,
     probabilities: SourceProbabilities,
 ) -> bool {
-    initialize_custom_source_predicates(game, probabilities)
+    initialize_custom_source_predicates(game, probabilities);
+    game.world.dark
 }
 
 #[cfg(test)]

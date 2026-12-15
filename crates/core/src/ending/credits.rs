@@ -11,13 +11,10 @@ pub(super) fn controller_alarm(game: &mut Game, s: &mut EndingState, i: usize) {
             }
         }
         1 if s.scrolling => {
-            let scenery = if game.rng.chance(1, 8) {
-                Some(("oShrubScroll", Vec2::new(-16., 176.)))
-            } else if game.rng.chance(1, 12) {
-                Some(("oPalmTreeScroll", Vec2::new(-32., 64.)))
-            } else {
-                None
-            };
+            let scenery = game.rng.first_successful_roll(&[
+                (("oShrubScroll", Vec2::new(-16., 176.)), 8),
+                (("oPalmTreeScroll", Vec2::new(-32., 64.)), 12),
+            ]);
             let rows = [
                 ("oDesertTopScroll", Vec2::new(-16., 176.)),
                 ("oDesertScroll2", Vec2::new(-16., 192.)),
@@ -25,12 +22,9 @@ pub(super) fn controller_alarm(game: &mut Game, s: &mut EndingState, i: usize) {
                 ("oDesertScroll", Vec2::new(-16., 224.)),
             ];
             for (object, pos) in scenery.into_iter().chain(rows) {
-                let id = spawn(game, s, object, pos);
-                if let Some(entity) = game.world.entity_mut(id) {
-                    entity.set_value("scroll", 1.);
-                }
+                spawn(game, s, object, pos).set_value("scroll", 1.);
             }
-            enable_scrolling(game, ScrollLayers::All);
+            enable_scrolling(game, is_scenery);
             s.alarms[1] = 16;
         }
         2..=7 => {
@@ -42,7 +36,7 @@ pub(super) fn controller_alarm(game: &mut Game, s: &mut EndingState, i: usize) {
         8 => {
             s.scrolling = false;
             for e in &mut game.world.entities {
-                if ScrollLayers::All.includes(&e.object) {
+                if is_scenery(&e.object) {
                     e.set_value("scroll", 0.0);
                 }
                 if matches!(e.object.as_str(), "oCamel" | "oCaravan") {
@@ -70,7 +64,7 @@ pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &Inpu
         s.scrolling = true;
         // oCredits Step enables only existing bottom desert rows now;
         // upper layers wait for the following Alarm 1 callback.
-        enable_scrolling(game, ScrollLayers::Bottom);
+        enable_scrolling(game, |object| object == "oDesertScroll");
     }
     if s.fade_in {
         if s.fade_level > 0. {
@@ -98,23 +92,13 @@ pub(super) fn scenery_night_sprite(object: &str) -> Option<&'static str> {
     }
 }
 
-enum ScrollLayers {
-    Bottom,
-    All,
+pub(super) fn is_scenery(object: &str) -> bool {
+    scenery_night_sprite(object).is_some()
 }
 
-impl ScrollLayers {
-    fn includes(&self, object: &str) -> bool {
-        match self {
-            Self::Bottom => object == "oDesertScroll",
-            Self::All => scenery_night_sprite(object).is_some(),
-        }
-    }
-}
-
-fn enable_scrolling(game: &mut Game, layers: ScrollLayers) {
+fn enable_scrolling(game: &mut Game, layer: impl Fn(&str) -> bool) {
     for entity in &mut game.world.entities {
-        if entity.alive && layers.includes(&entity.object) {
+        if entity.alive && layer(&entity.object) {
             entity.set_value("scroll", 1.0);
         }
     }

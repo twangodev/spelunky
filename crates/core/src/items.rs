@@ -39,33 +39,12 @@ pub(crate) fn draw_price_marker(entity: &mut Entity, history: &mut RenderHistory
     }
 }
 
+/// Concrete item and treasure bodies. The placed rope is a ladder, while
+/// the Damsel has her own movement and pickup callbacks.
 pub fn is_item(name: &str) -> bool {
-    collectibles::is_collectible(name)
-        || is_usable_weapon(name)
-        || matches!(
-            name,
-            "oRock"
-                | "oSkull"
-                | "oJar"
-                | "oFishBone"
-                | "oGoldIdol"
-                | "oCrystalSkull"
-                | "oLampItem"
-                | "oLampRedItem"
-                | "oBasketball"
-                | "oDice"
-                | "oBomb"
-                | "oFireFrogBomb"
-                | "oFireFrogArmed"
-                | "oBall"
-                | "oBall2"
-                | "oRope"
-                | "oRopeThrow"
-                | "oRopeBag"
-                | "oArrow"
-                | "oMattockHead"
-                | "oFlare"
-        )
+    name == "oRope"
+        || (!matches!(name, "oItem" | "oTreasure" | "oDamsel")
+            && crate::catalog::is_any_a(name, &["oItem", "oTreasure"]))
 }
 
 pub fn init_entity(entity: &mut Entity) {
@@ -84,34 +63,27 @@ pub fn init_entity(entity: &mut Entity) {
         entity.set_default("canPickUp", 1.0);
         entity.set_default("damage", 1.0);
         entity.set_default("breakPieces", 1.0);
-        if entity.object == "oFishBone" {
-            entity.set_value("gravity", 0.2);
+    }
+    match entity.object.as_str() {
+        "oFishBone" => entity.set_value("gravity", 0.2),
+        "oLampItem" | "oLampRedItem" => entity.set_value("heavy", 1.0),
+        "oGoldIdol" | "oCrystalSkull" => {
+            let value = if entity.object == "oCrystalSkull" {
+                15000.0
+            } else {
+                5000.0
+            };
+            entity.set_value("heavy", 1.0);
+            entity.set_default("trigger", 1.0);
+            entity.set_default("value", value);
         }
-    }
-    if matches!(
-        entity.object.as_str(),
-        "oGoldIdol" | "oCrystalSkull" | "oLampItem" | "oLampRedItem"
-    ) {
-        entity.set_value("heavy", 1.0);
-    }
-    if matches!(entity.object.as_str(), "oGoldIdol" | "oCrystalSkull") {
-        entity.set_default("trigger", 1.0);
-        let value = if entity.object == "oCrystalSkull" {
-            15000.0
-        } else {
-            5000.0
-        };
-        entity.set_default("value", value);
-    }
-    if entity.object == "oFireFrogArmed" {
-        entity.set_value("heavy", 1.0);
-        entity.set_item_bounds([-6.0, 0.0, 6.0, 8.0]);
-    }
-    if entity.object == "oMattockHead" {
-        entity.set_item_bounds([-6.0, -4.0, 6.0, 4.0]);
-    }
-    if entity.object == "oWhipPre" {
-        entity.alarms[0] = 3;
+        "oFireFrogArmed" => {
+            entity.set_value("heavy", 1.0);
+            entity.set_item_bounds([-6.0, 0.0, 6.0, 8.0]);
+        }
+        "oMattockHead" => entity.set_item_bounds([-6.0, -4.0, 6.0, 4.0]),
+        "oWhipPre" => entity.alarms[0] = 3,
+        _ => {}
     }
     collectibles::init_entity(entity);
     explosives::init_entity(entity);
@@ -172,7 +144,6 @@ pub(crate) fn handles(object: &str) -> bool {
         || weapons::handles(object)
         || explosives::handles(object)
         || utility::handles(object)
-        || collectibles::handles(object)
         || matches!(object, "oWhip" | "oWhipPre" | "oTarget" | "oBatTarget")
 }
 
@@ -487,7 +458,6 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: Instance) {
     }
     weapons::collision(game, id, other);
     explosives::collision(game, id, other);
-    utility::collision(game, id, other);
     collectibles::collision(game, id, other);
 }
 
@@ -512,7 +482,6 @@ pub(crate) fn animation_end(game: &mut Game, id: u64) {
     weapons::animation_end(game, id);
     explosives::animation_end(game, id);
     utility::animation_end(game, id);
-    collectibles::animation_end(game, id);
 }
 
 pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {

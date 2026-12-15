@@ -26,11 +26,7 @@ pub(crate) fn player_actions(game: &mut Game, input: &InputFrame) {
     if game.state != RunState::Playing || !game.is_level() {
         return;
     }
-    let source_up = game
-        .player
-        .data
-        .get("source_k_up")
-        .is_some_and(|value| *value >= 0.5);
+    let source_up = game.player.value("source_k_up") >= 0.5;
     if !source_up
         || !crate::player::source_platform_grounded(game)
         || game.player.is_stunned()
@@ -203,13 +199,12 @@ fn complete_exit(game: &mut Game, door_id: u64) {
 fn settle_exit_carry(game: &mut Game, center: Vec2, ending: bool) {
     let held = game.player.held;
     let restore_stashed_type = held.is_some_and(|id| settle_held_item(game, id, center, ending));
-    game.player.held = None;
     if restore_stashed_type {
         let object = crate::items::explosives::hold_object(&game.player.pickup_item_type);
         set_transition_carry(&mut game.flags, object);
     }
     if ending || held.is_some() {
-        game.player.pickup_item_type.clear();
+        game.player.clear_held_item();
     }
 }
 
@@ -282,19 +277,13 @@ fn dislodge_grabbing_monkeys(game: &mut Game) {
     // Player Step932–943 visits active GRAB monkeys in descendant order and
     // samples both random values before their later Step can steal again.
     for instance in crate::dispatcher::descendant_instances(game, "oMonkey") {
-        let crate::dispatcher::Instance::Entity(id) = instance else {
+        let Some(monkey) = instance
+            .live_entity_mut(&mut game.world)
+            .filter(|e| e.engine_active && e.state == 7)
+        else {
             continue;
         };
-        if !game
-            .world
-            .entity(id)
-            .is_some_and(|monkey| monkey.engine_active && monkey.state == 7)
-        {
-            continue;
-        }
-        let x_vel = game.rng.scatter_axis(0.0, 2);
-        let monkey = game.world.entity_mut(id).unwrap();
-        monkey.vel = Vec2::new(x_vel, -4.);
+        monkey.vel = Vec2::new(game.rng.scatter_axis(0.0, 2), -4.);
         monkey.state = 1;
         monkey.set_value("vine_counter", 20.);
         monkey.set_value("grab_counter", 60.);

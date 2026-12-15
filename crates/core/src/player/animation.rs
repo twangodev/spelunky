@@ -3,7 +3,7 @@
 use crate::model::{Game, InputFrame, Player, PlayerState, World};
 
 use super::ledges::duck_to_hang_end;
-use super::probes::{ledge_point, solid_point};
+use super::probes::solid_point;
 use super::{grounded_state, has, platform_state};
 
 /// Dispatch oPlayer1's Animation End after the engine has advanced and wrapped
@@ -41,14 +41,10 @@ pub(crate) fn draw_event(player: &mut Player) {
 pub(crate) fn end_step(game: &mut Game) {
     let canonical = platform_state::canonical(game);
     let p = &game.player;
-    let climbing = platform_state::prelude_climbing(p, canonical);
-    let depth = if climbing && has(p, &["Cape", "cape", "Jetpack", "jetpack", "Jet Pack"]) {
-        51.0
-    } else {
-        0.0
-    };
     if let Some(held) = p.held.and_then(|id| game.world.entity_mut(id)) {
-        held.set_value("depth", depth);
+        let behind_backpack = platform_state::prelude_climbing(p, canonical)
+            && has(p, &["Cape", "cape", "Jetpack", "jetpack", "Jet Pack"]);
+        held.set_value("depth", if behind_backpack { 51.0 } else { 0.0 });
     }
     let p = &mut game.player;
     if p.value("duck_to_hang") > 0.0
@@ -62,7 +58,7 @@ pub(crate) fn end_step(game: &mut Game) {
         // intact. Keep the port's enum representation of those flags as well,
         // including enemy throws whose stun timer is zero.
         if canonical {
-            platform_state::assign(p, platform_state::State::Standing, true);
+            platform_state::assign(p, PlayerState::Standing, true);
         } else if !matches!(p.state, PlayerState::Stunned | PlayerState::Dead) {
             p.state = PlayerState::Standing;
         }
@@ -99,69 +95,42 @@ pub(super) fn animate(p: &mut Player, input: &InputFrame, w: &World) {
 }
 
 fn movement_sprite(p: &mut Player, input: &InputFrame, w: &World, fast: bool) {
-    let mut speed = p.image_speed();
-    let name = match p.state {
-        PlayerState::Standing => {
-            if solid_point(w, p.pos.offset(-2.0, 9.0)) {
-                "sStandLeft"
-            } else {
-                speed = 0.6;
-                "sWhoaLeft"
-            }
+    use PlayerState::*;
+    let current = p.image_speed();
+    let stride = p.vel.x.abs() * 0.1 + 0.1;
+    let (name, speed) = match p.state {
+        Standing if solid_point(w, p.pos.offset(-2.0, 9.0)) => ("sStandLeft", current),
+        Standing => ("sWhoaLeft", 0.6),
+        Running if input.up => ("sLookRunL", stride),
+        Running => ("sRunLeft", stride),
+        Ducking if p.vel.x == 0.0 => ("sDuckLeft", current),
+        Ducking if p.vel.x.abs() < 3.0 => ("sCrawlLeft", current),
+        Ducking => ("sRunLeft", current),
+        LookingUp if p.vel.x == 0.0 => ("sLookLeft", stride),
+        // Tunnel Man's LOOKING_UP branch differs from RUNNING with Up.
+        LookingUp if p.value("character_tunnelman") > 0.0 => ("sRunLeft", stride),
+        LookingUp => ("sLookRunL", stride),
+        Jumping => ("sJumpLeft", current),
+        Falling if p.value_or("fall_state_ticks", 2.0) >= 2.0 => ("sFallLeft", current),
+        Falling => (
+            crate::catalog::sprite_key(&p.sprite).unwrap_or("sJumpLeft"),
+            current,
+        ),
+        Hanging => ("sHangLeft", current),
+        Climbing => {
+            let pose = match (w.point_family_active(p.pos, "oRope"), input.down) {
+                (true, true) => "sClimbUp3",
+                (true, false) => "sClimbUp2",
+                (false, _) => "sClimbUp",
+            };
+            (pose, p.vel.x.hypot(p.vel.y) * 0.4)
         }
-        PlayerState::Running => {
-            speed = p.vel.x.abs() * 0.1 + 0.1;
-            if input.up { "sLookRunL" } else { "sRunLeft" }
-        }
-        PlayerState::Ducking => {
-            if p.vel.x == 0.0 {
-                "sDuckLeft"
-            } else if p.vel.x.abs() < 3.0 {
-                "sCrawlLeft"
-            } else {
-                "sRunLeft"
-            }
-        }
-        PlayerState::LookingUp => {
-            speed = p.vel.x.abs() * 0.1 + 0.1;
-            if p.vel.x == 0.0 {
-                "sLookLeft"
-            } else if p.value("character_tunnelman") > 0.0 {
-                // Tunnel Man's LOOKING_UP branch differs from RUNNING with Up.
-                "sRunLeft"
-            } else {
-                "sLookRunL"
-            }
-        }
-        PlayerState::Jumping => "sJumpLeft",
-        PlayerState::Falling => {
-            if p.value_or("fall_state_ticks", 2.0) >= 2.0 {
-                "sFallLeft"
-            } else {
-                crate::catalog::sprite_key(&p.sprite).unwrap_or("sJumpLeft")
-            }
-        }
-        PlayerState::Hanging => "sHangLeft",
-        PlayerState::Climbing => {
-            speed = p.vel.x.hypot(p.vel.y) * 0.4;
-            // characterSprite186 queries the active oRope family only.
-            if ledge_point(w, p.pos, "oRope") {
-                if input.down { "sClimbUp3" } else { "sClimbUp2" }
-            } else {
-                "sClimbUp"
-            }
-        }
-        PlayerState::Stunned => {
-            speed = 0.4;
-            "sStunL"
-        }
-        PlayerState::Dead => "sDieL",
+        Stunned => ("sStunL", 0.4),
+        Dead => ("sDieL", current),
     };
-    let pushing = p.value("push_timer") > 20.0 && p.state != PlayerState::Climbing;
-    p.set_sprite(character_sprite(
-        p,
-        if pushing { "sPushLeft" } else { name },
-    ));
+    let pushing = p.value("push_timer") > 20.0 && p.state != Climbing;
+    let pose = if pushing { "sPushLeft" } else { name };
+    p.set_sprite(character_sprite(p, pose));
     p.set_image_speed(if fast { 1.0 } else { speed.min(1.0) });
 }
 

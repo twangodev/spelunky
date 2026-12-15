@@ -16,8 +16,11 @@ fn flag(flags: &BTreeSet<String>, names: &[&str]) -> bool {
 fn solid(world: &World, x: i32, y: i32) -> bool {
     world.tile(x, y).is_none_or(|tile| tile.is_solid())
 }
+fn cell_origin(x: i32, y: i32) -> Vec2 {
+    Vec2::new(f64::from(x) * 16.0, f64::from(y) * 16.0)
+}
 fn at(x: i32, y: i32) -> Vec2 {
-    Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0)
+    cell_origin(x, y).offset(8.0, 8.0)
 }
 fn occupied(world: &World, x: i32, y: i32) -> bool {
     let pos = at(x, y);
@@ -97,12 +100,7 @@ fn start_room(world: &World, x: i32, y: i32) -> bool {
     room(at(x, y)) == room(world.entrance)
 }
 fn spawn(world: &mut World, rng: &mut Rng, name: &str, x: i32, y: i32) {
-    spawn_at(
-        world,
-        rng,
-        name,
-        Vec2::new(f64::from(x) * 16.0, f64::from(y) * 16.0),
-    );
+    spawn_at(world, rng, name, cell_origin(x, y));
 }
 fn spawn_at(world: &mut World, rng: &mut Rng, name: &str, origin: Vec2) -> u64 {
     // `x,y` denotes the tile, while these offsets are the literal
@@ -122,18 +120,9 @@ fn spawn_at(world: &mut World, rng: &mut Rng, name: &str, origin: Vec2) -> u64 {
     }
     id
 }
-fn spawn_source_item(world: &mut World, object: &str, pos: Vec2) -> u64 {
+fn spawn_source_item(world: &mut World, object: &str, pos: Vec2) {
     let id = world.spawn(object, pos);
     crate::world_events::initialize_source_generated_create(world.entity_mut(id).unwrap());
-    id
-}
-fn spawn_source_item_at(world: &mut World, rng: &mut Rng, object: &str, origin: Vec2) -> u64 {
-    let id = spawn_at(world, rng, object, origin);
-    crate::world_events::initialize_source_generated_create(world.entity_mut(id).unwrap());
-    id
-}
-fn exists(world: &World, name: &str) -> bool {
-    world.entities.iter().any(|e| e.alive && e.object == name)
 }
 fn bones_at(world: &mut World, rng: &mut Rng, origin: Vec2, source_classic: bool) {
     if rng.chance(1, 8) {
@@ -207,7 +196,6 @@ struct PopulationSupport {
     y: i32,
     origin: Vec2,
     source_bounds: Option<Rect>,
-    object: String,
 }
 
 impl PopulationSupport {
@@ -217,15 +205,9 @@ impl PopulationSupport {
         } = receiver;
         let x = (origin.x / 16.0).floor() as i32;
         let y = (origin.y / 16.0).floor() as i32;
-        let (object, mask) = match instance {
-            FamilyInstance::Tile(index) => (
-                &world.tiles.get(index)?.object,
-                world.tile_collision_mask(x, y),
-            ),
-            FamilyInstance::Entity(id) => {
-                let entity = world.entity(id)?;
-                (&entity.object, entity.collision_mask())
-            }
+        let mask = match instance {
+            FamilyInstance::Tile(_) => world.tile_collision_mask(x, y),
+            FamilyInstance::Entity(id) => world.entity(id)?.collision_mask(),
         };
         Some(Self {
             instance,
@@ -233,7 +215,6 @@ impl PopulationSupport {
             y,
             origin,
             source_bounds: Some(mask.point_bounds()),
-            object: object.clone(),
         })
     }
 
@@ -263,15 +244,10 @@ impl PopulationSupport {
     ) {
         #[cfg(test)]
         trace_population_phase(world, self.x, self.y, PopulationPhase::Treasure);
-        treasure_at(
-            world,
-            rng,
-            water,
-            state,
-            self.origin,
-            self.source_bounds,
-            self.source_bounds.is_some(),
-        );
+        let support = self
+            .source_bounds
+            .map_or(TreasureSupport::Grid(water), TreasureSupport::Receiver);
+        treasure_at(world, rng, state, self.origin, support);
     }
 
     fn sprite<'a>(&self, world: &'a World) -> Option<&'a str> {
@@ -280,7 +256,7 @@ impl PopulationSupport {
                 .tile_sprite_metadata(self.x, self.y)
                 .and_then(|metadata| metadata.text.get("terrain_sprite"))
                 .map(String::as_str)
-                .or_else(|| crate::catalog::sprite(&self.object)),
+                .or_else(|| crate::catalog::sprite(self.instance.object(world))),
             FamilyInstance::Entity(id) => world.entity(id).map(|entity| entity.sprite.as_str()),
         }
     }
@@ -295,7 +271,7 @@ impl PopulationSupport {
                 )
                 && source_family_distance(world, bounds, "oExit") > 64.0
         } else {
-            self.object == "oDark"
+            self.instance.object(world) == "oDark"
                 && (2..=4).all(|dy| !solid(world, self.x, self.y - dy))
                 && at(self.x, self.y).distance(world.exit) > 64.0
         }
@@ -323,7 +299,6 @@ fn population_supports(world: &World, source_classic: bool) -> Vec<PopulationSup
                 y,
                 origin: Vec2::new(f64::from(x * 16), f64::from(y * 16)),
                 source_bounds: None,
-                object: tile.object.clone(),
             })
         })
         .collect()
@@ -337,13 +312,7 @@ struct SolidReceiver {
 }
 
 impl SolidReceiver {
-    fn place_treasure(
-        &self,
-        world: &mut World,
-        rng: &mut Rng,
-        water: &WaterMasks,
-        state: &mut TreasureState,
-    ) {
+    fn place_treasure(&self, world: &mut World, rng: &mut Rng, state: &mut TreasureState) {
         if solid_kind(&self.source) == "Altar" {
             return;
         }
@@ -357,11 +326,9 @@ impl SolidReceiver {
         treasure_at(
             world,
             rng,
-            water,
             state,
             self.origin,
-            Some(self.bounds),
-            true,
+            TreasureSupport::Receiver(self.bounds),
         );
     }
 
@@ -463,10 +430,8 @@ thread_local! {
     };
 }
 
-/// Match scrEntityGen's seven ordered rand(1,8) passes over oTreasure, then
-/// its no-roll fallback to the first treasure outside a Solid point. Every
-/// failed random check still performs the point query, as the GML evaluates
-/// the random operand before collision_point.
+/// Each of the seven passes rolls before checking for solid terrain.
+/// The final pass takes the first unobstructed treasure without a roll.
 fn source_udjat_key(world: &mut World, rng: &mut Rng) -> bool {
     #[cfg(test)]
     let trace_enabled = SOURCE_UDJAT_KEY_TRACE.with(|trace| {
@@ -481,41 +446,59 @@ fn source_udjat_key(world: &mut World, rng: &mut Rng) -> bool {
 
     let treasures = family_instances(world, "oTreasure");
     const RANDOM_PASSES: usize = 7;
-    let created = 'search: {
-        for pass in 0..=RANDOM_PASSES {
-            for treasure in &treasures {
-                // Classic's oTreasure descendants are all object instances, not
-                // terrain tiles. Keep the source `with` order from the shared
-                // family helper while excluding the port's unrelated tile form.
-                let FamilyInstance::Entity(id) = treasure.instance else {
-                    continue;
-                };
-                let selected = pass == RANDOM_PASSES || rng.chance(1, 8);
-                let clear = !source_point_family(world, treasure.origin, "oSolid");
-                if !selected || !clear {
-                    continue;
-                }
-                let mut key_pos = treasure.origin;
-                if world.entity(id).unwrap().object == "oGoldBars" {
-                    key_pos.y += 4.0;
-                }
-                // Source performs instance_create before instance_destroy;
-                // the shared Create path is RNG-free for oKey.
-                crate::creation::spawn_generated_entity(world, rng, "oKey", key_pos);
-                world.entity_mut(id).unwrap().alive = false;
-                break 'search true;
-            }
-        }
-        false
-    };
-
+    let chosen = (0..=RANDOM_PASSES).find_map(|pass| {
+        treasures.iter().find_map(|treasure| {
+            let FamilyInstance::Entity(id) = treasure.instance else {
+                return None;
+            };
+            let selected = pass == RANDOM_PASSES || rng.chance(1, 8);
+            (selected && !world.active_solid_at(treasure.origin)).then_some((id, treasure.origin))
+        })
+    });
+    if let Some((id, origin)) = chosen {
+        let position = key_position(origin, &world.entity(id).unwrap().object);
+        // Source creates the key before destroying its treasure.
+        crate::creation::spawn_generated_entity(world, rng, "oKey", position);
+        world.entity_mut(id).unwrap().alive = false;
+    }
     #[cfg(test)]
     if trace_enabled {
         SOURCE_UDJAT_KEY_TRACE.with(|trace| {
             trace.borrow_mut().as_mut().unwrap().last_mut().unwrap().2 = rng.clone();
         });
     }
-    created
+    chosen.is_some()
+}
+
+fn historical_udjat_key(world: &mut World, rng: &mut Rng) {
+    let candidates: Vec<_> = world
+        .entities
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| {
+            matches!(
+                e.object.as_str(),
+                "oGoldBar" | "oGoldBars" | "oEmeraldBig" | "oSapphireBig" | "oRubyBig"
+            ) && !world.solid_at(e.pos.x, e.pos.y)
+        })
+        .map(|(i, _)| i)
+        .collect();
+    let pos = if candidates.is_empty() {
+        free_near(world, world.entrance)
+    } else {
+        let index = candidates[rng.range(candidates.len() as u32) as usize];
+        let treasure = &mut world.entities[index];
+        treasure.alive = false;
+        key_position(treasure.pos, &treasure.object)
+    };
+    world.spawn("oKey", pos);
+}
+
+fn key_position(mut origin: Vec2, object: &str) -> Vec2 {
+    if object == "oGoldBars" {
+        origin.y += 4.0;
+    }
+    origin
 }
 
 const GRAVE_LOOT: &[(&str, u32)] = &[
@@ -538,12 +521,12 @@ fn cemetery_prepass(world: &mut World, rng: &mut Rng, context: super::Generation
             instance, origin, ..
         } = receiver;
         let above = Vec2::new(origin.x, origin.y - 16.0);
-        let clear = !source_point_family(world, above, "oSolid")
-            && !source_point_family(world, above, "oEntrance")
-            && !source_point_family(world, above, "oExit");
-        // GM8 evaluates this rand even when a collision operand is false.
-        let grave_roll = rng.range(20) == 0;
-        if !clear || !grave_roll || ROOM_SEAM_COLUMNS.contains(&origin.x) {
+        if !rng.chance(1, 20)
+            || ROOM_SEAM_COLUMNS.contains(&origin.x)
+            || source_point_family(world, above, "oSolid")
+            || source_point_family(world, above, "oEntrance")
+            || source_point_family(world, above, "oExit")
+        {
             continue;
         }
         let grave = crate::creation::spawn_generated_entity(world, rng, "oGrave", above);
@@ -551,7 +534,7 @@ fn cemetery_prepass(world: &mut World, rng: &mut Rng, context: super::Generation
         let center = origin.offset(8.0, 8.0);
         // global.ashGrave was reset false, but :195 writes *receiver-local*
         // ashGrave. No later receiver is suppressed by an earlier Ash grave.
-        if rng.range(40) == 0 {
+        if rng.chance(1, 40) {
             world.entity_mut(grave).unwrap().sprite = "sGraveAsh".into();
             let shotgun = crate::creation::spawn_generated_jungle_child(
                 world,
@@ -646,12 +629,8 @@ fn jungle_population(world: &mut World, rng: &mut Rng, cemetery: bool) {
     // instance at +4,+4; overlapping instances still each get their roll.
     for position in family_origins(world, "oWater") {
         if !source_point_family(world, position, "oSolid") && rng.chance(1, 30) {
-            crate::creation::spawn_generated_entity(
-                world,
-                rng,
-                if cemetery { "oDeadFish" } else { "oPiranha" },
-                position.offset(4.0, 4.0),
-            );
+            let fish = if cemetery { "oDeadFish" } else { "oPiranha" };
+            spawn_at(world, rng, fish, position);
         }
     }
     #[cfg(test)]
@@ -681,11 +660,9 @@ fn treasure(
     treasure_at(
         world,
         rng,
-        water,
         state,
-        Vec2::new(f64::from(x) * 16.0, f64::from(y) * 16.0),
-        None,
-        false,
+        cell_origin(x, y),
+        TreasureSupport::Grid(water),
     );
 }
 
@@ -698,27 +675,36 @@ const ALCOVE_LOOT: &[(&str, u32)] = &[
 ];
 const TUNNEL_GEMS: &[(&str, u32)] = &[("oEmeraldBig", 8), ("oSapphireBig", 9), ("oRubyBig", 10)];
 
-fn damsel_chance(rng: &mut Rng, already_exists: bool) -> bool {
-    // The reached source condition draws even with an existing Damsel.
-    let success = rng.chance(1, 8);
-    !already_exists && success
+enum TreasureSupport<'a> {
+    Receiver(Rect),
+    Grid(&'a WaterMasks),
 }
 
 fn treasure_at(
     world: &mut World,
     rng: &mut Rng,
-    water: &WaterMasks,
     state: &mut TreasureState,
     origin: Vec2,
-    receiver_bounds: Option<Rect>,
-    source_classic: bool,
+    support: TreasureSupport<'_>,
 ) {
-    let pos = origin.offset(8.0, 8.0);
-    let near_landmark = if let Some(bounds) = receiver_bounds {
+    // scrTreasureGen.gml:34–57 probes named source families at distinct
+    // coordinates. Enemies do not block loot; oTreasure blocks the alcove /
+    // tunnel branches but deliberately does not block the normal fallback.
+    let above = Vec2::new(origin.x, origin.y - 16.0);
+    let middle = Vec2::new(origin.x, origin.y - 8.0);
+    if source_point_family(world, above, "oSolid")
+        || ["oChest", "oSpikes", "oEntrance", "oExit"]
+            .iter()
+            .any(|family| source_point_family(world, middle, family))
+    {
+        return;
+    }
+    let near_landmark = if let TreasureSupport::Receiver(bounds) = support {
         source_family_distance(world, bounds, "oEntrance") < 32.0
             || source_family_distance(world, bounds, "oExit") < 32.0
             || source_family_distance(world, bounds, "oGoldIdol") < 64.0
     } else {
+        let pos = origin.offset(8.0, 8.0);
         pos.distance(world.entrance) < 32.0
             || pos.distance(world.exit) < 32.0
             || world
@@ -728,18 +714,7 @@ fn treasure_at(
     if near_landmark {
         return;
     }
-    // scrTreasureGen.gml:34–57 probes named source families at distinct
-    // coordinates. Enemies do not block loot; oTreasure blocks the alcove /
-    // tunnel branches but deliberately does not block the normal fallback.
-    let above = Vec2::new(origin.x, origin.y - 16.0);
-    let middle = Vec2::new(origin.x, origin.y - 8.0);
-    let clear_normal = !source_point_family(world, above, "oSolid")
-        && ["oChest", "oSpikes", "oEntrance", "oExit"]
-            .iter()
-            .all(|family| !source_point_family(world, middle, family));
-    if !clear_normal {
-        return;
-    }
+    let source_classic = matches!(support, TreasureSupport::Receiver(_));
     let no_treasure = !source_point_family(world, Vec2::new(origin.x, origin.y - 1.0), "oTreasure");
     if no_treasure && let Some(object) = rng.first_successful_roll(&[("oRock", 100), ("oJar", 40)])
     {
@@ -762,26 +737,23 @@ fn treasure_at(
         // Preserve scrTreasureGen:54's literal typo, not intended proximity:
         // GiantSpider's compiled object index is 749, so (749 < 100) is 0.
         // distance_to_object(0) has no target and returns 1,000,000 (truthy).
-        let web_roll = rng.chance(1, 5);
-        if world.area != Area::Ice && web_roll {
+        if rng.chance(1, 5) && world.area != Area::Ice {
             spawn_at(world, rng, "oWeb", above);
-        } else if state.udjat && !exists(world, "oLockedChest") {
+        } else if state.udjat && !world.has_live("oLockedChest") {
             if rng.chance(1, state.chest_chance) {
-                if source_classic {
-                    spawn_source_item_at(world, rng, "oLockedChest", above);
-                } else {
-                    spawn_at(world, rng, "oLockedChest", above);
-                }
+                spawn_at(world, rng, "oLockedChest", above);
             } else {
                 state.chest_chance = state.chest_chance.saturating_sub(1).max(1);
             }
         } else if let Some(object) = rng.first_successful_roll(&[("oCrate", 10), ("oChest", 15)]) {
             spawn_at(world, rng, object, above);
-        } else if damsel_chance(rng, state.damsel)
-            && !if receiver_bounds.is_some() {
-                source_point_family(world, origin.offset(8.0, -8.0), "oWater")
-            } else {
-                water.contains(origin.offset(8.0, -8.0))
+        } else if rng.chance(1, 8)
+            && !state.damsel
+            && match support {
+                TreasureSupport::Receiver(_) => {
+                    !source_point_family(world, origin.offset(8.0, -8.0), "oWater")
+                }
+                TreasureSupport::Grid(water) => !water.contains(origin.offset(8.0, -8.0)),
             }
         {
             spawn_at(world, rng, "oDamsel", above);
@@ -796,8 +768,7 @@ fn treasure_at(
         && source_point_family(world, right, "oSolid")
     {
         // The same literal expression at scrTreasureGen:100 assigns n = 10.
-        let web_roll = rng.chance(1, 10);
-        if world.area != Area::Ice && web_roll {
+        if rng.chance(1, 10) && world.area != Area::Ice {
             spawn_at(world, rng, "oWeb", above);
         } else if let Some(gold) = rng.first_successful_roll(&[("oGoldBar", 4), ("oGoldBars", 8)]) {
             spawn_at(world, rng, gold, above);
@@ -932,17 +903,7 @@ fn background_column(world: &mut World, origin: Vec2, sprite: &str) {
         Vec2::new(origin.x, origin.y - 32.0),
     );
     let column = world.entity_mut(id).unwrap();
-    column.sprite = sprite.into();
-    for (key, value) in [
-        ("decoration", 1.0),
-        ("source_x", 0.0),
-        ("source_y", 0.0),
-        ("source_w", 16.0),
-        ("source_h", 48.0),
-        ("depth", 9005.0),
-    ] {
-        column.set_value(key, value);
-    }
+    column.set_decoration(sprite, Rect::new(0.0, 0.0, 16.0, 48.0), 9005.0);
 }
 
 const ROOM_SEAM_COLUMNS: [f64; 6] = [160.0, 176.0, 320.0, 336.0, 480.0, 496.0];
@@ -969,7 +930,6 @@ fn gold_door_position(world: &World, origin: Vec2) -> Option<Vec2> {
 fn temple_population(
     world: &mut World,
     rng: &mut Rng,
-    water: &WaterMasks,
     state: &mut TreasureState,
     gen_tomb_lord: bool,
     gold_chance: &mut i32,
@@ -1005,17 +965,15 @@ fn temple_population(
         let high = Vec2::new(origin.x, origin.y - 32.0);
         // GM8 Boolean operands are eager. Always consume this draw before
         // the shop gate, even when the above-point is covered or graphics low.
-        let statue_roll = rng.chance(1, 100);
-        let statue_clear = !source_point_family(world, above, "oSolid");
-        if statue_roll && statue_clear {
+        if rng.chance(1, 100) && !source_point_family(world, above, "oSolid") {
             background_column(world, origin, "bgStatues");
         }
         if temple_in_shop(world, origin) {
             continue;
         }
-        if let Some(door) = gold_door_position(world, origin)
-            && world.level == 14
+        if world.level == 14
             && !made_gold
+            && let Some(door) = gold_door_position(world, origin)
         {
             let gold_roll = if source_classic {
                 rng.source_rand(1, *gold_chance)
@@ -1041,20 +999,16 @@ fn temple_population(
             && !source_point_family(world, high, "oSolid")
             && exposed_ledge(world, origin)
             && !ROOM_SEAM_COLUMNS.contains(&origin.x)
+            && rng.chance(1, 12)
+            && entrance.is_some_and(|entrance| origin.distance(entrance) > 64.0)
         {
-            let spear_roll = rng.chance(1, 12);
-            // Source-valid generated rooms have a real Entrance. Do not
-            // substitute the presentation's center for its instance origin.
-            let far = entrance.is_some_and(|entrance| origin.distance(entrance) > 64.0);
-            if spear_roll && far {
-                let plugs_lava =
-                    source_point_family(world, Vec2::new(origin.x - 16.0, high.y), "oSolid")
-                        && source_point_family(world, Vec2::new(origin.x + 16.0, high.y), "oSolid");
-                if !plugs_lava {
-                    spawn_at(world, rng, "oSpearTrapBottom", origin);
-                    spawn_at(world, rng, spear_top(world.dark), above);
-                    retire_temple_receiver(world, rng, &mut receiver);
-                }
+            let plugs_lava =
+                source_point_family(world, Vec2::new(origin.x - 16.0, high.y), "oSolid")
+                    && source_point_family(world, Vec2::new(origin.x + 16.0, high.y), "oSolid");
+            if !plugs_lava {
+                spawn_at(world, rng, "oSpearTrapBottom", origin);
+                spawn_at(world, rng, spear_top(world.dark), above);
+                retire_temple_receiver(world, rng, &mut receiver);
             }
         }
         #[cfg(test)]
@@ -1064,26 +1018,25 @@ fn temple_population(
             (origin.y / 16.0) as i32,
             PopulationPhase::Enemies,
         );
-        if source_ceiling_gap(world, origin) {
-            let scarab_roll = rng.chance(1, 40);
-            if world.dark && scarab_roll {
-                spawn_at(world, rng, "oScarab", Vec2::new(origin.x, origin.y + 16.0));
-            }
+        if source_ceiling_gap(world, origin) && rng.chance(1, 40) && world.dark {
+            spawn_at(world, rng, "oScarab", Vec2::new(origin.x, origin.y + 16.0));
         }
-        // GM8 and/or have equal priority and associate left-to-right.
-        if source_room(above) != start
-            && !source_point_family(world, above, "oEnemy")
-            && origin.y > 16.0
+        if origin.y > 16.0
+            && source_room(above) != start
             && !source_point_family(world, above, "oSolid")
+            && !source_point_family(world, above, "oEnemy")
         {
-            let clear = !source_rectangle_family_except(
-                world,
-                Rect::new(origin.x, high.y, 33.0, 32.0),
-                "oSolid",
-                Some(receiver.instance),
-            );
             let tomb_roll = rng.chance(1, 40);
-            if gen_tomb_lord && !made_tomb && clear && tomb_roll {
+            if tomb_roll
+                && gen_tomb_lord
+                && !made_tomb
+                && !source_rectangle_family_except(
+                    world,
+                    Rect::new(origin.x, high.y, 33.0, 32.0),
+                    "oSolid",
+                    Some(receiver.instance),
+                )
+            {
                 spawn_at(world, rng, "oTombLord", high);
                 made_tomb = true;
             } else {
@@ -1101,7 +1054,7 @@ fn temple_population(
                 }
             }
         }
-        receiver.place_treasure(world, rng, water, state);
+        receiver.place_treasure(world, rng, state);
     }
     made_gold
 }
@@ -1119,11 +1072,7 @@ fn source_ceiling_gap(world: &World, origin: Vec2) -> bool {
 fn mines_floor_clear(world: &World, source_classic: bool, floor: bool, x: i32, y: i32) -> bool {
     if source_classic {
         // scrEntityGen:69 tests only the literal receiver-origin Solid point.
-        !source_point_family(
-            world,
-            Vec2::new(f64::from(x) * 16.0, f64::from(y - 1) * 16.0),
-            "oSolid",
-        )
+        !source_point_family(world, cell_origin(x, y - 1), "oSolid")
     } else {
         floor && !occupied(world, x, y - 1)
     }
@@ -1141,7 +1090,7 @@ fn mines_ceiling(world: &mut World, rng: &mut Rng, giant_spider: bool, x: i32, y
         !solid(world, x + 1, y + 1) && !solid(world, x + 1, y + 2)
     };
     let occupant =
-        if giant_spider && !exists(world, "oGiantSpiderHang") && giant_clear && giant_roll {
+        if giant_spider && !world.has_live("oGiantSpiderHang") && giant_clear && giant_roll {
             Some("oGiantSpiderHang")
         } else if rng.chance(1, 60) && world.dark {
             Some("oLamp")
@@ -1206,14 +1155,13 @@ fn populate_internal(
     let ice_revision = campaign.as_ref().map(|state| state.revision);
     world.source_create_projection = source_classic;
     let mut gold_chance = campaign.as_ref().map_or(160, |state| state.gold_chance);
-    let water = WaterMasks::new(world);
     let cemetery = flag(flags, &["cemetery", "cemetary"]);
     let market = flag(flags, &["black_market", "blackMarket"]);
     let yeti = flag(flags, &["yeti_lair", "yetiLair"]);
     let mut state = TreasureState {
         udjat,
         chest_chance: 8,
-        damsel: exists(world, "oDamsel"),
+        damsel: world.has_live("oDamsel"),
         cemetery,
     };
     let giant_spider = world.area == Area::Mines && rng.chance(1, 6);
@@ -1234,7 +1182,6 @@ fn populate_internal(
         jungle_primary::populate(
             world,
             rng,
-            &water,
             &mut state,
             need_market.then_some(campaign),
             room_path.expect("canonical generation carries actual roomPath"),
@@ -1247,7 +1194,6 @@ fn populate_internal(
         let made_gold = temple_population(
             world,
             rng,
-            &water,
             &mut state,
             tomb_lord,
             &mut gold_chance,
@@ -1265,6 +1211,7 @@ fn populate_internal(
     if let Some(campaign) = campaign {
         campaign.gold_chance = gold_chance;
     }
+    let water = WaterMasks::new(world);
     for support in &supports {
         let x = support.x;
         let y = support.y;
@@ -1279,7 +1226,7 @@ fn populate_internal(
         if source_classic && world.area == Area::Mines && origin.y <= 16.0 {
             continue;
         }
-        let tile = support.object.as_str();
+        let tile = support.instance.object(world);
         let altar = matches!(
             tile,
             "oAltarLeft" | "oAltarRight" | "oSacAltarLeft" | "oSacAltarRight"
@@ -1340,7 +1287,7 @@ fn populate_internal(
             }
             Area::Jungle => {
                 if need_market
-                    && !exists(world, "oXMarket")
+                    && !world.has_live("oXMarket")
                     && y > 2
                     && solid(world, x, y - 1)
                     && !tree
@@ -1360,7 +1307,7 @@ fn populate_internal(
                     && rng.chance(1, 20)
                 {
                     spawn(world, rng, "oGrave", x, y - 1);
-                    if !exists(world, "oShotgun") && rng.chance(1, 40) {
+                    if !world.has_live("oShotgun") && rng.chance(1, 40) {
                         if let Some(grave) = world.entities.last_mut() {
                             grave.sprite = "sGraveAsh".into();
                         }
@@ -1373,7 +1320,7 @@ fn populate_internal(
                         }
                     }
                 }
-                spear(world, rng, &water, x, y, altar || tree, far);
+                historical_jungle_ledge(world, rng, &water, x, y, altar || tree, far);
                 if support.in_start_room(world) {
                     continue;
                 }
@@ -1502,7 +1449,7 @@ fn populate_internal(
             support.place_treasure(world, rng, &water, &mut state);
         }
     }
-    if udjat && !exists(world, "oLockedChest") {
+    if udjat && !world.has_live("oLockedChest") {
         if source_classic {
             if let Some(position) = source_udjat_chest_position(world) {
                 spawn_source_item(world, "oLockedChest", position);
@@ -1511,40 +1458,15 @@ fn populate_internal(
             world.spawn("oLockedChest", free_near(world, world.exit));
         }
     }
-    if exists(world, "oLockedChest") && source_classic {
-        // The source creates at most one key by traversing the complete
-        // oTreasure family in birth order, with seven random passes followed
-        // by a first-eligible no-roll fallback. If every treasure is embedded
-        // in Solid, it leaves global.Key false and makes no Udjat guarantee.
-        source_udjat_key(world, rng);
-    } else if exists(world, "oLockedChest") && !exists(world, "oKey") {
-        // HistoricalV1 keeps its prior approximation for serialized runs.
-        let candidates: Vec<_> = world
-            .entities
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| {
-                matches!(
-                    e.object.as_str(),
-                    "oGoldBar" | "oGoldBars" | "oEmeraldBig" | "oSapphireBig" | "oRubyBig"
-                ) && !world.solid_at(e.pos.x, e.pos.y)
-            })
-            .map(|(i, _)| i)
-            .collect();
-        if !candidates.is_empty() {
-            let index = candidates[rng.range(candidates.len() as u32) as usize];
-            let mut pos = world.entities[index].pos;
-            if world.entities[index].object == "oGoldBars" {
-                pos.y += 4.0;
-            }
-            world.entities[index].alive = false;
-            world.spawn("oKey", pos);
-        } else {
-            world.spawn("oKey", free_near(world, world.entrance));
+    if world.has_live("oLockedChest") {
+        if source_classic {
+            source_udjat_key(world, rng);
+        } else if !world.has_live("oKey") {
+            historical_udjat_key(world, rng);
         }
     }
     if need_market
-        && !exists(world, "oXMarket")
+        && !world.has_live("oXMarket")
         && let Some(support) = supports.iter().find(|support| {
             support.y > 2
                 && solid(world, support.x, support.y - 1)
@@ -1568,7 +1490,7 @@ fn populate_internal(
         }
     }
     if matches!(world.area, Area::Mines | Area::Temple) {
-        arrows(world, rng, &[]);
+        place_arrow_traps(world, rng);
     }
     if world.area == Area::Jungle {
         jungle_population(world, rng, cemetery);
@@ -1628,7 +1550,7 @@ fn free_near(world: &World, origin: Vec2) -> Vec2 {
     }
     origin
 }
-fn spear(
+fn historical_jungle_ledge(
     world: &mut World,
     rng: &mut Rng,
     water: &WaterMasks,
@@ -1649,28 +1571,21 @@ fn spear(
     {
         return;
     }
-    if world.area == Area::Temple && solid(world, x - 1, y - 2) && solid(world, x + 1, y - 2) {
-        return;
-    }
-    // scrEntityGen:236 eagerly evaluates rand20 even when darkness or water
-    // rejects Tiki; the separate spear else-if remains conditional.
-    let tiki_roll = world.area == Area::Jungle && rng.chance(1, 20);
-    if world.dark && !water.wet(x, y - 2) && tiki_roll {
+    // The Tiki roll precedes the darkness and water checks. Room seams
+    // exclude only the spear pair, after its own roll.
+    if rng.chance(1, 20) && world.dark && !water.wet(x, y - 2) {
         spawn(world, rng, "oTikiTorch", x, y - 2);
-    } else if rng.chance(1, 12) && !matches!(x, 10 | 11 | 20 | 21 | 30 | 31) {
-        // scrEntityGen:240-241 bans only these six raw pixel columns from
-        // spear births, after their roll; Tiki and its roll remain eligible.
-        spawn(world, rng, "oSpearTrapBottom", x, y);
-        if let Some(e) = world.entities.last_mut() {
-            e.solid = true;
-        }
-        spawn(world, rng, spear_top(world.dark), x, y - 1);
-        if let Some(e) = world.entities.last_mut() {
-            e.solid = true;
+    } else if rng.chance(1, 12) && !ROOM_SEAM_COLUMNS.contains(&cell_origin(x, y).x) {
+        for (object, row) in [("oSpearTrapBottom", y), (spear_top(world.dark), y - 1)] {
+            spawn(world, rng, object, x, row);
+            if let Some(segment) = world.entities.last_mut() {
+                segment.solid = true;
+            }
         }
     }
 }
-fn arrows(world: &mut World, rng: &mut Rng, _supports: &[(i32, i32)]) {
+
+fn place_arrow_traps(world: &mut World, rng: &mut Rng) {
     // Source with(oBlock) is a fresh family pass, including stored instances.
     // No Block descendants, family births, activation or array rebuild occur
     // in these callbacks. Existing generation creation-order limits remain.
@@ -1701,19 +1616,14 @@ fn arrows(world: &mut World, rng: &mut Rng, _supports: &[(i32, i32)]) {
         if distance <= 48.0 || (origin.y == entrance.y && distance < 144.0) || !roll {
             continue;
         }
-        let left = source_point_family(world, Vec2::new(origin.x + 16.0, origin.y), "oSolid")
-            && !source_rectangle_family(
-                world,
-                Rect::new(origin.x - 32.0, origin.y, 32.0, 16.0),
-                "oSolid",
-            );
-        let right = !left
-            && source_point_family(world, Vec2::new(origin.x - 16.0, origin.y), "oSolid")
-            && !source_rectangle_family(
-                world,
-                Rect::new(origin.x + 16.0, origin.y, 33.0, 16.0),
-                "oSolid",
-            );
+        let can_fire = |wall_x, lane| {
+            source_point_family(world, Vec2::new(wall_x, origin.y), "oSolid")
+                && !source_rectangle_family(world, lane, "oSolid")
+        };
+        let west = Rect::new(origin.x - 32.0, origin.y, 32.0, 16.0);
+        let east = Rect::new(origin.x + 16.0, origin.y, 33.0, 16.0);
+        let left = can_fire(origin.x + 16.0, west);
+        let right = !left && can_fire(origin.x - 16.0, east);
         let name = match (left, right, world.dark) {
             (true, _, false) => "oArrowTrapLeft",
             (true, _, true) => "oArrowTrapLeftLit",
@@ -2117,7 +2027,7 @@ mod tests {
                             dark,
                             upper_water,
                         );
-                        spear(&mut world, &mut actual, &water, x, 5, false, true);
+                        historical_jungle_ledge(&mut world, &mut actual, &water, x, 5, false, true);
                         let births: Vec<_> = world
                             .entities
                             .iter()
@@ -2227,7 +2137,7 @@ mod tests {
         let mut expected = actual.clone();
         assert_eq!(1 + expected.range(4), 1);
         assert_eq!(1 + expected.range(4), 2);
-        arrows(&mut world, &mut actual, &[(3, 1), (11, 1), (12, 1)]);
+        place_arrow_traps(&mut world, &mut actual);
         assert!(
             !world
                 .entities
@@ -2280,7 +2190,7 @@ mod tests {
                                     }
                                 }
                                 crate::creation::begin_generated_create_trace();
-                                arrows(&mut world, &mut actual, &[(20, 5)]);
+                                place_arrow_traps(&mut world, &mut actual);
                                 let trace = crate::creation::take_generated_create_traces();
                                 assert_eq!(trace.len(), 1 + if debris { 3 } else { 0 });
                                 let expected_trap = match (right, dark) {
@@ -2356,7 +2266,7 @@ mod tests {
                 if reason != "shop" {
                     expected.range(3);
                 }
-                arrows(&mut world, &mut actual, &[(20, 5)]);
+                place_arrow_traps(&mut world, &mut actual);
                 assert_eq!(
                     world.entity(metadata).unwrap().value("cleanDeath"),
                     1.0,
@@ -2393,7 +2303,7 @@ mod tests {
                 }
             }
             assert_ne!(expected.range(if area == Area::Mines { 4 } else { 3 }), 0);
-            arrows(&mut world, &mut actual, &[(20, 5)]);
+            place_arrow_traps(&mut world, &mut actual);
             assert!(world.entity(selected).is_none());
             assert_eq!(world.tile(20, 5).unwrap().object, "oBlock");
             assert!(world.entity(metadata).is_some());
@@ -2441,7 +2351,7 @@ mod tests {
                         expected.range(9);
                     }
                 }
-                arrows(&mut world, &mut actual, &[(20, 5)]);
+                place_arrow_traps(&mut world, &mut actual);
                 assert!(world.entity(existing).is_some());
                 let new_items: Vec<_> = world
                     .entities
@@ -2483,7 +2393,7 @@ mod tests {
             expected_gold.push((pos, birth, velocity));
         }
         crate::creation::begin_generated_create_trace();
-        arrows(&mut world, &mut actual, &[(20, 5)]);
+        place_arrow_traps(&mut world, &mut actual);
         let trace = crate::creation::take_generated_create_traces();
         assert_eq!(trace.len(), 5);
         for (index, (birth, (pos, marker, velocity))) in
@@ -2583,7 +2493,7 @@ mod tests {
                     oracle.range(9);
                 }
             }
-            arrows(&mut world, &mut actual, &[(20, 5)]);
+            place_arrow_traps(&mut world, &mut actual);
             assert_eq!(world.tile(20, 5).unwrap().object, "");
             assert!(world.has_live("oArrowTrapLeft"));
             assert!(world.entity(frozen).is_some());
@@ -2613,7 +2523,7 @@ mod tests {
                     oracle.range(9);
                 }
             }
-            arrows(&mut world, &mut actual, &[(20, 5)]);
+            place_arrow_traps(&mut world, &mut actual);
             assert_eq!(world.entity(receiver.unwrap()).is_some(), same_row);
             let trap = world.first_live("oArrowTrapLeft");
             assert_eq!(trap.is_some(), !same_row);
@@ -2630,7 +2540,7 @@ mod tests {
         world.spawn("oShopkeeper", Vec2::new(320.0, 80.0));
         let mut actual = Rng::new(11);
         let mut oracle = actual.clone();
-        arrows(&mut world, &mut actual, &[(20, 5)]);
+        place_arrow_traps(&mut world, &mut actual);
         assert_eq!(world.tile(20, 5).unwrap().object, "oBlock");
         let metadata = world
             .entities
@@ -2664,7 +2574,7 @@ mod tests {
         let mut source = actual.clone();
         assert_eq!(source.range(20), 1);
         assert_eq!(source.range(12), 8);
-        spear(&mut world, &mut actual, &water, 5, 5, false, true);
+        historical_jungle_ledge(&mut world, &mut actual, &water, 5, 5, false, true);
         assert!(
             world.entities.is_empty(),
             "neither source roll creates a trap"
@@ -2685,7 +2595,7 @@ mod tests {
         let mut source = actual.clone();
         assert_eq!(source.range(20), 1);
         assert_eq!(source.range(12), 8);
-        spear(&mut world, &mut actual, &water, 5, 5, false, true);
+        historical_jungle_ledge(&mut world, &mut actual, &water, 5, 5, false, true);
         assert!(world.entities.is_empty());
         assert_eq!(actual.next_u64(), source.next_u64());
     }
@@ -2698,7 +2608,7 @@ mod tests {
         let mut actual = Rng::new(0);
         let mut source = actual.clone();
         assert_eq!(source.range(20), 0);
-        spear(&mut world, &mut actual, &water, 5, 5, false, true);
+        historical_jungle_ledge(&mut world, &mut actual, &water, 5, 5, false, true);
         assert_eq!(world.entities.len(), 1);
         assert_eq!(world.entities[0].object, "oTikiTorch");
         assert_eq!(world.entities[0].pos, Vec2::new(80.0, 48.0));
@@ -2716,7 +2626,7 @@ mod tests {
             let mut source = actual.clone();
             assert_eq!(source.range(20), 3);
             assert_eq!(source.range(12), 0);
-            spear(&mut world, &mut actual, &water, 5, 5, false, true);
+            historical_jungle_ledge(&mut world, &mut actual, &water, 5, 5, false, true);
             let births: Vec<_> = world
                 .entities
                 .iter()
@@ -2749,7 +2659,7 @@ mod tests {
             let water = WaterMasks::new(&world);
             let mut actual = Rng::new(19);
             let mut source = actual.clone();
-            spear(&mut world, &mut actual, &water, 5, 5, excluded, far);
+            historical_jungle_ledge(&mut world, &mut actual, &water, 5, 5, excluded, far);
             assert!(world.entities.is_empty());
             assert_eq!(actual.next_u64(), source.next_u64());
         }
@@ -2811,7 +2721,7 @@ mod tests {
         let mut oracle = actual.clone();
         assert_eq!(1 + oracle.range(40), 1);
         mines_ceiling(&mut world, &mut actual, true, 20, 5);
-        assert!(exists(&world, "oGiantSpiderHang"));
+        assert!(world.has_live("oGiantSpiderHang"));
         assert_eq!(actual.next_u64(), oracle.next_u64());
     }
 
@@ -2856,7 +2766,7 @@ mod tests {
 
         mines_ceiling(&mut world, &mut actual, true, 20, 5);
 
-        assert!(!exists(&world, "oGiantSpiderHang"));
+        assert!(!world.has_live("oGiantSpiderHang"));
         assert_eq!(actual.next_u64(), oracle.next_u64());
     }
 
@@ -3224,15 +3134,12 @@ mod tests {
             if !blocked {
                 assert_eq!(oracle.range(100), 0);
             }
-            let water = WaterMasks::new(&world);
             treasure_at(
                 &mut world,
                 &mut actual,
-                &water,
                 &mut treasure_state(),
                 origin,
-                Some(saved),
-                false,
+                TreasureSupport::Receiver(saved),
             );
             assert_eq!(actual.next_u64(), oracle.next_u64());
             let rocks: Vec<_> = world.stored_named("oRock").collect();
@@ -3258,7 +3165,7 @@ mod tests {
         oracle.range(100);
         oracle.range(40);
         populate(&mut world, &mut actual, &entity_gen_only_flags());
-        assert!(!exists(&world, "oScarab"));
+        assert!(!world.has_live("oScarab"));
         assert_eq!(actual.next_u64(), oracle.next_u64());
     }
 
@@ -3282,7 +3189,6 @@ mod tests {
             world.set_tile(x, y, "oTemple");
         }
         let bounds = world.tile_collision_mask(20, 20).point_bounds();
-        let water = WaterMasks::new(&world);
         let mut state = treasure_state();
         state.damsel = true;
         let mut actual = Rng::new(seed);
@@ -3293,14 +3199,12 @@ mod tests {
         treasure_at(
             &mut world,
             &mut actual,
-            &water,
             &mut state,
             Vec2::new(320.0, 320.0),
-            Some(bounds),
-            false,
+            TreasureSupport::Receiver(bounds),
         );
-        assert!(!exists(&world, "oDamsel"));
-        assert!(exists(&world, "oGoldBar"));
+        assert!(!world.has_live("oDamsel"));
+        assert!(world.has_live("oGoldBar"));
         assert_eq!(actual.next_u64(), oracle.next_u64());
     }
 
@@ -3320,7 +3224,7 @@ mod tests {
         let mut oracle = actual.clone();
         oracle.range(100); // only the unconditional statue statement
         populate(&mut world, &mut actual, &entity_gen_only_flags());
-        assert!(!exists(&world, "oTombLord"));
+        assert!(!world.has_live("oTombLord"));
         assert_eq!(world.stored_named("oCaveman").count(), 1);
         assert_eq!(actual.next_u64(), oracle.next_u64());
     }
@@ -3664,7 +3568,7 @@ mod tests {
                 "level {level} invalid original placement must be rejected"
             );
             if level == 14 {
-                assert!(exists(&world, "oGoldDoor"));
+                assert!(world.has_live("oGoldDoor"));
             }
             for entity in &world.entities {
                 let probe = match entity.object.as_str() {
@@ -4068,7 +3972,7 @@ mod tests {
                 source.range(limit);
             }
             treasure(&mut world, &mut actual, &water, &mut state, 6, 8);
-            assert!(!exists(&world, "oWeb"));
+            assert!(!world.has_live("oWeb"));
             assert_eq!(
                 world.entities.first().map(|e| e.object.as_str()),
                 expected_object
@@ -4421,7 +4325,7 @@ mod tests {
         let source_supports = population_supports(&world, true);
         assert!(source_supports.iter().any(|support| {
             matches!(&support.instance, FamilyInstance::Entity(id) if *id == block_id)
-                && support.object == "oPushBlock"
+                && support.instance.object(&world) == "oPushBlock"
                 && (support.x, support.y) == (20, 20)
         }));
         assert!(!population_supports(&world, false).iter().any(
@@ -4745,7 +4649,7 @@ mod tests {
                         }
                         populate(&mut world, &mut actual, &flags);
                         assert_eq!(
-                            exists(&world, "oLockedChest"),
+                            world.has_live("oLockedChest"),
                             udjat,
                             "level={level} made={made_udjat}/{made_market} forced={forced}"
                         );
@@ -5023,7 +4927,7 @@ mod tests {
         let mut actual = Rng::new(2);
         let mut source = actual.clone();
         populate(&mut world, &mut actual, &flags);
-        assert!(!exists(&world, "oSpringTrap") && !exists(&world, "oYeti"));
+        assert!(!world.has_live("oSpringTrap") && !world.has_live("oYeti"));
         assert_eq!(actual.next_u64(), source.next_u64());
     }
 
@@ -5092,8 +4996,8 @@ mod tests {
             would_be_trap.chance(1, 10),
             "the fixed seed would spawn a spring trap if the outer guard admitted this support"
         );
-        assert!(!exists(&world, "oSpringTrap"));
-        assert!(!exists(&world, "oYeti"));
+        assert!(!world.has_live("oSpringTrap"));
+        assert!(!world.has_live("oYeti"));
     }
 
     #[test]
@@ -5101,8 +5005,8 @@ mod tests {
         for seed in 0..32 {
             let mut world = room_fixture(Area::Mines, 4);
             populate(&mut world, &mut Rng::new(seed), &BTreeSet::new());
-            assert!(exists(&world, "oLockedChest"));
-            assert!(exists(&world, "oKey"));
+            assert!(world.has_live("oLockedChest"));
+            assert!(world.has_live("oKey"));
             assert_eq!(world.live_named("oLockedChest").count(), 1);
         }
     }
@@ -5112,8 +5016,8 @@ mod tests {
         let mut world = room_fixture(Area::Mines, 4);
         let flags = BTreeSet::from(["made_udjat_eye".to_owned()]);
         populate(&mut world, &mut Rng::new(17), &flags);
-        assert!(!exists(&world, "oLockedChest"));
-        assert!(!exists(&world, "oKey"));
+        assert!(!world.has_live("oLockedChest"));
+        assert!(!world.has_live("oKey"));
     }
 
     const SOURCE_TREASURE_CHILDREN: &[&str] = &[
@@ -5263,7 +5167,7 @@ mod tests {
                 selected_objects.insert(object.clone());
             }
 
-            assert!(exists(&world, "oLockedChest"));
+            assert!(world.has_live("oLockedChest"));
             let actual_key = world.first_live("oKey").map(|entity| entity.pos);
             assert_eq!(
                 actual_key,
@@ -5299,7 +5203,7 @@ mod tests {
 
         assert!(!source_udjat_key(&mut world, &mut actual));
         assert!(world.entity(treasure).unwrap().alive);
-        assert!(!exists(&world, "oKey"));
+        assert!(!world.has_live("oKey"));
         assert_eq!(actual.next_u64(), source.next_u64());
     }
 
@@ -5308,8 +5212,8 @@ mod tests {
         let mut world = room_fixture(Area::Temple, 14);
         world.dark = true;
         populate(&mut world, &mut Rng::new(9), &BTreeSet::new());
-        assert!(exists(&world, "oGoldDoor"));
-        assert!(exists(&world, "oFlareCrate"));
+        assert!(world.has_live("oGoldDoor"));
+        assert!(world.has_live("oFlareCrate"));
         let crate_pos = world.first_stored("oFlareCrate").unwrap().pos;
         assert_eq!(
             crate_pos,

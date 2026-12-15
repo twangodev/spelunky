@@ -5,7 +5,7 @@ use crate::dispatcher::Instance;
 use crate::model::{Game, GameEvent, InputFrame, Player, Vec2, World};
 use crate::movement::displacement;
 
-use super::probes::{Side, edge, edge_rect, first_solid_line, platform};
+use super::probes::{Side, edge_rect, first_solid_line, platform_below, touches};
 use super::{gm_round, grounded_state};
 
 pub(super) struct PlayerMotion<'a> {
@@ -23,23 +23,22 @@ impl PlayerMotion<'_> {
         let horizontal = if dx > 0 { Side::Right } else { Side::Left };
         let vertical = if dy > 0 { Side::Bottom } else { Side::Top };
         for _ in 0..dx.unsigned_abs() {
-            let next = Vec2::new(p.pos.x + f64::from(dx.signum()), p.pos.y);
             let probe = edge_rect(p.bounds(), horizontal, 1.0, true);
             if let Some(receiver) = first_solid_line(w, probe, self.solids)
                 && !try_push_block(w, receiver, dx.signum(), self.solids, &mut game.events)
             {
                 break;
             }
-            p.pos = next;
+            p.pos.x += f64::from(dx.signum());
         }
         for _ in 0..dy.unsigned_abs() {
-            let next = Vec2::new(p.pos.x, p.pos.y + f64::from(dy.signum()));
-            if edge(w, p, vertical, 1.0)
-                || (!self.down && platform(w, p, p.pos, f64::from(dy.signum())))
+            let bounds = p.bounds();
+            if touches(w, bounds, vertical, "oSolid")
+                || (dy > 0 && !self.down && platform_below(w, bounds))
             {
                 break;
             }
-            p.pos = next;
+            p.pos.y += f64::from(dy.signum());
         }
         (dx, dy)
     }

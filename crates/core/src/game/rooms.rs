@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use crate::{
-    Area, Game, GenerationRevision, PlayerState, RunState, Vec2, ViewTarget, characters,
+    Area, Game, GenerationRevision, Player, PlayerState, RunState, Vec2, ViewTarget, characters,
     dispatcher, enemies, generation, hub, items, level, music, player, progression, traps,
     world_events,
 };
@@ -65,7 +65,6 @@ impl Game {
             f64::from(level.starting_ropes.clamp(0, 99)),
         ];
         self.load_custom_room(level, name, previous, Some(starting_inventory));
-        self.finish_custom_room_init();
     }
 
     /// Editor test play uses real(starting inventory text) directly, before
@@ -78,25 +77,18 @@ impl Game {
         starting_inventory: [f64; 3],
     ) {
         self.load_custom_room(level, name, previous, Some(starting_inventory));
-        self.finish_custom_room_init();
     }
 
     /// Linked custom rooms preserve the run's inventory, as scrLoadLevel(-1)
     /// does, while restoring the light item selected by the exit handler.
     pub fn continue_custom(&mut self, level: &level::Level, name: &str, previous: &str) {
-        let carry = self.take_transition_carry();
-        let kiss_earned = self.take_kiss_reward();
         self.load_custom_room(level, name, previous, None);
-        self.apply_kiss_reward(kiss_earned);
-        self.restore_transition_carry(carry);
-        self.finish_custom_room_init();
     }
 
     /// The selected exit takes precedence over the room default, including an empty marker.
     pub fn custom_level_target(&self) -> Option<&str> {
-        [CUSTOM_EXIT_TARGET_PREFIX, DEFAULT_CUSTOM_TARGET_PREFIX]
-            .into_iter()
-            .find_map(|prefix| self.flags.iter().find_map(|flag| flag.strip_prefix(prefix)))
+        self.room_flag(CUSTOM_EXIT_TARGET_PREFIX)
+            .or_else(|| self.room_flag(DEFAULT_CUSTOM_TARGET_PREFIX))
     }
 
     pub fn clear_selected_custom_exit(&mut self) {
@@ -105,13 +97,15 @@ impl Game {
 
     /// The authored name used to match the next room's return entrance.
     pub fn custom_previous_level(&self) -> Option<&str> {
-        self.flags
-            .iter()
-            .find_map(|flag| flag.strip_prefix(CUSTOM_PREVIOUS_LEVEL_PREFIX))
+        self.room_flag(CUSTOM_PREVIOUS_LEVEL_PREFIX)
     }
 
     pub fn set_custom_previous_level(&mut self, name: &str) {
         set_room_flag(&mut self.flags, CUSTOM_PREVIOUS_LEVEL_PREFIX, Some(name));
+    }
+
+    fn room_flag(&self, prefix: &str) -> Option<&str> {
+        self.flags.iter().find_map(|flag| flag.strip_prefix(prefix))
     }
 
     fn clear_room_routes(&mut self) {
@@ -121,19 +115,6 @@ impl Game {
                 && !flag.starts_with(CUSTOM_EXIT_TARGET_PREFIX)
                 && !flag.starts_with(DEFAULT_CUSTOM_TARGET_PREFIX)
         });
-    }
-
-    fn finish_custom_room_init(&mut self) {
-        traps::initialize_level(self);
-        if self.generation_revision == GenerationRevision::SourceClassicV2 {
-            // scrLevelGen resets these room-local selectors on every custom
-            // entry. Keep request and run-history flags such as genBlackMarket
-            // and made_black_market intact across linked custom rooms.
-            self.flags
-                .retain(|flag| !SOURCE_CUSTOM_ROOM_LAYOUT_FLAGS.contains(&flag.as_str()));
-        }
-        generation::initialize_custom_source_setup(self);
-        self.initialize_source_room_progression();
     }
 
     /// Complete the authored custom-level transition reward when a run ends
@@ -150,47 +131,34 @@ impl Game {
         previous: &str,
         starting_inventory: Option<[f64; 3]>,
     ) {
-        // scrInitLevel resets roomPath before scrLevelGen on each custom load.
-        // Historical snapshots retain the old adapter grid because their
-        // custom path predates the SourceClassic lifecycle.
+        let linked_rewards = starting_inventory
+            .is_none()
+            .then(|| (self.take_transition_carry(), self.take_kiss_reward()));
         let source_classic = self.generation_revision == GenerationRevision::SourceClassicV2;
-        let historical_room_path =
-            (!source_classic).then(|| self.world.source_room_path.unwrap_or([[0; 4]; 5]));
-        if source_classic {
-            // oLoadLevel Create clears global.cleanSolids before the custom
-            // room is constructed. Exit animation sets it to suppress Destroy
-            // drops while leaving the old room, so linked custom rooms must
-            // clear it before their terrain and instance Creates run.
+        let room_path = if source_classic {
+            // Clear exit-animation drop suppression before terrain Create.
             self.set_value("cleanSolids", 0.0);
             self.flags.remove("cleanSolids");
-        }
-        self.world = level.to_world();
+            None
+        } else {
+            Some(self.world.source_room_path.unwrap_or_default())
+        };
+        self.world = level.to_world_from(Some(previous));
         self.custom_level_author = Some(level.author.clone());
-        // rLoadLevel Create resets currLevel before oGame.Create runs
-        // scrInitLevel. That room then derives levelType 0 for the custom
-        // load, independently of any campaign that was open before it.
-        self.set_value("currLevel", 1.0);
-        self.set_value("levelType", 0.0);
+        self.set_source_level(1);
         self.world.source_create_projection = source_classic;
-        self.world.source_room_path = historical_room_path;
+        self.world.source_room_path = room_path;
         let context = self.generation_context();
         generation::initialize_custom_terrain_with_context(&mut self.world, &mut self.rng, context);
         self.world.name = name.to_owned();
         self.clear_room_routes();
         self.flags.remove("hub");
-        self.flags.insert("custom".into());
-        self.flags.insert("custom_level".into());
-        // rLoadLevel Create sets global.keepScore=false, and only oTitle Create
-        // turns it back on. This flag survives the custom ending's return to
-        // the score room and any challenge rooms entered from there.
-        self.flags.insert("scores_disabled".into());
-        if let Some([health, bombs, ropes]) = starting_inventory {
-            self.player.health = health;
-            self.player.bombs = bombs;
-            self.player.ropes = ropes;
+        // Only oTitle Create restores scoring after a custom run.
+        self.flags
+            .extend(["custom", "custom_level", "scores_disabled"].map(String::from));
+        if let Some(inventory) = starting_inventory {
+            [self.player.health, self.player.bombs, self.player.ropes] = inventory;
         }
-        self.world.entrance =
-            level::linked_entrance(&self.world, previous).unwrap_or(self.world.entrance);
         self.set_value(
             "custom_music",
             // Classic startMusic compares these authored codes exactly.
@@ -209,6 +177,19 @@ impl Game {
             ));
         }
         self.reset_room_runtime();
+        if let Some((carry, kiss)) = linked_rewards {
+            self.apply_kiss_reward(kiss);
+            self.restore_transition_carry(carry);
+        }
+        traps::initialize_level(self);
+        if source_classic {
+            // Clear only the previous room's selectors, preserving run history.
+            for flag in SOURCE_CUSTOM_ROOM_LAYOUT_FLAGS {
+                self.flags.remove(flag);
+            }
+            generation::initialize_custom_source_setup(self);
+            progression::initialize_level(self);
+        }
     }
 
     pub fn load_hub(&mut self, kind: hub::HubKind) {
@@ -238,11 +219,6 @@ impl Game {
         self.world = hub::world(kind, &self.flags);
         self.reset_room_runtime();
         hub::initialize(self, kind);
-        if kind == hub::HubKind::Scores {
-            // A room change starts a fresh live room even when its caller was
-            // in the Won or Transition state used to leave the prior screen.
-            self.state = RunState::Playing;
-        }
         traps::initialize_level(self);
         self.player.previous_pos = self.player.pos;
         self.update_camera();
@@ -257,14 +233,6 @@ impl Game {
         }
     }
 
-    pub(super) fn initialize_source_room_progression(&mut self) {
-        if self.generation_revision == GenerationRevision::SourceClassicV2 {
-            // Room Create finishes before Draw, including wanted exit guards.
-            // Call after the room's setup and player placement are final.
-            progression::initialize_level(self);
-        }
-    }
-
     pub(super) fn is_authored_boss_room(&self) -> bool {
         self.world.area == Area::Boss && !self.flags.contains("custom")
     }
@@ -276,42 +244,16 @@ impl Game {
         self.dispatcher = Default::default();
         self.alarms = dispatcher::unset_alarms();
         self.game_over = Default::default();
-        self.player.alarms = dispatcher::unset_alarms();
-        self.player.engine_active = true;
-        self.set_value("xmoney", 0.);
-        self.set_value("xtime", 0.);
-        // oLevel Create clears duration, but not global.shakeToggle.
-        self.set_value("shake", 0.);
-        // Authored room defaults; runtime Create can select another target
-        // before the first Level Step. Do not infer it from Player.active.
+        // A room change preserves shakeToggle across the shake duration reset.
+        for key in ["xmoney", "xtime", "shake", "darkness_lerp"] {
+            self.set_value(key, 0.);
+        }
+        self.set_value("darkness", f64::from(self.world.dark));
         self.view_target = ViewTarget::Player;
         self.data.remove("camera_hborder");
         self.data.remove("camera_vborder");
-        self.player.place_at(self.world.entrance);
-        self.player.vel = Vec2::default();
-        // Each room creates a nonpersistent Player; later hub overrides still run.
-        self.player.facing = 1;
-        self.player.state = PlayerState::Falling;
-        self.player.grounded = false;
-        self.player.clear_held_item();
-        self.player.stun = 0;
-        self.player.attack_timer = 0;
-        // characterCreateEvent initializes jumpTime to jumpTimeTotal. This
-        // preserves full gravity on the initial falling ticks; an actual jump
-        // resets the counter to zero before variable-height gravity begins.
-        self.player.jump_time = 10;
-        self.player.coyote_ticks = 0;
-        self.player.buffered_jump_ticks = 0;
-        self.player.animation = 0.0;
-        // Recreate the selected character's initial sprite so the previous
-        // room's exit animation cannot keep the new controller disabled.
-        self.player
-            .set_sprite(characters::selected(self).idle_sprite());
-        self.player.data.clear();
-        self.player.set_value("active", 1.0);
-        self.player.invincible = 0;
-        self.set_value("darkness", if self.world.dark { 1.0 } else { 0.0 });
-        self.set_value("darkness_lerp", 0.0);
+        let idle_sprite = characters::selected(self).idle_sprite();
+        self.player.enter_room(self.world.entrance, idle_sprite);
         self.data.retain(|key, _| {
             !key.starts_with("hazard:")
                 && !key.starts_with("hazard_entity:")
@@ -336,18 +278,16 @@ impl Game {
             world_events::init_entity(e);
             e.previous_pos = e.pos;
         }
-        // oPlayer1 Create disables its controller only in the authored rOlmec
-        // room. oOlmec Create starts the zero-border boss camera at Y=400.
-        if self.is_authored_boss_room() {
-            self.player.set_value("active", 0.0);
+        let boss_intro = self.is_authored_boss_room();
+        self.player.set_value("active", f64::from(!boss_intro));
+        if boss_intro {
             self.camera = Vec2::new(0.0, 400.0);
         }
         self.flags.remove("source_game_inactive");
         music::room_create(self);
         player::initialize_level_alarms(self);
         // The deferred Olmec Create must receive the initial room view unchanged.
-        // Ordinary rooms retain the host's startup entrance projection.
-        if !self.is_authored_boss_room() {
+        if !boss_intro {
             self.update_camera();
         }
         self.previous_camera = self.camera;
@@ -367,9 +307,7 @@ impl Game {
     }
 
     pub(crate) fn transition_carry(&self) -> Option<&str> {
-        self.flags
-            .iter()
-            .find_map(|flag| flag.strip_prefix(TRANSITION_CARRY_PREFIX))
+        self.room_flag(TRANSITION_CARRY_PREFIX)
     }
 
     pub(super) fn take_transition_carry(&mut self) -> Option<&'static str> {
@@ -384,5 +322,28 @@ impl Game {
         if let Some(item_type) = item_type {
             items::explosives::hold_item_type(self, item_type);
         }
+    }
+}
+
+impl Player {
+    fn enter_room(&mut self, entrance: Vec2, idle_sprite: &str) {
+        self.alarms = dispatcher::unset_alarms();
+        self.engine_active = true;
+        self.place_at(entrance);
+        self.vel = Vec2::default();
+        self.facing = 1;
+        self.state = PlayerState::Falling;
+        self.grounded = false;
+        self.clear_held_item();
+        self.stun = 0;
+        self.invincible = 0;
+        self.attack_timer = 0;
+        // Starting at jumpTimeTotal gives the initial fall full gravity.
+        self.jump_time = 10;
+        self.coyote_ticks = 0;
+        self.buffered_jump_ticks = 0;
+        self.animation = 0.0;
+        self.set_sprite(idle_sprite);
+        self.data.clear();
     }
 }

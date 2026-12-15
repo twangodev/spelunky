@@ -2,6 +2,7 @@
 
 use super::{HubKind, scores};
 use crate::generation::GroundSurface;
+use crate::progression::CAMPAIGN_TUNNELS;
 pub(crate) use crate::room_data::AuthoredInstance;
 use crate::room_data::RoomTile;
 use crate::{Area, Entity, Game, GeneratedGraphicTileSpec, Tile, Vec2, World, catalog};
@@ -98,8 +99,7 @@ pub fn world(kind: HubKind, unlocks: &BTreeSet<String>) -> World {
                 add_instance(&mut world, "oBrick", Vec2::new(x, y), false);
             }
         }
-        let shortcuts = ShortcutUnlocks::from_flags(unlocks);
-        if shortcuts.ladder {
+        if let Some(level) = furthest_shortcut(unlocks) {
             for y in (96..=176).step_by(16) {
                 let object = if y == 112 {
                     "oLadderTop"
@@ -108,13 +108,13 @@ pub fn world(kind: HubKind, unlocks: &BTreeSet<String>) -> World {
                 };
                 add_instance(&mut world, object, Vec2::new(352.0, f64::from(y)), false);
             }
-            if shortcuts.level_nine {
+            if level >= 9 {
                 world.spawn("oLevel9Sign", Vec2::new(128.0, 112.0));
                 world.spawn("oXShortcut9", Vec2::new(144.0, 128.0));
-                if shortcuts.level_thirteen {
-                    world.spawn("oLevel13Sign", Vec2::new(192.0, 112.0));
-                    world.spawn("oXShortcut13", Vec2::new(208.0, 128.0));
-                }
+            }
+            if level >= 13 {
+                world.spawn("oLevel13Sign", Vec2::new(192.0, 112.0));
+                world.spawn("oXShortcut13", Vec2::new(208.0, 128.0));
             }
         } else {
             for (x, y) in LADDER_BRICKS {
@@ -135,28 +135,14 @@ pub fn world(kind: HubKind, unlocks: &BTreeSet<String>) -> World {
     setup_wall_sprites(&mut world);
     world
 }
-pub(super) struct ShortcutUnlocks {
-    pub(super) ladder: bool,
-    pub(super) level_nine: bool,
-    pub(super) level_thirteen: bool,
-}
 
-impl ShortcutUnlocks {
-    pub(super) fn from_flags(flags: &BTreeSet<String>) -> Self {
-        // Source tunnel globals hold remaining donation balances. Monotonic
-        // flags record the completed stages, including stage two's reset of
-        // the first balance.
-        let level_thirteen = flags.contains("shortcut_13") || flags.contains("tunnel3_complete");
-        let level_nine =
-            level_thirteen || flags.contains("shortcut_9") || flags.contains("tunnel2_complete");
-        let ladder =
-            level_nine || flags.contains("shortcut_5") || flags.contains("tunnel1_complete");
-        Self {
-            ladder,
-            level_nine,
-            level_thirteen,
-        }
-    }
+// A completed tunnel implies every earlier shortcut, even after a balance reset.
+pub(super) fn furthest_shortcut(flags: &BTreeSet<String>) -> Option<u32> {
+    CAMPAIGN_TUNNELS
+        .into_iter()
+        .zip(["tunnel1_complete", "tunnel2_complete", "tunnel3_complete"])
+        .rfind(|(tunnel, legacy)| flags.contains(tunnel.shortcut_flag) || flags.contains(*legacy))
+        .map(|(tunnel, _)| tunnel.destination())
 }
 
 pub(crate) fn add_instance(world: &mut World, object: &str, pos: Vec2, challenge: bool) {
@@ -390,7 +376,7 @@ pub(super) fn initialize_authored_room_creates(game: &mut Game, kind: HubKind) -
 /// controller's source-order slot rather than after the room loop.
 fn initialize_title_created_bricks(game: &mut Game, metadata: &mut CreationQueue<Origin>) {
     // The controller creates the ladder barrier before the onboarding barrier.
-    let ladder = ShortcutUnlocks::from_flags(&game.flags).ladder;
+    let ladder = furthest_shortcut(&game.flags).is_some();
     let first_time = game.flags.contains("first_time");
     let blocked = LADDER_BRICKS.into_iter().filter(|_| !ladder);
     let onboarding = FIRST_TIME_BRICKS.into_iter().filter(|_| first_time);

@@ -242,39 +242,26 @@ enum RegionUpdate {
 }
 
 impl RegionUpdate {
-    fn activity(self, hit: bool) -> Option<bool> {
-        match (self, hit) {
-            (Self::ActivateInside, true) => Some(true),
-            (Self::DeactivateOutside, false) => Some(false),
+    fn update_flag(self, active: &mut bool, inside: bool) {
+        match self {
+            Self::ActivateInside => *active |= inside,
+            Self::DeactivateOutside => *active &= inside,
             #[cfg(test)]
-            (Self::DeactivateInside, true) => Some(false),
-            _ => None,
+            Self::DeactivateInside => *active &= !inside,
         }
     }
 
-    fn entity_activity(self, entity: &Entity, hit: bool, stash: u64) -> Option<bool> {
-        self.activity(hit)
-            .filter(|_| !(entity.id == stash && entity.held && entity.value("stashed") > 0.0))
-    }
-}
-
-fn stashed_entity_id(game: &Game) -> u64 {
-    game.player.value("stash_id") as u64
-}
-
-fn apply_region_hits(game: &mut Game, hits: &RegionHits, update: RegionUpdate) {
-    if let Some(active) = update.activity(hits.player) {
-        game.player.engine_active = active;
-    }
-    for (tile, &hit) in game.world.tiles.iter_mut().zip(&hits.tiles) {
-        if let Some(active) = update.activity(hit) {
-            tile.engine_active = active;
+    fn apply(self, game: &mut Game, hits: &RegionHits) {
+        self.update_flag(&mut game.player.engine_active, hits.player);
+        for (tile, &hit) in game.world.tiles.iter_mut().zip(&hits.tiles) {
+            self.update_flag(&mut tile.engine_active, hit);
         }
-    }
-    let stash = stashed_entity_id(game);
-    for (entity, &hit) in game.world.entities.iter_mut().zip(&hits.entities) {
-        if let Some(active) = update.entity_activity(entity, hit, stash) {
-            entity.engine_active = active;
+        let stash = game.player.value("stash_id") as u64;
+        for (entity, &hit) in game.world.entities.iter_mut().zip(&hits.entities) {
+            if entity.id == stash && entity.held && entity.value("stashed") > 0.0 {
+                continue;
+            }
+            self.update_flag(&mut entity.engine_active, hit);
         }
     }
 }
@@ -287,7 +274,7 @@ fn restore_and_register(game: &mut Game) {
 fn change_region(game: &mut Game, region: Rect, update: RegionUpdate) {
     restore_and_register(game);
     let hits = classify_region(game, region);
-    apply_region_hits(game, &hits, update);
+    update.apply(game, &hits);
     update_membership(game);
 }
 
@@ -314,11 +301,11 @@ pub(super) fn level_region_change(game: &mut Game, region: Rect) {
     }
 
     let mut hits = classify_region(game, region);
-    apply_region_hits(game, &hits, deactivate);
+    deactivate.apply(game, &hits);
     hits.follow_partition(&game.world.entities);
     update_membership(game);
     restore_and_register(game);
-    apply_region_hits(game, &hits, activate);
+    activate.apply(game, &hits);
     update_membership(game);
 }
 pub fn activate_region(game: &mut Game, region: Rect) {

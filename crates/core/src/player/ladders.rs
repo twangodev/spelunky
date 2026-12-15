@@ -5,8 +5,6 @@ use crate::collision_queries::active_receiver;
 use crate::dispatcher::{Instance, descendant_instances};
 use crate::model::{CollisionPrecision, Game, Player, PlayerState, Vec2, World};
 
-use super::probes::ledge_point;
-
 pub(super) fn try_attach(p: &mut Player, ladder: Vec2, acceleration: &mut Vec2) -> bool {
     let in_reach = (p.pos.x - ladder.x).abs() < 4.0;
     if in_reach {
@@ -19,7 +17,7 @@ pub(super) fn try_attach(p: &mut Player, ladder: Vec2, acceleration: &mut Vec2) 
 }
 
 pub(super) fn source_ladder_at(world: &World, point: Vec2) -> bool {
-    ledge_point(world, point, "oLadder") || ledge_point(world, point, "oLadderTop")
+    world.point_family_active(point, "oLadder") || world.point_family_active(point, "oLadderTop")
 }
 
 /// characterStepEvent's climbing continuation uses collision_point for both
@@ -37,13 +35,16 @@ pub(super) fn ladder_segment_at(w: &World, pos: Vec2) -> Option<Vec2> {
     ladder_match(w, pos, false)
 }
 
-/// Climbing's collision_point returns the first source-family receiver,
-/// independently of whether its storage happens to be terrain or an entity.
-pub(super) fn ordered_ladder_segment_at(
+/// Classic snaps to the first registered ladder. Historical levels prefer tiles.
+pub(super) fn climbing_anchor(
     w: &World,
     point: Vec2,
+    canonical: bool,
     order: &[Instance],
 ) -> Option<Vec2> {
+    if !canonical {
+        return ladder_segment_at(w, point);
+    }
     first_ladder_anchor(w, order.iter().copied(), Some("oLadder"), |mask| {
         mask.contains(point, CollisionPrecision::BoundingBox)
     })

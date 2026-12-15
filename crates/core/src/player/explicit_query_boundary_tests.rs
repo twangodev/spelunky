@@ -18,16 +18,17 @@ fn source_platform_rectangle_includes_fractional_query_rounded_edge_pixel() {
     assert!(platform_mask.contains(Vec2::new(41.0, 103.0), CollisionPrecision::Precise));
 
     game.player.pos = Vec2::new(37.1, 96.1);
-    let query = bounds_at(&game.player, game.player.pos);
+    let query = game.player.bounds();
     assert_eq!(query.x + query.w - 1.0, 41.1);
     assert_eq!(query.y + query.h - 1.0, 103.1);
     assert!(precise_rect(&game.world, query, "oPlatform"));
-    assert!(!platform(&game.world, &game.player, game.player.pos, 1.0));
+    assert!(!platform_below(&game.world, query));
 
     // Moving the fractional query just outside either raw cached edge must
     // fail before rounding can pull the endpoint back onto the pixel.
     for player_pos in [Vec2::new(36.9, 96.1), Vec2::new(37.1, 95.9)] {
-        let query = bounds_at(&game.player, player_pos);
+        game.player.pos = player_pos;
+        let query = game.player.bounds();
         assert!(
             !precise_rect(&game.world, query, "oPlatform"),
             "query outside inclusive edge should miss at {player_pos:?}"

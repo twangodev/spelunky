@@ -115,34 +115,26 @@ impl F128 {
         Self { hi, lo }
     }
     pub const fn zero(negative: bool) -> Self {
-        Self {
-            hi: (negative as u64) << 63,
-            lo: 0,
-        }
+        Self::from_words((negative as u64) << 63, 0)
     }
     pub fn neg(self) -> Self {
-        Self {
-            hi: self.hi ^ (1u64 << 63),
-            lo: self.lo,
-        }
+        Self::from_words(self.hi ^ (1u64 << 63), self.lo)
     }
     pub fn is_zero(self) -> bool {
         self.hi & 0x7fff_ffff_ffff_ffff == 0 && self.lo == 0
+    }
+    fn fraction(self) -> u128 {
+        (u128::from(self.hi & 0x0000_ffff_ffff_ffff) << 64) | u128::from(self.lo)
     }
     fn number(self) -> Result<Number, ArithmeticError> {
         let field = ((self.hi >> 48) & 0x7fff) as i32;
         if field == 0x7fff {
             return Err(ArithmeticError::NonFinite);
         }
-        let fraction = (u128::from(self.hi & 0x0000_ffff_ffff_ffff) << 64) | u128::from(self.lo);
         Ok(Number {
             negative: self.hi >> 63 != 0,
-            significand: fraction | if field != 0 { 1u128 << 112 } else { 0 },
-            exponent: if field == 0 {
-                MIN_QUAD_QUANTUM
-            } else {
-                field - 16383 - 112
-            },
+            significand: self.fraction() | if field != 0 { 1u128 << 112 } else { 0 },
+            exponent: field.max(1) - 16383 - 112,
         })
     }
 }
@@ -155,6 +147,14 @@ struct Quantized {
 }
 
 impl Quantized {
+    fn with_flags<T>(self, value: T) -> Rounded<T> {
+        Rounded {
+            value,
+            inexact: self.inexact,
+            magnitude_rounded_up: self.incremented,
+        }
+    }
+
     /// Return the biased exponent and the significand including its integer bit.
     fn fields(&self, precision: i32, bias: i32) -> Result<(u16, u128), ArithmeticError> {
         if self.magnitude == 0 {
@@ -210,16 +210,12 @@ fn quantize(
 
 fn pack_quad(negative: bool, q: Quantized) -> Result<Rounded<F128>, ArithmeticError> {
     let (field, sig) = q.fields(113, 16383)?;
-    Ok(Rounded {
-        value: F128 {
-            hi: (u64::from(negative) << 63)
-                | (u64::from(field) << 48)
-                | ((sig >> 64) as u64 & 0x0000_ffff_ffff_ffff),
-            lo: sig as u64,
-        },
-        inexact: q.inexact,
-        magnitude_rounded_up: q.incremented,
-    })
+    Ok(q.with_flags(F128 {
+        hi: (u64::from(negative) << 63)
+            | (u64::from(field) << 48)
+            | ((sig >> 64) as u64 & 0x0000_ffff_ffff_ffff),
+        lo: sig as u64,
+    }))
 }
 
 fn rounded_quad(
@@ -278,18 +274,26 @@ pub fn from_ext80(value: Ext80) -> Result<F128, ArithmeticError> {
     )
 }
 
-pub fn from_f64(value: f64) -> Result<F128, ArithmeticError> {
+pub(crate) fn decode_binary64<T>(
+    value: f64,
+    from_parts: impl FnOnce(bool, u128, i32) -> T,
+) -> Option<T> {
     let bits = value.to_bits();
-    let field = ((bits >> 52) & 0x7ff) as i32;
-    if field == 0x7ff {
-        return Err(ArithmeticError::NonFinite);
+    let negative = value.is_sign_negative();
+    let fraction = u128::from(bits & 0x000f_ffff_ffff_ffff);
+    match ((bits >> 52) & 0x7ff) as i32 {
+        0x7ff => None,
+        0 => Some(from_parts(negative, fraction, -1074)),
+        field => Some(from_parts(
+            negative,
+            fraction | (1 << 52),
+            field - 1023 - 52,
+        )),
     }
-    let fraction = bits & 0x000f_ffff_ffff_ffff;
-    from_scaled_u128(
-        bits >> 63 != 0,
-        u128::from(fraction | if field != 0 { 1u64 << 52 } else { 0 }),
-        field.max(1) - 1023 - 52,
-    )
+}
+
+pub fn from_f64(value: f64) -> Result<F128, ArithmeticError> {
+    decode_binary64(value, from_scaled_u128).ok_or(ArithmeticError::NonFinite)?
 }
 
 fn exact_sum(
@@ -318,13 +322,11 @@ fn add_at(a: F128, b: F128, precision: u32, mode: Rounding) -> Result<F128, Arit
     // this upstream shortcut bypasses the optional internal67 clamp.
     let both_subnormal_fields = (a.hi >> 48) & 0x7fff == 0 && (b.hi >> 48) & 0x7fff == 0;
     if both_subnormal_fields && (a.hi ^ b.hi) >> 63 == 0 {
-        let x = (u128::from(a.hi & 0x0000_ffff_ffff_ffff) << 64) | u128::from(a.lo);
-        let y = (u128::from(b.hi & 0x0000_ffff_ffff_ffff) << 64) | u128::from(b.lo);
-        let sum = x + y;
-        return Ok(F128 {
-            hi: (a.hi & (1u64 << 63)) | (sum >> 64) as u64,
-            lo: sum as u64,
-        });
+        let sum = a.fraction() + b.fraction();
+        return Ok(F128::from_words(
+            (a.hi & (1u64 << 63)) | (sum >> 64) as u64,
+            sum as u64,
+        ));
     }
     let (negative, magnitude, exponent) = exact_sum(a.number()?, b.number()?, false)?;
     rounded_quad(negative, magnitude, exponent, precision, mode)
@@ -455,14 +457,10 @@ pub fn to_ext80_nearest_info(a: F128) -> Result<Rounded<Ext80>, ArithmeticError>
         Rounding::NearestEven,
     );
     let (field, significand) = q.fields(64, 16383)?;
-    Ok(Rounded {
-        value: Ext80 {
-            sign_exp: (u16::from(n.negative) << 15) | field,
-            significand: significand as u64,
-        },
-        inexact: q.inexact,
-        magnitude_rounded_up: q.incremented,
-    })
+    Ok(q.with_flags(Ext80 {
+        sign_exp: (u16::from(n.negative) << 15) | field,
+        significand: significand as u64,
+    }))
 }
 pub fn to_ext80_nearest(a: F128) -> Result<Ext80, ArithmeticError> {
     Ok(to_ext80_nearest_info(a)?.value)
@@ -475,11 +473,7 @@ pub fn to_f64_nearest_info(a: F128) -> Result<Rounded<f64>, ArithmeticError> {
     let raw = (u64::from(n.negative) << 63)
         | (u64::from(field) << 52)
         | (significand as u64 & 0x000f_ffff_ffff_ffff);
-    Ok(Rounded {
-        value: f64::from_bits(raw),
-        inexact: q.inexact,
-        magnitude_rounded_up: q.incremented,
-    })
+    Ok(q.with_flags(f64::from_bits(raw)))
 }
 pub fn to_f64_nearest(a: F128) -> Result<f64, ArithmeticError> {
     Ok(to_f64_nearest_info(a)?.value)
@@ -530,17 +524,13 @@ pub(crate) fn nearest_compare_finite(a: F128, b: F128) -> Result<Ordering, Arith
     if a.is_zero() && b.is_zero() {
         return Ok(Ordering::Equal);
     }
-    let sa = a.hi >> 63 != 0;
-    let sb = b.hi >> 63 != 0;
-    if sa != sb {
-        return Ok(if sa {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        });
+    let negative = a.hi >> 63 != 0;
+    let other_negative = b.hi >> 63 != 0;
+    if negative != other_negative {
+        return Ok(other_negative.cmp(&negative));
     }
-    let order = (a.hi & 0x7fff_ffff_ffff_ffff, a.lo).cmp(&(b.hi & 0x7fff_ffff_ffff_ffff, b.lo));
-    Ok(if sa { order.reverse() } else { order })
+    let order = (a.hi, a.lo).cmp(&(b.hi, b.lo));
+    Ok(if negative { order.reverse() } else { order })
 }
 
 // PC53/RN variant of the native nearest finite-QWORD operation graph.

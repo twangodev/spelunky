@@ -402,10 +402,6 @@ pub fn tick(game: &mut Game) {
     player_step(game);
 }
 
-pub(crate) fn handles(object: &str) -> bool {
-    is_collectible(object)
-}
-
 pub(crate) fn step_instance(game: &mut Game, id: u64) {
     // oKey's own Step follows inherited attachment and selects the current
     // directional sprite, whose origin also changes its collision-event mask.
@@ -433,7 +429,6 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         }
     }
 }
-pub(crate) fn animation_end(_game: &mut Game, _id: u64) {}
 
 pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {
     if alarm == 0

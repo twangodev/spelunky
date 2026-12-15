@@ -6,8 +6,9 @@
 use super::receivers::{self, Activity, Instance, Selection};
 use super::source_point_family;
 use crate::GenerationRevision;
-use crate::model::{Entity, Rng, Vec2, World};
+use crate::model::{Entity, Rect, Rng, Vec2, World};
 use rustc_hash::FxHashMap;
+use std::collections::hash_map::Entry;
 
 // scrGenerateItem(x, y, 2) selects these items in source switch order.
 const UNDERGROUND: [(&str, f64, f64); 19] = [
@@ -439,42 +440,21 @@ fn edge_sprite(object: &str, city: bool, sides: WallSides) -> Option<String> {
         "oLush" => vertical_edge("sLushUp2", "sLushUp", "sLushDown")?,
         "oDark" => vertical_edge("sDarkUp2", "sDarkUp", "sDarkDown")?,
         "oTemple" => {
-            let suffix = if !up {
-                match (left, right, down) {
-                    (false, false, false) => "Up6",
-                    (false, false, true) => "Up5",
-                    (false, true, false) => "Up7",
-                    (false, true, true) => "Up3",
-                    (true, false, false) => "Up8",
-                    (true, false, true) => "Up4",
-                    (true, true, false) => "Up2",
-                    (true, true, true) => "Up",
-                }
-            } else if !down {
-                "Down"
-            } else {
-                return None;
+            let temple = if city { "sGTemple" } else { "sTemple" };
+            let (both, top) = match (left, right) {
+                (false, false) => ("Up6", "Up5"),
+                (false, true) => ("Up7", "Up3"),
+                (true, false) => ("Up8", "Up4"),
+                (true, true) => ("Up2", "Up"),
             };
-            return Some(format!(
-                "{}{}",
-                if city { "sGTemple" } else { "sTemple" },
-                suffix
-            ));
+            let suffix = vertical_edge(both, top, "Down")?;
+            return Some(format!("{temple}{suffix}"));
         }
-        "oIce" => match (up, down, left, right) {
-            (false, false, false, false) => "sIceBlock",
-            (false, true, false, false) => "sIceULR",
-            (true, false, false, false) => "sIceDLR",
-            (true, true, false, false) => "sIceLR",
-            (false, false, _, false) => "sIceUDR",
-            (false, true, _, false) => "sIceUR",
-            (true, false, _, false) => "sIceDR",
-            (true, true, _, false) => "sIceRight",
-            (false, false, false, true) => "sIceUDL",
-            (false, true, false, true) => "sIceUL",
-            (true, false, false, true) => "sIceDL",
-            (true, true, false, true) => "sIceLeft",
-            (_, _, true, true) => vertical_edge("sIceUp2", "sIceUp", "sIceDown")?,
+        "oIce" => match (left, right) {
+            (false, false) => vertical_edge("sIceBlock", "sIceULR", "sIceDLR").unwrap_or("sIceLR"),
+            (false, true) => vertical_edge("sIceUDL", "sIceUL", "sIceDL").unwrap_or("sIceLeft"),
+            (true, false) => vertical_edge("sIceUDR", "sIceUR", "sIceDR").unwrap_or("sIceRight"),
+            (true, true) => vertical_edge("sIceUp2", "sIceUp", "sIceDown")?,
         },
         _ => return None,
     };
@@ -563,35 +543,22 @@ fn with_custom_create_prefix(
     creation_serial: u64,
     create: impl FnOnce(&mut World),
 ) {
-    struct FutureEntityActivity {
-        restore_active: bool,
-        suspended: bool,
-    }
-
+    // Hide the first stored slot, but restore the activity of the last future slot with its ID.
     let mut future_entities = FxHashMap::default();
-    for entity in &world.entities {
-        if entity.creation_serial > creation_serial {
-            // The last future slot for an ID determines its restored value.
-            future_entities.insert(
-                entity.id,
-                FutureEntityActivity {
-                    restore_active: entity.engine_active,
-                    suspended: false,
-                },
-            );
+    for (slot, entity) in world.entities.iter().enumerate().rev() {
+        match future_entities.entry(entity.id) {
+            Entry::Occupied(activity) => {
+                let (first, _) = activity.into_mut();
+                *first = slot;
+            }
+            Entry::Vacant(activity) if entity.creation_serial > creation_serial => {
+                activity.insert((slot, entity.engine_active));
+            }
+            _ => {}
         }
     }
-    // Both passes select the first stored slot for each ID, including dead
-    // slots and slots before the cutoff. Create can change the storage order.
-    if !future_entities.is_empty() {
-        for entity in &mut world.entities {
-            if let Some(activity) = future_entities.get_mut(&entity.id)
-                && !activity.suspended
-            {
-                entity.engine_active = false;
-                activity.suspended = true;
-            }
-        }
+    for &(slot, _) in future_entities.values() {
+        world.entities[slot].engine_active = false;
     }
     let future_tiles: Vec<_> = world
         .tiles
@@ -603,11 +570,13 @@ fn with_custom_create_prefix(
 
     create(world);
 
-    if !future_entities.is_empty() {
-        for entity in &mut world.entities {
-            if let Some(activity) = future_entities.remove(&entity.id) {
-                entity.engine_active = activity.restore_active;
-            }
+    // Create can reorder storage, so find the first slot again.
+    for entity in &mut world.entities {
+        if future_entities.is_empty() {
+            break;
+        }
+        if let Some((_, active)) = future_entities.remove(&entity.id) {
+            entity.engine_active = active;
         }
     }
     for (index, active) in future_tiles {
@@ -960,7 +929,19 @@ pub(super) fn finalize_generated(world: &mut World, revision: GenerationRevision
     super::water::propagate_surface(world, revision == GenerationRevision::SourceClassicV2);
 }
 
-/// Source tile_add decorations use background pixel rectangles, not sprites.
+impl Entity {
+    /// Classic tile_add selects a pixel rectangle from a background image.
+    pub(crate) fn set_decoration(&mut self, background: &str, source: Rect, depth: f64) {
+        self.set_sprite(background);
+        self.set_value("decoration", 1.0);
+        self.set_value("source_x", source.x);
+        self.set_value("source_y", source.y);
+        self.set_value("source_w", source.w);
+        self.set_value("source_h", source.h);
+        self.set_value("depth", depth);
+    }
+}
+
 pub(super) fn decoration(
     world: &mut World,
     background: &str,
@@ -970,18 +951,11 @@ pub(super) fn decoration(
     depth: f64,
 ) {
     let id = world.spawn("oGenerationDecoration", origin);
-    let entity = world.entity_mut(id).unwrap();
-    entity.sprite = background.into();
-    for (key, value) in [
-        ("decoration", 1.0),
-        ("source_x", source_x),
-        ("source_y", 0.0),
-        ("source_w", size),
-        ("source_h", size),
-        ("depth", depth),
-    ] {
-        entity.set_value(key, value);
-    }
+    let source = Rect::new(source_x, 0.0, size, size);
+    world
+        .entity_mut(id)
+        .unwrap()
+        .set_decoration(background, source, depth);
 }
 
 fn setup_fringe(

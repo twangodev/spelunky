@@ -1,13 +1,13 @@
 //! Outer room selection precedes template alternatives, obstacle expansion and stamping.
 //! HistoricalV1 skips some draws. SourceClassicV2 reproduces GM8 evaluation order.
 use super::{Features, has, rand};
-use crate::{GenerationRevision, Rng, World};
+use crate::{Area, GenerationRevision, Rng, World};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 pub(super) struct Context<'a> {
     pub revision: GenerationRevision,
-    pub script_name: &'a str,
+    pub generator: Generator,
     pub path: u8,
     pub above: u8,
     pub start: bool,
@@ -64,46 +64,51 @@ fn boundary_roll(rng: &mut Rng, source: bool, lo: u32, hi: u32) -> u32 {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Generator {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::AsRefStr)]
+#[cfg_attr(test, derive(strum::EnumString))]
+pub(super) enum Generator {
+    #[strum(serialize = "scrRoomGen")]
     Mines,
+    #[strum(serialize = "scrRoomGen2")]
     Jungle,
+    #[strum(serialize = "scrRoomGen3")]
     Ice,
+    #[strum(serialize = "scrRoomGen4")]
     Temple,
+    #[strum(serialize = "scrRoomGen5")]
     Boss,
+    #[strum(serialize = "scrRoomGenMarket")]
     Market,
+    #[strum(serialize = "scrRoomGenYeti")]
     Yeti,
 }
 use Generator::*;
 
-impl Context<'_> {
-    fn generator(&self) -> Generator {
-        match self.script_name {
-            "scrRoomGen" => Mines,
-            "scrRoomGen2" => Jungle,
-            "scrRoomGen3" => Ice,
-            "scrRoomGen4" => Temple,
-            "scrRoomGen5" => Boss,
-            "scrRoomGenMarket" => Market,
-            "scrRoomGenYeti" => Yeti,
-            _ => unreachable!("unknown generator {}", self.script_name),
+impl Generator {
+    pub(super) fn for_area(area: Area, yeti: bool, market: bool) -> Self {
+        match area {
+            Area::Mines => Mines,
+            Area::Jungle if market => Market,
+            Area::Jungle => Jungle,
+            Area::Ice if yeti => Yeti,
+            Area::Ice => Ice,
+            Area::Temple => Temple,
+            Area::Boss => Boss,
         }
     }
 }
 
 fn select_inner(rng: &mut Rng, context: &Context<'_>, features: &mut Features) -> Selection {
     let source = context.revision == GenerationRevision::SourceClassicV2;
-    let script = context.generator();
+    let script = context.generator;
     if script == Boss {
         // scrRoomGen5:50-73 skips common side/main guards.
-        return room(
-            if context.row < 3 {
-                "boss_upper"
-            } else {
-                "boss_lower"
-            },
-            rand(rng, 1, 6),
-        );
+        let section = if context.row < 3 {
+            "boss_upper"
+        } else {
+            "boss_lower"
+        };
+        return room(section, rand(rng, 1, 6));
     }
     if context.start {
         let (lo, hi) = match (script, context.path) {
@@ -140,7 +145,7 @@ fn select_inner(rng: &mut Rng, context: &Context<'_>, features: &mut Features) -
             Market | Boss => false,
         };
     if context.path == 0 && side {
-        return room("side", side_room(rng, context, features, script, source));
+        return room("side", side_room(rng, context, features, source));
     }
     if script == Ice {
         // scrRoomGen3:105 also draws for shop, special and landing paths.
@@ -168,7 +173,7 @@ fn select_inner(rng: &mut Rng, context: &Context<'_>, features: &mut Features) -
         return room("landing", rand(rng, 1, max));
     }
     if matches!(context.path, 4 | 5) {
-        return shop(rng, context, features, script, source);
+        return shop(rng, context, features, source);
     }
     if source && script == Temple && matches!(context.path, 6..=9) {
         // scrRoomGen4:190-205 assigns literals, consuming no RNG.
@@ -196,24 +201,15 @@ fn select_inner(rng: &mut Rng, context: &Context<'_>, features: &mut Features) -
     room("drop", boundary_roll(rng, source, lo, hi))
 }
 
-fn side_room(
-    rng: &mut Rng,
-    context: &Context<'_>,
-    features: &mut Features,
-    script: Generator,
-    source: bool,
-) -> u32 {
+fn side_room(rng: &mut Rng, context: &Context<'_>, features: &mut Features, source: bool) -> u32 {
+    let script = context.generator;
     if script == Yeti {
-        return boundary_roll(
-            rng,
-            source,
-            1,
-            if features.idol || context.row == 3 {
-                2
-            } else {
-                1
-            },
-        );
+        let last = if features.idol || context.row == 3 {
+            2
+        } else {
+            1
+        };
+        return boundary_roll(rng, source, 1, last);
     }
     if script == Temple && has(context.flags, "city_of_gold") {
         let n = rand(rng, 1, 14);
@@ -247,58 +243,40 @@ fn yeti_main(rng: &mut Rng, context: &Context<'_>) -> u32 {
     }
     let n = rand(rng, 1, 10);
     let y = 16 + context.row * 128;
-    if y > 384 {
-        return 10;
-    }
     // Both depth guards in scrRoomGenYeti evaluate the random operand eagerly.
-    let half = rand(rng, 1, 2);
-    if y > 256 && half == 1 {
-        return 10;
+    if y > 384 || (rng.chance(1, 2) && y > 256) || (rng.chance(1, 3) && y > 128) {
+        10
+    } else {
+        n
     }
-    let third = rand(rng, 1, 3);
-    if y > 128 && third == 1 { 10 } else { n }
 }
 
-fn shop(
-    rng: &mut Rng,
-    context: &Context<'_>,
-    features: &mut Features,
-    script: Generator,
-    source: bool,
-) -> Selection {
+fn shop(rng: &mut Rng, context: &Context<'_>, features: &mut Features, source: bool) -> Selection {
     let kind = if context.path == 4 {
         "shop_left"
     } else {
         "shop_right"
     };
-    let (number, style) = if script == Market {
-        let style = match (context.path, context.col) {
+    let mut choice = room(kind, 0);
+    choice.shop = if context.generator == Market {
+        match (context.path, context.col) {
             (5, _) => "Craps",
-            (4, 3) if source => "Ankh", // No roll and no shop claim in scrRoomGenMarket:113-117.
+            (4, 3) if source => "Ankh", // No roll or shop claim in scrRoomGenMarket:113–117.
             _ => {
                 let name = market_shop(rng, features, source);
                 if context.col == 3 { "Ankh" } else { name }
             }
-        };
-        (0, style)
+        }
     } else {
-        let n = rand(
-            rng,
-            1,
-            if source && script == Temple && features.damsel {
-                6
-            } else {
-                7
-            },
-        );
-        features.damsel |= source && n == 7;
-        (if n >= 6 { n } else { 0 }, shop_name(n))
+        let damsel_claimed = source && context.generator == Temple && features.damsel;
+        let style = rand(rng, 1, if damsel_claimed { 6 } else { 7 });
+        features.damsel |= source && style == 7;
+        if style >= 6 {
+            choice.number = style;
+        }
+        shop_name(style)
     };
-    Selection {
-        kind: kind.into(),
-        number,
-        shop: style,
-    }
+    choice
 }
 
 fn market_shop(rng: &mut Rng, features: &mut Features, source: bool) -> &'static str {
@@ -356,7 +334,7 @@ fn trace_before(rng: &Rng, c: &Context<'_>, f: &Features) -> Option<Trace> {
     }
     TRACE.with(|t| {
         t.borrow().as_ref().map(|_| Trace {
-            script_name: c.script_name.into(),
+            script_name: c.generator.as_ref().into(),
             path: c.path,
             above: c.above,
             start: c.start,

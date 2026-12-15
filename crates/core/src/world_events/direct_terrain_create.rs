@@ -11,27 +11,18 @@ pub(super) fn create(game: &mut Game, id: u64) -> bool {
     let Some(entity) = game.world.entity_mut(id) else {
         return false;
     };
-    if !matches!(
-        entity.object.as_str(),
-        "oMoai"
-            | "oMoai2"
-            | "oMoai3"
-            | "oMoaiInside"
-            | "oIceBlock"
-            | "oIce"
-            | "oTreeBranch"
-            | "oFrozenCaveman"
-    ) {
-        return false;
-    }
+    let solid = match entity.object.as_str() {
+        "oMoai" | "oMoai2" | "oMoai3" | "oMoaiInside" | "oIceBlock" | "oIce" => true,
+        "oTreeBranch" | "oFrozenCaveman" => false,
+        _ => return false,
+    };
     if entity.value("runtime_terrain_create_initialized") != 0.0 {
         return true;
     }
-    if matches!(entity.object.as_str(), "oTreeBranch" | "oFrozenCaveman") {
-        entity.set_value("blinkToggle", 0.0);
-        entity.text.insert("type".into(), String::new());
-    } else {
+    if solid {
         super::initialize_solid(entity, "None");
+    } else {
+        super::source_create::reset_drawn_sprite(entity);
     }
     entity.set_value("runtime_terrain_create_initialized", 1.0);
     match entity.object.as_str() {

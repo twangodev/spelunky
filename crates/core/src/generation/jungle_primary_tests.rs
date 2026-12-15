@@ -29,7 +29,6 @@ fn run(
     path: &[[u8; 4]; 5],
     market: bool,
 ) {
-    let water = WaterMasks::new(world);
     let mut treasure = TreasureState {
         udjat: false,
         chest_chance: 8,
@@ -39,7 +38,6 @@ fn run(
     populate(
         world,
         rng,
-        &water,
         &mut treasure,
         market.then_some(campaign),
         path,
