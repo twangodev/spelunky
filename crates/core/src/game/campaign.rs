@@ -7,7 +7,7 @@ use crate::{
 
 #[cfg(test)]
 use super::CAMPAIGN_ROOM_CREATE_HEALTH;
-use super::{clear_level_layout_flags, rooms::is_transition_carry_flag, run_globals};
+use super::{clear_level_layout_flags, run_globals, set_transition_carry};
 
 pub(super) fn campaign_level_type(level: u32) -> u32 {
     if level <= 16 {
@@ -143,6 +143,16 @@ impl Game {
         self.player.ropes = 2.0;
     }
 
+    pub(crate) fn clear_run_progress(&mut self) {
+        self.player.money = 0;
+        self.player.equipment.clear();
+        self.flags.insert("no_dark_level".into());
+        for &flag in run_globals::RESET_FLAGS {
+            self.flags.remove(flag);
+        }
+        set_transition_carry(&mut self.flags, None);
+    }
+
     /// scrClearGlobals changes run globals without replacing the current room,
     /// actor callbacks, selected character, profile, or random stream.
     pub(crate) fn clear_run_globals(&mut self) {
@@ -150,9 +160,8 @@ impl Game {
         // before Classic clears run globals on Game Over or a hub return.
         self.death_stats_snapshot = None;
         characters::selected(self).reset_starting_stats(&mut self.player);
-        self.player.money = 0;
-        self.player.equipment.clear();
-        for flag in run_globals::RESET_FLAGS.iter().copied().chain([
+        self.clear_run_progress();
+        for flag in [
             "ghostExists",
             "gameStart",
             "entityGen",
@@ -164,13 +173,10 @@ impl Game {
             "madeBlackMarket",
             "madeMoai",
             "madeGoldEntrance",
-        ]) {
+        ] {
             self.flags.remove(flag);
         }
-        self.flags
-            .retain(|flag| !is_transition_carry_flag(flag) && !flag.starts_with("title_start:"));
-        self.flags.insert("title_start:0".into());
-        self.flags.insert("no_dark_level".into());
+        super::set_room_flag(&mut self.flags, "title_start:", Some("0"));
         for key in run_globals::reset_counters().chain([
             "shake",
             "shakeToggle",

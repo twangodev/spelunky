@@ -141,7 +141,7 @@ fn source_lava_constructor_is_complete_before_caller_and_late_create_cannot_rero
         let mut actual = Rng::new(seed);
         let mut state = seed;
         let time = 100 + literal_rand(&mut state, 201);
-        create_source_room_lava(&mut world, &mut actual, id);
+        create_source_room_lava(world.entity_mut(id).unwrap(), &mut actual);
         let parent = world.entity(id).unwrap();
         assert_eq!(actual.state_bits(), u64::from(state));
         assert_eq!(

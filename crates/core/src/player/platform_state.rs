@@ -62,6 +62,10 @@ impl State {
     }
 }
 
+pub(super) fn grounded_state(state: PlayerState) -> bool {
+    State::from_host(state).is_some_and(State::grounded)
+}
+
 pub(super) fn canonical(game: &Game) -> bool {
     game.generation_revision == GenerationRevision::SourceClassicV2
 }
@@ -126,15 +130,15 @@ pub(super) fn assign(player: &mut Player, state: PlayerState, canonical: bool) {
     player.state = state;
 }
 
+fn restore_platform(player: &mut Player, canonical: bool, fallback: PlayerState) {
+    player.state = read(player, canonical)
+        .and_then(State::host)
+        .unwrap_or(fallback);
+}
+
 pub(super) fn recovered(player: &mut Player, canonical: bool) {
     if player.state == PlayerState::Stunned {
-        player.state = if canonical {
-            read(player, true)
-                .and_then(State::host)
-                .unwrap_or(PlayerState::Standing)
-        } else {
-            PlayerState::Standing
-        };
+        restore_platform(player, canonical, PlayerState::Standing);
     }
 }
 
@@ -211,17 +215,12 @@ pub(crate) fn revive(game: &mut Game) {
         return;
     }
     let canonical = canonical(game);
-    let player = &mut game.player;
-    if canonical && let Some(state) = read(player, true).and_then(State::host) {
-        player.state = state;
-        return;
-    }
-    // Existing historical/old-save adapter when no exact state was retained.
-    player.state = if player.stun > 0 {
+    let fallback = if game.player.stun > 0 {
         PlayerState::Stunned
     } else {
         PlayerState::Falling
     };
+    restore_platform(&mut game.player, canonical, fallback);
 }
 
 #[cfg(test)]

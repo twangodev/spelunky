@@ -15,8 +15,7 @@ pub fn init(e: &mut Entity) {
     match e.object.as_str() {
         "oGhost" => {
             e.health = 1;
-            e.state = 1;
-            e.set_sprite("sGhostRight");
+            e.enter_animated_state(1, "sGhostRight");
             e.set_value("invincible", 1.0);
         }
         "oDamsel" => {
@@ -60,10 +59,9 @@ pub fn init(e: &mut Entity) {
 
 /// Source Create state that can run during generation, before producer writes.
 pub(super) fn create_local(ctx: &mut crate::creation::EntityCreateContext<'_>, e: &mut Entity) {
-    if !matches!(e.object.as_str(), "oDamsel" | "oScarab") || e.value("npc_local_created") != 0.0 {
+    if !matches!(e.object.as_str(), "oDamsel" | "oScarab") || !e.begin_create("npc_local_created") {
         return;
     }
-    e.set_value("npc_local_created", 1.0);
     match e.object.as_str() {
         "oDamsel" => {
             // Preserve post-Create overrides in authored-room bootstraps.
@@ -91,10 +89,9 @@ pub(super) fn create(game: &mut Game, e: &mut Entity) {
         // oItem Create depth before any producer-side overrides.
         crate::items::initialize_inherited_depth(e, game.player.has("Spectacles"));
     }
-    if e.value("npc_created") != 0.0 {
+    if !e.begin_create("npc_created") {
         return;
     }
-    e.set_value("npc_created", 1.0);
     if e.object == "oGhost" {
         game.sound("sndGhost", e.pos);
     }
@@ -132,24 +129,6 @@ pub(super) fn apply_draw_scale(entity: &mut Entity) {
         _ => return,
     };
     entity.set_value("image_xscale", if mirrored { -1.0 } else { 1.0 });
-}
-
-pub(super) fn animation_end(e: &mut Entity, sprite: &str) {
-    match (e.object.as_str(), sprite) {
-        ("oGhost", "sGhostDisappear") | ("oDamsel", "sDamselExit2" | "sPExit") => e.alive = false,
-        ("oGhost", "sGhostTurnLeft") => e.set_sprite("sGhostLeft"),
-        ("oGhost", "sGhostTurnRight") => e.set_sprite("sGhostRight"),
-        ("oDamsel", _) if e.state == 3 => {
-            e.state = 0;
-            e.timer = 200;
-        }
-        ("oDamsel", _) if e.state == 6 => e.state = 5,
-        ("oShopkeeper" | "oShopkeeper2", "sShopThrowL") => {
-            e.state = 2;
-            e.set_sprite("sShopLeft");
-        }
-        _ => {}
-    }
 }
 
 /// Automatic collision callbacks operate on the dispatcher-selected pair.
@@ -242,8 +221,7 @@ fn collect_scarab(game: &mut Game, e: &mut Entity) {
 }
 
 fn spawn_spark(game: &mut Game, corner: Vec2, size: u32) -> u64 {
-    let mut jitter = || f64::from(game.rng.range(size));
-    let pos = corner.offset(jitter(), jitter());
+    let pos = game.rng.point_in(corner, size, size);
     game.spawn("oFlareSpark", pos)
 }
 
@@ -362,8 +340,7 @@ fn ghost_player_collision(game: &mut Game, e: &mut Entity) {
     }
     game.sound("sndDie", game.player.pos);
     game.sound("sndGhost", e.pos);
-    e.state = 0;
-    e.set_sprite("sGhostDisappear");
+    e.enter_animated_state(0, "sGhostDisappear");
     e.set_image_speed(0.2);
 }
 
@@ -520,9 +497,8 @@ fn damsel(game: &mut Game, e: &mut Entity) {
         _ if e.held => e.facing = game.player.facing,
         0 => {
             e.set_sprite(rescue_sprite("sStandLeft", "sDamselLeft"));
-            if motion::tick_delay(&mut e.timer) {
-                e.state = 3;
-                e.set_sprite(rescue_sprite("sYellLeft", "sDamselYellL"));
+            if e.tick_delay() {
+                e.enter_animated_state(3, rescue_sprite("sYellLeft", "sDamselYellL"));
                 let pan = if game.player.pos.x < e.pos.x {
                     -1.0
                 } else if game.player.pos.x > e.pos.x {
@@ -570,12 +546,11 @@ fn damsel(game: &mut Game, e: &mut Entity) {
                     None,
                     CollisionPrecision::BoundingBox,
                 );
-            if landed && e.value("dead") == 0.0 && motion::tick_delay(&mut e.timer) {
+            if landed && e.value("dead") == 0.0 && e.tick_delay() {
                 e.state = 1;
             }
             if landed && e.health <= 0 {
-                e.state = 99;
-                e.set_sprite(rescue_sprite("sDieL", "sDamselDieL"));
+                e.enter_animated_state(99, rescue_sprite("sDieL", "sDamselDieL"));
                 super::record_damsel_death(game, e, true);
             }
         }
@@ -815,7 +790,7 @@ fn keeper_player_distance(game: &Game, e: &Entity) -> f64 {
     if !game.player.engine_active {
         return 1_000_000.0;
     }
-    super::distance_to_player(game, e).min(1_000_000.0)
+    e.mask_distance_to_player(&game.player).min(1_000_000.0)
 }
 
 pub(super) fn spawn_keeper_gun(game: &mut Game, pos: Vec2, keeper_vx: f64) -> Option<&mut Entity> {
@@ -913,7 +888,7 @@ fn dead_fish(game: &mut Game, e: &mut Entity) {
             e.state = 1;
         }
     } else if e.state == 2 {
-        if motion::tick_delay(&mut e.timer) {
+        if e.tick_delay() {
             e.state = 0;
             direction = f64::from(game.rng.range(2)) * 180.0;
         }
@@ -930,8 +905,7 @@ fn dead_fish(game: &mut Game, e: &mut Entity) {
                 movement = Some(velocity);
             }
         } else {
-            e.state = 2;
-            e.timer = 20 + game.rng.range(21);
+            e.enter_timed_state(2, 20 + game.rng.range(21));
         }
     }
     if let Some(movement) = movement {
@@ -992,14 +966,7 @@ fn keeper_player_collision(game: &mut Game, e: &mut Entity) {
     if contact::throw_blocked(game, e) {
         contact::push_sideways(game, e);
         crate::world_events::spawn_detritus(game, "oBlood", game.player.pos);
-        if game.player.health > 0.0 {
-            game.player.lose_health(1);
-            if game.player.health <= 0.0 && crate::statistics::is_real_level(game) {
-                game.lifetime_stats
-                    .enemy_death(crate::statistics::EnemyDeath::Shopkeeper);
-            }
-        }
-        game.events.push(GameEvent::Damage { amount: 1 });
+        super::contact_damage(game, Some(crate::statistics::EnemyDeath::Shopkeeper));
         game.sound("sndHurt", game.player.pos);
     } else if e.state != 3 {
         e.set_sprite("sShopThrowL");
@@ -1013,10 +980,7 @@ fn barrier_player_collision(game: &mut Game, e: &Entity) {
     if game.player.invincible != 0 {
         return;
     }
-    if game.player.health > 0.0 {
-        game.player.lose_health(1);
-    }
-    game.events.push(GameEvent::Damage { amount: 1 });
+    super::contact_damage(game, None);
     game.sound("sndHurt", game.player.pos);
     contact::push_sideways(game, e);
     game.player.vel.y = -2.0;
@@ -1043,11 +1007,7 @@ fn barrier_item_collision(game: &mut Game, id: u64) {
     // The source sets Bomb's armed sprite and fuse here, but does not set the
     // separate `armed` flag used by the Shopkeeper warning check.
     if crate::items::explosives::source_type(item) == "Bomb" {
-        let alarm = 4 + game.rng.range(5);
-        item.set_sprite("sBombArmed");
-        item.set_image_speed(1.0);
-        item.timer = alarm;
-        item.alarms[1] = alarm as i32;
+        crate::items::explosives::start_fast_fuse(item, 4 + game.rng.range(5));
     }
     let vx = -f64::from(4 + game.rng.range(3));
     item.vel = Vec2::new(vx, -2.0);
@@ -1089,12 +1049,10 @@ mod tests {
         let mut expected = game.rng.clone();
         let expected_timer = 10 + expected.range(21);
         let expected_caller_draw = expected.range(97);
-        let id = crate::creation::spawn_generated_entity(
-            &mut game.world,
-            &mut game.rng,
-            "oScarab",
-            Vec2::new(370.0, 128.0),
-        );
+        let id = game
+            .world
+            .spawn_generated(&mut game.rng, "oScarab", Vec2::new(370.0, 128.0))
+            .id;
         let scarab = game.world.entity(id).unwrap();
         assert_eq!(scarab.timer, expected_timer);
         assert_eq!(scarab.value("value"), 12000.0);
@@ -1115,12 +1073,10 @@ mod tests {
         let mut game = actual_room();
         game.world.level = 7;
         let mut expected = game.rng.clone();
-        let id = crate::creation::spawn_generated_entity(
-            &mut game.world,
-            &mut game.rng,
-            "oDamsel",
-            Vec2::new(370.0, 128.0),
-        );
+        let id = game
+            .world
+            .spawn_generated(&mut game.rng, "oDamsel", Vec2::new(370.0, 128.0))
+            .id;
         let damsel = game.world.entity_mut(id).unwrap();
         assert_eq!(damsel.value("cost"), 105000.0);
         assert_eq!(damsel.value("npc_local_created"), 1.0);
@@ -1140,12 +1096,10 @@ mod tests {
     #[test]
     fn generated_local_create_does_not_mark_or_skip_ghost_runtime_sound() {
         let mut game = actual_room();
-        let id = crate::creation::spawn_generated_entity(
-            &mut game.world,
-            &mut game.rng,
-            "oGhost",
-            Vec2::new(370.0, 128.0),
-        );
+        let id = game
+            .world
+            .spawn_generated(&mut game.rng, "oGhost", Vec2::new(370.0, 128.0))
+            .id;
         assert_eq!(
             game.world.entity(id).unwrap().value("npc_local_created"),
             0.0

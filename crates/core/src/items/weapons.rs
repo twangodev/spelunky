@@ -11,8 +11,7 @@ use crate::economy::classic_pickup_price;
 use crate::enemies::shop_dialogue::pickup_buy_message;
 use crate::game::set_transition_carry;
 use crate::model::*;
-use crate::statistics::{EnemyDeath, LifetimeStats, MiscDeath};
-use crate::world_events::mask_distance;
+use crate::statistics::{EnemyDeath, MiscDeath};
 use std::f64::consts::PI;
 
 fn owned(e: &mut Entity, damage: f64) {
@@ -66,10 +65,9 @@ pub fn init_entity(e: &mut Entity) {
             .entry("buyMessage".into())
             .or_insert_with(|| pickup_buy_message(&e.object, cost));
     }
-    if e.value("weapon_initialized") != 0.0 {
+    if !e.begin_create("weapon_initialized") {
         return;
     }
-    e.set_value("weapon_initialized", 1.0);
     // These Creates inherit DrawnSprite first. Specialized front/rear
     // hitboxes then overwrite Whip's type/damage; only front Whip declares
     // puncture, so rear hitboxes intentionally leave that property absent.
@@ -135,7 +133,7 @@ pub fn init_entity(e: &mut Entity) {
 /// Synchronous oWebBall Create. Callers must run this before applying their
 /// launch overrides: its four random draws also affect later gameplay RNG.
 pub(super) fn initialize_web_ball(rng: &mut Rng, e: &mut Entity) {
-    if e.value("web_create_initialized") != 0.0 {
+    if !e.begin_create("web_create_initialized") {
         return;
     }
     init_entity(e);
@@ -146,7 +144,6 @@ pub(super) fn initialize_web_ball(rng: &mut Rng, e: &mut Entity) {
     }
     e.set_value("life", f64::from(20 + rng.range(81)));
     e.data.remove("web_life_pending");
-    e.set_value("web_create_initialized", 1.0);
 }
 
 fn launch_speed(speed: f64, facing: f64, minimum: f64) -> f64 {
@@ -449,30 +446,14 @@ fn source_ratio_angle(ratio: f64, source: bool) -> (f64, Option<f64>) {
     (radians, Some(degrees))
 }
 
-// Contact invincibility does not apply. Each callback emits Damage at its own
-// point relative to Blood, Destroy, and the player's stun.
-fn projectile_damage(
-    game: &mut Game,
-    amount: i32,
-    on_death: impl FnOnce(&mut LifetimeStats),
-) -> Option<GameEvent> {
-    let damaged = game.player.health > 0.0;
-    if damaged {
-        game.player.lose_health(amount);
-        if game.player.health <= 0.0 && crate::statistics::is_real_level(game) {
-            on_death(&mut game.lifetime_stats);
-        }
-    }
-    damaged.then_some(GameEvent::Damage { amount })
-}
-
+// Projectile hits bypass contact invincibility.
 fn hit_player(game: &mut Game, projectile: &mut Entity, amount: i32) {
     if game.player.is_exiting()
         || !matches!(projectile.object.as_str(), "oBullet" | "oArrow") && game.player_is_dead()
     {
         return;
     }
-    let damage = projectile_damage(game, amount, |stats| match projectile.object.as_str() {
+    let damage = game.apply_player_hit(amount, |stats| match projectile.object.as_str() {
         "oArrow" => stats.misc_death(MiscDeath::ArrowTrap),
         "oBullet" => stats.enemy_death(EnemyDeath::Shopkeeper),
         _ => {}
@@ -506,23 +487,14 @@ fn hit_player(game: &mut Game, projectile: &mut Entity, amount: i32) {
 /// The player rectangle gates an independent nearest search over the active
 /// family in dispatcher order, which can differ from world storage order.
 fn projectile_contact<'a>(game: &'a mut Game, object: &str) -> Option<&'a Entity> {
-    let player_pos = game.player.pos;
-    let first = player_pos.offset(-8.0, -8.0);
-    let second = player_pos.offset(8.0, 8.0);
-    if !game.world.active_named(object).any(|entity| {
-        entity
-            .collision_mask()
-            .intersects_rectangle_bbox(first, second)
-    }) {
+    let corners = game.player.pos.square_corners(8.0);
+    let touches_player = |projectile: &Entity| projectile.mask_bbox_overlaps(corners);
+    if !game.world.active_named(object).any(touches_player) {
         return None;
     }
     dispatcher::register_instances(game);
     let origin = game.player.pos;
-    let distance_squared = |entity: &Entity| {
-        let dx = entity.pos.x - origin.x;
-        let dy = entity.pos.y - origin.y;
-        dx * dx + dy * dy
-    };
+    let distance_squared = |entity: &Entity| entity.pos.distance_squared(origin);
     dispatcher::active_descendant_entities(game, object)
         .min_by(|a, b| distance_squared(a).total_cmp(&distance_squared(b)))
 }
@@ -546,7 +518,7 @@ fn rock_player_contact(game: &mut Game) {
         game.player.pickup_item_type = "Rock".into();
         game.world.entity_mut(id).unwrap().held = true;
     } else {
-        let damage = projectile_damage(game, 2, |stats| stats.misc_death(MiscDeath::Rock));
+        let damage = game.apply_player_hit(2, |stats| stats.misc_death(MiscDeath::Rock));
         game.player.vel = Vec2::new(vx, -4.0);
         game.events.extend(damage);
         // oPlayer1 Step1630: synchronous script Blood precedes sound/stun.
@@ -997,8 +969,7 @@ pub fn step_instance(game: &mut Game, id: u64) {
             {
                 *life -= 1.0;
             } else {
-                e.set_sprite("sWebCreate");
-                e.state = 1;
+                e.enter_animated_state(1, "sWebCreate");
             }
         }
         "oMachetePre" | "oMattockPre" | "oSlash" | "oMattockHit" => {
@@ -1030,22 +1001,16 @@ fn step_fired_item(game: &mut Game, mut item: Entity) {
         } else {
             ProjectileMotion::Fired.advance_or_sink(game, &mut item);
         }
-        super::resolve_inherited_impacts(game, &mut item);
+        super::with_published_item(game, &mut item, crate::enemies::inherited_item_step_impacts);
     } else {
-        game.world.replace_stored_entity(item.id, item.clone());
+        game.world.publish_receiver(item.clone());
     }
 
     // Inherited destruction retires the item without interrupting its child Step.
     if is_arrow {
         update_arrow(game, &mut item);
     } else {
-        item.set_value(
-            "dist_to_player",
-            mask_distance(
-                item.collision_point_bounds(),
-                game.player.collision_mask().point_bounds(),
-            ),
-        );
+        item.set_value("dist_to_player", item.mask_distance_to_player(&game.player));
         // Original -1 flags convert to false in the GM8 point wrapper.
         if source_point_bbox(game, item.pos, "oWater") {
             game.spawn("oSplash", item.pos);
@@ -1058,7 +1023,7 @@ fn step_fired_item(game: &mut Game, mut item: Entity) {
         }
         item.set_value("light_radius", 96.0);
     }
-    game.world.replace_stored_entity(item.id, item);
+    game.world.publish_receiver(item);
 }
 
 fn update_arrow(game: &mut Game, arrow: &mut Entity) {
@@ -1089,7 +1054,7 @@ fn stop_at_moon_target(game: &mut Game, arrow: &mut Entity) {
     if arrow.pos.x > first.pos.x
         && arrow.pos.y > first.pos.y - 16.0
         && arrow.pos.y < first.pos.y + 16.0
-        && targets.any(|target| mask_distance(bounds, target.collision_point_bounds()) < 4.0)
+        && targets.any(|target| bounds.mask_distance(target.collision_point_bounds()) < 4.0)
     {
         arrow.pos.x = first.pos.x + 4.0;
         arrow.vel = Vec2::default();
@@ -2701,14 +2666,13 @@ mod tests {
         // Flare Step samples after inherited motion, before the first Player
         // Draw changes its persisted image_xscale from Create's +1 to -1.
         let player_before_draw = game.player.clone();
-        let before = crate::world_events::mask_distance(
-            game.world
-                .entity(id)
-                .unwrap()
-                .collision_mask()
-                .point_bounds(),
-            player_before_draw.collision_mask().point_bounds(),
-        );
+        let before = game
+            .world
+            .entity(id)
+            .unwrap()
+            .collision_mask()
+            .point_bounds()
+            .mask_distance(player_before_draw.collision_mask().point_bounds());
         game.step(&InputFrame::default());
         assert_eq!(game.player.pos, player_before_draw.pos);
         assert_eq!(game.player.sprite, player_before_draw.sprite);
@@ -2721,17 +2685,17 @@ mod tests {
         );
         assert_eq!(
             sampled,
-            crate::world_events::mask_distance(
-                flare.collision_mask().point_bounds(),
-                player_before_draw.collision_mask().point_bounds()
-            )
+            flare
+                .collision_mask()
+                .point_bounds()
+                .mask_distance(player_before_draw.collision_mask().point_bounds())
         );
         assert_ne!(
             sampled,
-            crate::world_events::mask_distance(
-                flare.collision_mask().point_bounds(),
-                game.player.collision_mask().point_bounds()
-            ),
+            flare
+                .collision_mask()
+                .point_bounds()
+                .mask_distance(game.player.collision_mask().point_bounds()),
             "the later Player Draw changes the mask after Flare Step sampled it"
         );
     }

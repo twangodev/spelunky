@@ -22,7 +22,6 @@ pub(super) fn weaken_touching_web(world: &mut World, player: &Player, webs: &[In
 pub(super) struct ControllerContacts {
     pub bounds: Rect,
     pub solid_below: bool,
-    pub floor_below: bool,
     pub stops_vertical_motion: bool,
     pub left: bool,
     pub right: bool,
@@ -38,7 +37,6 @@ impl ControllerContacts {
         Self {
             bounds,
             solid_below,
-            floor_below,
             stops_vertical_motion: floor_below && !precise_rect(world, bounds, "oPlatform"),
             left: touches(world, bounds, Side::Left, "oSolid"),
             right: touches(world, bounds, Side::Right, "oSolid"),

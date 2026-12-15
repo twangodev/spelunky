@@ -27,12 +27,23 @@ impl Vec2 {
     pub const fn new(x: f64, y: f64) -> Self {
         Self { x, y }
     }
+    pub(crate) fn tile_center(x: usize, y: usize) -> Self {
+        Self::new(x as f64 * TILE_SIZE + 8.0, y as f64 * TILE_SIZE + 8.0)
+    }
     #[must_use]
     pub(crate) const fn offset(self, dx: f64, dy: f64) -> Self {
         Self::new(self.x + dx, self.y + dy)
     }
+    pub(crate) const fn square_corners(self, half: f64) -> [Self; 2] {
+        [self.offset(-half, -half), self.offset(half, half)]
+    }
     pub fn distance(self, other: Self) -> f64 {
         (self.x - other.x).hypot(self.y - other.y)
+    }
+    pub(crate) fn distance_squared(self, other: Self) -> f64 {
+        let dx = self.x - other.x;
+        let dy = self.y - other.y;
+        dx * dx + dy * dy
     }
     pub fn lerp(self, other: Self, alpha: f64) -> Self {
         Self::new(
@@ -98,6 +109,19 @@ impl Rect {
             && point.x < self.x + self.w
             && point.y >= self.y
             && point.y < self.y + self.h
+    }
+    /// GameMaker's distance_to_object measures between inclusive bounding boxes.
+    pub(crate) fn mask_distance(self, other: Self) -> f64 {
+        if !self.is_valid() || !other.is_valid() {
+            return f64::INFINITY;
+        }
+        let dx = (self.x - (other.x + other.w - 1.0))
+            .max(other.x - (self.x + self.w - 1.0))
+            .max(0.0);
+        let dy = (self.y - (other.y + other.h - 1.0))
+            .max(other.y - (self.y + self.h - 1.0))
+            .max(0.0);
+        dx.hypot(dy)
     }
     /// Empty, inverted and nonfinite geometry must never collide.
     pub fn is_valid(self) -> bool {
@@ -201,22 +225,25 @@ pub enum PlayerState {
     Dead,
 }
 
-struct CollisionTransform {
+struct CollisionSource<'a> {
+    object: &'a str,
     scale: Vec2,
     screen_radians: f64,
     source_degrees: Option<f64>,
 }
 
-impl CollisionTransform {
+impl<'a> CollisionSource<'a> {
     fn from_data(
+        object: &'a str,
         data: &BTreeMap<String, f64>,
-        fallback: impl FnOnce() -> (f64, Option<f64>),
+        fallback_angle: impl FnOnce() -> (f64, Option<f64>),
     ) -> Self {
         let (screen_radians, source_degrees) = match data.get("image_angle").copied() {
             Some(degrees) => (-degrees.to_radians(), Some(degrees)),
-            None => fallback(),
+            None => fallback_angle(),
         };
         Self {
+            object,
             scale: Vec2::new(
                 data.get("image_xscale").copied().unwrap_or(1.0),
                 data.get("image_yscale").copied().unwrap_or(1.0),
@@ -226,9 +253,9 @@ impl CollisionTransform {
         }
     }
 
-    fn bounds(self, object: &str, sprite: &str, pos: Vec2, frame: f64) -> Rect {
+    fn bounds(self, sprite: &str, pos: Vec2, frame: f64) -> Rect {
         crate::catalog::instance_sprite_bounds(
-            object,
+            self.object,
             sprite,
             pos,
             frame,
@@ -237,15 +264,24 @@ impl CollisionTransform {
         )
     }
 
-    fn mask(
-        self,
-        object: &str,
-        sprite: &str,
-        pos: Vec2,
-        frame: f64,
-    ) -> crate::catalog::CollisionMask {
+    fn point_bounds(self, sprite: &str, pos: Vec2, frame: f64) -> Rect {
+        if self.screen_radians == 0.0
+            && let Some(bounds) = crate::catalog::unit_unrotated_point_bounds(
+                self.object,
+                sprite,
+                pos,
+                frame,
+                self.scale,
+            )
+        {
+            return bounds;
+        }
+        self.mask(sprite, pos, frame).point_bounds()
+    }
+
+    fn mask(self, sprite: &str, pos: Vec2, frame: f64) -> crate::catalog::CollisionMask {
         crate::catalog::instance_mask_with_source_angle(
-            object,
+            self.object,
             sprite,
             pos,
             frame,
@@ -256,21 +292,105 @@ impl CollisionTransform {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+macro_rules! numeric_properties {
+    ($visibility:vis value_or) => {
+        /// Returns the numeric value for a key, or zero if the key is absent.
+        pub fn value(&self, key: &str) -> f64 {
+            self.value_or(key, 0.0)
+        }
+
+        /// Returns the numeric value for a key, or the fallback if the key is absent.
+        $visibility fn value_or(&self, key: &str, fallback: f64) -> f64 {
+            self.data.get(key).copied().unwrap_or(fallback)
+        }
+
+        pub(crate) fn set_value(&mut self, key: &str, value: f64) {
+            self.data.insert(key.into(), value);
+        }
+    };
+}
+
+macro_rules! sprite_instance {
+    () => {
+        pub fn place_at(&mut self, position: Vec2) {
+            self.pos = position;
+            self.previous_pos = position;
+        }
+
+        pub fn set_sprite(&mut self, next: &str) {
+            crate::animation::assign(&mut self.sprite, &mut self.animation, next);
+        }
+
+        pub fn image_speed(&self) -> f64 {
+            self.value_or("animation_speed", 1.0)
+        }
+
+        pub fn set_image_speed(&mut self, speed: f64) {
+            self.set_value("animation_speed", speed);
+        }
+
+        /// Collision-event mask from the current sprite and object, independent
+        /// of movement overrides in `data["collision_*"]` used by [`Self::bounds`].
+        pub fn sprite_bounds(&self) -> Rect {
+            self.collision_source()
+                .bounds(&self.sprite, self.pos, self.animation)
+        }
+
+        pub fn mask_contains(&self, point: Vec2, precision: CollisionPrecision) -> bool {
+            self.collision_mask().contains(point, precision)
+        }
+
+        pub fn mask_intersects(&self, rect: Rect, precision: CollisionPrecision) -> bool {
+            self.collision_mask().intersects(rect, precision)
+        }
+
+        /// Raw inclusive corners, including reversed corners and point queries.
+        pub(crate) fn mask_bbox_overlaps(&self, [first, second]: [Vec2; 2]) -> bool {
+            self.collision_mask()
+                .intersects_rectangle_bbox(first, second)
+        }
+
+        pub(crate) fn collision_mask(&self) -> crate::catalog::CollisionMask {
+            self.collision_mask_at(self.pos)
+        }
+
+        pub(crate) fn collision_point_bounds(&self) -> Rect {
+            self.collision_source()
+                .point_bounds(&self.sprite, self.pos, self.animation)
+        }
+
+        /// `instance_place` changes only the queried origin, retaining the current
+        /// loaded sprite mask, animation frame, and source Draw transform.
+        pub(crate) fn collision_mask_at(&self, pos: Vec2) -> crate::catalog::CollisionMask {
+            self.collision_source()
+                .mask(&self.sprite, pos, self.animation)
+        }
+    };
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, better_default::Default)]
 pub struct Player {
     #[serde(default = "crate::dispatcher::initially_active")]
+    #[default(crate::dispatcher::initially_active())]
     pub engine_active: bool,
+    #[default(Player::START_POSITION)]
     pub pos: Vec2,
+    #[default(Player::START_POSITION)]
     pub previous_pos: Vec2,
     pub vel: Vec2,
+    #[default(1)]
     pub facing: i8,
+    #[default(PlayerState::Falling)]
     pub state: PlayerState,
     pub grounded: bool,
+    #[default(4.0)]
     pub health: f64,
     /// Session-only opt-in cheat. Imported games always start without it.
     #[serde(skip)]
     pub cheat_invulnerable: bool,
+    #[default(4.0)]
     pub bombs: f64,
+    #[default(4.0)]
     pub ropes: f64,
     pub money: u32,
     pub equipment: BTreeSet<String>,
@@ -281,61 +401,23 @@ pub struct Player {
     pub invincible: u32,
     pub stun: u32,
     pub animation: f64,
+    #[default("sStandLeft".into())]
     pub sprite: String,
     pub attack_timer: u32,
     pub jump_time: u32,
     pub coyote_ticks: u32,
     pub buffered_jump_ticks: u32,
     pub selected: u8,
+    #[default(BTreeMap::from([("whoaTimer".into(), 0.0), ("whoaTimerMax".into(), 30.0)]))]
     pub data: BTreeMap<String, f64>,
     #[serde(default = "crate::dispatcher::unset_alarms")]
+    #[default(crate::dispatcher::unset_alarms())]
     pub alarms: [i32; 12],
 }
-impl Default for Player {
-    fn default() -> Self {
-        Self {
-            engine_active: true,
-            pos: Vec2::new(40.0, 40.0),
-            previous_pos: Vec2::new(40.0, 40.0),
-            vel: Vec2::default(),
-            facing: 1,
-            state: PlayerState::Falling,
-            grounded: false,
-            health: 4.0,
-            cheat_invulnerable: false,
-            bombs: 4.0,
-            ropes: 4.0,
-            money: 0,
-            equipment: BTreeSet::new(),
-            held: None,
-            pickup_item_type: String::new(),
-            invincible: 0,
-            stun: 0,
-            animation: 0.0,
-            alarms: crate::dispatcher::unset_alarms(),
-            sprite: "sStandLeft".into(),
-            attack_timer: 0,
-            jump_time: 0,
-            coyote_ticks: 0,
-            buffered_jump_ticks: 0,
-            selected: 0,
-            data: BTreeMap::from([("whoaTimer".into(), 0.0), ("whoaTimerMax".into(), 30.0)]),
-        }
-    }
-}
 impl Player {
-    /// Returns the numeric value for a key, or zero if the key is absent.
-    pub fn value(&self, key: &str) -> f64 {
-        self.value_or(key, 0.0)
-    }
+    const START_POSITION: Vec2 = Vec2::new(40.0, 40.0);
 
-    pub(crate) fn value_or(&self, key: &str, fallback: f64) -> f64 {
-        self.data.get(key).copied().unwrap_or(fallback)
-    }
-
-    pub(crate) fn set_value(&mut self, key: &str, value: f64) {
-        self.data.insert(key.into(), value);
-    }
+    numeric_properties!(pub(crate) value_or);
 
     pub(crate) fn is_visible(&self) -> bool {
         self.value("hidden") == 0.0 && self.data.get("visible") != Some(&0.0)
@@ -360,26 +442,12 @@ impl Player {
         self.data.get("active") != Some(&0.0)
     }
 
-    pub fn place_at(&mut self, position: Vec2) {
-        self.pos = position;
-        self.previous_pos = position;
-    }
-
     pub(crate) fn lose_health(&mut self, amount: i32) {
         if !self.cheat_invulnerable {
             self.health -= f64::from(amount);
         }
     }
 
-    pub fn set_sprite(&mut self, next: &str) {
-        crate::animation::assign(&mut self.sprite, &mut self.animation, next);
-    }
-    pub fn image_speed(&self) -> f64 {
-        self.value_or("animation_speed", 1.0)
-    }
-    pub fn set_image_speed(&mut self, speed: f64) {
-        self.set_value("animation_speed", speed);
-    }
     /// oPlayer1's source hurt block excludes every character's exit sprite,
     /// independently of the invincibility countdown used by contact damage.
     pub fn is_exiting(&self) -> bool {
@@ -394,30 +462,13 @@ impl Player {
     pub fn is_stunned(&self) -> bool {
         self.stun > 0 || self.state == PlayerState::Stunned || self.value("source_stunned") != 0.0
     }
-    /// Current source sprite mask for collision events, separate from the
-    /// platform engine's custom rectangle returned by `bounds()`.
-    pub fn sprite_bounds(&self) -> Rect {
-        self.collision_transform()
-            .bounds("oPlayer1", &self.sprite, self.pos, self.animation)
+
+    sprite_instance!();
+
+    fn collision_source(&self) -> CollisionSource<'_> {
+        CollisionSource::from_data("oPlayer1", &self.data, || (-0.0, None))
     }
-    pub fn mask_contains(&self, point: Vec2, precision: CollisionPrecision) -> bool {
-        self.collision_mask().contains(point, precision)
-    }
-    pub fn mask_intersects(&self, rect: Rect, precision: CollisionPrecision) -> bool {
-        self.collision_mask().intersects(rect, precision)
-    }
-    pub(crate) fn collision_mask(&self) -> crate::catalog::CollisionMask {
-        self.collision_mask_at(self.pos)
-    }
-    /// instance_place changes only the queried origin, retaining the current
-    /// loaded sprite mask, animation frame, and source Draw transform.
-    pub(crate) fn collision_mask_at(&self, pos: Vec2) -> crate::catalog::CollisionMask {
-        self.collision_transform()
-            .mask("oPlayer1", &self.sprite, pos, self.animation)
-    }
-    fn collision_transform(&self) -> CollisionTransform {
-        CollisionTransform::from_data(&self.data, || (-0.0, None))
-    }
+
     pub fn bounds(&self) -> Rect {
         let half = self.value_or("collision_half_width", 5.0);
         let top = self.value_or("collision_top", -8.0);
@@ -455,6 +506,24 @@ pub struct Entity {
     pub engine_active: bool,
 }
 impl Entity {
+    /// Changing state and sprite preserves the current image index.
+    pub(crate) fn enter_animated_state(&mut self, state: i32, sprite: &str) {
+        self.state = state;
+        self.set_sprite(sprite);
+    }
+
+    pub(crate) fn enter_timed_state(&mut self, state: i32, ticks: u32) {
+        self.state = state;
+        self.timer = ticks;
+    }
+
+    /// A delay of one consumes this Step. The action runs on the next Step.
+    pub(crate) fn tick_delay(&mut self) -> bool {
+        let ready_on_entry = self.timer == 0;
+        self.timer = self.timer.saturating_sub(1);
+        ready_on_entry
+    }
+
     pub(crate) fn is_active_member_of(&self, family: &str) -> bool {
         self.alive && self.engine_active && crate::catalog::is_a(&self.object, family)
     }
@@ -466,67 +535,22 @@ impl Entity {
         )
     }
 
-    pub fn place_at(&mut self, position: Vec2) {
-        self.pos = position;
-        self.previous_pos = position;
-    }
-
-    pub fn set_sprite(&mut self, next: &str) {
-        crate::animation::assign(&mut self.sprite, &mut self.animation, next);
-    }
-    pub fn image_speed(&self) -> f64 {
-        self.value_or("animation_speed", 1.0)
-    }
-    pub fn set_image_speed(&mut self, speed: f64) {
-        self.set_value("animation_speed", speed);
-    }
-    /// Collision-event mask from the current sprite/object mask. Movement
-    /// overrides in `data["collision_*"]` deliberately do not affect this.
-    pub fn sprite_bounds(&self) -> Rect {
-        self.collision_transform()
-            .bounds(&self.object, &self.sprite, self.pos, self.animation)
-    }
-    pub fn mask_contains(&self, point: Vec2, precision: CollisionPrecision) -> bool {
-        self.collision_mask().contains(point, precision)
-    }
-    pub fn mask_intersects(&self, rect: Rect, precision: CollisionPrecision) -> bool {
-        self.collision_mask().intersects(rect, precision)
-    }
     /// Source Collision event overlap, distinct from explicit rectangle/point
     /// query precision and from the platform engine's movement dimensions.
     pub fn event_intersects(&self, other: &Entity) -> bool {
         self.collision_mask()
             .intersects_mask(&other.collision_mask())
     }
-    pub(crate) fn collision_mask(&self) -> crate::catalog::CollisionMask {
-        self.collision_mask_at(self.pos)
+
+    pub(crate) fn mask_distance_to_player(&self, player: &Player) -> f64 {
+        self.collision_point_bounds()
+            .mask_distance(player.collision_point_bounds())
     }
-    /// Same rectangle as `collision_mask().point_bounds()` when the transform is unrotated.
-    pub(crate) fn collision_point_bounds(&self) -> Rect {
-        let transform = self.collision_transform();
-        if transform.screen_radians == 0.0
-            && let Some(bounds) = crate::catalog::unit_unrotated_point_bounds(
-                &self.object,
-                &self.sprite,
-                self.pos,
-                self.animation,
-                transform.scale,
-            )
-        {
-            return bounds;
-        }
-        transform
-            .mask(&self.object, &self.sprite, self.pos, self.animation)
-            .point_bounds()
-    }
-    /// `instance_place` changes only the queried origin, retaining the loaded
-    /// sprite, animation frame and Draw transform.
-    pub(crate) fn collision_mask_at(&self, pos: Vec2) -> crate::catalog::CollisionMask {
-        self.collision_transform()
-            .mask(&self.object, &self.sprite, pos, self.animation)
-    }
-    fn collision_transform(&self) -> CollisionTransform {
-        CollisionTransform::from_data(&self.data, || match self.object.as_str() {
+
+    sprite_instance!();
+
+    fn collision_source(&self) -> CollisionSource<'_> {
+        CollisionSource::from_data(&self.object, &self.data, || match self.object.as_str() {
             "oArrow" | "oFishBone" => {
                 let radians = self.value("rotation");
                 (radians, Some(-radians.to_degrees()))
@@ -534,6 +558,7 @@ impl Entity {
             _ => (0.0, None),
         })
     }
+
     pub fn new(id: u64, object: impl Into<String>, pos: Vec2) -> Self {
         let object = object.into();
         let sprite = crate::catalog::sprite(&object)
@@ -606,17 +631,16 @@ impl Entity {
             crate::catalog::bounds(&self.object, self.pos)
         }
     }
-    pub fn value(&self, key: &str) -> f64 {
-        self.value_or(key, 0.0)
-    }
 
-    /// Returns the numeric value for a key, or the fallback if the key is absent.
-    pub fn value_or(&self, key: &str, fallback: f64) -> f64 {
-        self.data.get(key).copied().unwrap_or(fallback)
-    }
+    numeric_properties!(pub value_or);
 
-    pub(crate) fn set_value(&mut self, key: &str, value: f64) {
-        self.data.insert(key.into(), value);
+    #[must_use]
+    pub(crate) fn begin_create(&mut self, marker: &str) -> bool {
+        if self.value(marker) != 0.0 {
+            return false;
+        }
+        self.set_value(marker, 1.0);
+        true
     }
 
     pub(crate) fn set_default(&mut self, key: &str, value: f64) {
@@ -631,7 +655,7 @@ impl Entity {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, better_default::Default)]
 pub struct Tile {
     pub object: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -639,20 +663,11 @@ pub struct Tile {
     #[serde(default)]
     pub creation_serial: u64,
     #[serde(default = "crate::dispatcher::unset_alarms")]
+    #[default(crate::dispatcher::unset_alarms())]
     pub alarms: [i32; 12],
     #[serde(default = "crate::dispatcher::initially_active")]
+    #[default(crate::dispatcher::initially_active())]
     pub engine_active: bool,
-}
-impl Default for Tile {
-    fn default() -> Self {
-        Self {
-            object: String::new(),
-            source_metadata_id: None,
-            creation_serial: 0,
-            alarms: crate::dispatcher::unset_alarms(),
-            engine_active: true,
-        }
-    }
 }
 impl Tile {
     pub fn new(object: impl Into<String>) -> Self {
@@ -790,6 +805,57 @@ pub(crate) enum TileMaskScope {
     All,
     Active,
     ActiveCompleteRows,
+}
+
+#[derive(Clone, Copy)]
+enum MaskProbe {
+    Point(Vec2, CollisionPrecision),
+    AxisLine(Vec2, Vec2, CollisionPrecision),
+    InclusiveRect(Vec2, Vec2, CollisionPrecision),
+    Area(Rect, CollisionPrecision),
+}
+
+impl MaskProbe {
+    fn hits(self, mask: &crate::catalog::CollisionMask) -> bool {
+        match self {
+            Self::Area(r, precision) => mask.intersects(r, precision),
+            Self::Point(p, precision) => mask.contains(p, precision),
+            Self::AxisLine(a, b, precision) => mask.intersects_axis_line(a, b, precision),
+            Self::InclusiveRect(a, b, precision) => mask.intersects_rectangle(a, b, precision),
+        }
+    }
+
+    fn tiles(self, world: &World, family: &str, scope: TileMaskScope) -> bool {
+        let bounds = match self {
+            Self::Area(r, _) => r,
+            Self::Point(p, _) => Rect::new(p.x, p.y, 0.001, 0.001),
+            Self::AxisLine(a, b, _) => {
+                let Some(rect) = Rect::axis_line_bounds(a, b) else {
+                    return false;
+                };
+                rect
+            }
+            Self::InclusiveRect(a, b, _) => {
+                // Clamp only the broad phase to the signed bounds of source tile masks.
+                // Keep both original endpoints for the raw-inclusive pixel comparison.
+                let axis = |x: f64| x.clamp(i32::MIN as f64, i32::MAX as f64);
+                Rect::new(
+                    axis(a.x.min(b.x)),
+                    axis(a.y.min(b.y)),
+                    (axis(a.x) - axis(b.x)).abs() + 1.0,
+                    (axis(a.y) - axis(b.y)).abs() + 1.0,
+                )
+            }
+        };
+        world.any_tile_mask(bounds, family, scope, |_, mask| self.hits(mask))
+    }
+
+    fn active_family(self, world: &World, family: &str, excluded: Option<u64>) -> bool {
+        self.tiles(world, family, TileMaskScope::Active)
+            || world
+                .active_family_entities(family, excluded)
+                .any(|entity| self.hits(&entity.collision_mask()))
+    }
 }
 
 impl World {
@@ -937,9 +1003,18 @@ impl World {
     }
 
     pub(crate) fn terrain_metadata_at_center(&self, center: Vec2) -> Option<&Entity> {
-        self.entities.iter().find(|entity| {
-            entity.alive && entity.object == "oTerrainMetadata" && entity.pos == center
-        })
+        self.live_named("oTerrainMetadata")
+            .find(|entity| entity.pos == center)
+    }
+
+    /// Property writes match the exact center. Terrain Create can also claim
+    /// an off-center proxy and move it to the center.
+    pub(crate) fn ensure_terrain_metadata(&mut self, center: Vec2) -> &mut Entity {
+        if let Some(metadata) = self.terrain_metadata_at_center(center) {
+            let id = metadata.id;
+            return self.entity_mut(id).unwrap();
+        }
+        self.spawn_hidden_terrain_metadata(center)
     }
 
     /// Exact metadata allocation supplying a tile's explicit sprite/frame.
@@ -982,9 +1057,7 @@ impl World {
         group: &str,
         precision: CollisionPrecision,
     ) -> bool {
-        self.any_tile_mask(r, group, TileMaskScope::All, |_, mask| {
-            mask.intersects(r, precision)
-        })
+        MaskProbe::Area(r, precision).tiles(self, group, TileMaskScope::All)
     }
 
     /// Source collision_rectangle query over active stored family members.
@@ -994,9 +1067,7 @@ impl World {
         group: &str,
         precision: CollisionPrecision,
     ) -> bool {
-        self.any_tile_mask(r, group, TileMaskScope::Active, |_, mask| {
-            mask.intersects(r, precision)
-        })
+        MaskProbe::Area(r, precision).tiles(self, group, TileMaskScope::Active)
     }
 
     /// Explicit source collision_rectangle over active stored family members.
@@ -1011,29 +1082,14 @@ impl World {
         excluded: Option<u64>,
         precision: CollisionPrecision,
     ) -> bool {
-        // Clamp only the broad phase to the signed bounds of source tile masks.
-        // Keep both original endpoints for the raw-inclusive pixel comparison.
-        let axis = |x: f64| x.clamp(i32::MIN as f64, i32::MAX as f64);
-        let bounds = Rect::new(
-            axis(first.x.min(second.x)),
-            axis(first.y.min(second.y)),
-            (axis(first.x) - axis(second.x)).abs() + 1.0,
-            (axis(first.y) - axis(second.y)).abs() + 1.0,
-        );
-        self.any_tile_mask(bounds, family, TileMaskScope::Active, |_, mask| {
-            mask.intersects_rectangle(first, second, precision)
-        }) || self.active_family_entities(family, excluded).any(|entity| {
-            entity
-                .collision_mask()
-                .intersects_rectangle(first, second, precision)
-        })
+        MaskProbe::InclusiveRect(first, second, precision).active_family(self, family, excluded)
     }
 
     pub(crate) fn active_family_entities<'a>(
         &'a self,
         family: &'a str,
         excluded: Option<u64>,
-    ) -> impl Iterator<Item = &'a Entity> {
+    ) -> impl Iterator<Item = &'a Entity> + Clone {
         self.entities
             .iter()
             .filter(move |entity| Some(entity.id) != excluded && entity.is_active_member_of(family))
@@ -1056,7 +1112,7 @@ impl World {
         group: &str,
         precision: CollisionPrecision,
     ) -> bool {
-        self.tiles_line_in_scope(first, second, group, precision, TileMaskScope::All)
+        MaskProbe::AxisLine(first, second, precision).tiles(self, group, TileMaskScope::All)
     }
 
     /// Source collision_line query over active stored family members.
@@ -1067,23 +1123,7 @@ impl World {
         group: &str,
         precision: CollisionPrecision,
     ) -> bool {
-        self.tiles_line_in_scope(first, second, group, precision, TileMaskScope::Active)
-    }
-
-    fn tiles_line_in_scope(
-        &self,
-        first: Vec2,
-        second: Vec2,
-        group: &str,
-        precision: CollisionPrecision,
-        scope: TileMaskScope,
-    ) -> bool {
-        let Some(bounds) = Rect::axis_line_bounds(first, second) else {
-            return false;
-        };
-        self.any_tile_mask(bounds, group, scope, |_, mask| {
-            mask.intersects_axis_line(first, second, precision)
-        })
+        MaskProbe::AxisLine(first, second, precision).tiles(self, group, TileMaskScope::Active)
     }
 
     /// Source collision_line(..., oSolid, true, true) for axis-aligned script
@@ -1101,14 +1141,8 @@ impl World {
         family: &str,
         excluded: Option<u64>,
     ) -> bool {
-        self.tiles_line_active_precision(first, second, family, CollisionPrecision::Precise)
-            || self.active_family_entities(family, excluded).any(|entity| {
-                entity.collision_mask().intersects_axis_line(
-                    first,
-                    second,
-                    CollisionPrecision::Precise,
-                )
-            })
+        MaskProbe::AxisLine(first, second, CollisionPrecision::Precise)
+            .active_family(self, family, excluded)
     }
 
     /// Source instance-place overlap against an active object family. Unlike
@@ -1146,47 +1180,14 @@ impl World {
         group: &str,
         precision: CollisionPrecision,
     ) -> bool {
-        self.tiles_point_in_scope(point, group, precision, TileMaskScope::All)
-    }
-
-    /// Source collision_point(..., family, 0, 0) only sees active instances.
-    /// Retain the sparse mask broadphase used by other tile queries.
-    pub(crate) fn tiles_point_active(&self, point: Vec2, group: &str) -> bool {
-        self.tiles_point_active_precision(point, group, CollisionPrecision::BoundingBox)
-    }
-
-    pub(crate) fn tiles_point_active_precision(
-        &self,
-        point: Vec2,
-        group: &str,
-        precision: CollisionPrecision,
-    ) -> bool {
-        self.tiles_point_in_scope(point, group, precision, TileMaskScope::Active)
-    }
-
-    fn tiles_point_in_scope(
-        &self,
-        point: Vec2,
-        group: &str,
-        precision: CollisionPrecision,
-        scope: TileMaskScope,
-    ) -> bool {
-        self.any_tile_mask(
-            Rect::new(point.x, point.y, 0.001, 0.001),
-            group,
-            scope,
-            |_, mask| mask.contains(point, precision),
-        )
+        MaskProbe::Point(point, precision).tiles(self, group, TileMaskScope::All)
     }
 
     /// Source `collision_point(x, y, family, 0, 0)` across stored tile and
     /// dynamic family instances. Inactive, destroyed, and non-family members
     /// are excluded; held state and the engine `solid` flag are irrelevant.
     pub fn point_family_active(&self, point: Vec2, family: &str) -> bool {
-        self.tiles_point_active(point, family)
-            || self
-                .active_family_entities(family, None)
-                .any(|entity| entity.mask_contains(point, CollisionPrecision::BoundingBox))
+        MaskProbe::Point(point, CollisionPrecision::BoundingBox).active_family(self, family, None)
     }
 
     pub(crate) fn any_tile_mask(
@@ -1290,13 +1291,9 @@ impl World {
         precision: CollisionPrecision,
         excluded_caller: Option<u64>,
     ) -> bool {
-        if !point.x.is_finite() || !point.y.is_finite() {
-            return false;
-        }
-        self.tiles_point_active_precision(point, "oSolid", precision)
-            || self
-                .active_family_entities("oSolid", excluded_caller)
-                .any(|entity| entity.mask_contains(point, precision))
+        point.x.is_finite()
+            && point.y.is_finite()
+            && MaskProbe::Point(point, precision).active_family(self, "oSolid", excluded_caller)
     }
     /// Legacy BBox occupancy query retained for existing callers. Source
     /// collision_point adapters should use `solid_point_active` and provide
@@ -1305,14 +1302,11 @@ impl World {
         if !x.is_finite() || !y.is_finite() {
             return false;
         }
-        self.tiles_point(Vec2::new(x, y), "oSolid")
-            || self.entities.iter().any(|e| {
-                e.id != excluded
-                    && e.alive
-                    && e.solid
-                    && !e.held
-                    && e.mask_contains(Vec2::new(x, y), CollisionPrecision::BoundingBox)
-            })
+        let point = Vec2::new(x, y);
+        self.tiles_point(point, "oSolid")
+            || self
+                .unheld_solids(excluded)
+                .any(|entity| entity.mask_contains(point, CollisionPrecision::BoundingBox))
     }
     /// Tile-only rectangle query. Use collides_except for dynamic solids too.
     pub fn collides(&self, r: Rect) -> bool {
@@ -1320,11 +1314,33 @@ impl World {
     }
     pub fn collides_except(&self, r: Rect, excluded: u64) -> bool {
         self.collides(r)
-            || self.entities.iter().any(|e| {
-                e.id != excluded && e.alive && e.solid && !e.held && e.sprite_bounds().intersects(r)
-            })
+            || self
+                .unheld_solids(excluded)
+                .any(|entity| entity.sprite_bounds().intersects(r))
     }
+
+    fn unheld_solids(&self, excluded: u64) -> impl Iterator<Item = &Entity> {
+        self.entities
+            .iter()
+            .filter(move |e| e.id != excluded && e.alive && e.solid && !e.held)
+    }
+
     pub fn spawn(&mut self, object: impl Into<String>, pos: Vec2) -> u64 {
+        self.spawn_mut(object, pos).id
+    }
+
+    pub(crate) fn spawn_mut(&mut self, object: impl Into<String>, pos: Vec2) -> &mut Entity {
+        let slot = self.spawn_slot(object, pos);
+        &mut self.entities[slot]
+    }
+
+    /// Run local Create before the level generator applies its overrides.
+    pub(crate) fn spawn_generated(&mut self, rng: &mut Rng, name: &str, pos: Vec2) -> &mut Entity {
+        crate::creation::GeneratedCreate::Plain.spawn(self, rng, name, pos)
+    }
+
+    /// A reused ID keeps its first live receiver. Nested spawns only append.
+    pub(crate) fn spawn_slot(&mut self, object: impl Into<String>, pos: Vec2) -> usize {
         let id = self.next_id;
         self.next_id += 1;
         let mut e = Entity::new(id, object, pos);
@@ -1334,13 +1350,14 @@ impl World {
         crate::items::init_entity(&mut e);
         crate::world_events::init_entity(&mut e);
         crate::traps::init_entity(&mut e);
+        let slot = self.live_entity_index(id).unwrap_or(self.entities.len());
         self.entities.push(e);
-        crate::enemies::on_spawn(self, id);
-        id
+        crate::enemies::on_spawn(self, slot);
+        slot
     }
+
     pub(crate) fn spawn_hidden_terrain_metadata(&mut self, center: Vec2) -> &mut Entity {
-        let id = self.spawn("oTerrainMetadata", center);
-        let metadata = self.entity_mut(id).unwrap();
+        let metadata = self.spawn_mut("oTerrainMetadata", center);
         metadata.sprite.clear();
         metadata
     }
@@ -1412,8 +1429,20 @@ impl World {
             .find(|entity| entity.id == id && entity.object == object)
     }
 
+    pub(crate) fn stored_object_mut(&mut self, id: u64, object: &str) -> Option<&mut Entity> {
+        self.entities
+            .iter_mut()
+            .find(|entity| entity.id == id && entity.object == object)
+    }
+
     pub(crate) fn stored_entity_mut(&mut self, id: u64) -> Option<&mut Entity> {
         self.entities.iter_mut().find(|entity| entity.id == id)
+    }
+
+    pub(crate) fn live_entity_index(&self, id: u64) -> Option<usize> {
+        self.entities
+            .iter()
+            .position(|entity| entity.id == id && entity.alive)
     }
 
     pub(crate) fn stored_entity_index(&self, id: u64) -> Option<usize> {
@@ -1438,12 +1467,13 @@ impl World {
             .collect()
     }
 
-    /// Publish a callback's receiver into the first stored slot matching `id`,
-    /// including a retired slot.
-    pub(crate) fn replace_stored_entity(&mut self, id: u64, receiver: Entity) {
+    /// Write back to the receiver's first stored slot, even if retired.
+    pub(crate) fn publish_receiver(&mut self, receiver: Entity) -> u64 {
+        let id = receiver.id;
         if let Some(slot) = self.stored_entity_mut(id) {
             *slot = receiver;
         }
+        id
     }
 }
 
@@ -1594,6 +1624,10 @@ impl Rng {
             RngAlgorithm::Gm8Lcg32V1 => ((self.next_u64() * u64::from(upper)) >> 32) as u32,
         }
     }
+    pub(crate) fn point_in(&mut self, origin: Vec2, width: u32, height: u32) -> Vec2 {
+        origin.offset(f64::from(self.range(width)), f64::from(self.range(height)))
+    }
+
     pub(crate) fn scatter_axis(&mut self, origin: f64, spread: u32) -> f64 {
         origin + f64::from(self.range(spread)) - f64::from(self.range(spread))
     }
@@ -1704,22 +1738,14 @@ pub enum SourceMusicCommand {
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, better_default::Default)]
 pub struct SourceMusicState {
+    #[default(true)]
     pub enabled: bool,
     #[serde(default)]
     pub frequencies: BTreeMap<String, i64>,
     #[serde(skip)]
     pub pending: Vec<SourceMusicCommand>,
-}
-impl Default for SourceMusicState {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            frequencies: BTreeMap::new(),
-            pending: Vec::new(),
-        }
-    }
 }
 impl SourceMusicState {
     pub fn frequency(&self, name: &str) -> i64 {
@@ -1904,18 +1930,7 @@ impl RunStats {
 }
 
 impl Game {
-    /// Returns the numeric value for a key, or zero if the key is absent.
-    pub fn value(&self, key: &str) -> f64 {
-        self.value_or(key, 0.0)
-    }
-
-    pub(crate) fn value_or(&self, key: &str, fallback: f64) -> f64 {
-        self.data.get(key).copied().unwrap_or(fallback)
-    }
-
-    pub(crate) fn set_value(&mut self, key: &str, value: f64) {
-        self.data.insert(key.into(), value);
-    }
+    numeric_properties!(pub(crate) value_or);
 
     pub fn set_simulation_view_extent(
         &mut self,
@@ -2131,15 +2146,31 @@ impl Game {
         self.source_music.frequencies.insert(name.clone(), hz);
         crate::music::emit(self, SourceMusicCommand::Frequency { name, hz });
     }
+
+    /// Callers handle invincibility and emit Damage at the source callback's
+    /// own point relative to blood, item destruction and stun.
+    pub(crate) fn apply_player_hit(
+        &mut self,
+        amount: i32,
+        on_death: impl FnOnce(&mut crate::statistics::LifetimeStats),
+    ) -> Option<GameEvent> {
+        (self.player.health > 0.0).then(|| {
+            self.player.lose_health(amount);
+            if self.player.health <= 0.0 && self.is_real_level() {
+                on_death(&mut self.lifetime_stats);
+            }
+            GameEvent::Damage { amount }
+        })
+    }
+
     pub fn damage_player(&mut self, amount: i32) {
         if !self.player.cheat_invulnerable
             && self.player.invincible == 0
-            && self.player.health > 0.0
+            && let Some(damage) = self.apply_player_hit(amount, |_| {})
         {
-            self.player.lose_health(amount);
             self.player.invincible = 60;
             self.player.stun = 20;
-            self.events.push(GameEvent::Damage { amount });
+            self.events.push(damage);
             self.sound("sndHurt", self.player.pos);
         }
     }
@@ -2148,6 +2179,38 @@ impl Game {
 #[cfg(test)]
 mod storage_tests {
     use super::*;
+
+    #[test]
+    fn create_runs_once_for_missing_or_zero_markers_and_preserves_other_values() {
+        let mut actor = Entity::new(1, "oLeaf", Vec2::default());
+        assert!(actor.begin_create("parent"));
+        assert!(!actor.begin_create("parent"));
+        for value in [0.0, -0.0, 1.0, -1.0, f64::INFINITY, f64::NAN] {
+            actor.set_value("child", value);
+            assert_eq!(actor.begin_create("child"), value == 0.0);
+            let expected = if value == 0.0 { 1.0 } else { value };
+            assert_eq!(actor.value("child").to_bits(), expected.to_bits());
+            assert!(!actor.begin_create("child"));
+        }
+    }
+
+    #[test]
+    fn nested_spawns_use_the_first_live_receiver_of_a_reused_id() {
+        let mut world = World::new(8, 8, Area::Mines, 1);
+        let id = world.next_id;
+        let mut retired = Entity::new(id, "oBarrierEmitter", Vec2::default());
+        retired.alive = false;
+        let pos = Vec2::new(16.0, 32.0);
+        world.entities = vec![retired, Entity::new(id, "oGiantSpiderHang", pos)];
+
+        assert_eq!(world.spawn("oRock", Vec2::default()), id);
+        assert_eq!(world.live_entity_index(id), Some(1));
+        assert_eq!(world.stored_entity_index(id), Some(0));
+        assert_eq!(world.entities[2].object, "oRock");
+        assert!(!world.has_live("oBarrier"));
+        let webs: Vec<_> = world.live_named("oWeb").map(|e| e.pos).collect();
+        assert_eq!(webs, [pos.offset(0., 16.), pos.offset(16., 16.)]);
+    }
 
     #[test]
     fn raw_selection_follows_edited_storage_and_snapshots_keep_duplicate_ids() {
@@ -2626,9 +2689,10 @@ mod geometry_tests {
         let point = Vec2::new(32.0, 40.0);
         let line_start = Vec2::new(31.0, 40.0);
         let line_end = Vec2::new(33.0, 40.0);
+        let probe = MaskProbe::Point(point, CollisionPrecision::BoundingBox);
         let rect = Rect::new(32.0, 40.0, 1.0, 1.0);
 
-        assert!(world.tiles_point_active(point, "oSolid"));
+        assert!(probe.tiles(&world, "oSolid", TileMaskScope::Active));
         assert!(world.tiles_line_active_precision(
             line_start,
             line_end,
@@ -2653,7 +2717,7 @@ mod geometry_tests {
             CollisionPrecision::Precise
         ));
         assert!(world.tiles_collide_precision(rect, "oSolid", CollisionPrecision::BoundingBox));
-        assert!(!world.tiles_point_active(point, "oSolid"));
+        assert!(!probe.tiles(&world, "oSolid", TileMaskScope::Active));
         assert!(!world.tiles_line_active_precision(
             line_start,
             line_end,

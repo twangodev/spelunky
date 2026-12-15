@@ -135,16 +135,16 @@ pub(super) fn clear_new_record_markers(flags: &mut BTreeSet<String>) {
 pub(super) fn add_record_displays(world: &mut World, flags: &BTreeSet<String>) {
     for (flag, source_flag, y) in NEW_RECORD_MARKERS {
         if flags.contains(flag) || flags.contains(source_flag) {
-            let id = world.spawn("oNew", Vec2::new(272.0, y));
-            world.entity_mut(id).unwrap().set_value("visible", 1.0);
+            let marker = world.spawn_mut("oNew", Vec2::new(272.0, y));
+            marker.set_value("visible", 1.0);
         }
     }
 
     for gate in TROPHY_GATES {
         if let Some(medal) = gate.displayed_medal(flags) {
             let door = gate.door_position;
-            let id = world.spawn("oTrophy", Vec2::new(door.x, door.y - 16.0));
-            world.entity_mut(id).unwrap().set_sprite(medal.as_ref());
+            let trophy = world.spawn_mut("oTrophy", Vec2::new(door.x, door.y - 16.0));
+            trophy.set_sprite(medal.as_ref());
         }
         if flags.contains(gate.unlock) {
             world.spawn(gate.door, gate.door_position);

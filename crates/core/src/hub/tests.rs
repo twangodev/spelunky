@@ -1,7 +1,4 @@
-use super::authored::{
-    authored_room, furthest_shortcut, initialize_authored_entity_create,
-    initialize_authored_tile_create,
-};
+use super::authored::{authored_room, furthest_shortcut, initialize_authored_tile_create};
 use super::challenges::{basketball, record, spawn_horizontal_poofs, step_moon as moon};
 use super::portals::activate_portal;
 use super::scores::scores_step;
@@ -174,14 +171,7 @@ fn source_sun_room_runs_authored_create_rng_before_the_first_step() {
                 crate::world_events::create_instance(&mut expected, id);
             }
             "oBricks" => {
-                assert!(crate::generation::initialize_authored_setup_walls(
-                    &mut expected.world,
-                    &mut expected.rng,
-                    expected.generation_revision,
-                    true,
-                    false,
-                    false,
-                ));
+                assert!(expected.setup_authored_walls(Default::default()));
             }
             "oSunRoom" => {
                 expected.data.insert(
@@ -382,7 +372,7 @@ fn source_title_controller_bricks_run_before_setup_walls() {
                 .get_mut(&entity_key)
                 .and_then(VecDeque::pop_front)
             {
-                initialize_authored_entity_create(&mut expected, id);
+                crate::dispatcher::run_create_callbacks(&mut expected, id);
                 if instance.object == "oTitle" {
                     let ladder_unlocked = flags.contains("shortcut_5");
                     let mut origins: Vec<(f64, f64)> = Vec::new();
@@ -401,14 +391,7 @@ fn source_title_controller_bricks_run_before_setup_walls() {
                     }
                 }
                 if instance.object == "oBricks" {
-                    assert!(crate::generation::initialize_authored_setup_walls(
-                        &mut expected.world,
-                        &mut expected.rng,
-                        expected.generation_revision,
-                        true,
-                        false,
-                        false,
-                    ));
+                    assert!(expected.setup_authored_walls(Default::default()));
                 }
                 continue;
             }

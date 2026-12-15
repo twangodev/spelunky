@@ -7,23 +7,17 @@ use super::motion::{self, solid_above, solid_below};
 use crate::PlayerState;
 use crate::{Entity, Game, Rect, Vec2, World};
 
-pub fn matches(object: &str) -> bool {
-    matches!(object, "oSkeleton" | "oZombie" | "oVampire")
-}
-
 pub fn init(e: &mut Entity) {
-    e.state = 0;
-    e.timer = if e.object == "oSkeleton" { 20 } else { 0 };
-    e.health = if e.object == "oVampire" { 6 } else { 1 };
+    e.enter_timed_state(0, if e.object == "oSkeleton" { 20 } else { 0 });
+    let vampire = e.object == "oVampire";
+    let zombie = e.object == "oZombie";
+    e.health = if vampire { 6 } else { 1 };
     e.facing = 1;
-    e.vel = Vec2::new(if e.object == "oVampire" { 2.5 } else { 0.0 }, 0.0);
-    e.set_image_speed(if e.object == "oZombie" { 0.4 } else { 0.5 });
-    e.set_value(
-        "stun_time",
-        if e.object == "oVampire" { 60.0 } else { 200.0 },
-    );
-    e.set_value("bloodless", if e.object == "oZombie" { 0.0 } else { 1.0 });
-    if e.object == "oVampire" {
+    e.vel = Vec2::new(if vampire { 2.5 } else { 0.0 }, 0.0);
+    e.set_image_speed(if zombie { 0.4 } else { 0.5 });
+    e.set_value("stun_time", if vampire { 60.0 } else { 200.0 });
+    e.set_value("bloodless", f64::from(!zombie));
+    if vampire {
         // oEnemy Create gives Vampire myGravNorm/myGravWater of 0.2; the
         // inherited Step refreshes this before every Vampire child Step.
         e.set_value("my_grav", 0.2);
@@ -31,7 +25,7 @@ pub fn init(e: &mut Entity) {
     e.set_value("source_facing_pending", 1.0);
     // Skeleton Create leaves sSkeletonCreateL; only its Step selects idle/walk.
     if e.object != "oSkeleton" {
-        e.set_sprite(if e.object == "oZombie" {
+        e.set_sprite(if zombie {
             "sZombieLeft"
         } else {
             "sVampireLeft"
@@ -125,15 +119,11 @@ fn side(world: &World, e: &Entity, direction: i8, distance: f64) -> bool {
 fn solid_at(world: &World, e: &Entity, x: f64, y: f64) -> bool {
     world.solid_point_except(Vec2::new(x, y), e.id)
 }
-fn water(world: &World, p: Vec2) -> bool {
-    // Vampire's six own Step probes select the oWater family, including Lava.
-    world.point_family_active(p, "oWater")
-}
 fn distance_to_point(e: &Entity, point: Vec2) -> f64 {
     // Canonical55B380 reads the receiver's cached integer envelope. The
     // point arguments stay real-valued; this intrinsic has no family/alive
     // gate, no bbox refresh, and no distance_to_object million-distance cap.
-    let r = e.collision_mask().point_bounds();
+    let r = e.collision_point_bounds();
     let dx = (r.x - point.x).max(point.x - (r.x + r.w - 1.0)).max(0.0);
     let dy = (r.y - point.y).max(point.y - (r.y + r.h - 1.0)).max(0.0);
     dx.hypot(dy)
@@ -159,18 +149,18 @@ fn create_blood(game: &mut Game, e: &Entity) {
     super::create_blood(game, e, e.pos.offset(8.0, 8.0), 1);
 }
 fn skeleton(game: &mut Game, e: &mut Entity) {
+    let center = e.pos.offset(8.0, 8.0);
     let swimming = game
         .world
         .tile(
-            ((e.pos.x + 8.0) / 16.0).floor() as i32,
-            ((e.pos.y + 8.0) / 16.0).floor() as i32,
+            (center.x / 16.0).floor() as i32,
+            (center.y / 16.0).floor() as i32,
         )
         .is_some_and(|t| t.object == "oWaterSwim")
-        || game.world.entities.iter().any(|water| {
-            water.alive
-                && water.object == "oWaterSwim"
-                && water.bounds().contains(e.pos.offset(8.0, 8.0))
-        });
+        || game
+            .world
+            .live_named("oWaterSwim")
+            .any(|water| water.bounds().contains(center));
     motion::move_body_preserving_velocity(&game.world, e, if swimming { 0.2 } else { 0.6 });
     super::check_crush_and_death(game, e, 0, debris);
     if solid_below(&game.world, e) && e.state != 98 {
@@ -202,9 +192,8 @@ fn skeleton(game: &mut Game, e: &mut Entity) {
 }
 
 fn rest_after_jump(game: &mut Game, e: &mut Entity) {
-    e.state = 0;
+    e.enter_timed_state(0, 40 + game.rng.range(61));
     e.vel = Vec2::default();
-    e.timer = 40 + game.rng.range(61);
 }
 
 fn zombie(game: &mut Game, e: &mut Entity) {
@@ -225,31 +214,24 @@ fn zombie(game: &mut Game, e: &mut Entity) {
     match e.state {
         0 => {
             e.vel.x = 0.0;
-            let wake_distance = if motion::tick_delay(&mut e.timer) {
-                64.0
-            } else {
-                48.0
-            };
+            let wake_distance = if e.tick_delay() { 64.0 } else { 48.0 };
             if distance < wake_distance && game.player.value("swimming") == 0.0 {
                 e.state = 1;
                 game.sound("sndZombie", e.pos);
             }
         }
         2 if grounded => rest_after_jump(game, e),
-        1 => {
-            if grounded {
-                let big = game.rng.chance(1, 4);
-                e.vel.y = -f64::from(if big {
-                    2 + game.rng.range(3)
-                } else {
-                    1 + game.rng.range(2)
-                });
-                e.facing = if game.player.pos.x < e.pos.x { -1 } else { 1 };
-                e.vel.x = f64::from(e.facing) * if big { 3.0 } else { 1.0 };
+        1 if grounded => {
+            let (height, speed) = if game.rng.chance(1, 4) {
+                (2 + game.rng.range(3), 3.0)
             } else {
-                e.state = 2;
-            }
+                (1 + game.rng.range(2), 1.0)
+            };
+            e.vel.y = -f64::from(height);
+            e.facing = if game.player.pos.x < e.pos.x { -1 } else { 1 };
+            e.vel.x = f64::from(e.facing) * speed;
         }
+        1 => e.state = 2,
         2 | 4 => {}
         _ => {
             e.state = 0;
@@ -270,11 +252,10 @@ fn vampire(game: &mut Game, e: &mut Entity) {
         // The child runs after oEnemy Step: only a stunned child writes 0.6.
         e.set_value("my_grav", 0.6);
     }
-    let my_grav = e.value("my_grav");
     let gravity = if e.held || matches!(e.state, 6 | 7) {
         0.0
     } else {
-        my_grav
+        e.value("my_grav")
     };
     // Vampire uses its own myGrav, even when inherited_gravity differs.
     motion::move_to(&game.world, e, Entity::bounds);
@@ -304,6 +285,12 @@ fn vampire(game: &mut Game, e: &mut Entity) {
     }
     let target = game.player.pos;
     let distance = distance_to_point(e, target.offset(-8.0, -8.0));
+    // Vampire's own Step probes select the oWater family, including Lava.
+    let pos = e.pos;
+    let water_at = |dy| {
+        game.world
+            .point_family_active(pos.offset(8.0, dy), "oWater")
+    };
     match e.state {
         0 => {
             e.set_value("bounced", 0.0);
@@ -322,12 +309,8 @@ fn vampire(game: &mut Game, e: &mut Entity) {
                 e.facing *= -1;
             }
             if grounded {
-                let stop = game.rng.chance(1, 100);
-                if stop || !motion::floor_ahead(&game.world, e, e.facing) {
+                if game.rng.chance(1, 100) || !motion::floor_ahead(&game.world, e, e.facing) {
                     motion::pause_patrol(game, e, 0);
-                    if !stop {
-                        e.vel.y = 0.0;
-                    }
                 } else {
                     e.vel.x = f64::from(e.facing) * 1.5;
                 }
@@ -338,45 +321,26 @@ fn vampire(game: &mut Game, e: &mut Entity) {
         }
         2 => {
             e.set_image_speed(1.0);
-            if side(&game.world, e, e.facing, 4.0) {
-                if contacts.top {
-                    e.facing *= -1;
-                } else {
-                    e.state = 5;
-                }
-            } else if !game
-                .world
-                .active_solid_at(e.pos.offset(f64::from(e.facing) * 8.0, 16.0))
-            {
+            let wall = side(&game.world, e, e.facing, 4.0);
+            let ahead = pos.offset(f64::from(e.facing) * 8.0, 16.0);
+            if wall && contacts.top {
+                e.facing *= -1;
+            } else if wall || !game.world.active_solid_at(ahead) {
                 e.state = 5;
             }
-            if (target.x - e.pos.x).abs() < 32.0
-                && target.y < e.pos.y + 8.0
-                && !water(&game.world, e.pos.offset(8.0, 8.0))
-            {
+            if (target.x - pos.x).abs() < 32.0 && target.y < pos.y + 8.0 && !water_at(8.0) {
                 e.state = 7;
             }
             e.vel.x = f64::from(e.facing) * 4.0;
         }
-        4 => {
-            if (e.facing < 0 && contacts.left) || (e.facing > 0 && contacts.right) {
-                e.facing *= -1;
-                e.vel.x = -e.vel.x;
-            } else if grounded {
-                rest_after_jump(game, e);
-            } else if !water(&game.world, e.pos.offset(8.0, 8.0))
-                && (game.rng.chance(1, 100) || water(&game.world, e.pos.offset(8.0, 24.0)))
-            {
-                e.state = 7;
-            }
+        4 if (e.facing < 0 && contacts.left) || (e.facing > 0 && contacts.right) => {
+            e.facing *= -1;
+            e.vel.x = -e.vel.x;
         }
-        5 => {
-            if grounded {
-                e.vel.y = -f64::from(3 + game.rng.range(4));
-            } else {
-                e.state = 4;
-            }
-        }
+        4 if grounded => rest_after_jump(game, e),
+        4 if !water_at(8.0) && (game.rng.chance(1, 100) || water_at(24.0)) => e.state = 7,
+        5 if grounded => e.vel.y = -f64::from(3 + game.rng.range(4)),
+        5 => e.state = 4,
         6 | 7 => motion::BatFlight::Vampire { distance, contacts }.step(game, e),
         98 => {
             if !grounded {

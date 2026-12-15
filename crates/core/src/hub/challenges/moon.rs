@@ -3,7 +3,7 @@
 use super::record;
 use crate::dispatcher::Instance;
 use crate::items::utility::{deflect_from_rim, score_basket, tick_rim_bounces};
-use crate::{Entity, Game, GameEvent, Rect, Vec2};
+use crate::{Entity, Game, Rect, Vec2};
 
 fn initialize_target_motion(target: &mut Entity, direction: f64) {
     target.set_value("UP", 0.0);
@@ -30,7 +30,7 @@ pub(crate) fn create_bat_target(game: &mut Game, id: u64) {
     let Some(e) = game.world.entity_mut(id) else {
         return;
     };
-    if e.value("bat_target_create_initialized") != 0.0 {
+    if !e.begin_create("bat_target_create_initialized") {
         return;
     }
     let difficulty = match e.pos.x {
@@ -41,7 +41,6 @@ pub(crate) fn create_bat_target(game: &mut Game, id: u64) {
     initialize_target_motion(e, 1.0);
     // An explicit scale prevents the renderer from inferring a facing from the sprite name.
     e.set_value("image_xscale", 1.0);
-    e.set_value("bat_target_create_initialized", 1.0);
     e.set_value("bloodless", 0.0);
     e.set_value("difficulty", difficulty + if ufo { 2.0 } else { 0.0 });
     e.set_value("xMid", e.pos.x);
@@ -134,18 +133,9 @@ fn hit_bat_target(game: &mut Game, target: &Entity, arrow: Option<u64>) {
 
 fn hurt_player(game: &mut Game, target: &Entity) {
     if game.player.invincible == 0 {
-        // Dead characters retain this callback, with life clamped at zero.
-        game.player.set_value("blink", 30.0);
-        game.player.invincible = 30;
-        game.player.vel.x = if game.player.pos.x < target.pos.x {
-            -6.0
-        } else {
-            6.0
-        };
-        if game.player.health > 0.0 {
-            game.player.lose_health(1);
-            game.events.push(GameEvent::Damage { amount: 1 });
-        }
+        // Dead characters still receive knockback and bleed.
+        crate::enemies::push_player_sideways(game, target);
+        crate::enemies::damage_living_player(game, 1, None);
         crate::enemies::create_blood(game, target, target.pos.offset(4.0, 4.0), 1);
         game.sound("sndHurt", game.player.pos);
     }

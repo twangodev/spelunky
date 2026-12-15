@@ -1,7 +1,8 @@
 //! ManTrap movement, eating, and its own collision callbacks.
 use super::super::{
     BodyContacts, body_overlaps_solid, center, contact, create_blood, finish_actor_destroy,
-    init_entity, motion, npcs, record_death, set_counts_as_kill, settle_body,
+    init_entity, mantrap_leaf_position, motion, npcs, record_death, set_counts_as_kill,
+    settle_body,
 };
 use super::Edge;
 use crate::dispatcher::Instance;
@@ -13,14 +14,12 @@ const SLEEPY: i32 = 96;
 const EATING: i32 = 97;
 const STUNNED: i32 = 98;
 
-pub(super) fn animation_end(e: &mut Entity, sprite: &str) {
+pub(in crate::enemies) fn animation_end(e: &mut Entity) {
     if e.state == EATING {
-        e.set_sprite("sManTrapSleepL");
-        e.state = SLEEPY;
-    } else if sprite == "sManTrapSleepL" {
+        e.enter_animated_state(SLEEPY, "sManTrapSleepL");
+    } else if e.sprite == "sManTrapSleepL" {
         e.set_sprite("sManTrapStunL");
-        e.state = STUNNED;
-        e.timer = (e.value("stun_time") * 2.0) as u32;
+        e.enter_timed_state(STUNNED, (e.value("stun_time") * 2.0) as u32);
     }
 }
 
@@ -33,16 +32,9 @@ fn die(game: &mut Game, e: &mut Entity) {
     e.alive = false;
 }
 
-fn leaf_position(game: &mut Game, e: &Entity) -> Vec2 {
-    Vec2::new(
-        e.pos.x + f64::from(game.rng.range(17)),
-        e.pos.y - 8.0 + f64::from(game.rng.range(17)),
-    )
-}
-
 fn burst(game: &mut Game, e: &Entity) {
     for _ in 0..3 {
-        let pos = leaf_position(game, e);
+        let pos = mantrap_leaf_position(game, e);
         crate::world_events::spawn_effect(game, "oLeaf", pos);
     }
     create_blood(game, e, e.pos.offset(8.0, 8.0), 1);
@@ -140,8 +132,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
 }
 
 fn wake_up(game: &mut Game, e: &mut Entity) {
-    e.state = IDLE;
-    e.timer = 20 + game.rng.range(31);
+    e.enter_timed_state(IDLE, 20 + game.rng.range(31));
     if e.held {
         if game.world.active_solid_at(e.pos.offset(16.0, 8.0)) {
             e.pos.x = game.player.pos.x - 12.0;
@@ -161,7 +152,7 @@ fn whip_hit(game: &mut Game, e: &mut Entity, attack_x: f64, damage: i32) {
     e.health -= damage;
     set_counts_as_kill(e, true);
     contact::stun_from_melee(e, attack_x < e.pos.x + 8.0);
-    let pos = leaf_position(game, e);
+    let pos = mantrap_leaf_position(game, e);
     game.spawn("oLeaf", pos);
     game.sound("sndHit", e.pos);
 }

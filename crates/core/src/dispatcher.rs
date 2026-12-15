@@ -364,11 +364,16 @@ fn level_step(game: &mut Game) {
 pub(crate) fn create(game: &mut Game, id: u64) {
     #[cfg(test)]
     crate::items::explosives::lifecycle_tests::observe_create(game, id);
+    run_create_callbacks(game, id);
+    sync_newborns(game);
+}
+
+/// Authored rooms run this same chain without registering each receiver.
+pub(crate) fn run_create_callbacks(game: &mut Game, id: u64) {
     crate::enemies::create_instance(game, id);
     crate::items::create_instance(game, id);
     crate::world_events::create_instance(game, id);
     crate::traps::create(game, Instance::Entity(id));
-    sync_newborns(game);
 }
 
 fn inventory_input(game: &Game, input: InputFrame, container_consumed: bool) -> InputFrame {
@@ -543,7 +548,7 @@ fn outside_room(game: &mut Game, instance: Instance) {
         let Vec2 { x, y } = entity.pos;
         x < 0.0 || x > width || y < 0.0 || y > height
     };
-    if outside {
+    if outside && membership::can_receive_events(game, instance) {
         match EntityHandler::for_object(source_name(game, instance)) {
             EntityHandler::Enemy => crate::enemies::outside_room(game, id),
             EntityHandler::Trap => crate::traps::outside_room(game, instance),
@@ -582,12 +587,16 @@ fn advance_one(game: &mut Game, i: Instance) {
         Instance::Terrain(_) => {}
     }
 }
-fn sort_draw_order(game: &mut Game) -> FxHashMap<u64, membership::ActorSlots> {
+struct DrawOrder {
+    actors: FxHashMap<u64, membership::ActorSlots>,
+    by_depth: Vec<(Instance, f64)>,
+}
+fn sort_draw_order(game: &mut Game) -> DrawOrder {
     // Classic sorts the global active list in place before Draw. Object event
     // arrays remain independent until an activation change rebuilds them from
     // this newly sorted global order.
     let entities = &game.world.entities;
-    let slots = membership::actor_slots(entities);
+    let actors = membership::actor_slots(entities);
     let terrain = registry::terrain_names(&game.world, &game.dispatcher.hidden_tiles);
     let default = |object: &str| catalog::object(object).map_or(0.0, |o| f64::from(o.depth));
     let depth = |instance| {
@@ -595,7 +604,7 @@ fn sort_draw_order(game: &mut Game) -> FxHashMap<u64, membership::ActorSlots> {
             Instance::Player => ("oPlayer1", &game.player.data),
             Instance::Terrain(index) => return default(terrain(index)),
             Instance::Entity(id) => {
-                let Some(slot) = slots.get(&id) else {
+                let Some(slot) = actors.get(&id) else {
                     return default(instance.object(game));
                 };
                 let actor = &entities[slot.stored];
@@ -606,29 +615,17 @@ fn sort_draw_order(game: &mut Game) -> FxHashMap<u64, membership::ActorSlots> {
             .copied()
             .unwrap_or_else(|| default(object))
     };
-    let mut ranked: Vec<_> = game
+    let mut by_depth: Vec<_> = game
         .dispatcher
         .active_order
         .iter()
         .map(|&instance| (instance, depth(instance)))
         .collect();
-    ranked.sort_by(|(_, a), (_, b)| b.total_cmp(a));
-    for (slot, (instance, _)) in game.dispatcher.active_order.iter_mut().zip(ranked) {
+    by_depth.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+    for (slot, &(instance, _)) in game.dispatcher.active_order.iter_mut().zip(&by_depth) {
         *slot = instance;
     }
-    slots
-}
-
-fn animation_end_order(game: &Game) -> Vec<Instance> {
-    // Classic runs Animation End against the same manager array it sorted by
-    // depth for Draw. The registration ledger is creation/activation order and
-    // can differ after that in-place sort.
-    game.dispatcher
-        .active_order
-        .iter()
-        .copied()
-        .filter(|instance| !matches!(instance, Instance::Terrain(_)))
-        .collect()
+    DrawOrder { actors, by_depth }
 }
 
 pub fn animate_entities(game: &mut Game) {
@@ -645,8 +642,7 @@ pub fn animate_entities(game: &mut Game) {
     // Opening callers normally discard dead storage before reaching Draw, but
     // keep this boundary correct for any instance already registered as dead.
     remove_entity_registrations(game, &removed);
-    sort_draw_order(game);
-    for i in animation_end_order(game) {
+    for (i, _) in sort_draw_order(game).by_depth {
         if matches!(i, Instance::Entity(_)) {
             advance_one(game, i);
         }
@@ -744,10 +740,13 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
     game.dispatcher.phase = Phase::AutomaticCollision;
     automatic_collision::run(game);
     game.dispatcher.phase = Phase::EndStep;
+    let end_step_items = game.world.snapshot_entity_ids(crate::items::has_end_step);
     phases::visit_resources(game, |game, i| match i {
-        Instance::Player => crate::player::end_step(game),
-        Instance::Entity(id) => crate::items::end_instance(game, id),
-        Instance::Terrain(_) => {}
+        Instance::Player if game.player.engine_active => crate::player::end_step(game),
+        Instance::Entity(id) if end_step_items.contains(&id) && is_active(game, i) => {
+            crate::items::end_instance(game, id)
+        }
+        _ => {}
     });
     crate::enemies::finish_destroy_events(game);
     let destroyed = game
@@ -758,14 +757,14 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
         .collect();
     remove_entity_registrations(game, &destroyed);
     sync_newborns(game);
-    let slots = sort_draw_order(game);
+    let order = sort_draw_order(game);
     game.dispatcher.phase = Phase::Draw;
     for &i in &game.dispatcher.active_order {
         if i == Instance::Player && game.player.is_visible() {
             crate::player::draw_event(&mut game.player);
         }
         if let Instance::Entity(id) = i
-            && let Some(slot) = slots.get(&id)
+            && let Some(slot) = order.actors.get(&id)
             && let entity = &mut game.world.entities[slot.stored]
             && entity.alive
             && entity.is_visible()
@@ -784,11 +783,15 @@ pub(crate) fn step(game: &mut Game, input: &InputFrame) {
     }
     game.dispatcher.phase = Phase::Animation;
     let room_tick = game.level_tick;
-    for i in animation_end_order(game) {
-        if !game.dispatcher.active_order.contains(&i) {
+    // A callback can remove later receivers from the depth-sorted draw order.
+    for (index, (instance, _)) in order.by_depth.into_iter().enumerate() {
+        let active = &game.dispatcher.active_order;
+        if matches!(instance, Instance::Terrain(_))
+            || (active.get(index) != Some(&instance) && !active.contains(&instance))
+        {
             continue;
         }
-        advance_one(game, i);
+        advance_one(game, instance);
         if game.level_tick != room_tick {
             break;
         }

@@ -1,27 +1,24 @@
 //! Source resource arrays, ordered registration, and identity queries.
-use super::{Instance, State, membership::actor_slots};
+use super::membership::{ActorSlots, actor_slots};
+use super::{Instance, State};
 use crate::{Entity, Game, catalog};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
 
 pub(super) fn source_name(game: &Game, instance: Instance) -> &str {
-    if let Instance::Entity(id) = instance
-        && let Some((_, name)) = live_entity_source(game, id)
-    {
-        name
-    } else {
-        instance.object(game)
-    }
+    instance
+        .entity_id()
+        .and_then(|id| live_entity_source(game, id))
+        .map_or_else(|| instance.object(game), |(_, name)| name)
 }
 
 pub(crate) fn live_entity_source(game: &Game, id: u64) -> Option<(usize, &str)> {
-    let actors = &game.world.entities;
-    let slot = actors.iter().position(|e| e.id == id && e.alive)?;
-    Some((slot, entity_source_name(game, &actors[slot])?))
+    let slot = game.world.live_entity_index(id)?;
+    Some((slot, entity_source_name(game, &game.world.entities[slot])?))
 }
 
 pub(super) fn resource(game: &Game, instance: Instance) -> i32 {
-    catalog::class_resource_id(source_name(game, instance)).unwrap_or(i32::MAX)
+    catalog::resource_order_key(source_name(game, instance))
 }
 pub(super) fn metadata_index(game: &Game, e: &Entity) -> Option<usize> {
     if e.object != "oTerrainMetadata" {
@@ -43,19 +40,16 @@ fn entity_source_name<'a>(game: &'a Game, entity: &'a Entity) -> Option<&'a str>
 
 pub(super) fn rebuild_resources(game: &mut Game) {
     // Activation rebuilds from the last stored record for each ID.
-    let entity_resources: FxHashMap<_, _> = game
-        .world
-        .entities
-        .iter()
-        .map(|e| {
-            let object = if e.alive {
-                entity_source_name(game, e).unwrap_or(&e.object)
-            } else {
-                &e.object
-            };
-            (e.id, catalog::class_resource_id(object).unwrap_or(i32::MAX))
-        })
-        .collect();
+    let actor_resource = |e: &Entity| {
+        let object = if e.alive {
+            entity_source_name(game, e).unwrap_or(&e.object)
+        } else {
+            &e.object
+        };
+        (e.id, catalog::resource_order_key(object))
+    };
+    let entity_resources: FxHashMap<_, _> =
+        game.world.entities.iter().map(actor_resource).collect();
     let mut resources = std::mem::take(&mut game.dispatcher.resource_order);
     resources.values_mut().for_each(Vec::clear);
     for &instance in &game.dispatcher.active_order {
@@ -191,15 +185,26 @@ fn register_births(game: &mut Game) {
     }
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 enum SourceQuery {
     ResourceChanges,
     Descendants,
 }
 
+impl SourceQuery {
+    fn actor_name<'a>(self, game: &'a Game, slot: &ActorSlots) -> Option<&'a str> {
+        let actors = &game.world.entities;
+        let stored = &actors[slot.stored].object;
+        if self == Self::Descendants && stored == "oTerrainMetadata" {
+            return None;
+        }
+        let live = slot.live.and_then(|i| entity_source_name(game, &actors[i]));
+        Some(live.unwrap_or(stored))
+    }
+}
+
 fn indexed_sources<'a>(game: &'a Game, query: SourceQuery) -> impl Fn(Instance) -> Option<&'a str> {
-    let actors = &game.world.entities;
-    let slots = actor_slots(actors);
+    let slots = actor_slots(&game.world.entities);
     let mut hidden = FxHashMap::default();
     if query == SourceQuery::Descendants {
         hidden.reserve(game.dispatcher.hidden_entities.len());
@@ -209,19 +214,10 @@ fn indexed_sources<'a>(game: &'a Game, query: SourceQuery) -> impl Fn(Instance) 
     }
     let terrain = terrain_names(&game.world, &game.dispatcher.hidden_tiles);
     move |instance| match instance {
-        Instance::Entity(id) => {
-            let Some(entry) = slots.get(&id) else {
-                return hidden.get(&id).copied();
-            };
-            let stored = &actors[entry.stored].object;
-            if query == SourceQuery::Descendants && stored == "oTerrainMetadata" {
-                return None;
-            }
-            let live = entry
-                .live
-                .and_then(|i| entity_source_name(game, &actors[i]));
-            Some(live.unwrap_or(stored))
-        }
+        Instance::Entity(id) => match slots.get(&id) {
+            Some(slot) => query.actor_name(game, slot),
+            None => hidden.get(&id).copied(),
+        },
         Instance::Terrain(index) => Some(terrain(index)),
         Instance::Player => Some(instance.object(game)),
     }
@@ -254,7 +250,7 @@ fn move_changed_instances(game: &mut Game) {
         .iter()
         .flat_map(|(&key, list)| list.iter().map(move |&instance| (key, instance)))
         .filter_map(move |(old, instance)| {
-            let new = catalog::class_resource_id(source(instance)?).unwrap_or(i32::MAX);
+            let new = catalog::resource_order_key(source(instance)?);
             (new != old).then_some((old, new, instance))
         })
         .collect();
@@ -276,48 +272,49 @@ pub fn descendant_instances(game: &Game, parent: &str) -> Vec<Instance> {
     matches
 }
 
+fn active_actor_lookup<'a>(
+    game: &'a Game,
+    family: &str,
+) -> impl Fn(&Instance) -> Option<&'a Entity> {
+    let slots = actor_slots(&game.world.entities);
+    move |instance| {
+        let slot = slots.get(&instance.entity_id()?)?;
+        let actor = &game.world.entities[slot.live?];
+        let name = SourceQuery::Descendants.actor_name(game, slot)?;
+        (actor.engine_active && catalog::is_a(name, family)).then_some(actor)
+    }
+}
+
 /// A detached receiver keeps its registration slot until its callback completes.
 pub(crate) fn first_active_descendant_position(
     game: &Game,
     family: &str,
     receiver: Option<&Entity>,
 ) -> Option<crate::Vec2> {
-    let source = indexed_sources(game, SourceQuery::Descendants);
-    let receiver = receiver.filter(|entity| entity.is_active_member_of(family));
-    for &instance in &game.dispatcher.registration_order {
-        if source(instance).is_some_and(|name| catalog::is_a(name, family)) {
-            match instance {
-                Instance::Entity(id) => {
-                    if let Some(entity) = game.world.entity(id).filter(|e| e.engine_active) {
-                        return Some(entity.pos);
-                    }
-                }
-                Instance::Terrain(i)
-                    if game.world.tiles.get(i).is_some_and(|t| t.engine_active) =>
-                {
-                    return Some(game.world.tile_origin(i));
-                }
-                Instance::Player if game.player.engine_active => return Some(game.player.pos),
-                _ => {}
-            }
+    let actor = active_actor_lookup(game, family);
+    let terrain = terrain_names(&game.world, &game.dispatcher.hidden_tiles);
+    let receiver = receiver.filter(|e| e.is_active_member_of(family));
+    let position = |instance: &Instance| match *instance {
+        Instance::Entity(id) => actor(instance)
+            .or_else(|| receiver.filter(|e| id == e.id))
+            .map(|e| e.pos),
+        Instance::Terrain(i) if game.world.tiles.get(i)?.engine_active => {
+            catalog::is_a(terrain(i), family).then(|| game.world.tile_origin(i))
         }
-        if let Some(entity) = receiver
-            && instance == Instance::Entity(entity.id)
-        {
-            return Some(entity.pos);
+        Instance::Player if game.player.engine_active => {
+            catalog::is_a(instance.object(game), family).then_some(game.player.pos)
         }
-    }
-    None
+        _ => None,
+    };
+    game.dispatcher.registration_order.iter().find_map(position)
 }
 
 pub(crate) fn active_descendant_entities<'a>(
     game: &'a Game,
     parent: &str,
 ) -> impl Iterator<Item = &'a Entity> {
-    descendant_instances(game, parent)
-        .into_iter()
-        .filter_map(|instance| instance.live_entity(&game.world))
-        .filter(|entity| entity.engine_active)
+    let actor = active_actor_lookup(game, parent);
+    game.dispatcher.registration_order.iter().filter_map(actor)
 }
 
 pub(crate) fn descendant_families<const N: usize>(
@@ -368,8 +365,10 @@ mod descendant_query_tests {
             Entity::new(3, "oRock", Vec2::default()),
             Entity::new(3, "oTerrainMetadata", Vec2::new(56.0, 56.0)),
             Entity::new(4, "oSnake", Vec2::default()),
+            Entity::new(4, "oBat", Vec2::new(19.0, 2.0)),
         ];
         game.world.entities[2].alive = false;
+        game.world.entities[4].engine_active = false;
         game.dispatcher.hidden_entities = vec![
             Entity::new(1, "oSnake", Vec2::default()),
             Entity::new(5, "oTerrainMetadata", Vec2::default()),
@@ -410,6 +409,16 @@ mod descendant_query_tests {
             ];
             for (parent, members) in parents.into_iter().zip(descendant_families(&game, parents)) {
                 assert_eq!(members, original(&game, parent));
+                let expected = members
+                    .iter()
+                    .filter_map(|i| i.live_entity(&game.world))
+                    .filter(|e| e.engine_active);
+                assert!(
+                    active_descendant_entities(&game, parent)
+                        .map(std::ptr::from_ref)
+                        .eq(expected.map(std::ptr::from_ref)),
+                    "active family={parent}, reversed={reversed}"
+                );
                 assert_eq!(
                     descendant_instances(&game, parent),
                     original(&game, parent),

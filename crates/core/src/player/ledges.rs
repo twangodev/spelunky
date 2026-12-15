@@ -1,7 +1,7 @@
 //! Ledge grabs and the duck-to-hang animation transition.
 
 use crate::dispatcher::Instance;
-use crate::model::{Entity, Game, InputFrame, Player, PlayerState, Vec2, World};
+use crate::model::{Game, InputFrame, Player, PlayerState, Vec2, World};
 
 use super::animation::play_duck_to_hang;
 use super::injury::record_fall_time;
@@ -68,23 +68,11 @@ pub(super) fn arrow_ledge(w: &World, point: Vec2, arrow_order: &[Instance]) -> b
     }
     let upper = Vec2::new(point.x, point.y - 5.0);
     // The point queries gate the attempt; nearest searches ALL active Arrows.
-    // Strict comparison retains the source parent-array order for equal ties.
-    let squared_distance = |entity: &Entity| {
-        let dx = entity.pos.x - upper.x;
-        let dy = entity.pos.y - upper.y;
-        dx * dx + dy * dy
-    };
-    arrow_order
+    let arrows = arrow_order
         .iter()
         .filter_map(|arrow| arrow.live_entity(w))
-        .filter(|entity| entity.is_active_member_of("oArrow"))
-        .reduce(|nearest, candidate| {
-            if squared_distance(candidate) < squared_distance(nearest) {
-                candidate
-            } else {
-                nearest
-            }
-        })
+        .filter(|entity| entity.is_active_member_of("oArrow"));
+    crate::collision_queries::nearest_in_order(arrows, |arrow| arrow.pos.distance_squared(upper))
         // GML's numeric truth test uses the source-real 0.5 threshold.
         .is_some_and(|entity| entity.value("stuck") >= 0.5)
 }

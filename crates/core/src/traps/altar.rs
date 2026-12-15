@@ -2,6 +2,7 @@
 //!
 //! Reference: oSacAltarLeft, oEnemy/oDamsel sacrifice steps, scrGetFavorMsg,
 //! and the Gold Idol pickup branch of oPlayer1 Step (Classic 1.1).
+use crate::collision_queries::nearest_in_order;
 #[cfg(test)]
 use crate::model::Rect;
 use crate::model::{Area, Game, GameEvent, Vec2};
@@ -487,7 +488,7 @@ fn nearest_trap_mut<'a>(
     object: &str,
     point: Vec2,
 ) -> Option<&'a mut crate::Entity> {
-    let nearest = super::nearest_trap(super::active_traps(game, object), |trap| {
+    let nearest = nearest_in_order(super::active_traps(game, object), |trap| {
         trap.pos.distance(point)
     })?;
     game.world.entity_mut(nearest.id)
@@ -499,18 +500,18 @@ fn idol_trap_distance_to_character(game: &mut Game, id: u64) -> f64 {
     let Some(receiver) = game.world.entity(id) else {
         return 1_000_000.0;
     };
-    let receiver = receiver.collision_mask().point_bounds();
+    let receiver = receiver.collision_point_bounds();
     super::active_instances(game, "oCharacter")
         .filter_map(|instance| match instance {
-            Instance::Player => Some(game.player.collision_mask().point_bounds()),
+            Instance::Player => Some(game.player.collision_point_bounds()),
             Instance::Entity(target) if target != id => game
                 .world
                 .entity(target)
-                .map(|entity| entity.collision_mask().point_bounds()),
+                .map(|entity| entity.collision_point_bounds()),
             _ => None,
         })
         .fold(1_000_000.0_f64, |distance, mask| {
-            distance.min(crate::world_events::mask_distance(receiver, mask))
+            distance.min(receiver.mask_distance(mask))
         })
 }
 
@@ -1898,10 +1899,11 @@ mod tests {
                 // Keep the radius control away from fresh near-block rubble.
                 let far_edge = game.spawn("oTrapBlock", Vec2::new(player_mask.x - 105., p.y - 8.));
                 assert_eq!(
-                    crate::world_events::mask_distance(
-                        game.world.entity(far_edge).unwrap().sprite_bounds(),
-                        player_mask
-                    ),
+                    game.world
+                        .entity(far_edge)
+                        .unwrap()
+                        .sprite_bounds()
+                        .mask_distance(player_mask),
                     90.
                 );
                 let input = if pick_up {

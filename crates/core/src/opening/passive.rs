@@ -61,10 +61,7 @@ pub(super) fn step(game: &mut Game) {
         .entities
         .iter()
         .filter(|e| e.alive)
-        .map(|e| {
-            let resource = crate::catalog::object(&e.object).map_or(i32::MAX, |o| o.id);
-            (resource, e.id)
-        })
+        .map(|e| (crate::catalog::resource_order_key(&e.object), e.id))
         .collect();
     ids.sort_unstable();
     for &(_, id) in &ids {
@@ -75,12 +72,6 @@ pub(super) fn step(game: &mut Game) {
         }
     }
     for (_, id) in ids {
-        if game
-            .world
-            .entity(id)
-            .is_some_and(|e| items::handles(&e.object))
-        {
-            items::end_instance(game, id);
-        }
+        items::end_instance(game, id);
     }
 }

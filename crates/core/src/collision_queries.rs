@@ -68,13 +68,23 @@ pub(crate) fn active_receiver(
     })
 }
 
+/// Registration can resolve a hidden tile to an empty visible cell.
+fn occupied_mask(
+    world: &World,
+    instance: Instance,
+    accepts: impl FnOnce(bool) -> bool,
+) -> Option<RegisteredMask> {
+    receiver_mask(world, instance, |active, object| {
+        (!matches!(instance, Instance::Terrain(_)) || !object.is_empty()) && accepts(active)
+    })
+}
+
 /// Activity can come from any slot with the ID. Geometry and position
 /// always use the first live slot, including when that slot is inactive.
 fn registered_mask(game: &Game, instance: Instance) -> Option<RegisteredMask> {
-    if !crate::dispatcher::is_active(game, instance) {
-        return None;
-    }
-    receiver_mask(&game.world, instance, |_, _| true)
+    occupied_mask(&game.world, instance, |active| {
+        active || crate::dispatcher::is_active(game, instance)
+    })
 }
 
 /// Registered terrain and actors only. No Create or compatibility births.
@@ -91,11 +101,7 @@ pub(crate) fn registered_family_masks(
 pub(crate) fn registered_solid_at(game: &Game, point: Vec2) -> bool {
     descendant_instances(game, "oSolid")
         .into_iter()
-        .filter_map(|instance| {
-            receiver_mask(&game.world, instance, |_, object| {
-                !matches!(instance, Instance::Terrain(_)) || !object.is_empty()
-            })
-        })
+        .filter_map(|instance| occupied_mask(&game.world, instance, |_| true))
         .any(|solid| solid.mask.contains(point, CollisionPrecision::BoundingBox))
 }
 
@@ -130,6 +136,18 @@ pub(crate) fn gated_registered_overlap(
     })
 }
 
+/// One overlap admits every candidate, including non-overlapping receivers.
+pub(crate) fn family_after_contact<'a>(
+    members: impl Iterator<Item = &'a Entity>,
+    corners: [Vec2; 2],
+) -> Option<Vec<&'a Entity>> {
+    let family: Vec<_> = members.collect();
+    let contact = family
+        .iter()
+        .any(|entity| entity.mask_bbox_overlaps(corners));
+    contact.then_some(family)
+}
+
 fn nearest_below<'a>(
     candidates: impl IntoIterator<Item = &'a Entity>,
     mut limit: f64,
@@ -144,6 +162,17 @@ fn nearest_below<'a>(
         }
     }
     nearest
+}
+
+/// Seed with the first receiver, even if its distance is non-finite.
+/// Only a strictly closer candidate can replace it.
+pub(crate) fn nearest_in_order<'a>(
+    candidates: impl IntoIterator<Item = &'a Entity>,
+    distance: impl Fn(&Entity) -> f64,
+) -> Option<&'a Entity> {
+    let mut candidates = candidates.into_iter();
+    let first = candidates.next()?;
+    nearest_below(candidates, distance(first), distance).or(Some(first))
 }
 
 pub(crate) fn nearest_by_origin<'a>(
@@ -161,9 +190,7 @@ pub(crate) fn source_instance_nearest<'a>(
 ) -> Option<u64> {
     const INITIAL_SQUARED_DISTANCE: f64 = 10_000_000_000.0;
     nearest_below(candidates, INITIAL_SQUARED_DISTANCE, |entity| {
-        let dx = entity.pos.x - origin.x;
-        let dy = entity.pos.y - origin.y;
-        dx * dx + dy * dy
+        entity.pos.distance_squared(origin)
     })
     .map(|entity| entity.id)
 }
@@ -193,14 +220,9 @@ pub(crate) fn first_active_family_entity<'a>(
 /// An overlap enables the hit. The nearest actor in the entire family delivers it.
 pub(crate) fn nearest_player_hazard<'a>(game: &'a Game, family: &'a str) -> Option<&'a Entity> {
     let pos = game.player.pos;
-    let first = pos.offset(-8.0, -8.0);
-    let second = pos.offset(8.0, 8.0);
+    let corners = pos.square_corners(8.0);
     let active = || game.world.active_family_entities(family, None);
-    if !active().any(|entity| {
-        entity
-            .collision_mask()
-            .intersects_rectangle_bbox(first, second)
-    }) {
+    if !active().any(|entity| entity.mask_bbox_overlaps(corners)) {
         return None;
     }
     let rank = family_rank(game, family);
@@ -212,17 +234,30 @@ pub(crate) fn nearest_player_hazard<'a>(game: &'a Game, family: &'a str) -> Opti
     })
 }
 
-pub(crate) fn ordered_family_candidates(game: &Game, family: &str) -> Vec<Instance> {
+/// Direct calls see raw births after registrations, without running Create.
+fn candidates_with_raw_entities(game: &Game, family: &str) -> Vec<Instance> {
     let mut candidates = descendant_instances(game, family);
     if !game.dispatcher.running {
-        // Compatibility callers can see unregistered World births without
-        // running Create. Registered identities come first, then raw storage.
         for entity in &game.world.entities {
             let instance = Instance::Entity(entity.id);
             if catalog::is_a(&entity.object, family) && !candidates.contains(&instance) {
                 candidates.push(instance);
             }
         }
+    }
+    candidates
+}
+
+pub(crate) fn active_targets<'a>(game: &'a Game, family: &str) -> impl Iterator<Item = &'a Entity> {
+    candidates_with_raw_entities(game, family)
+        .into_iter()
+        .filter_map(|instance| instance.live_entity(&game.world))
+        .filter(|target| target.engine_active)
+}
+
+pub(crate) fn ordered_family_candidates(game: &Game, family: &str) -> Vec<Instance> {
+    let mut candidates = candidates_with_raw_entities(game, family);
+    if !game.dispatcher.running {
         for (index, tile) in game.world.tiles.iter().enumerate() {
             let instance = Instance::Terrain(index);
             if catalog::is_a(&tile.object, family) && !candidates.contains(&instance) {
@@ -247,14 +282,9 @@ pub(crate) fn any_active_family_mask(
     family: &str,
     matches: impl FnMut(CollisionMask) -> bool,
 ) -> bool {
-    let world = &game.world;
     ordered_family_candidates(game, family)
         .into_iter()
-        .filter_map(|instance| {
-            receiver_mask(world, instance, |active, object| {
-                active && (!matches!(instance, Instance::Terrain(_)) || !object.is_empty())
-            })
-        })
+        .filter_map(|instance| occupied_mask(&game.world, instance, |active| active))
         .map(|receiver| receiver.mask)
         .any(matches)
 }
@@ -311,6 +341,51 @@ pub(crate) fn registered_player_contact<'a>(
 mod registered_mask_tests {
     use super::*;
     use crate::{Area, RulesPreset, World};
+
+    #[test]
+    fn first_receiver_and_fixed_initial_distance_differ_on_invalid_positions() {
+        let origin = Vec2::default();
+        let invalid = Entity::new(1, "oRope", Vec2::new(f64::NAN, 0.0));
+        let left = Entity::new(2, "oRope", Vec2::new(-1.0, 0.0));
+        let right = Entity::new(3, "oRope", Vec2::new(1.0, 0.0));
+        let distance = |e: &Entity| e.pos.distance(origin);
+        let receivers = [&invalid, &left, &right];
+        assert_eq!(
+            nearest_in_order(receivers, distance).unwrap().id,
+            invalid.id
+        );
+        assert_eq!(nearest_by_origin(origin, receivers).unwrap().id, left.id);
+        assert_eq!(
+            nearest_in_order([&right, &left], distance).unwrap().id,
+            right.id
+        );
+    }
+
+    #[test]
+    fn active_targets_keep_registered_duplicates_then_unique_raw_births_off_dispatch() {
+        let mut game = Game::shell(7, RulesPreset::Classic);
+        game.world = World::new(8, 8, Area::Mines, 1);
+        game.world.set_tile(0, 0, "oRock");
+        for id in [1, 2, 1, 3, 3, 4] {
+            game.world
+                .entities
+                .push(Entity::new(id, "oRock", Vec2::default()));
+        }
+        game.world.entities[3].engine_active = false;
+        game.dispatcher.registration_order = vec![
+            Instance::Entity(2),
+            Instance::Terrain(0),
+            Instance::Entity(2),
+        ];
+        let ids = |game: &Game| {
+            active_targets(game, "oRock")
+                .map(|e| e.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&game), [2, 2, 1, 4]);
+        game.dispatcher.running = true;
+        assert_eq!(ids(&game), [2, 2]);
+    }
 
     #[test]
     fn registration_activity_and_live_geometry_can_come_from_different_slots() {

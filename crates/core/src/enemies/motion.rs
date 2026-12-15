@@ -1,7 +1,7 @@
 //! Classic enemy body movement, contact probes, and stunned-body settlement.
 use super::{inherited, solid_mask};
 pub(crate) use crate::movement::BodyContacts;
-use crate::movement::{BlockedAxes, SolidLines, displacement};
+use crate::movement::{BlockedAxes, SolidLines, displacement, move_pixels};
 use crate::{Entity, Game, Rect, Vec2, World};
 
 pub(crate) fn center(e: &Entity) -> Vec2 {
@@ -52,31 +52,14 @@ pub(super) fn move_to(world: &World, e: &mut Entity, bounds: impl Fn(&Entity) ->
     let time = e.value("simulation_tick") as u64;
     let dx = displacement(e.vel.x, time);
     let dy = displacement(e.vel.y, time);
-    let mut blocked = BlockedAxes::default();
-    for _ in 0..dx.unsigned_abs() {
-        let b = bounds(e);
-        let x = if dx < 0 { b.x - 1.0 } else { b.x + b.w };
-        // The horizontal movement strip starts five pixels below the top;
-        // full side contacts in body_contacts include those pixels.
-        if solid_mask(
-            world,
-            Rect::new(x, b.y + 5.0, 1.0, (b.h - 5.0).max(1.0)),
-            e.id,
-        ) {
-            blocked.x = true;
-            break;
-        }
-        e.pos.x += f64::from(dx.signum());
-    }
-    for _ in 0..dy.unsigned_abs() {
-        let b = bounds(e);
-        let y = if dy < 0 { b.y - 1.0 } else { b.y + b.h };
-        if solid_mask(world, Rect::new(b.x, y, b.w, 1.0), e.id) {
-            blocked.y = true;
-            break;
-        }
-        e.pos.y += f64::from(dy.signum());
-    }
+    // Enemy strips round both endpoints independently, even on the one-pixel axis.
+    let id = e.id;
+    let column = |b: Rect, x| {
+        let height = (b.h - 5.0).max(1.0);
+        solid_mask(world, Rect::new(x, b.y + 5.0, 1.0, height), id)
+    };
+    let row = |b: Rect, y| solid_mask(world, Rect::new(b.x, y, b.w, 1.0), id);
+    let blocked = move_pixels(e, dx, dy, bounds, column, row);
     MoveTo { blocked, dy }
 }
 
@@ -364,16 +347,10 @@ pub(super) fn check_boss_crush(world: &World, e: &mut Entity) {
 pub(super) fn scatter_boss_debris(game: &mut Game, e: &Entity, blood_count: u32, bone_y: f64) {
     // Even the bloodless Tomb Lord rolls both coordinates. Each Bone Create
     // consumes its own RNG before the next origin is drawn.
-    let blood_pos = Vec2::new(
-        e.pos.x + 14.0 + f64::from(game.rng.range(5)),
-        e.pos.y + 14.0 + f64::from(game.rng.range(5)),
-    );
+    let blood_pos = game.rng.point_in(e.pos.offset(14.0, 14.0), 5, 5);
     super::create_blood(game, e, blood_pos, blood_count);
     for _ in 0..4 {
-        let pos = Vec2::new(
-            e.pos.x + 14.0 + f64::from(game.rng.range(5)),
-            e.pos.y + bone_y + f64::from(game.rng.range(7)),
-        );
+        let pos = game.rng.point_in(e.pos.offset(14.0, bone_y), 5, 7);
         game.spawn("oBone", pos);
     }
 }
@@ -518,8 +495,7 @@ pub(super) fn idle_wall(world: &World, e: &Entity) -> bool {
 }
 
 pub(super) fn pause_patrol(game: &mut Game, e: &mut Entity, idle_state: i32) {
-    e.state = idle_state;
-    e.timer = 20 + game.rng.range(31);
+    e.enter_timed_state(idle_state, 20 + game.rng.range(31));
     e.vel.x = 0.0;
 }
 
@@ -603,14 +579,8 @@ pub(super) fn stun_landing(game: &mut Game, e: &mut Entity, grounded: bool) {
     }
 }
 
-pub(super) fn tick_delay(timer: &mut u32) -> bool {
-    let ready_on_entry = *timer == 0;
-    *timer = timer.saturating_sub(1);
-    ready_on_entry
-}
-
 pub(super) fn stun_expired(e: &mut Entity, grounded: bool) -> bool {
-    (grounded || e.held) && tick_delay(&mut e.timer)
+    (grounded || e.held) && e.tick_delay()
 }
 
 // These wakeups release the player even if their held ID has changed.

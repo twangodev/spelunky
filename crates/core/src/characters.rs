@@ -65,20 +65,18 @@ pub fn selected(game: &Game) -> Character {
 fn swing_part(game: &mut Game, front: bool) {
     let facing = game.player.facing;
     let object = if front { "oMattockHit" } else { "oMattockPre" };
-    let id = game.world.spawn(
-        object,
-        Vec2::new(
-            game.player.pos.x + f64::from(facing) * if front { 16.0 } else { -16.0 },
-            game.player.pos.y,
-        ),
-    );
-    let part = game.world.entity_mut(id).unwrap();
+    let sprite = match (front, facing < 0) {
+        (true, true) => "sMattockHitL",
+        (true, false) => "sMattockHitR",
+        (false, true) => "sMattockPreL",
+        (false, false) => "sMattockPreR",
+    };
+    let x = game.player.pos.x + f64::from(facing) * if front { 16.0 } else { -16.0 };
+    let part = game
+        .world
+        .spawn_mut(object, Vec2::new(x, game.player.pos.y));
     part.facing = facing;
-    part.set_sprite(&format!(
-        "sMattock{}{}",
-        if front { "Hit" } else { "Pre" },
-        if facing < 0 { "L" } else { "R" }
-    ));
+    part.set_sprite(sprite);
     part.timer = if front { 5 } else { 3 };
     part.set_value("owner", 1.0);
     part.set_value("owner_player", 1.0);

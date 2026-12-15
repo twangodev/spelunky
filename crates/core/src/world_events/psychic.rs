@@ -63,8 +63,8 @@ fn report_psychic_create_missing_owner(game: &mut Game) {
 /// Under Ignore, a missing owner still leaves a live newborn and lets
 /// Olmec finish its emissions. Step reports the missing direction separately.
 pub(crate) fn spawn_psychic_create_2(game: &mut Game, pos: Vec2, target: Option<Vec2>) -> u64 {
-    let id = game.world.spawn("oPsychicCreate2", pos);
-    let effect = game.world.entity_mut(id).unwrap();
+    let effect = game.world.spawn_mut("oPsychicCreate2", pos);
+    let id = effect.id;
     initialize_psychic_create_2(effect, target);
     if target.is_none() {
         report_psychic_create_missing_owner(game);

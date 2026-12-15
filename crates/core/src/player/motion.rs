@@ -113,10 +113,9 @@ pub(super) fn apply_ball_tether(w: &World, p: &mut Player, input: &InputFrame, f
     };
     // Source distance_to_object uses integer aggregate sprite envelopes,
     // including the previous Draw transform, independently of movement bounds.
-    if crate::world_events::mask_distance(
-        p.collision_mask().point_bounds(),
-        ball.collision_mask().point_bounds(),
-    ) < LENGTH
+    if p.collision_point_bounds()
+        .mask_distance(ball.collision_point_bounds())
+        < LENGTH
     {
         return;
     }

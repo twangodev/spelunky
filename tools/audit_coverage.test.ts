@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { productionModules, objectMatchArms, registeredObjects } from './audit_coverage.ts';
+import { productionModules, objectMatchArms, registeredObjects, dispatchArms, itemBodyRule } from './audit_coverage.ts';
 
 test('scan only sources reached through production modules and literal includes', () => {
   const dir = mkdtempSync(join(tmpdir(), 'spelunky-coverage-'));
@@ -52,4 +52,58 @@ fn handles(x: &str) -> bool {
 }`;
   expect(objectMatchArms(source)).toEqual([['oLive', 5]]);
   expect(registeredObjects(source, 'handles')).toEqual([['oRegistered', 6]]);
+});
+
+test('dispatch tables register receiver patterns once and keep nested behavior separate', () => {
+  const source = `#[cfg(test)]
+fn behavior() { match object { "oTest" => (), _ => () } }
+fn behavior(object: &str) -> Option<Behavior> {
+    Some(match object {
+        "oFirst" |
+        "oSecond" if other == "oGuard" => InPlace(|other| {
+            match other { "oNested" => run(), _ => () }
+        }),
+        "oPassive" => NoStep,
+        _ => return None,
+    })
+}
+fn create(object: &str) { match object { "oFirst" => init(), _ => () } }`;
+  const { anchors, registrations } = dispatchArms(source, 'behavior');
+  expect(registrations).toEqual([['oFirst', 5], ['oSecond', 6], ['oPassive', 9]]);
+  expect(anchors).toEqual([['oNested', 7], ['oFirst', 13]]);
+  expect(() => dispatchArms(source, 'renamed')).toThrow('Missing dispatch table');
+});
+
+test('numbered alarm arms anchor the receiver literals only', () => {
+  const source = `fn alarm(actor: &Entity, slot: usize) {
+    match (actor.object.as_str(), slot) {
+        ("oFirst" |
+         "oSecond", 0) if target == "oGuard" => spawn("oEffect"),
+        ("oThird", 1) | ("oFourth", 11) => {}
+        (_, _) => {}
+    }
+}`;
+  expect(objectMatchArms(source)).toEqual([
+    ['oFirst', 3], ['oSecond', 4], ['oFourth', 5], ['oThird', 5],
+  ]);
+  expect(objectMatchArms(source.replace('actor.object.as_str()', 'label'))).toEqual([]);
+  expect(objectMatchArms('match (actor.object.as_str(), target) { (_, "oOther") => hit() }')).toEqual([]);
+});
+
+test('item registration separates direct inclusion, excluded classes and inherited families', () => {
+  const source = `// "oFake"
+pub fn is_item(name: &str) -> bool {
+    name == "oSpecial"
+        || (!matches!(name, "oExcept" | "oParent" | "oOther")
+            && crate::catalog::is_any_a(name, &["oParent", "oOther"]))
+}`;
+  expect(itemBodyRule(source)).toEqual({
+    direct: 'oSpecial',
+    directLine: 3,
+    excluded: new Set(['oExcept', 'oParent', 'oOther']),
+    families: ['oParent', 'oOther'],
+    familyLine: 5,
+  });
+  expect(() => itemBodyRule(source.replace('!matches!', 'matches!'))).toThrow('Review changed');
+  expect(() => itemBodyRule(source.replace('&&', '||'))).toThrow('Review changed');
 });

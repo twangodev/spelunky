@@ -123,10 +123,9 @@ pub(super) fn spawn<'g>(
     object: &str,
     pos: Vec2,
 ) -> &'g mut Entity {
-    let id = game.world.spawn(object, pos);
-    if game.generation_revision == GenerationRevision::SourceClassicV2
-        && let Some(actor) = game.world.entity_mut(id)
-    {
+    let actor = game.world.spawn_mut(object, pos);
+    let id = actor.id;
+    if game.generation_revision == GenerationRevision::SourceClassicV2 {
         match object {
             "oPDummy5" | "oCape" | "oDamselKiss" | "oHeart" | "oPoof" | "oPDummy2" | "oBurn"
             | "oSprite" | "oDesertScroll" | "oDesertScroll2" => {
@@ -159,7 +158,9 @@ pub(super) fn add_carry_ornaments(game: &mut Game, s: &mut EndingState) {
     }
 }
 fn alarm(s: &mut EndingState, id: u64, index: usize, value: i32) {
-    s.actor_alarms.entry(id).or_insert([-1; 12])[index] = value;
+    s.actor_alarms
+        .entry(id)
+        .or_insert_with(crate::dispatcher::unset_alarms)[index] = value;
 }
 
 pub(super) fn actor_alarm(game: &mut Game, s: &mut EndingState, id: u64, i: usize) {
@@ -168,57 +169,51 @@ pub(super) fn actor_alarm(game: &mut Game, s: &mut EndingState, id: u64, i: usiz
         return;
     };
     let pos = actor.pos;
-    match actor.object.as_str() {
-        "oPDummy" => match i {
-            0 => alarm(s, id, 1, 100),
-            1 => {
-                if let Some(chest) = game.world.first_stored_mut("oBigChest") {
-                    chest.set_sprite("sBigChestOpen");
-                    let pos = chest.pos;
-                    let source = game.generation_revision == GenerationRevision::SourceClassicV2;
-                    let treasure = spawn(game, s, "oBigTreasure", pos);
-                    treasure.vel = Vec2::new(-3., -4.);
-                    if source {
-                        write_source_velocity(treasure);
-                    }
-                }
-                game.sound("sndClick", pos);
-                alarm(s, id, 2, 20);
-            }
-            2 => actor.state = 3,
-            3 => {
-                if let Some(pos) = game.world.first_stored("oEndPlat").map(|e| e.pos) {
-                    spawn(game, s, "oLavaSpray", Vec2::new(pos.x, pos.y + 30.));
-                }
-                game.set_value("shake", 9999.);
-                alarm(s, id, 4, 10);
-            }
-            4 => {
-                if let Some(e) = game.world.first_stored_mut("oLavaSpray") {
-                    e.set_value("y_acc", -0.1);
+    match (actor.object.as_str(), i) {
+        ("oPDummy", 0) => alarm(s, id, 1, 100),
+        ("oPDummy", 1) => {
+            if let Some(chest) = game.world.first_stored_mut("oBigChest") {
+                chest.set_sprite("sBigChestOpen");
+                let pos = chest.pos;
+                let source = game.generation_revision == GenerationRevision::SourceClassicV2;
+                let treasure = spawn(game, s, "oBigTreasure", pos);
+                treasure.vel = Vec2::new(-3., -4.);
+                if source {
+                    write_source_velocity(treasure);
                 }
             }
-            5 => {
-                actor.state = 0;
-                actor.set_sprite(character_sprite(character, RUN_SPRITES));
+            game.sound("sndClick", pos);
+            alarm(s, id, 2, 20);
+        }
+        ("oPDummy", 2) => actor.state = 3,
+        ("oPDummy", 3) => {
+            if let Some(pos) = game.world.first_stored("oEndPlat").map(|e| e.pos) {
+                spawn(game, s, "oLavaSpray", Vec2::new(pos.x, pos.y + 30.));
             }
-            _ => {}
-        },
-        "oPDummy2" => match i {
-            0 => {
-                let drop = Vec2::new(160., -32.);
-                spawn(game, s, "oBigTreasure", drop);
-                game.sound("sndTFall", drop);
+            game.set_value("shake", 9999.);
+            alarm(s, id, 4, 10);
+        }
+        ("oPDummy", 4) => {
+            if let Some(e) = game.world.first_stored_mut("oLavaSpray") {
+                e.set_value("y_acc", -0.1);
             }
-            1 => actor.set_sprite(character.idle_sprite()),
-            2 => {
-                s.stage = EndingStage::Summary;
-                reveal_summary(game, s);
-            }
-            _ => {}
-        },
-        "oLavaSpray" if i == 0 => enter(game, s, EndingStage::Volcano, "rEnd2"),
-        "oHeart" if i == 0 => actor.alive = false,
+        }
+        ("oPDummy", 5) => {
+            actor.state = 0;
+            actor.set_sprite(character_sprite(character, RUN_SPRITES));
+        }
+        ("oPDummy2", 0) => {
+            let drop = Vec2::new(160., -32.);
+            spawn(game, s, "oBigTreasure", drop);
+            game.sound("sndTFall", drop);
+        }
+        ("oPDummy2", 1) => actor.set_sprite(character.idle_sprite()),
+        ("oPDummy2", 2) => {
+            s.stage = EndingStage::Summary;
+            reveal_summary(game, s);
+        }
+        ("oLavaSpray", 0) => enter(game, s, EndingStage::Volcano, "rEnd2"),
+        ("oHeart", 0) => actor.alive = false,
         _ => {}
     }
 }

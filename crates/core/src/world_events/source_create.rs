@@ -1,6 +1,6 @@
 //! Fixed and synchronous Create projections for source world objects.
-use crate::items::collectibles::treasure_definition;
-use crate::{Entity, Game, Vec2, catalog};
+use crate::items::collectibles::{collectible_bounds, treasure_definition};
+use crate::{Entity, Game, Rng, Vec2, catalog};
 
 use super::{
     direct_terrain_create, fluid, handles, initialize_detritus, light, particles, psychic, temple,
@@ -22,10 +22,9 @@ pub(crate) fn initialize_solid(entity: &mut Entity, kind: &str) {
 
 /// Fixed Create defaults run synchronously before producer overrides.
 pub(crate) fn init_entity(e: &mut Entity) {
-    if e.value("world_create_initialized") != 0.0 {
+    if !e.begin_create("world_create_initialized") {
         return;
     }
-    e.set_value("world_create_initialized", 1.0);
     let speed = match e.object.as_str() {
         // Parentless oCavemanWorship owns only this Create assignment.
         "oCavemanWorship" => Some(0.25),
@@ -82,16 +81,11 @@ pub(crate) fn init_entity(e: &mut Entity) {
     }
 }
 
-/// World/RNG-only Create bodies shared by generated and runtime births.
-pub(crate) fn create_local(
-    context: &mut crate::creation::EntityCreateContext<'_>,
-    entity: &mut Entity,
-) {
-    if entity.object == "oGrave" && entity.value("grave_create_initialized") == 0.0 {
+pub(crate) fn create_local(rng: &mut Rng, entity: &mut Entity) {
+    if entity.object == "oGrave" && entity.begin_create("grave_create_initialized") {
         // oGrave Create: rand(1,5), then its literal sGrave2..sGrave6 switch.
         // Cemetery's possible sGraveAsh assignment follows this callback.
-        entity.set_sprite(&format!("sGrave{}", context.rng.range(5) + 2));
-        entity.set_value("grave_create_initialized", 1.0);
+        entity.set_sprite(&format!("sGrave{}", rng.range(5) + 2));
     }
 }
 
@@ -103,27 +97,24 @@ pub(crate) fn create_instance(game: &mut Game, id: u64) {
     let Some(index) = game.world.stored_entity_index(id) else {
         return;
     };
-    let mut e = game.world.entities[index].clone();
-    let source = game.generation_revision == crate::GenerationRevision::SourceClassicV2;
-    if source {
-        initialize_source_drawn_sprite_create(&mut e);
-        crate::creation::initialize_source_jungle_market(&mut e);
-    }
-    create_local(&mut game.creation_context(), &mut e);
+    let e = &mut game.world.entities[index];
+    create_local(&mut game.rng, e);
     match e.object.as_str() {
         "oTemple" => return temple::create(game, id),
         "oLeaves" => return vegetation::create_runtime_leaves(game, id),
-        "oPsychicCreateP" | "oPsychicCreate2" => psychic::initialize_psychic_create(game, &mut e),
-        object if catalog::is_a(object, "oDetritus") => initialize_detritus(game, &mut e),
-        "oLava" => fluid::initialize_lava(&mut e, &mut game.rng, game.generation_revision),
-        object if handles(object) => particles::initialize_effect(game, &mut e),
+        "oPsychicCreateP" | "oPsychicCreate2" => {
+            super::with_snapshot(game, index, psychic::initialize_psychic_create)
+        }
+        object if catalog::is_a(object, "oDetritus") => {
+            super::with_snapshot(game, index, initialize_detritus)
+        }
+        "oLava" => fluid::initialize_lava(e, &mut game.rng, game.generation_revision),
+        object if handles(object) => particles::initialize_effect(game, index),
         _ => {}
     }
-    if source {
-        source_create_variables(&mut e);
-        initialize_source_item_create(&mut e);
+    if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
+        source_create_variables(&mut game.world.entities[index]);
     }
-    game.world.entities[index] = e;
 }
 
 /// Runtime `instance_create` runs synchronously in the source revision. Keep
@@ -139,6 +130,8 @@ pub(crate) fn spawn_runtime_object(game: &mut Game, object: &str, pos: Vec2) -> 
 /// Explicit dynamic variables assigned by Classic Create events. Keep these
 /// on the source revision so historical snapshots retain their old projection.
 fn source_create_variables(entity: &mut Entity) {
+    initialize_source_drawn_sprite_create(entity);
+    let defaults = catalog::create_defaults(&entity.object);
     // Both parent Creates replace the DrawnSprite placeholder. Their explicit
     // child type, if any, is already resolved by the bundled catalog.
     if catalog::is_any_a(&entity.object, &["oEnemy", "oItem"]) {
@@ -148,105 +141,37 @@ fn source_create_variables(entity: &mut Entity) {
         );
         entity.set_default("active", 1.0);
     }
-    if catalog::create_defaults(&entity.object).solid {
+    if defaults.solid {
         entity.text.insert("type".into(), "None".into());
-    } else if catalog::is_a(&entity.object, "oTreasure") {
-        // Treasure children already ran their Create projection, which writes
-        // the type after oTreasure's inherited `None` assignment.
-        entity.text.entry("type".into()).or_insert("None".into());
     }
     crate::creation::initialize_source_exit_create(entity);
-    if source_uses_make_active(&entity.object) {
-        initialize_source_motion_fields(entity);
-    }
-    // These child Create events assign acceleration directly; they do not
-    // call makeActive(), whose inherited motion defaults are 0.
-    if matches!(
-        entity.object.as_str(),
-        "oBat" | "oGhost" | "oScarab" | "oPiranha" | "oJaws" | "oUFO" | "oDeadFish"
-    ) {
-        entity.set_value("xAcc", 0.2);
-        entity.set_value("yAcc", 0.2);
-    }
-    // The item and enemy types were resolved above. Placement objects have
-    // their own labels even when they represent an item or enemy.
-    let label = match entity.object.as_str() {
+    crate::creation::initialize_source_jungle_market(entity);
+    match entity.object.as_str() {
+        "oBall" | "oBall2" => return initialize_source_ball_create(entity),
         "oBigTreasure" => return initialize_source_big_treasure_create(entity),
-        "oOlmec" => return initialize_source_olmec_create(entity),
-        "oWater" | "oWaterSwim" => {
-            entity.set_value("checked", 0.0);
-            "Water"
+        _ if defaults.active => initialize_source_motion_fields(entity),
+        _ => {}
+    }
+    match entity.object.as_str() {
+        "oBat" | "oGhost" | "oScarab" | "oPiranha" | "oJaws" | "oUFO" | "oDeadFish" => {
+            entity.set_value("xAcc", 0.2);
+            entity.set_value("yAcc", 0.2);
         }
         "oShopkeeper" | "oShopkeeper2" => {
             if let Some((width, height)) = catalog::sprite_dimensions(&entity.sprite) {
                 entity.set_movement_bounds([2.0, 0.0, f64::from(width) - 2.0, f64::from(height)]);
             }
-            "Shopkeeper"
         }
-        "oSacAltarLeft" | "oSacAltarRight" => {
-            entity.set_value("defile", 1.0);
-            "Altar"
-        }
-        "oLava" => "Lava",
-        "oRubble" | "oRubbleSmall" | "oLavaDrip" => "None",
-        "oDrip" => "Drip",
-        "oLeaf" => "Leaf",
-        "oAlienEject" => "Alien Eject",
-        "oRope" | "oRopeTop" => "Rope",
-        "oAlienBossTile" => "Alien Boss",
-        "oGiantSpiderTile" => "Giant Spider",
-        "oMegaMouthTile" => "Mega Mouth",
-        "oTombLordTile" => "Tomb Lord",
-        "oYetiKingTile" => "Yeti King",
-        "oWhip" | "oWhipPre" => "Whip",
-        "oSlash" | "oMachetePre" => "Machete",
-        "oMattockHit" | "oMattockPre" => "Mattock",
-        "oTemp" | "oArrowTrapLeft" | "oArrowTrapRight" | "oArrowTrapLeftLit"
-        | "oArrowTrapRightLit" | "oArrowRepeaterL" | "oArrowRepeaterR" => "Arrow Trap",
-        "oChain" | "oChain2" => "Chain",
-        "oTree" | "oTreeTile" => "Tree",
-        "oLeavesTile" => "Tree Leaves",
-        "oTreeBranchTile" => "Tree Branch",
-        "oMsgSign" => "Message Sign",
-        _ if catalog::is_a(&entity.object, "oWater") => {
-            entity.set_value("checked", 0.0);
-            "Water"
-        }
-        _ if catalog::is_a(&entity.object, "oRubblePiece") => "None",
-        _ => {
-            let Some(treasure) = treasure_definition(&entity.object) else {
-                return;
-            };
-            treasure.label
-        }
-    };
-    entity.text.insert("type".into(), label.into());
-}
-
-/// Complete the RNG-free Create fields for source-generated item instances.
-/// Runtime Create uses the same projection after the ordinary item adapter.
-fn initialize_source_item_create(entity: &mut Entity) {
-    match entity.object.as_str() {
-        "oBall" | "oBall2" => initialize_source_ball_create(entity),
-        "oGoldBar" | "oGoldNugget" | "oDiamond" | "oEmeraldBig" | "oSapphireBig" | "oRubyBig" => {
-            initialize_source_treasure(entity, 4.0, 4.0);
-        }
-        "oGoldBars" => initialize_source_treasure(entity, 7.0, 8.0),
-        "oGoldChunk" | "oEmerald" | "oSapphire" | "oRuby" => {
-            initialize_source_treasure(entity, 2.0, 2.0)
-        }
+        "oOlmec" => initialize_source_olmec_create(entity),
         "oShotgun" | "oKey" => {
             if entity.object == "oKey" {
                 entity.set_value("active", 1.0);
                 entity.set_value("cost", 0.0);
             }
-            initialize_source_motion_fields(entity);
             entity.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
         }
-        "oChest" | "oCrate" => {
-            initialize_source_crate_create(entity, 0.0);
-            entity.set_value("yVel", 0.0);
-            entity.set_value("yAcc", 0.2);
+        "oChest" | "oCrate" | "oLockedChest" | "oFlareCrate" => {
+            initialize_source_crate_create(entity)
         }
         "oBones" | "oFakeBones" => {
             entity.set_value("yVel", entity.vel.y);
@@ -267,14 +192,53 @@ fn initialize_source_item_create(entity: &mut Entity) {
                 entity.set_value(field, 0.0);
             }
         }
-        "oLockedChest" => initialize_source_crate_create(entity, -2.0),
-        "oFlareCrate" => initialize_source_crate_create(entity, 0.0),
-        _ => {}
+        _ if catalog::is_a(&entity.object, "oTreasure") => initialize_source_treasure(entity),
+        _ => initialize_placement(entity),
     }
 }
 
-fn initialize_source_treasure(entity: &mut Entity, half_width: f64, half_height: f64) {
-    initialize_source_motion_fields(entity);
+fn initialize_placement(entity: &mut Entity) {
+    let label = match entity.object.as_str() {
+        "oWater" | "oWaterSwim" => {
+            entity.set_value("checked", 0.0);
+            "Water"
+        }
+        "oSacAltarLeft" | "oSacAltarRight" => {
+            entity.set_value("defile", 1.0);
+            "Altar"
+        }
+        "oLava" => "Lava",
+        "oDrip" => "Drip",
+        "oLeaf" => "Leaf",
+        "oAlienEject" => "Alien Eject",
+        "oRope" | "oRopeTop" => "Rope",
+        "oAlienBossTile" => "Alien Boss",
+        "oGiantSpiderTile" => "Giant Spider",
+        "oMegaMouthTile" => "Mega Mouth",
+        "oTombLordTile" => "Tomb Lord",
+        "oYetiKingTile" => "Yeti King",
+        "oWhip" | "oWhipPre" => "Whip",
+        "oSlash" | "oMachetePre" => "Machete",
+        "oMattockHit" | "oMattockPre" => "Mattock",
+        "oTemp" | "oArrowTrapLeft" | "oArrowTrapRight" | "oArrowTrapLeftLit"
+        | "oArrowTrapRightLit" | "oArrowRepeaterL" | "oArrowRepeaterR" => "Arrow Trap",
+        "oChain" | "oChain2" => "Chain",
+        "oTree" | "oTreeTile" => "Tree",
+        "oLeavesTile" => "Tree Leaves",
+        "oTreeBranchTile" => "Tree Branch",
+        "oMsgSign" => "Message Sign",
+        _ if catalog::is_a(&entity.object, "oRubblePiece") => "None",
+        _ => return,
+    };
+    entity.text.insert("type".into(), label.into());
+}
+
+fn initialize_source_treasure(entity: &mut Entity) {
+    let Some(treasure) = treasure_definition(&entity.object) else {
+        entity.text.entry("type".into()).or_insert("None".into());
+        return;
+    };
+    entity.text.insert("type".into(), treasure.label.into());
     for field in [
         "gravity",
         "bounceFactor",
@@ -287,8 +251,9 @@ fn initialize_source_treasure(entity: &mut Entity, half_width: f64, half_height:
     entity.set_default("myGrav", 0.6);
     entity.set_value("STATIC", 0.0);
     entity.set_value("ACTIVE", 1.0);
-    entity.set_movement_bounds([-half_width, -half_height, half_width, half_height]);
-    entity.set_value("yOff", half_height);
+    let bounds @ [_, _, _, bottom] = collectible_bounds(&entity.object).expect("treasure bounds");
+    entity.set_movement_bounds(bounds);
+    entity.set_value("yOff", bottom);
 }
 
 fn initialize_source_olmec_create(entity: &mut Entity) {
@@ -372,23 +337,20 @@ pub(crate) fn initialize_source_ending_silhouette_create(entity: &mut Entity) {
 /// Population cannot dispatch through Game::spawn; run the same explicit
 /// source Create projection immediately after its fixed World::spawn defaults.
 pub(crate) fn initialize_source_generated_create(entity: &mut Entity) {
-    if entity.value("source_generated_create_initialized") != 0.0 {
+    if !entity.begin_create("source_generated_create_initialized") {
         return;
     }
-    initialize_source_drawn_sprite_create(entity);
     source_create_variables(entity);
-    initialize_source_item_create(entity);
-    crate::creation::initialize_source_jungle_market(entity);
-    entity.set_value("source_generated_create_initialized", 1.0);
 }
 
-fn initialize_source_crate_create(entity: &mut Entity, collision_top: f64) {
+fn initialize_source_crate_create(entity: &mut Entity) {
     entity.set_value("active", 1.0);
-    entity.set_value("xVel", entity.vel.x);
-    entity.set_value("yVel", entity.vel.y);
+    if matches!(entity.object.as_str(), "oChest" | "oCrate") {
+        entity.set_value("yVel", 0.0);
+    }
     entity.set_value("xAcc", 0.0);
     entity.set_value("yAcc", 0.2);
-    entity.set_movement_bounds([-6.0, collision_top, 6.0, 8.0]);
+    entity.set_movement_bounds(collectible_bounds(&entity.object).expect("crate bounds"));
     entity.set_value("x_acc", 0.0);
     entity.set_value("y_acc", 0.2);
     entity.set_value("heavy", 1.0);

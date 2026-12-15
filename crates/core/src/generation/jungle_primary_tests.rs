@@ -185,13 +185,14 @@ fn jungle_primary_source_spear_eager_bright_wet_and_live_child_survival() {
         world.dark = dark;
         let current = world.spawn("oLush", Vec2::new(80., 80.));
         world.spawn("oLush", Vec2::new(80., 96.));
-        let content = crate::creation::spawn_generated_terrain_child(
-            &mut world,
-            &mut Rng::new_canonical(77),
-            "oBombBag",
-            Vec2::new(88., 88.),
-            true,
-        );
+        let content = crate::creation::GeneratedCreate::Terrain(true)
+            .spawn(
+                &mut world,
+                &mut Rng::new_canonical(77),
+                "oBombBag",
+                Vec2::new(88., 88.),
+            )
+            .id;
         if wet {
             world.spawn("oWater", Vec2::new(80., 48.));
         }
@@ -308,13 +309,14 @@ fn jungle_primary_source_clean_support_callbacks_keep_native_lamps_and_contents(
     world.entity_mut(grave).unwrap().set_sprite("sGrave2");
     let red = world.spawn("oLampRed", Vec2::new(80., 160.));
     let lamp = world.spawn("oLamp", Vec2::new(80., 160.));
-    let content = crate::creation::spawn_generated_terrain_child(
-        &mut world,
-        &mut Rng::new_canonical(17),
-        "oShotgun",
-        Vec2::new(88., 152.),
-        true,
-    );
+    let content = crate::creation::GeneratedCreate::Terrain(true)
+        .spawn(
+            &mut world,
+            &mut Rng::new_canonical(17),
+            "oShotgun",
+            Vec2::new(88., 152.),
+        )
+        .id;
     let first = next_id(&world);
     let mut expected = Rng::new_canonical(31);
     let mut expected_births = Vec::new();
@@ -606,13 +608,9 @@ fn jungle_generated_shotgun_and_big_gems_have_source_motion_and_collision_bounds
         ("oShotgun", "Shotgun", [-4.0, -4.0, 4.0, 4.0]),
         ("oSapphireBig", "Big Sapphire", [-4.0, -4.0, 4.0, 4.0]),
     ] {
-        let id = crate::creation::spawn_generated_jungle_child(
-            &mut world,
-            &mut rng,
-            object,
-            Vec2::new(240.0, 192.0),
-            true,
-        );
+        let id = crate::creation::GeneratedCreate::Jungle(true)
+            .spawn(&mut world, &mut rng, object, Vec2::new(240.0, 192.0))
+            .id;
         let child = world.entity(id).unwrap();
         assert_eq!(
             child.text.get("type").map(String::as_str),

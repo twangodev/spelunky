@@ -2,7 +2,6 @@
 //! Earlier room/boundary construction and shared Treasure helper limitations
 //! remain separate from this phase's live receivers and statement ordering.
 use super::*;
-use crate::creation::spawn_generated_jungle_child as spawn;
 
 #[cfg(test)]
 struct MarketTrace {
@@ -60,6 +59,7 @@ pub(super) fn populate(
     room_path: &[[u8; 4]; 5],
     spectacles: bool,
 ) {
+    let children = GeneratedCreate::Jungle(spectacles);
     let entrance = family_origins(world, "oEntrance")
         .next()
         .expect("source-authored Jungle room has an Entrance instance");
@@ -107,7 +107,7 @@ pub(super) fn populate(
                 .source_rand(1, campaign.market_chance)
                 .expect("prevalidated normal-campaign signed marketChance domain");
             if allows_market_entrance(&receiver, &upper) && roll <= 1 {
-                spawn(world, rng, "oXMarket", above, spectacles);
+                children.spawn(world, rng, "oXMarket", above);
                 set_receiver_data(world, instance, "invincible", 1.0);
                 campaign.made_market_entrance = true;
             } else {
@@ -150,7 +150,7 @@ pub(super) fn populate(
             && origin.distance(entrance) > 64.0
         {
             if rng.chance(1, 20) && dark && !world.point_family_active(high, "oWater") {
-                spawn(world, rng, "oTikiTorch", high, spectacles);
+                children.spawn(world, rng, "oTikiTorch", high);
             } else if rng.chance(1, 12) && !ROOM_SEAM_COLUMNS.contains(&origin.x) {
                 if world.point_family_active(above, "oSolid") {
                     let nearest = live_solids(world).min_by(|a, b| {
@@ -164,8 +164,8 @@ pub(super) fn populate(
                         retire(world, rng, &mut upper, spectacles);
                     }
                 }
-                spawn(world, rng, "oSpearTrapBottom", origin, spectacles);
-                spawn(world, rng, spear_top(dark), above, spectacles);
+                children.spawn(world, rng, "oSpearTrapBottom", origin);
+                children.spawn(world, rng, spear_top(dark), above);
                 retire(world, rng, &mut receiver, spectacles);
             }
         }
@@ -183,9 +183,9 @@ pub(super) fn populate(
             if source_ceiling_gap(world, origin) {
                 let below = Vec2::new(origin.x, origin.y + 16.0);
                 if rng.chance(1, 40) && dark {
-                    spawn(world, rng, "oScarab", below, spectacles);
+                    children.spawn(world, rng, "oScarab", below);
                 } else if rng.chance(1, if cemetery { 60 } else { 80 }) {
-                    spawn(world, rng, "oBat", below, spectacles);
+                    children.spawn(world, rng, "oBat", below);
                 }
             }
             if origin.y > 16.0
@@ -205,7 +205,7 @@ pub(super) fn populate(
                     JungleFloor::Dry
                 };
                 if let Some(enemy) = floor.roll_enemy(rng) {
-                    spawn(world, rng, enemy, above, spectacles);
+                    children.spawn(world, rng, enemy, above);
                 }
             }
         }
@@ -227,7 +227,7 @@ pub(super) fn populate(
                     .expect("source forced instance_place translated Solid target");
                 set_receiver_data(world, instance, "obj", upper.id as f64);
                 if allows_market_entrance(&receiver, &upper) {
-                    spawn(world, rng, "oXMarket", above, spectacles);
+                    children.spawn(world, rng, "oXMarket", above);
                     set_receiver_data(world, instance, "invincible", 1.0);
                     campaign.made_market_entrance = true;
                 }

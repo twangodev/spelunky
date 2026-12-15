@@ -1,22 +1,8 @@
 //! Source world objects and visual effects that have no item/enemy/trap owner.
 //! All animation rates below are frames per original 30 Hz simulation tick.
-use crate::{Entity, Game, InputFrame, Rect, Vec2, catalog};
+use crate::{Entity, Game, InputFrame, Vec2, catalog};
 #[cfg(test)]
-use crate::{GameEvent, VIEW_HEIGHT, VIEW_WIDTH};
-
-/// GameMaker's distance_to_object measures between inclusive bounding boxes.
-pub(crate) fn mask_distance(a: Rect, b: Rect) -> f64 {
-    if !a.is_valid() || !b.is_valid() {
-        return f64::INFINITY;
-    }
-    let dx = (a.x - (b.x + b.w - 1.0))
-        .max(b.x - (a.x + a.w - 1.0))
-        .max(0.0);
-    let dy = (a.y - (b.y + b.h - 1.0))
-        .max(b.y - (a.y + a.h - 1.0))
-        .max(0.0);
-    dx.hypot(dy)
-}
+use crate::{GameEvent, Rect, VIEW_HEIGHT, VIEW_WIDTH};
 
 mod direct_terrain_create;
 mod fluid;
@@ -28,7 +14,9 @@ mod source_create;
 mod temple;
 mod vegetation;
 
-pub(crate) use fluid::{fluid_tick, initialize_source_lava_create};
+pub(crate) use fluid::{
+    fluid_tick, initialize_cinematic_lava, initialize_lava_spurt, roll_lava_spurt_time,
+};
 pub use light::screen_red_lamp_distances;
 pub(crate) use light::{lighting_tick, sample_light_distances};
 pub(crate) use messages::{begin_step, message_draw};
@@ -165,9 +153,9 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
     };
     match behavior(object) {
         Some(TimedPopup) => particles::popup(&mut game.world.entities[index]),
-        Some(OneShotAnimation) => step_snapshot(game, index, particles::effect),
+        Some(OneShotAnimation) => particles::effect(game, index),
         Some(InPlace(step)) => step(game, index),
-        Some(Snapshot(step)) => step_snapshot(game, index, step),
+        Some(Snapshot(step)) => with_snapshot(game, index, step),
         Some(NoStep) | None => {}
     }
 }
@@ -253,10 +241,10 @@ fn in_view(game: &Game, pos: Vec2, before: f64, after: f64) -> bool {
         && pos.y < view.y + view.h + after
 }
 
-/// Nested callbacks and world queries still observe the original receiver until Step completes.
-fn step_snapshot(game: &mut Game, index: usize, step: impl FnOnce(&mut Game, &mut Entity)) {
+/// Nested callbacks and world queries still observe the original receiver until the callback completes.
+fn with_snapshot(game: &mut Game, index: usize, callback: impl FnOnce(&mut Game, &mut Entity)) {
     let mut receiver = game.world.entities[index].clone();
-    step(game, &mut receiver);
+    callback(game, &mut receiver);
     game.world.entities[index] = receiver;
 }
 
@@ -289,7 +277,7 @@ pub(crate) fn alarm(game: &mut Game, id: u64, index: u8) {
         }
         _ => {}
     }
-    game.world.replace_stored_entity(id, e);
+    game.world.publish_receiver(e);
 }
 
 pub(crate) fn animation_end(game: &mut Game, id: u64) {
@@ -301,7 +289,8 @@ pub(crate) fn animation_end(game: &mut Game, id: u64) {
         let mut retired = bones.clone();
         game.spawn("oSkeleton", retired.pos);
         retired.alive = false;
-        return game.world.replace_stored_entity(id, retired);
+        game.world.publish_receiver(retired);
+        return;
     }
     let Some(slot) = game.world.live_receiver_slot(id) else {
         return;
@@ -395,7 +384,7 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Inst
         }
         _ => {}
     }
-    game.world.replace_stored_entity(id, e);
+    game.world.publish_receiver(e);
 }
 
 /// Legacy focused harness; production uses the source phase dispatcher.

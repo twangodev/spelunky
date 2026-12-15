@@ -510,7 +510,7 @@ pub(crate) fn player_pay_step(game: &mut Game, input: &InputFrame) {
 fn kiss_target(game: &Game) -> Option<&Entity> {
     // Any cached sprite envelope can pass the range check. The nearest origin
     // selects the receiver independently, before forSale or held checks.
-    let player = game.player.collision_mask().point_bounds();
+    let player = game.player.collision_point_bounds();
     let mut in_range = false;
     let mut nearest = None;
     let mut nearest_distance = f64::INFINITY;
@@ -518,7 +518,7 @@ fn kiss_target(game: &Game) -> Option<&Entity> {
         let Instance::Entity(id) = candidate.instance else {
             continue;
         };
-        in_range |= crate::world_events::mask_distance(candidate.mask.point_bounds(), player) < 16.;
+        in_range |= candidate.mask.point_bounds().mask_distance(player) < 16.;
         let distance = candidate.origin.distance(game.player.pos);
         if distance < nearest_distance {
             nearest_distance = distance;

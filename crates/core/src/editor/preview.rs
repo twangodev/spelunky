@@ -1,7 +1,7 @@
 //! Authored editor instances, independent of the file's one-character grid.
-use crate::{CollisionPrecision, Entity, Rng, TILE_SIZE, Vec2, catalog, level};
+use crate::{Area, CollisionPrecision, Entity, Rng, TILE_SIZE, Vec2, World, catalog, level};
 use indexmap::IndexMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 mod create;
 mod dark_fall;
@@ -12,12 +12,14 @@ fn preview_mask(object: &str, sprite: &str, pos: Vec2, frame: f64) -> catalog::C
 }
 
 // The authored oHardBlock border is separate from the editable grid.
-fn border_masks() -> impl Iterator<Item = catalog::CollisionMask> {
-    level::border_cells().map(|(x, y)| {
-        let pos = Vec2::new(x as f64 * TILE_SIZE, y as f64 * TILE_SIZE);
-        preview_mask("oHardBlock", "sBrick", pos, 0.0)
-    })
-}
+static BORDER_MASKS: LazyLock<Box<[catalog::CollisionMask]>> = LazyLock::new(|| {
+    level::border_cells()
+        .map(|(x, y)| {
+            let pos = Vec2::new(x as f64 * TILE_SIZE, y as f64 * TILE_SIZE);
+            preview_mask("oHardBlock", "sBrick", pos, 0.0)
+        })
+        .collect()
+});
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PreviewContext {
@@ -43,18 +45,6 @@ pub struct PreviewInstance {
     body: Option<PreviewBody>,
 }
 impl PreviewInstance {
-    fn entity(&self) -> Entity {
-        let mut entity = Entity::new(self.id, self.object, self.pos);
-        entity.set_sprite(self.sprite);
-        entity.set_value("depth", self.depth as f64);
-        if let Some(body) = &self.body {
-            entity.vel = body.vel;
-            entity.state = body.state;
-            entity.data = body.data.clone();
-            entity.animation = body.animation;
-        }
-        entity
-    }
     pub fn mask(&self) -> catalog::CollisionMask {
         preview_mask(self.object, self.sprite, self.pos, self.animation())
     }
@@ -177,45 +167,56 @@ impl PreviewRoom {
         self.ordered_instances()
             .filter(move |instance| catalog::is_a(instance.object, name))
     }
+    fn family_mask_hit(
+        &self,
+        family: &str,
+        excluded: Option<u64>,
+        hit: impl Fn(&catalog::CollisionMask) -> bool,
+    ) -> bool {
+        self.family(family)
+            .any(|i| Some(i.id) != excluded && hit(&i.mask()))
+            || (family == "oSolid" && BORDER_MASKS.iter().any(hit))
+    }
     fn family_bbox_contains(&self, point: Vec2, family: &str) -> bool {
-        let contains =
-            |mask: catalog::CollisionMask| mask.contains(point, CollisionPrecision::BoundingBox);
-        self.family(family).map(PreviewInstance::mask).any(contains)
-            || (family == "oSolid" && border_masks().any(contains))
+        self.family_mask_hit(family, None, |mask| {
+            mask.contains(point, CollisionPrecision::BoundingBox)
+        })
     }
     pub fn at_point(&self, point: Vec2, family: &str) -> Option<u64> {
-        self.family(family)
-            .find(|instance| instance.mask().contains(point, CollisionPrecision::Precise))
+        self.instance_at_point(point, family)
             .map(|instance| instance.id)
     }
-    fn at_rectangle(&self, pos: Vec2) -> Option<u64> {
+    pub(super) fn instance_at_point(&self, point: Vec2, family: &str) -> Option<&PreviewInstance> {
+        self.family(family)
+            .find(|instance| instance.mask().contains(point, CollisionPrecision::Precise))
+    }
+    fn at_rectangle(&self, pos: Vec2) -> Option<&PreviewInstance> {
         let corner = pos.offset(15.0, 15.0);
         self.family("oDrawnSprite")
             .find(|instance| instance.mask().intersects_rectangle_bbox(pos, corner))
-            .map(|instance| instance.id)
     }
     fn destroy(&mut self, id: u64) {
-        let Some(receiver) = self.shared_instance(id).cloned() else {
+        let Some(slot) = self.live_slot(id) else {
             return;
         };
+        let receiver = &self.instances[slot];
         if effects::inherits_solid_destroy(receiver.object) {
             self.check_water = true;
-            if let Some(spike) = effects::inherited_spike_target(self, &receiver) {
+            if let Some(spike) = effects::inherited_spike_target(self, receiver) {
                 self.destroy(spike);
             }
-        }
-        if receiver.object == "oBlock" {
-            let mut world = level::empty_room();
-            crate::items::explosives::destroy_generated_block_literal(
-                &mut world,
+        } else if receiver.object == "oBlock" {
+            let mut debris = World::new(0, 0, Area::Mines, 1);
+            let data = receiver.body.as_ref().map(|body| &body.data);
+            let clean_death = data.and_then(|fields| fields.get("cleanDeath")).copied();
+            crate::items::explosives::spawn_block_debris(
+                &mut debris,
                 &mut self.rng,
-                &receiver.entity(),
+                receiver.pos,
+                clean_death.unwrap_or(0.0),
                 self.context.city_of_gold,
             );
-            for mut entity in world.entities {
-                if matches!(entity.object.as_str(), "oGoldChunk" | "oGoldNugget") {
-                    crate::items::init_entity(&mut entity);
-                }
+            for entity in debris.entities {
                 self.append_body(entity);
             }
         }
@@ -322,17 +323,13 @@ impl PreviewRoom {
     }
     pub fn create_tile(&mut self, tile: char, x: usize, y: usize) -> Option<u64> {
         let pos = level::tile_anchor(x, y);
-        if self.at_rectangle(pos).is_some() {
-            let hit = self
-                .at_point(pos.offset(8.0, 12.0), "oDrawnSprite")
-                .or_else(|| self.at_point(pos.offset(8.0, 4.0), "oDrawnSprite"));
-            if let Some(id) = hit {
-                let instance = self.instance(id).unwrap();
-                let protected = matches!(instance.tile, 'S' | '{' | 'Y' | 'E' | 'T');
-                if !protected || instance.pos == pos {
-                    self.destroy(id);
-                }
-            }
+        if self.at_rectangle(pos).is_some()
+            && let Some(hit) = [12.0, 4.0]
+                .into_iter()
+                .find_map(|dy| self.instance_at_point(pos.offset(8.0, dy), "oDrawnSprite"))
+            && (hit.pos == pos || !matches!(hit.tile, 'S' | '{' | 'Y' | 'E' | 'T'))
+        {
+            self.destroy(hit.id);
         }
         let (object, mut sprite) = tile_definition(tile)?;
         create::consume_rng(object, &mut self.rng);
@@ -355,11 +352,10 @@ impl PreviewRoom {
     }
     pub fn erase(&mut self, x: usize, y: usize) {
         let pos = level::tile_anchor(x, y);
-        if let Some(id) = self.at_rectangle(pos) {
-            let instance = self.instance(id).unwrap();
-            if !matches!(instance.tile, 'S' | 'T') || instance.pos == pos {
-                self.destroy(id);
-            }
+        if let Some(hit) = self.at_rectangle(pos)
+            && (hit.pos == pos || !matches!(hit.tile, 'S' | 'T'))
+        {
+            self.destroy(hit.id);
         }
     }
 }

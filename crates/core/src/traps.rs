@@ -21,7 +21,9 @@ mod player_health_prelude_contract_tests;
 pub(crate) use curses::tether_ball_to_dummy;
 pub(crate) use detectors::{initialize_source_jungle_spear, player_hurt as player_spears};
 pub use moving::pre_tick;
-pub(crate) use moving::{outside_room, player_crush, player_hurt as player_moving_hurt};
+pub(crate) use moving::{
+    dark_fall_debris, outside_room, player_crush, player_hurt as player_moving_hurt,
+};
 
 #[cfg(test)]
 pub fn tick(game: &mut Game) {
@@ -50,7 +52,7 @@ pub(crate) fn handles(object: &str) -> bool {
 }
 
 pub(crate) fn init_entity(entity: &mut Entity) {
-    if !handles(&entity.object) || entity.value("traps_fixed_initialized") != 0. {
+    if !handles(&entity.object) || !entity.begin_create("traps_fixed_initialized") {
         return;
     }
     detectors::init_entity(entity);
@@ -71,7 +73,6 @@ pub(crate) fn init_entity(entity: &mut Entity) {
         entity.set_value("blinkToggle", 0.);
         entity.set_value("invincible", 0.);
     }
-    entity.set_value("traps_fixed_initialized", 1.);
 }
 
 /// oKaliHead Create runs at birth, before subsequent generation RNG draws.
@@ -79,11 +80,10 @@ pub(crate) fn initialize_kali_head(world: &mut crate::World, rng: &mut crate::Rn
     let Some(entity) = world.entity_mut(id) else {
         return;
     };
-    if entity.object != "oKaliHead" || entity.value("kali_create_initialized") != 0. {
+    if entity.object != "oKaliHead" || !entity.begin_create("kali_create_initialized") {
         return;
     }
     entity.set_sprite(&format!("sKaliHead{}", rng.range(3) + 1));
-    entity.set_value("kali_create_initialized", 1.);
 }
 
 /// World/RNG-only trap Create bodies also run at generated instance birth.
@@ -107,10 +107,9 @@ pub(crate) fn create(game: &mut Game, instance: Instance) {
             if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
                 initialize_source_jungle_spear(entity);
             }
-            if entity.value("traps_create_initialized") != 0. {
+            if !entity.begin_create("traps_create_initialized") {
                 return;
             }
-            entity.set_value("traps_create_initialized", 1.);
         }
         Instance::Terrain(index) => {
             if game
@@ -156,11 +155,25 @@ pub(crate) fn collision(game: &mut Game, this: Instance, other: Instance) {
 }
 
 pub(crate) fn animation_end(game: &mut Game, instance: Instance) {
+    // Reused IDs select the family from the stored slot before reading the live receiver.
     let object = instance.object(game);
-    if detectors::handles(object) {
-        detectors::animation_end(game, instance);
-    } else if moving::handles(object) {
-        moving::animation_end(game, instance);
+    let detector = detectors::handles(object);
+    let moving = !detector && moving::handles(object);
+    if !detector && !moving {
+        return;
+    }
+    let Some(entity) = instance.live_entity_mut(&mut game.world) else {
+        return;
+    };
+    match entity.object.as_str() {
+        "oSpearsLeft" if detector => entity.alive = false,
+        "oCeilingTrap" if moving && entity.sprite == "sCeilingTrapS" => {
+            entity.set_sprite("sCeilingTrap")
+        }
+        "oSpringTrap" if moving && entity.state == 1 => {
+            entity.enter_animated_state(0, "sSpringTrap")
+        }
+        _ => {}
     }
 }
 
@@ -341,18 +354,6 @@ fn active_instances(game: &Game, family: &str) -> impl Iterator<Item = Instance>
 // Activity belongs to the registered ID. Its first live slot supplies geometry.
 fn active_traps<'a>(game: &'a Game, family: &str) -> impl Iterator<Item = &'a Entity> {
     active_instances(game, family).filter_map(move |instance| instance.live_entity(&game.world))
-}
-
-/// Keep the first candidate unless a strictly closer one appears.
-fn nearest_trap<'a>(
-    traps: impl IntoIterator<Item = &'a Entity>,
-    distance: impl Fn(&Entity) -> f64,
-) -> Option<&'a Entity> {
-    traps
-        .into_iter()
-        .map(|trap| (distance(trap), trap))
-        .reduce(|best, next| if next.0 < best.0 { next } else { best })
-        .map(|(_, trap)| trap)
 }
 
 #[cfg(test)]

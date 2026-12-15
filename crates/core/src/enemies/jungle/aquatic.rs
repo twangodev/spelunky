@@ -58,7 +58,7 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
         PAUSE => {
             e.set_value("can_bite", 1.0);
             e.vel = Vec2::default();
-            if motion::tick_delay(&mut e.timer) {
+            if e.tick_delay() {
                 e.state = IDLE;
                 e.facing = if game.rng.range(2) == 0 { 1 } else { -1 };
             }
@@ -103,8 +103,7 @@ fn hunt_swimmer(game: &mut Game, e: &mut Entity) {
 }
 
 fn pause_piranha(game: &mut Game, e: &mut Entity) {
-    e.state = PAUSE;
-    e.timer = 20 + game.rng.range(21);
+    e.enter_timed_state(PAUSE, 20 + game.rng.range(21));
 }
 
 pub(super) fn aim_piranha(game: &mut Game, e: &mut Entity, target: Vec2) {
@@ -198,7 +197,7 @@ pub(super) fn jaws(game: &mut Game, e: &mut Entity) {
             }
         }
         ATTACK if swimming => pursue_player(game, e),
-        PAUSE if !motion::tick_delay(&mut e.timer) => {}
+        PAUSE if e.timer > 0 => e.timer -= 1,
         ATTACK | PAUSE => {
             e.state = IDLE;
             let left = faces_left(e.value("dir"));
@@ -305,8 +304,8 @@ pub(super) fn bubbles(game: &mut Game, e: &mut Entity) {
     e.set_value("bubble_timer", f64::from(interval));
 }
 
-pub(super) fn jaws_animation_end(e: &mut Entity, sprite: &str) {
-    match sprite {
+pub(in crate::enemies) fn jaws_animation_end(e: &mut Entity) {
+    match e.sprite.as_str() {
         "sJawsTurnL" => e.set_sprite("sJawsLeft"),
         "sJawsTurnR" => {
             e.set_sprite("sJawsRight");
@@ -315,21 +314,17 @@ pub(super) fn jaws_animation_end(e: &mut Entity, sprite: &str) {
         }
         _ => return,
     }
-    e.state = PAUSE;
-    e.timer = 40;
+    e.enter_timed_state(PAUSE, 40);
 }
 
 fn jaws_loot(game: &mut Game, e: &Entity) {
     let origin = e.pos.offset(22.0, 14.0);
-    let scatter = |rng: &mut crate::Rng, height| {
-        origin.offset(f64::from(rng.range(5)), f64::from(rng.range(height)))
-    };
-    let blood = scatter(&mut game.rng, 5);
+    let blood = game.rng.point_in(origin, 5, 5);
     create_blood(game, e, blood, 4);
     // Original Step executes all four Bone Create events before drawing
     // any crate launch velocity. Their random draws are synchronous.
     for _ in 0..4 {
-        let bone = scatter(&mut game.rng, 7);
+        let bone = game.rng.point_in(origin, 5, 7);
         crate::world_events::spawn_detritus(game, "oBone", bone);
     }
     for _ in 0..4 {

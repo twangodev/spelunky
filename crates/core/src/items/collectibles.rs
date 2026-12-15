@@ -95,7 +95,7 @@ pub fn is_collectible(object: &str) -> bool {
     collectible_bounds(object).is_some()
 }
 
-fn collectible_bounds(object: &str) -> Option<[f64; 4]> {
+pub(crate) fn collectible_bounds(object: &str) -> Option<[f64; 4]> {
     Some(match object {
         "oGoldChunk" | "oEmerald" | "oSapphire" | "oRuby" => [-2., -2., 2., 2.],
         "oGoldBars" => [-7., -8., 7., 8.],
@@ -340,9 +340,8 @@ pub fn player_step(game: &mut Game) {
         return;
     }
     crate::dispatcher::register_instances(game);
-    let first = game.player.pos.offset(-8., -8.);
-    let second = game.player.pos.offset(8., 8.);
-    if let Some(e) = super::nearest_after_family_contact(game, "oTreasure", first, second)
+    let corners = game.player.pos.square_corners(8.0);
+    if let Some(e) = super::nearest_after_family_contact(game, "oTreasure", corners)
         && e.value("canCollect") > 0.
     {
         let base = e.value("value") as u32;
@@ -372,7 +371,7 @@ pub fn player_step(game: &mut Game) {
         // Source selects the first current active family hit before checking
         // that receiver's eligibility. An ineligible first hit blocks later hits.
         let id = crate::dispatcher::active_descendant_entities(game, object)
-            .find(|e| e.collision_mask().intersects_rectangle_bbox(first, second))
+            .find(|e| e.mask_bbox_overlaps(corners))
             .filter(|e| !e.held && e.value("cost") == 0. && !origin_is_solid(game, e))
             .map(|e| e.id);
         if let Some(id) = id {
@@ -411,19 +410,6 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         if entity.held {
             game.player.held = None;
         }
-    }
-}
-
-pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {
-    if alarm == 0
-        && let Some(entity) = game.world.entity_mut(id)
-        && treasure_value(&entity.object).is_some()
-        && !matches!(
-            entity.object.as_str(),
-            "oGoldChunk" | "oGoldBar" | "oGoldBars"
-        )
-    {
-        entity.set_value("canCollect", 1.);
     }
 }
 
@@ -552,8 +538,7 @@ fn chest_drop<'a>(game: &'a mut Game, object: &str, pos: Vec2) -> &'a mut Entity
 
 fn open_chest(game: &mut Game, id: u64, pos: Vec2) {
     let chest = game.world.entity_mut(id).unwrap();
-    chest.set_sprite("sChestOpen");
-    chest.state = 1;
+    chest.enter_animated_state(1, "sChestOpen");
     let trap_roll = game.rng.range(12) == 0;
     let current_level = game.value_or("currLevel", f64::from(game.world.level));
     if trap_roll && current_level > 0.0 {
@@ -561,10 +546,7 @@ fn open_chest(game: &mut Game, id: u64, pos: Vec2) {
         // Player Step613–623 overrides art and Alarm1, retaining Item Create
         // armed=false. Ordinary arming would also enable shopkeeper warnings.
         super::explosives::init_entity(bomb);
-        bomb.set_sprite("sBombArmed");
-        bomb.set_image_speed(1.);
-        bomb.alarms[1] = 40;
-        bomb.timer = 40;
+        super::explosives::start_fast_fuse(bomb, super::explosives::BOMB_FAST_FUSE);
         game.sound("sndTrap", pos);
     } else {
         game.sound("sndChestOpen", pos);
@@ -700,7 +682,7 @@ mod tests {
         let id = g.spawn("oEmeraldBig", pos);
         tick(&mut g);
         assert!(g.world.entity(id).is_some());
-        alarm(&mut g, id, 0);
+        super::super::alarm(&mut g, id, 0);
         tick(&mut g);
         assert!(g.world.entity(id).is_none());
         assert_eq!(g.player.money, 0);

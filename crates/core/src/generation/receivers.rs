@@ -36,6 +36,18 @@ pub(super) enum Selection<'a> {
 }
 
 impl Selection<'_> {
+    pub(super) fn visit_active(
+        self,
+        world: &mut World,
+        mut visit: impl FnMut(&mut World, Receiver, Vec2),
+    ) {
+        for receiver in collect(world, self, Activity::Active) {
+            if let Some(live_origin) = receiver.live_origin(world, self, Activity::Active) {
+                visit(world, receiver, live_origin);
+            }
+        }
+    }
+
     fn matches(self, object: &str) -> bool {
         match self {
             Self::Exact(expected) => object == expected,

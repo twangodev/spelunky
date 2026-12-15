@@ -37,7 +37,7 @@ pub(super) fn before(
         return None;
     }
     let origin = Vec2::new(f64::from(x) * 16.0, f64::from(y) * 16.0);
-    if source_point_family(world, Vec2::new(origin.x, origin.y - 16.0), "oSolid") {
+    if world.active_solid_at(Vec2::new(origin.x, origin.y - 16.0)) {
         return None;
     }
     // First geometry qualifier only; no draw/birth success or final outcome filter.
@@ -132,11 +132,11 @@ fn fixed_stock_seed0_mines_floor_draws_after_non_solid_loot_create() {
                 .all(|e| e.engine_active),
             "this generation context has no inactive Solid query ambiguity"
         );
-        assert!(!source_point_family(
-            &trace.before,
-            Vec2::new(trace.origin.x, trace.origin.y - 16.0),
-            "oSolid"
-        ));
+        assert!(
+            !trace
+                .before
+                .active_solid_at(Vec2::new(trace.origin.x, trace.origin.y - 16.0))
+        );
         let loot = trace.before.entity(trace.loot_id).unwrap();
         assert!(loot.alive && loot.engine_active && !crate::catalog::is_a(&loot.object, "oSolid"));
         assert!(loot.bounds().contains(at(x, y - 1)));
@@ -180,11 +180,7 @@ fn source_floor_gate_allows_item_enemy_overlap_but_rejects_actual_solid_point() 
             "only Solid guards the source floor branch"
         );
         world.set_tile(10, 9, "oHardBlock");
-        assert!(source_point_family(
-            &world,
-            Vec2::new(160.0, 144.0),
-            "oSolid"
-        ));
+        assert!(world.active_solid_at(Vec2::new(160.0, 144.0)));
         assert!(!mines_floor_clear(&world, true, false, 10, 10));
     }
 }

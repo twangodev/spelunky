@@ -23,9 +23,8 @@ pub(super) fn controller_alarm(game: &mut Game, s: &mut EndingState, slot: usize
             }
         }
         (Volcano, 2) => {
-            let x = 224. + game.rng.range(49) as f64;
-            let y = 144. + game.rng.range(9) as f64;
-            spawn(game, s, "oVolcanoFlame", Vec2::new(x, y));
+            let pos = game.rng.point_in(Vec2::new(224.0, 144.0), 49, 9);
+            spawn(game, s, "oVolcanoFlame", pos);
             s.alarms[2] = 10 + game.rng.range(11) as i32;
         }
         (Landing, 0) => {

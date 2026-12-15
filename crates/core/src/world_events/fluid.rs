@@ -83,10 +83,7 @@ impl FluidCell {
         }
         let drip = if lava { "oLavaDrip" } else { "oDrip" };
         for _ in 0..3 {
-            let position = Vec2::new(
-                origin.x + f64::from(game.rng.range(17)),
-                origin.y + f64::from(game.rng.range(17)),
-            );
+            let position = game.rng.point_in(origin, 17, 17);
             spawn_runtime_object(game, drip, position);
         }
         if lava && game.rng.chance(1, 6) {
@@ -94,7 +91,7 @@ impl FluidCell {
             let mut flame = game.world.entity(id).unwrap().clone();
             initialize_detritus(game, &mut flame);
             flame.vel.y = 4.0;
-            game.world.replace_stored_entity(id, flame);
+            game.world.publish_receiver(flame);
         }
     }
 }
@@ -195,34 +192,42 @@ pub(crate) fn fluid_tick(game: &mut Game) {
     }
 }
 
+pub(crate) fn roll_lava_spurt_time(rng: &mut Rng) -> u16 {
+    (100 + rng.range(201)) as u16
+}
+
+pub(crate) fn initialize_lava_spurt(e: &mut Entity, rng: &mut Rng) {
+    let time = *e
+        .data
+        .entry("spurt_time".into())
+        .or_insert_with(|| f64::from(roll_lava_spurt_time(rng)));
+    e.set_default("spurt_counter", time);
+    e.set_default("spurt", 0.0);
+    e.set_value("lava_initialized", 1.0);
+}
+
 pub(super) fn initialize_lava(e: &mut Entity, rng: &mut Rng, revision: GenerationRevision) {
     if e.value("lava_initialized") != 0.0 {
         return;
     }
-    let time = *e
-        .data
-        .entry("spurt_time".into())
-        .or_insert_with(|| f64::from(100 + rng.range(201)));
-    e.set_default("spurt_counter", time);
-    e.set_default("spurt", 0.0);
+    initialize_lava_spurt(e, rng);
     if revision == GenerationRevision::SourceClassicV2 {
         e.text.insert("type".into(), "Lava".into());
         // rand.gml stores the requested range width on its receiver.
         e.set_value("randNum", 201.0);
         e.set_image_speed(0.4);
     }
-    e.set_value("lava_initialized", 1.0);
 }
 
-/// Authored cinematic rooms bypass ordinary instance creation. Preserve the
-/// source `oLava.Create` fields and shared RNG draw for those room instances.
-pub(crate) fn initialize_source_lava_create(game: &mut Game, id: u64) {
-    if game.generation_revision == GenerationRevision::SourceClassicV2
-        && let Some(lava) = game
-            .world
-            .entities
-            .iter_mut()
-            .find(|entity| entity.id == id && entity.object == "oLava")
+/// Resolve the authored position, then deliver Create to its first stored lava receiver.
+pub(crate) fn initialize_cinematic_lava(game: &mut Game, position: Vec2) {
+    let lava_id = game
+        .world
+        .stored_named("oLava")
+        .find(|lava| lava.pos == position && lava.value("lava_initialized") == 0.)
+        .map(|entity| entity.id);
+    if let Some(id) = lava_id
+        && let Some(lava) = game.world.stored_object_mut(id, "oLava")
     {
         initialize_lava(lava, &mut game.rng, game.generation_revision);
     }
@@ -245,10 +250,8 @@ pub(super) fn lava(game: &mut Game, e: &mut Entity) {
     } else {
         "oFlame"
     };
-    let id = game.world.spawn(object, origin.offset(8.0, -4.0));
-    let mut particle = game.world.entity(id).unwrap().clone();
-    // Source Create runs before the caller overrides yVel. Initialize here so
-    // the first particle tick cannot replace the lava's deliberate launch.
+    let launch = origin.offset(8.0, -4.0);
+    let mut particle = game.world.spawn_mut(object, launch).clone();
     initialize_detritus(game, &mut particle);
     if object == "oMagma" {
         crate::enemies::init_entity(&mut particle);
@@ -256,5 +259,5 @@ pub(super) fn lava(game: &mut Game, e: &mut Entity) {
         particle.set_movement_bounds([-8.0, -8.0, 8.0, 8.0]);
     }
     particle.vel.y = -f64::from(1 + game.rng.range(4));
-    game.world.replace_stored_entity(id, particle);
+    game.world.publish_receiver(particle);
 }

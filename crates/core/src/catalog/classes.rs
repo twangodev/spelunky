@@ -20,6 +20,10 @@ pub(crate) fn class_resource_id(name: &str) -> Option<i32> {
     Some(class(name)?.id)
 }
 
+pub(crate) fn resource_order_key(name: &str) -> i32 {
+    class_resource_id(name).unwrap_or(i32::MAX)
+}
+
 pub(crate) fn create_defaults(name: &str) -> CreateDefaults {
     class(name).map(|c| c.create).unwrap_or_default()
 }

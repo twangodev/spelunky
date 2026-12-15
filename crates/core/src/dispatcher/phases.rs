@@ -37,9 +37,7 @@ pub(super) fn visit_resources(game: &mut Game, mut callback: impl FnMut(&mut Gam
     let mut last = i32::MIN;
     while let Some(resource) = next_resource(game, last, []) {
         for &instance in receivers.capture(game, resource) {
-            if can_receive_events(game, instance) {
-                callback(game, instance);
-            }
+            callback(game, instance);
         }
         last = resource;
     }

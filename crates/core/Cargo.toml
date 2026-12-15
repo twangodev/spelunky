@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+better_default.workspace = true
 thiserror = "2"
 bit-vec = "0.8"
 num-bigint = "0.4"

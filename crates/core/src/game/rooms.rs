@@ -13,11 +13,7 @@ const CUSTOM_EXIT_TARGET_PREFIX: &str = "custom_level:";
 const DEFAULT_CUSTOM_TARGET_PREFIX: &str = "default_next_custom:";
 const CUSTOM_PREVIOUS_LEVEL_PREFIX: &str = "custom_previous_level:";
 
-pub(super) fn is_transition_carry_flag(flag: &str) -> bool {
-    flag.starts_with(TRANSITION_CARRY_PREFIX)
-}
-
-fn set_room_flag(flags: &mut BTreeSet<String>, prefix: &str, value: Option<&str>) {
+pub(crate) fn set_room_flag(flags: &mut BTreeSet<String>, prefix: &str, value: Option<&str>) {
     flags.retain(|flag| !flag.starts_with(prefix));
     if let Some(value) = value {
         flags.insert(format!("{prefix}{value}"));
@@ -104,7 +100,8 @@ impl Game {
         set_room_flag(&mut self.flags, CUSTOM_PREVIOUS_LEVEL_PREFIX, Some(name));
     }
 
-    fn room_flag(&self, prefix: &str) -> Option<&str> {
+    /// The first lexical match wins when a snapshot carries conflicting routes.
+    pub(crate) fn room_flag(&self, prefix: &str) -> Option<&str> {
         self.flags.iter().find_map(|flag| flag.strip_prefix(prefix))
     }
 
@@ -225,7 +222,7 @@ impl Game {
         self.previous_camera = self.camera;
     }
 
-    pub(super) fn generation_context(&self) -> generation::GenerationContext {
+    pub(crate) fn generation_context(&self) -> generation::GenerationContext {
         generation::GenerationContext {
             has_spectacles: self.player.has("Spectacles"),
             has_cemetery: false,
@@ -237,13 +234,20 @@ impl Game {
         self.world.area == Area::Boss && !self.flags.contains("custom")
     }
 
-    pub(super) fn reset_room_runtime(&mut self) {
+    pub(crate) fn reset_room_controller(&mut self) {
         self.ending = None;
         self.draw_view = None;
-        self.opening = None;
         self.dispatcher = Default::default();
         self.alarms = dispatcher::unset_alarms();
         self.game_over = Default::default();
+        self.level_tick = 0;
+        self.state = RunState::Playing;
+        self.events.clear();
+    }
+
+    pub(super) fn reset_room_runtime(&mut self) {
+        self.reset_room_controller();
+        self.opening = None;
         // A room change preserves shakeToggle across the shake duration reset.
         for key in ["xmoney", "xtime", "shake", "darkness_lerp"] {
             self.set_value(key, 0.);
@@ -269,9 +273,6 @@ impl Game {
                 && key != "progression_entrance_x"
                 && key != "progression_entrance_y"
         });
-        self.level_tick = 0;
-        self.state = RunState::Playing;
-        self.events.clear();
         for e in &mut self.world.entities {
             enemies::init_entity(e);
             items::init_entity(e);

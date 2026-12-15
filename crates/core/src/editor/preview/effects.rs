@@ -4,7 +4,7 @@
 //! destroyed. It changes preview instances only; the serialized grid keeps its
 //! authored spike character, exactly as oSolid's Destroy event does.
 
-use super::{PreviewInstance, PreviewRoom, PreviewSourceError, border_masks};
+use super::{PreviewInstance, PreviewRoom, PreviewSourceError};
 use crate::{CollisionPrecision, Vec2, catalog};
 use std::sync::Arc;
 
@@ -88,45 +88,6 @@ fn rubble_step(room: &PreviewRoom, receiver: &mut PreviewInstance, camera: Vec2)
     }
 }
 
-fn solid_line(room: &PreviewRoom, excluded: u64, first: Vec2, second: Vec2) -> bool {
-    room.family("oSolid")
-        .filter(|solid| solid.id != excluded)
-        .map(PreviewInstance::mask)
-        .chain(border_masks())
-        .any(|mask| mask.intersects_axis_line(first, second, CollisionPrecision::Precise))
-}
-
-// Collision/{horizontal,vertical} scripts call round on both endpoints before
-// the engine collision_line; its own transformed-mask rounding remains separate.
-fn contact(room: &PreviewRoom, receiver: &PreviewInstance, dx: i8, dy: i8, moving: bool) -> bool {
-    let body = receiver.body.as_ref().unwrap();
-    let extent = if receiver.object == "oGoldChunk" {
-        2.0
-    } else {
-        4.0
-    };
-    let lb = receiver.pos.x + body.data.get("bboxLeft").copied().unwrap_or(-extent);
-    let rb = receiver.pos.x + body.data.get("bboxRight").copied().unwrap_or(extent);
-    let tb = receiver.pos.y + body.data.get("bboxTop").copied().unwrap_or(-extent);
-    let bb = receiver.pos.y + body.data.get("bboxBottom").copied().unwrap_or(extent);
-    let (first, second) = if dx != 0 {
-        let x = if dx < 0 { lb - 1.0 } else { rb };
-        (
-            Vec2::new(x, tb + if moving { 5.0 } else { 0.0 }),
-            Vec2::new(x, bb - 1.0),
-        )
-    } else {
-        let y = if dy < 0 { tb - 1.0 } else { bb };
-        (Vec2::new(lb, y), Vec2::new(rb - 1.0, y))
-    };
-    solid_line(
-        room,
-        receiver.id,
-        Vec2::new(first.x.round_ties_even(), first.y.round_ties_even()),
-        Vec2::new(second.x.round_ties_even(), second.y.round_ties_even()),
-    )
-}
-
 // Objects/Basis/oTreasure.events/Step.xml and Platform Engine/moveTo.gml.
 // Gold children cannot push moveable solids or land on platforms: both helper
 // predicates select only oCharacter and its immediate children.
@@ -135,7 +96,8 @@ fn treasure_step(
     receiver: &mut PreviewInstance,
     camera: Vec2,
 ) -> Option<PreviewSourceError> {
-    if receiver.body.as_ref().unwrap().state != 1
+    let body = receiver.body.as_mut().unwrap();
+    if body.state != 1
         || receiver.pos.x <= camera.x - 16.0
         || receiver.pos.x >= camera.x + 320.0 + 16.0
         || receiver.pos.y <= camera.y - 16.0
@@ -143,10 +105,36 @@ fn treasure_step(
     {
         return None;
     }
-    let left = contact(room, receiver, -1, 0, false);
-    let right = contact(room, receiver, 1, 0, false);
-    let bottom = contact(room, receiver, 0, 1, false);
-    let body = receiver.body.as_mut().unwrap();
+    let extent = if receiver.object == "oGoldChunk" {
+        2.0
+    } else {
+        4.0
+    };
+    let bound = |key: &str, fallback| body.data.get(key).copied().unwrap_or(fallback);
+    let min = Vec2::new(bound("bboxLeft", -extent), bound("bboxTop", -extent));
+    let max = Vec2::new(bound("bboxRight", extent), bound("bboxBottom", extent));
+
+    // The collision scripts round both endpoints before the engine samples the masks.
+    let blocked = |x1: f64, y1: f64, x2: f64, y2: f64| {
+        let first = Vec2::new(x1.round_ties_even(), y1.round_ties_even());
+        let second = Vec2::new(x2.round_ties_even(), y2.round_ties_even());
+        room.family_mask_hit("oSolid", Some(receiver.id), |mask| {
+            mask.intersects_axis_line(first, second, CollisionPrecision::Precise)
+        })
+    };
+    let side = |pos: Vec2, direction: i32, inset: f64| {
+        let (start, end) = (pos + min, pos + max);
+        let x = if direction < 0 { start.x - 1.0 } else { end.x };
+        blocked(x, start.y + inset, x, end.y - 1.0)
+    };
+    let vertical = |pos: Vec2, direction: i32| {
+        let (start, end) = (pos + min, pos + max);
+        let y = if direction < 0 { start.y - 1.0 } else { end.y };
+        blocked(start.x, y, end.x - 1.0, y)
+    };
+    let left = side(receiver.pos, -1, 0.0);
+    let right = side(receiver.pos, 1, 0.0);
+    let bottom = vertical(receiver.pos, 1);
     let x_fraction = body.vel.x.abs().fract();
     let y_fraction = body.vel.y.abs().fract();
     body.data.insert("colLeft".into(), f64::from(left));
@@ -170,18 +158,17 @@ fn treasure_step(
     body.data.insert("xVelInteger".into(), f64::from(dx));
     body.data.insert("yVelInteger".into(), f64::from(dy));
     for _ in 0..dx.unsigned_abs() {
-        if contact(room, receiver, dx.signum() as i8, 0, true) {
+        if side(receiver.pos, dx, 5.0) {
             break;
         }
         receiver.pos.x += dx.signum() as f64;
     }
     for _ in 0..dy.unsigned_abs() {
-        if contact(room, receiver, 0, dy.signum() as i8, false) {
+        if vertical(receiver.pos, dy) {
             break;
         }
         receiver.pos.y += dy.signum() as f64;
     }
-    let body = receiver.body.as_mut().unwrap();
     if !bottom {
         body.vel.y += body
             .data
@@ -192,9 +179,7 @@ fn treasure_step(
     }
     body.vel.y = body.vel.y.min(8.0);
 
-    let ceiling = contact(room, receiver, 0, -1, false);
-    let body = receiver.body.as_mut().unwrap();
-    if ceiling {
+    if vertical(receiver.pos, -1) {
         if body.vel.y < 0.0 {
             body.vel.y *= -0.8;
         } else {
@@ -207,9 +192,7 @@ fn treasure_step(
     if bottom {
         body.vel.x = crate::movement::floor_friction(body.vel.x, 0.3);
         receiver.pos.y -= 1.0;
-        let clear = !contact(room, receiver, 0, 1, false);
-        let body = receiver.body.as_mut().unwrap();
-        if clear {
+        if !vertical(receiver.pos, 1) {
             receiver.pos.y += 1.0;
             // The original writes `status`, not `state`; do not deactivate it.
             body.data.insert("status".into(), 0.0);
@@ -219,14 +202,12 @@ fn treasure_step(
     crate::movement::nudge_from_walls(&mut receiver.pos, left, right);
     receiver.depth = if room.context.treasure_vision { 0 } else { 101 };
     // Palette LavaTile is not oLava; retain the literal family selection.
-    let lava = room.family("oLava").any(|instance| {
-        instance.mask().intersects_rectangle_bbox(
+    if room.family_mask_hit("oLava", None, |mask| {
+        mask.intersects_rectangle_bbox(
             receiver.pos.offset(-3.0, -3.0),
             receiver.pos.offset(3.0, 3.0),
         )
-    });
-    if lava {
-        let body = receiver.body.as_mut().unwrap();
+    }) {
         body.data.insert("myGrav".into(), 0.0);
         body.data.insert("gravity".into(), 0.0);
         body.vel = Vec2::default();

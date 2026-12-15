@@ -31,9 +31,7 @@ pub(crate) fn final_boss_step(game: &mut Game, id: Option<u64>) {
     let position = Vec2::new(640.0, 544.0);
     let exit = game.spawn("oXEnd", position);
     if let Some(exit) = game.world.entity_mut(exit) {
-        // oXEnd has no own Create; it inherits these oDrawnSprite assignments.
-        exit.text.insert("type".into(), String::new());
-        exit.set_value("blinkToggle", 0.0);
+        crate::world_events::reset_drawn_sprite(exit);
     }
     let point = Vec2::new(640.0, 560.0);
     match crate::collision_queries::first_registered_point(game, "oSolid", point) {
@@ -57,16 +55,8 @@ fn set_terrain_instance_invincible(game: &mut Game, index: usize) {
     if game.world.width == 0 || index >= game.world.tiles.len() {
         return;
     }
-    let origin = game.world.tile_origin(index);
-    let center = origin.offset(8.0, 8.0);
-    let existing = game
-        .world
-        .terrain_metadata_at_center(center)
-        .map(|entity| entity.id);
-    let metadata = match existing {
-        Some(id) => game.world.entity_mut(id).unwrap(),
-        None => game.world.spawn_hidden_terrain_metadata(center),
-    };
+    let center = game.world.tile_origin(index).offset(8.0, 8.0);
+    let metadata = game.world.ensure_terrain_metadata(center);
     metadata.set_value("invincible", 1.0);
 }
 

@@ -17,10 +17,6 @@ pub use codec::{
     encode_classic_level_bytes, encode_classic_text_bytes, source_real,
 };
 
-pub(crate) fn empty_room() -> World {
-    World::new(ROOM_WIDTH, ROOM_HEIGHT, Area::Mines, 1)
-}
-
 pub(crate) fn tile_anchor(x: usize, y: usize) -> Vec2 {
     Vec2::new(
         TILE_SIZE + x as f64 * TILE_SIZE,
@@ -35,14 +31,21 @@ pub(crate) fn border_cells() -> impl Iterator<Item = (usize, usize)> {
         .chain(row(ROOM_HEIGHT - 1))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, better_default::Default)]
 pub struct Level {
+    #[default(vec!['0'; LEVEL_WIDTH * LEVEL_HEIGHT])]
     pub tiles: Vec<char>,
+    #[default("ANONYMOUS".into())]
     pub author: String,
+    #[default("CAVE".into())]
     pub music: String,
+    #[default(DEFAULT_STARTING_INVENTORY)]
     pub starting_life: i32,
+    #[default(DEFAULT_STARTING_INVENTORY)]
     pub starting_bombs: i32,
+    #[default(DEFAULT_STARTING_INVENTORY)]
     pub starting_ropes: i32,
+    #[default("NONE".into())]
     pub next_level: String,
     /// Shared by BOTH @ and X cells in row-major order, as in Classic.
     pub exit_targets: Vec<String>,
@@ -109,22 +112,6 @@ impl RecordIndices {
     }
 }
 
-impl Default for Level {
-    fn default() -> Self {
-        Self {
-            tiles: vec!['0'; LEVEL_WIDTH * LEVEL_HEIGHT],
-            author: "ANONYMOUS".into(),
-            music: "CAVE".into(),
-            starting_life: DEFAULT_STARTING_INVENTORY,
-            starting_bombs: DEFAULT_STARTING_INVENTORY,
-            starting_ropes: DEFAULT_STARTING_INVENTORY,
-            next_level: "NONE".into(),
-            exit_targets: vec![],
-            signs: vec![],
-        }
-    }
-}
-
 impl Level {
     pub fn get_tile(&self, x: usize, y: usize) -> Option<char> {
         if x >= LEVEL_WIDTH || y >= LEVEL_HEIGHT {
@@ -172,7 +159,7 @@ impl Level {
     pub fn to_world_from(&self, previous_level: Option<&str>) -> World {
         // rLoadLevel starts at levelType 0. Its music field selects a track
         // in startMusic; it never selects campaign area rules or backgrounds.
-        let mut world = empty_room();
+        let mut world = World::new(ROOM_WIDTH, ROOM_HEIGHT, Area::Mines, 1);
         world.entrance = Vec2::new(24.0, 24.0);
         world.name = "Custom level".into();
         for (x, y) in border_cells() {
@@ -269,10 +256,8 @@ impl TileSpawn {
         {
             world.set_tile(x, y, self.object);
             if let Some(sprite) = self.sprite {
-                let id = world.spawn("oTerrainMetadata", pos);
-                if let Some(metadata) = world.entity_mut(id) {
-                    metadata.text.insert("terrain_sprite".into(), sprite.into());
-                }
+                let metadata = world.spawn_mut("oTerrainMetadata", pos);
+                metadata.text.insert("terrain_sprite".into(), sprite.into());
             }
             if self.object == "oTree" {
                 crate::world_events::initialize_tree(world, x, y);
@@ -280,7 +265,8 @@ impl TileSpawn {
             return None;
         }
         // Create must run before scrCreateTileObj applies sprite, state and pickup overrides.
-        let id = world.spawn(self.object, pos);
+        let slot = world.spawn_slot(self.object, pos);
+        let id = world.entities[slot].id;
         match self.object {
             "oSkeleton" => {
                 // Only players already born when this tile is loaded can affect facing.
@@ -289,21 +275,19 @@ impl TileSpawn {
                     .active_family_entities("oPlayer1", None)
                     .min_by_key(|entity| entity.creation_serial)
                     .map(|entity| entity.pos);
-                crate::enemies::create_skeleton_player_facing(
-                    world.entity_mut(id).unwrap(),
-                    player,
-                );
+                crate::enemies::create_skeleton_player_facing(&mut world.entities[slot], player);
             }
             "oLeaves" => crate::world_events::initialize_leaves(world, id, false),
-            "oShopkeeper" => world.entity_mut(id)?.state = self.state,
-            "oPushBlock" => world.entity_mut(id)?.solid = true,
+            "oShopkeeper" => world.entities[slot].state = self.state,
+            "oPushBlock" => world.entities[slot].solid = true,
             _ => {}
         }
+        let entity = &mut world.entities[slot];
         if let Some(sprite) = self.sprite {
-            world.entity_mut(id)?.sprite = sprite.into();
+            entity.sprite = sprite.into();
         }
         if self.free_item {
-            crate::economy::clear_sale(world.entity_mut(id)?);
+            crate::economy::clear_sale(entity);
         }
         Some(id)
     }

@@ -129,10 +129,7 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
     }
     if e.value("burning") > 0.0 {
         if game.rng.chance(1, 5) {
-            let pos = Vec2::new(
-                e.pos.x + f64::from(game.rng.range(width + 1)),
-                e.pos.y + f64::from(game.rng.range(height + 1)),
-            );
+            let pos = game.rng.point_in(e.pos, width + 1, height + 1);
             game.spawn("oBurn", pos);
         }
         e.set_value("burning", e.value("burning") - 1.0);
@@ -169,8 +166,7 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
         e.health -= 2;
         set_counts_as_kill(e, false);
         if stunned_body {
-            e.state = 98;
-            e.timer = e.value("stun_time") as u32;
+            e.enter_timed_state(98, e.value("stun_time") as u32);
             e.vel = Vec2::new(if pos.x < e.pos.x { 4.0 } else { -4.0 }, -6.0);
             e.set_value("animation_speed", 0.5);
         }
@@ -234,19 +230,13 @@ fn extended_spear(game: &mut Game, pos: Vec2) -> Option<Vec2> {
     // Any overlapping spear opens the gate, but the nearest origin across
     // the entire active family supplies the animation, even outside the gate.
     crate::dispatcher::register_instances(game);
-    let first = pos.offset(2.0, 2.0);
-    let last = pos.offset(14.0, 14.0);
+    let corners = [pos.offset(2.0, 2.0), pos.offset(14.0, 14.0)];
     let mut overlaps = false;
     let mut nearest = None;
     let mut distance = f64::INFINITY;
     for spear in crate::dispatcher::active_descendant_entities(game, "oSpearsLeft") {
-        overlaps = overlaps
-            || spear
-                .collision_mask()
-                .intersects_rectangle_bbox(first, last);
-        let dx = spear.pos.x - pos.x;
-        let dy = spear.pos.y - pos.y;
-        let candidate = dx * dx + dy * dy;
+        overlaps = overlaps || spear.mask_bbox_overlaps(corners);
+        let candidate = spear.pos.distance_squared(pos);
         if candidate < distance {
             distance = candidate;
             nearest = Some(spear);
@@ -282,13 +272,9 @@ fn body_projectile(game: &mut Game, e: &Entity) {
     // oEnemy Step selects the first active family rectangle hit, using
     // raw inclusive corners and cached aggregate bounds (false,true).
     crate::dispatcher::register_instances(game);
+    let corners = [e.pos, e.pos.offset(16.0, 16.0)];
     let Some(id) = crate::dispatcher::active_descendant_entities(game, "oEnemy")
-        .find(|other| {
-            other.id != e.id
-                && other
-                    .collision_mask()
-                    .intersects_rectangle_bbox(e.pos, e.pos.offset(16.0, 16.0))
-        })
+        .find(|other| other.id != e.id && other.mask_bbox_overlaps(corners))
         .map(|other| other.id)
     else {
         return;

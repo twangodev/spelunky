@@ -1,11 +1,10 @@
 //! Moving trap rules transcribed from Classic 1.1's object events.
-use crate::collision_queries::source_point_bbox;
+use crate::collision_queries::{nearest_in_order, source_point_bbox};
 use crate::dispatcher::Instance;
 #[cfg(test)]
 use crate::model::GameEvent;
 use crate::model::{CollisionPrecision, Entity, Game, PlayerState, Rect, Vec2};
 use crate::movement::scheduled_delta;
-use crate::world_events::mask_distance;
 
 /// The global oGame platform pass precedes character input and object AI.
 pub fn pre_tick(game: &mut Game) {
@@ -73,9 +72,8 @@ pub(super) fn step_instance(game: &mut Game, instance: Instance) {
 }
 
 fn store(game: &mut Game, entity: Entity) {
-    let id = entity.id;
     let destroyed = !entity.alive;
-    game.world.replace_stored_entity(id, entity);
+    let id = game.world.publish_receiver(entity);
     if destroyed {
         crate::items::explosives::destroy_solid_self(game, id);
     }
@@ -163,16 +161,13 @@ pub(super) fn create_local(rng: &mut crate::Rng, entity: &mut Entity, city: bool
     }
 }
 
-pub(super) fn animation_end(game: &mut Game, instance: Instance) {
-    let Some(entity) = instance.live_entity_mut(&mut game.world) else {
-        return;
-    };
-    if entity.object == "oCeilingTrap" && entity.sprite == "sCeilingTrapS" {
-        entity.set_sprite("sCeilingTrap");
-    } else if entity.object == "oSpringTrap" && entity.state == 1 {
-        entity.state = 0;
-        entity.set_sprite("sSpringTrap");
-    }
+pub(crate) fn dark_fall_debris(rng: &mut crate::Rng, origin: Vec2) -> [(Vec2, Vec2); 3] {
+    let corner = origin.offset(2.0, 2.0);
+    std::array::from_fn(|_| {
+        let pos = rng.point_in(corner, 13, 13);
+        let vel = Vec2::new(rng.scatter_axis(0.0, 3), -f64::from(rng.range(4)));
+        (pos, vel)
+    })
 }
 
 pub(super) fn collision(game: &mut Game, this: Instance, other: Instance) {
@@ -221,15 +216,8 @@ pub(super) fn collision(game: &mut Game, this: Instance, other: Instance) {
                 "oSmokePuff",
                 entity.pos.offset(8.0, 8.0),
             );
-            for _ in 0..3 {
-                let pos = Vec2::new(
-                    entity.pos.x + 2.0 + f64::from(game.rng.range(13)),
-                    entity.pos.y + 2.0 + f64::from(game.rng.range(13)),
-                );
-                let rubble = game.world.spawn("oRubbleDark", pos);
-                let velocity =
-                    Vec2::new(game.rng.scatter_axis(0.0, 3), -f64::from(game.rng.range(4)));
-                game.world.entity_mut(rubble).unwrap().vel = velocity;
+            for (pos, vel) in dark_fall_debris(&mut game.rng, entity.pos) {
+                game.world.spawn_mut("oRubbleDark", pos).vel = vel;
             }
             entity.alive = false;
         }
@@ -253,8 +241,7 @@ pub(super) fn collision(game: &mut Game, this: Instance, other: Instance) {
                 _ => false,
             };
             if sprung {
-                entity.state = 1;
-                entity.timer = 10;
+                entity.enter_timed_state(1, 10);
                 entity.set_sprite("sSpringTrapSprung");
                 game.sound("sndBoing", entity.pos);
             }
@@ -327,11 +314,7 @@ fn nearest_active_smash(game: &Game, origin: Vec2) -> Option<&Entity> {
     let rank = crate::collision_queries::family_rank(game, "oSmashTrap");
     let mut candidates: Vec<_> = game.world.active_named("oSmashTrap").collect();
     candidates.sort_by_key(|entity| rank(entity));
-    super::nearest_trap(candidates, |trap| {
-        let dx = trap.pos.x - origin.x;
-        let dy = trap.pos.y - origin.y;
-        dx * dx + dy * dy
-    })
+    nearest_in_order(candidates, |trap| trap.pos.distance_squared(origin))
 }
 
 /// Source oPlayer1 Step1719/1740, once per family, independent of invincibility.
@@ -535,8 +518,7 @@ fn smash(game: &mut Game, entity: &mut Entity) {
             let still_touching = contacts.contains(&true);
             entity.set_value("hit", f64::from(still_touching));
             if !still_touching {
-                entity.state = 0;
-                entity.timer = 50;
+                entity.enter_timed_state(0, 50);
             }
         }
     }
@@ -687,13 +669,13 @@ fn apply_block_gravity(game: &mut Game, instance: Instance) {
 }
 
 fn thwomp(game: &mut Game, entity: &mut Entity) {
-    let source = entity.collision_mask().point_bounds();
+    let source = entity.collision_point_bounds();
     // distance_to_object scans the active Character family and retains its
     // native million-pixel cap. The subsequent coordinates still read Player1.
     let mut distance = 1_000_000.0_f64;
     let world = &game.world;
     let mut include_character = |mask: crate::catalog::CollisionMask| {
-        distance = distance.min(mask_distance(source, mask.point_bounds()));
+        distance = distance.min(source.mask_distance(mask.point_bounds()));
     };
     if game.player.engine_active {
         include_character(game.player.collision_mask());
@@ -717,9 +699,7 @@ fn thwomp(game: &mut Game, entity: &mut Entity) {
         1 => descend_to_floor(game, entity),
         2 => {
             clear_floor_overlap(game, entity);
-            if entity.timer > 0 {
-                entity.timer -= 1;
-            } else {
+            if entity.tick_delay() {
                 entity.state = 3;
                 entity.vel.y = -1.0;
             }
@@ -735,9 +715,8 @@ fn thwomp(game: &mut Game, entity: &mut Entity) {
 fn descend_to_floor(game: &Game, entity: &mut Entity) {
     entity.vel.y = (entity.vel.y + 1.0).min(6.0);
     if edge_blocked(game, entity, 1, 1.0) {
-        entity.state = 2;
+        entity.enter_timed_state(2, 100);
         entity.vel.y = 0.0;
-        entity.timer = 100;
     }
 }
 
@@ -769,9 +748,7 @@ fn ceiling(game: &mut Game, entity: &mut Entity) {
         }
     }
     if entity.state == 1 {
-        if entity.timer > 0 {
-            entity.timer -= 1;
-        } else {
+        if entity.tick_delay() {
             entity.timer = 3;
             // This trap deliberately descends into the player instead of carrying.
             entity.pos.y += 1.0;
@@ -1095,12 +1072,9 @@ mod tests {
                 // This checks source draw ORDER with the port's RNG; it does
                 // not claim the portable RNG equals the original GM stream.
                 let following_population_roll = expected.range(40);
-                let id = crate::creation::spawn_generated_entity(
-                    &mut world,
-                    &mut rng,
-                    object,
-                    Vec2::new(80.0, 80.0),
-                );
+                let id = world
+                    .spawn_generated(&mut rng, object, Vec2::new(80.0, 80.0))
+                    .id;
                 assert_eq!(rng.range(40), following_population_roll, "{object}/{seed}");
                 let entity = world.entity(id).unwrap();
                 assert_eq!(entity.data.get("direction"), Some(&f64::from(direction)));
@@ -1114,12 +1088,10 @@ mod tests {
     fn generated_smash_local_then_runtime_create_preserves_overrides_and_rng() {
         for object in ["oSmashTrap", "oSmashTrapLit"] {
             let mut game = Game::shell(123, RulesPreset::Classic);
-            let id = crate::creation::spawn_generated_entity(
-                &mut game.world,
-                &mut game.rng,
-                object,
-                Vec2::new(80.0, 80.0),
-            );
+            let id = game
+                .world
+                .spawn_generated(&mut game.rng, object, Vec2::new(80.0, 80.0))
+                .id;
             // Source assignments following instance_create own the final state.
             let entity = game.world.entity_mut(id).unwrap();
             entity.data.insert("direction".into(), 3.0);
@@ -1192,12 +1164,9 @@ mod tests {
             let mut world = crate::World::new(12, 12, crate::Area::Temple, 13);
             let mut rng = crate::Rng::new(7);
             let mut expected = rng.clone();
-            let id = crate::creation::spawn_generated_entity(
-                &mut world,
-                &mut rng,
-                object,
-                Vec2::new(80.0, 80.0),
-            );
+            let id = world
+                .spawn_generated(&mut rng, object, Vec2::new(80.0, 80.0))
+                .id;
             assert!(
                 !world.entity(id).unwrap().data.contains_key("direction"),
                 "{object}"

@@ -43,6 +43,7 @@ use probes::{
     solid_point,
 };
 
+use platform_state::grounded_state;
 pub use platform_state::source_climbing;
 pub(crate) use platform_state::{
     assign_platform, enter_dead, enter_stunned, revive, source_airborne, source_ducking,
@@ -61,15 +62,6 @@ pub(crate) fn cached_col_top(player: &Player) -> bool {
 
 fn has(p: &Player, names: &[&str]) -> bool {
     names.iter().any(|name| p.has(name))
-}
-fn grounded_state(s: PlayerState) -> bool {
-    matches!(
-        s,
-        PlayerState::Standing
-            | PlayerState::Running
-            | PlayerState::Ducking
-            | PlayerState::LookingUp
-    )
 }
 /// Source ON_GROUND is a platform state, independently of geometric support.
 pub(crate) fn source_grounded(p: &Player) -> bool {
@@ -121,6 +113,11 @@ fn sample_actions(p: &mut Player, mut input: InputFrame, tunnelman: bool) -> Inp
     input
 }
 
+/// Climbing favors Up and Left on ties. Running also favors Left even when walking cancels.
+fn movement_axis(negative: bool, positive: bool) -> i8 {
+    if negative { -1 } else { i8::from(positive) }
+}
+
 fn walk_acceleration(w: &World, p: &mut Player, input: &InputFrame, bounds: Rect) -> f64 {
     let mut held_steps = |key, held| {
         let ticks = if held { p.value(key) + 1.0 } else { 0.0 };
@@ -139,22 +136,19 @@ fn walk_acceleration(w: &World, p: &mut Player, input: &InputFrame, bounds: Rect
         0.0
     };
     let block = |side| probes::touches(w, bounds, side, "oMoveableSolid");
-    let (facing, pushing_block, past_delay) = match (input.left, input.right) {
-        (true, false) => (-1, block(Side::Left), left_steps > 2.0),
-        // Only a rightward step away from a block skips the two-tick delay.
-        (false, true) => (
-            1,
-            block(Side::Right),
-            right_steps > 2.0 || block(Side::Left),
-        ),
+    let (facing, side, steps) = match (input.left, input.right) {
+        (true, false) => (-1, Side::Left, left_steps),
+        (false, true) => (1, Side::Right, right_steps),
         _ => return acceleration,
     };
-    if pushing_block {
+    // Only a rightward step away from a block skips the two-tick delay.
+    let past_delay = || steps > 2.0 || (input.right && block(Side::Left));
+    if block(side) {
         if grounded_state(p.state) && p.state != PlayerState::Ducking {
             acceleration += f64::from(facing);
             p.set_value("push_timer", p.value("push_timer") + 10.0);
         }
-    } else if past_delay && (p.facing.signum() == facing || nearly_stopped) {
+    } else if (nearly_stopped || p.facing.signum() == facing) && past_delay() {
         acceleration += f64::from(facing) * 3.0;
     }
     p.facing = facing;
@@ -205,17 +199,15 @@ pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
 fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_time: u64) {
     let p = &mut game.player;
     // Ankh revival can resume control during the exit animation. Animation End still owns the exit.
-    if p.is_exiting() {
-        if p.state != PlayerState::Ducking && p.value("duck_to_hang") == 0.0 {
+    let exiting = p.is_exiting();
+    let duck_to_hang = p.value("duck_to_hang");
+    if exiting || duck_to_hang > 0.0 {
+        if !exiting {
+            p.vel = Vec2::default();
+        } else if duck_to_hang == 0.0 && p.state != PlayerState::Ducking {
             p.state = PlayerState::Standing;
         }
-        let ground = grounded_state(p.state) && p.value("duck_to_hang") == 0.0;
-        platform_state::cache_traits(p, ground, false);
-        return;
-    }
-    if p.value("duck_to_hang") > 0.0 {
-        p.vel = Vec2::default();
-        platform_state::cache_traits(p, false, false);
+        platform_state::cache_traits(p, duck_to_hang == 0.0, false);
         return;
     }
     let [solids, arrows, ladders, webs] =
@@ -232,35 +224,19 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
     p.set_value("colTop", f64::from(contacts.ceiling));
     let mut fall = p.value("fall_timer");
     let mut gravity = p.value_or("gravity", 1.0);
-    let mut ladder_timer = p.value("ladder_timer");
     let mut hang_count = p.value("hang_count");
-    let mut cape = p.value("cape_open") > 0.0;
     let parachute = p.value("parachute_open") > 0.0;
     let mut fuel = p.value("jetpack_fuel");
-    let mut jumped = p.value("jumped") > 0.0;
     let mut acceleration = Vec2::new(walk_acceleration(w, p, input, contacts.bounds), 0.0);
-    let mut limit_x = p.value_or("velocity_limit_x", 16.0);
     let mut limit_y_acc = p.value_or("yAccLimit", 6.0);
 
     p.set_value("previous_left", f64::from(input.left));
     p.set_value("previous_right", f64::from(input.right));
-    let run_key = input.run || (input.attack && p.attack_timer == 0);
-    // Climbing and running both prioritize Left, even when walking acceleration cancels.
-    let horizontal = if input.left {
-        -1
-    } else {
-        i8::from(input.right)
-    };
-    let run_held = if !run_key || horizontal == 0 {
-        0.0
-    } else if input.run {
-        100.0
-    } else {
-        p.value("run_held") + 1.0
-    };
-
+    let horizontal = movement_axis(input.left, input.right);
+    let started_climbing = p.state == PlayerState::Climbing;
+    let on_floor = supported && p.vel.y >= 0.0;
     if game.rules == RulesPreset::Assisted {
-        if supported && p.vel.y >= 0.0 {
+        if on_floor {
             p.coyote_ticks = ASSIST_TICKS;
         }
         if input.jump_pressed {
@@ -270,12 +246,10 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
         clear_jump_assist(p);
     }
     let jump_pressed = input.jump_pressed || (p.buffered_jump_ticks > 0 && supported);
-    let can_coyote =
-        p.coyote_ticks > 0 && !matches!(p.state, PlayerState::Hanging | PlayerState::Climbing);
+    let can_coyote = p.coyote_ticks > 0 && !started_climbing && p.state != PlayerState::Hanging;
 
-    if p.state == PlayerState::Climbing {
-        cape = false;
-        jumped = false;
+    let mut ladder_timer = (p.value("ladder_timer") - 1.0).max(0.0);
+    if started_climbing {
         ladder_timer = 10.0;
         if let Some(ladder) = climbing_anchor(w, p.pos, canonical, &ladders) {
             p.pos.x = ladder.x;
@@ -283,19 +257,18 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
         if horizontal != 0 {
             p.facing = horizontal;
         }
-        if input.up || input.down {
-            let climbing_down = !input.up;
-            let direction = if climbing_down { 1.0 } else { -1.0 };
+        let direction = f64::from(movement_axis(input.up, input.down));
+        if direction != 0.0 {
             let next = Vec2::new(p.pos.x, p.pos.y + 8.0 * direction);
             if climbing_ladder_point(w, next, canonical) {
                 acceleration.y += 0.6 * direction;
                 if p.alarms[2] < 1 {
                     p.alarms[2] = 8;
                 }
-            } else if climbing_down {
+            } else if direction > 0.0 {
                 p.state = PlayerState::Falling;
             }
-            if climbing_down && contacts.solid_below {
+            if direction > 0.0 && contacts.solid_below {
                 p.state = PlayerState::Standing;
             }
         }
@@ -306,25 +279,20 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
             start_jump(p, PlayerState::Jumping);
             ladder_timer = 5.0;
         }
-    } else {
-        ladder_timer = (ladder_timer - 1.0).max(0.0);
     }
-    if airborne(p.state) {
-        if supported && p.vel.y >= 0.0 {
-            p.vel.y = 0.0;
-            acceleration.y = 0.0;
-            p.state = PlayerState::Running;
-        } else {
-            acceleration.y += p.value_or("gravity_intensity", 1.0);
-        }
-    }
-    if contacts.stops_vertical_motion {
+    let stepped_off = !supported && grounded_state(p.state);
+    let landed = airborne(p.state) && on_floor;
+    if landed || contacts.stops_vertical_motion {
         p.vel.y = 0.0;
     }
-    if !supported && grounded_state(p.state) {
+    if landed {
+        acceleration.y = 0.0;
+        p.state = PlayerState::Running;
+    } else if airborne(p.state) {
+        acceleration.y += p.value_or("gravity_intensity", 1.0);
+    } else if stepped_off {
         p.state = PlayerState::Falling;
         acceleration.y += gravity;
-        jumped = true;
         if has(p, CLIMBING_GLOVES) {
             hang_count = 5.0;
         }
@@ -336,15 +304,14 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
         p.vel.x = 0.0;
     }
 
-    if input.jump_released && airborne(p.state) {
-        jumped = true;
-    } else if grounded_state(p.state) {
-        cape = false;
-        jumped = false;
-    }
-
+    let grounded = grounded_state(p.state);
+    let retain_flight = !started_climbing && !grounded;
+    let mut cape = retain_flight && p.value("cape_open") > 0.0;
+    let mut jumped = stepped_off
+        || (input.jump_released && airborne(p.state))
+        || (retain_flight && p.value("jumped") > 0.0);
     let can_use_flight = jumped && airborne(p.state);
-    let normal_jump = jump_pressed && (can_coyote || (grounded_state(p.state) && fall == 0.0));
+    let normal_jump = jump_pressed && (can_coyote || (grounded && fall == 0.0));
     // Web uses the origin after ladder alignment. Water uses the original bounds.
     let in_web = w.point_family_active(p.pos, "oWeb");
     p.set_value("in_web", f64::from(in_web));
@@ -369,15 +336,12 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
         gravity = 0.0;
         start_jump(p, PlayerState::Jumping);
     } else if normal_jump {
-        if can_coyote && !grounded_state(p.state) {
+        if !grounded {
             acceleration.y = 0.0;
         }
         acceleration.y -= 4.0;
-        acceleration.x += if p.vel.x.abs() > 3.0 {
-            p.vel.x * 2.0
-        } else {
-            p.vel.x / 2.0
-        };
+        let momentum = if p.vel.x.abs() > 3.0 { 2.0 } else { 0.5 };
+        acceleration.x += p.vel.x * momentum;
         if has(p, &["Jordans", "jordans"]) {
             acceleration.y *= 3.0;
             limit_y_acc = 12.0;
@@ -408,8 +372,7 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
         && !crate::collision_queries::ladder_contact(w, contacts.bounds, None)
     {
         p.state = PlayerState::LookingUp;
-    }
-    if !input.up && p.state == PlayerState::LookingUp {
+    } else if !input.up && p.state == PlayerState::LookingUp {
         p.state = PlayerState::Standing;
     }
 
@@ -433,12 +396,10 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
                 acceleration.y -= 4.0;
                 p.pos.x -= f64::from(p.facing) * 2.0;
             }
-            hang_count = if !input.down {
-                3.0
-            } else if has(p, CLIMBING_GLOVES) {
-                10.0
-            } else {
-                5.0
+            hang_count = match input.down {
+                false => 3.0,
+                true if has(p, CLIMBING_GLOVES) => 10.0,
+                true => 5.0,
             };
         }
         let wall = if p.facing > 0 {
@@ -460,7 +421,7 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
     if input.down && grounded_state(p.state) && p.attack_timer == 0 {
         if contacts.solid_below {
             p.state = PlayerState::Ducking;
-        } else if contacts.floor_below {
+        } else if contacts.stops_vertical_motion {
             // characterStepEvent550 clears the previous fall before either
             // attaching to the ladder below or beginning a platform drop.
             fall = 0.0;
@@ -472,8 +433,7 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
                 acceleration.y += gravity;
             }
         }
-    }
-    if !input.down && p.state == PlayerState::Ducking {
+    } else if !input.down && p.state == PlayerState::Ducking {
         p.state = PlayerState::Standing;
         p.vel.x = 0.0;
         acceleration.x = 0.0;
@@ -516,45 +476,50 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
         }
         p.previous_pos = p.pos;
     }
-    let mut drag = Vec2::new(if airborne(p.state) { 0.8 } else { 0.6 }, 1.0);
-    if p.state == PlayerState::Climbing {
-        drag = Vec2::new(0.6, 0.6);
+
+    let run_key = input.run || (input.attack && p.attack_timer == 0);
+    let run_held = if !run_key || horizontal == 0 {
+        0.0
+    } else if input.run {
+        100.0
     } else {
-        let slow_crawl = p.vel.x.abs() < 2.0;
-        let down_run = p.state == PlayerState::Ducking && game.down_to_run && !slow_crawl;
-        let running = run_key && grounded_state(p.state) && run_held >= 10.0;
-        if horizontal != 0 && (running || down_run) {
-            p.vel.x += f64::from(horizontal) * 0.1;
-            limit_x = 6.0;
-            drag.x = 0.98;
-        } else if p.state == PlayerState::Ducking {
-            if !slow_crawl {
-                p.vel.x *= 0.8;
-                if p.vel.x < 0.5 {
-                    p.vel.x = 0.0;
-                }
-            }
-            drag.x = 0.2;
-            limit_x = 3.0;
-            p.set_image_speed(0.8);
+        p.value("run_held") + 1.0
+    };
+    let mut limit_x = p.value_or("velocity_limit_x", 16.0);
+    let mut drag = Vec2::new(if airborne(p.state) { 0.8 } else { 0.6 }, 1.0);
+    let slow_crawl = p.vel.x.abs() < 2.0;
+    let down_run = p.state == PlayerState::Ducking && game.down_to_run && !slow_crawl;
+    let grounded = grounded_state(p.state);
+    let running = grounded && run_held >= 10.0;
+    if horizontal != 0 && (running || down_run) {
+        p.vel.x += f64::from(horizontal) * 0.1;
+        limit_x = 6.0;
+        drag.x = 0.98;
+    } else if p.state == PlayerState::Ducking {
+        if !slow_crawl {
+            let slowed = p.vel.x * 0.8;
+            p.vel.x = if slowed < 0.5 { 0.0 } else { slowed };
         }
-        // characterStepEvent735–770 queries AFTER ladder snapping/attachment.
-        // CLIMBING retains swimming; only the dry non-climbing branch clears it.
-        if w.point_family_active(p.pos, "oWeb") {
-            drag = Vec2::new(0.2, 0.2);
-            fall = 0.0;
-        } else if water(w, p.pos) {
-            cape = false;
-            drag.y = if p.state == PlayerState::Falling && p.vel.y > 0.0 {
-                0.5
-            } else if !water(w, Vec2::new(p.pos.x, p.pos.y - 9.0)) {
-                1.0
-            } else {
-                0.9
-            };
-        } else {
-            p.set_value("swimming", 0.0);
+        drag.x = 0.2;
+        limit_x = 3.0;
+        p.set_image_speed(0.8);
+    }
+    // characterStepEvent735–770 queries AFTER ladder snapping/attachment.
+    // CLIMBING retains swimming; only the dry non-climbing branch clears it.
+    if p.state == PlayerState::Climbing {
+        drag.y = 0.6;
+    } else if w.point_family_active(p.pos, "oWeb") {
+        drag = Vec2::new(0.2, 0.2);
+        fall = 0.0;
+    } else if water(w, p.pos) {
+        cape = false;
+        if p.state == PlayerState::Falling && p.vel.y > 0.0 {
+            drag.y = 0.5;
+        } else if water(w, Vec2::new(p.pos.x, p.pos.y - 9.0)) {
+            drag.y = 0.9;
         }
+    } else {
+        p.set_value("swimming", 0.0);
     }
     if contacts.ice_below
         && p.state != PlayerState::Ducking
@@ -562,17 +527,14 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
     {
         drag = Vec2::new(0.98, 1.0);
     }
-    let pushing_wall = p.state == PlayerState::Running
-        && ((input.left && contacts.left) || (input.right && contacts.right));
-    let push = if pushing_wall {
-        p.value("push_timer") + 1.0
-    } else if grounded_state(p.state) {
-        0.0
-    } else {
-        p.value("push_timer")
+    let pushing = (input.left && contacts.left) || (input.right && contacts.right);
+    let push = match p.state {
+        PlayerState::Running if pushing => p.value("push_timer") + 1.0,
+        _ if grounded => 0.0,
+        _ => p.value("push_timer"),
     };
     p.set_value("push_timer", push.min(100.0));
-    if grounded_state(p.state) && !input.jump && !input.down && !run_key {
+    if grounded && !input.jump && !input.down && !run_key {
         limit_x = 3.0;
     }
     if ledges::can_duck_to_hang(w, p, input) {
@@ -582,13 +544,12 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
         // Entry completes this motion tail. The next Step skips characterStepEvent.
     }
     let p = &mut game.player;
-    let w = &mut game.world;
     if cape || parachute {
         drag.y = 0.5;
     }
     p.vel.x = (p.vel.x + acceleration.x.clamp(-9.0, 9.0)) * drag.x;
     p.vel.y = (p.vel.y + acceleration.y.clamp(-limit_y_acc, limit_y_acc)) * drag.y;
-    apply_ball_tether(w, p, input, &mut fall);
+    apply_ball_tether(&game.world, p, input, &mut fall);
     let capped_speed = |speed: f64, limit: f64| {
         let capped = speed.clamp(-limit, limit);
         if at_rest(capped) { 0.0 } else { capped }
@@ -606,12 +567,10 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
         && p.state != PlayerState::Climbing
         && p.value("duck_to_hang") == 0.0
         && below(w, p);
-    if game.rules == RulesPreset::Assisted {
-        if !supported {
-            p.coyote_ticks = p.coyote_ticks.saturating_sub(1);
-        }
-        p.buffered_jump_ticks = p.buffered_jump_ticks.saturating_sub(1);
+    if !supported {
+        p.coyote_ticks = p.coyote_ticks.saturating_sub(1);
     }
+    p.buffered_jump_ticks = p.buffered_jump_ticks.saturating_sub(1);
     p.set_value("run_held", run_held);
     record_fall_time(p, fall);
     p.set_value("gravity", gravity);
@@ -619,7 +578,6 @@ fn character_step(game: &mut Game, input: &InputFrame, tunnelman: bool, engine_t
     p.set_value("ladder_timer", ladder_timer);
     p.set_value("hang_count", hang_count);
     p.set_value("cape_open", f64::from(cape));
-    p.set_value("parachute_open", f64::from(parachute));
     p.set_value("jetpack_fuel", fuel);
     p.set_value("jumped", f64::from(jumped));
     p.set_value("velocity_limit_x", limit_x);
