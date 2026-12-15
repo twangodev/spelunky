@@ -304,6 +304,17 @@ fn arithmetic_extended_exponents_are_retained_and_unsupported_domains_return_no_
 include!("finite_pc64_arithmetic_info_fraction_cases.rs");
 include!("finite_pc64_arithmetic_info_fraction_errors.rs");
 
+type ArithmeticOp =
+    fn(F128, F128, Ext80Precision, Ext80Rounding) -> Result<Rounded<F128>, ArithmeticError>;
+
+const fn rounded(hi: u64, lo: u64, inexact: bool, magnitude_rounded_up: bool) -> Rounded<F128> {
+    Rounded {
+        value: F128::from_words(hi, lo),
+        inexact,
+        magnitude_rounded_up,
+    }
+}
+
 fn oracle_call(
     op: &str,
     pc: u32,
@@ -333,8 +344,14 @@ fn oracle_call(
 }
 #[test]
 fn independent_fraction_matrix_pins_all_arithmetic_values_and_operation_metadata() {
-    assert_eq!(ARITHMETIC_INFO_CASES.len(), 2368);
+    assert_eq!(PC53_CASES.len() * ROUNDING_MODES.len(), 1184);
+    assert_eq!(ARITHMETIC_INFO_CASES.len(), 1184);
     assert_eq!(ARITHMETIC_INFO_ERROR_CASES.len(), 192);
+    for &(name, op, pc, a, b, expected) in PC53_CASES {
+        for (rc, result) in ROUNDING_MODES.into_iter().zip(expected) {
+            assert_eq!(op(a, b, pc, rc), Ok(result), "{name} {pc:?} {rc:?}");
+        }
+    }
     for (index, &(op, pc, rc, ahi, alo, bhi, blo, rhi, rlo, inexact, incremented)) in
         ARITHMETIC_INFO_CASES.iter().enumerate()
     {

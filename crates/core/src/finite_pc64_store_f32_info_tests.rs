@@ -1,53 +1,13 @@
+use super::store_fixtures::{check_store_cases, status_bits};
 use super::*;
 include!("finite_pc64_store_f32_info_fraction_cases.rs");
-fn flags(r: StoreRounded<u32>) -> u16 {
-    [
-        r.inexact,
-        r.magnitude_rounded_up,
-        r.precision_inexact,
-        r.precision_magnitude_rounded_up,
-        r.overflow,
-        r.overflow_to_infinity,
-        r.tiny_before_rounding,
-        r.tiny_after_precision_rounding,
-        r.tiny_after_rounding,
-        r.rounded_to_normal,
-        r.invalid,
-        r.masked_underflow(),
-        r.unmasked_underflow(),
-    ]
-    .into_iter()
-    .enumerate()
-    .fold(0, |b, (i, v)| b | u16::from(v) << i)
-}
-fn modes() -> [Ext80Rounding; 4] {
-    [
-        Ext80Rounding::NearestEven,
-        Ext80Rounding::Down,
-        Ext80Rounding::Up,
-        Ext80Rounding::ToZero,
-    ]
-}
+
 #[test]
 fn direct_fraction_grid_covers_all_rc_and_entire_finite_binary128_range() {
-    assert_eq!(CASES.len(), 616);
-    for &(input, mode, expected, facts) in CASES {
-        let result = store_f32_info(input, mode).unwrap();
-        assert_eq!(
-            (result.value, flags(result)),
-            (expected, facts),
-            "{input:?} {mode:?}"
-        );
-        assert_eq!(
-            result.input_class,
-            if input.hi & 0x7fff_ffff_ffff_ffff == 0 && input.lo == 0 {
-                StoreInputClass::Zero
-            } else {
-                StoreInputClass::Finite
-            }
-        );
-    }
+    assert_eq!(CASES.len(), 154);
+    check_store_cases(CASES, store_f32_info);
 }
+
 #[test]
 fn extended_to_qword_intermediate_changes_both_even_and_odd_binary32_ties() {
     for (significand, qword, staged) in [
@@ -158,7 +118,7 @@ fn overflow_depends_on_unbounded24_round_and_preserves_directed_response() {
             sign_exp: 0x407f | (u16::from(negative) << 15),
             significand: 1u64 << 63,
         };
-        for mode in modes() {
+        for mode in ROUNDING_MODES {
             let result = store_ext80_f32_info(power, mode).unwrap();
             assert!(result.overflow && result.inexact && !result.precision_inexact);
             let inf = mode == Ext80Rounding::NearestEven || mode == away;
@@ -175,7 +135,7 @@ fn overflow_depends_on_unbounded24_round_and_preserves_directed_response() {
 fn zero_and_infinity_preserve_sign_without_false_range_or_precision_flags() {
     for negative in [false, true] {
         let sign = u32::from(negative) << 31;
-        for mode in modes() {
+        for mode in ROUNDING_MODES {
             let zero = store_f32_info(
                 F128 {
                     hi: u64::from(negative) << 63,
@@ -185,7 +145,7 @@ fn zero_and_infinity_preserve_sign_without_false_range_or_precision_flags() {
             )
             .unwrap();
             assert_eq!(
-                (zero.value, flags(zero), zero.input_class),
+                (zero.value, status_bits(zero), zero.input_class),
                 (sign, 0, StoreInputClass::Zero)
             );
             let raw = Ext80 {
@@ -194,7 +154,7 @@ fn zero_and_infinity_preserve_sign_without_false_range_or_precision_flags() {
             };
             let inf = store_ext80_f32_info(raw, mode).unwrap();
             assert_eq!(
-                (inf.value, flags(inf), inf.input_class),
+                (inf.value, status_bits(inf), inf.input_class),
                 (sign | 0x7f80_0000, 0, StoreInputClass::Infinity)
             );
             let same = store_f32_info(
@@ -211,7 +171,7 @@ fn zero_and_infinity_preserve_sign_without_false_range_or_precision_flags() {
 }
 #[test]
 fn nan_payload_quieting_and_raw_unsupported_are_not_precision_loss() {
-    for mode in modes() {
+    for mode in ROUNDING_MODES {
         for (hi, significand, class, invalid) in [
             (
                 0xffff_8024_6800_0000,
@@ -240,7 +200,7 @@ fn nan_payload_quieting_and_raw_unsupported_are_not_precision_loss() {
                 (r.value, r.input_class, r.invalid),
                 (0xffc0_1234, class, invalid)
             );
-            assert_eq!(flags(r), if invalid { 1 << 10 } else { 0 });
+            assert_eq!(status_bits(r), if invalid { 1 << 10 } else { 0 });
         }
         for field in [1, 0x7ffe, 0x7fff, 0x8001, 0xfffe, 0xffff] {
             for significand in [0, 1, 0x4000_0000_0000_0000] {
@@ -253,7 +213,7 @@ fn nan_payload_quieting_and_raw_unsupported_are_not_precision_loss() {
                 )
                 .unwrap();
                 assert_eq!(
-                    (r.value, r.input_class, flags(r)),
+                    (r.value, r.input_class, status_bits(r)),
                     (0xffc0_0000, StoreInputClass::UnsupportedEncoding, 1 << 10)
                 );
             }
@@ -277,7 +237,7 @@ fn raw_extended_finite_forms_match_exact_container_without_qword_spill() {
                     sign_exp: sign_exp | (u16::from(negative) << 15),
                     significand,
                 };
-                for mode in modes() {
+                for mode in ROUNDING_MODES {
                     assert_eq!(
                         store_ext80_f32_info(raw, mode).unwrap(),
                         store_f32_info(from_ext80(raw).unwrap(), mode).unwrap()
