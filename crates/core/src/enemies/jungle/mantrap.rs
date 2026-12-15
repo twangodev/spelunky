@@ -55,7 +55,7 @@ fn release_shopkeeper(game: &mut Game, e: &Entity) {
     if let Some(shopkeeper) = game.world.entity_mut(id) {
         init_entity(shopkeeper);
         shopkeeper.state = 2;
-        shopkeeper.data.insert("has_gun".into(), 0.0);
+        shopkeeper.set_value("has_gun", 0.0);
     }
     burst(game, e);
     game.sound("sndSmallExplode", pos);
@@ -97,11 +97,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
                 e.facing *= -1;
             }
             motion::patrol_between_ledges(&game.world, e);
-            if game.rng.chance(1, 100) {
-                e.state = IDLE;
-                e.timer = 20 + game.rng.range(31);
-                e.vel.x = 0.0;
-            }
+            motion::roll_patrol_pause(game, e, IDLE);
         }
         EATING | SLEEPY => {
             e.vel.x = 0.0;
@@ -162,10 +158,7 @@ fn wake_up(game: &mut Game, e: &mut Entity) {
         e.pos.y = game.player.pos.y - 8.0;
     }
     e.held = false;
-    if game.player.held == Some(e.id) {
-        game.player.held = None;
-        game.player.pickup_item_type.clear();
-    }
+    game.player.clear_held_item_if(e.id);
 }
 
 fn whip_hit(game: &mut Game, e: &mut Entity, attack_x: f64, damage: i32) {
@@ -192,10 +185,10 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
             crate::GenerationRevision::HistoricalV1 => game.player.stun != 0,
         };
         if (shoes || e.state == EATING) && !stunned && contact::jumping_on(game, e.pos.y + 5.0) {
-            let falls = game.player.data.get("fall_timer").copied().unwrap_or(0.0);
+            let falls = game.player.value("fall_timer");
             let damage = (falls / 16.0).floor() as i32 + 1;
             game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-            game.player.data.insert("fall_timer".into(), 0.0);
+            game.player.set_value("fall_timer", 0.0);
             e.health -= damage * if shoes { 3 } else { 1 };
             if shoes && e.value("bloodless") == 0.0 {
                 crate::world_events::spawn_detritus(
@@ -204,12 +197,12 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
                     Vec2::new(game.player.pos.x, game.player.pos.y + 8.0),
                 );
             }
-            e.data.insert("counts_as_kill".into(), 1.0);
-            e.data.insert("environmental_death".into(), 0.0);
+            e.set_value("counts_as_kill", 1.0);
+            e.set_value("environmental_death", 0.0);
             contact::stun_from_stomp(game, e);
             game.sound("sndHit", e.pos);
         } else if !game.player.cheat_invulnerable
-            && game.player.data.get("hidden").copied().unwrap_or(0.0) == 0.0
+            && game.player.value("hidden") == 0.0
             && game.player.invincible == 0
             && !matches!(e.state, EATING | STUNNED)
         {
@@ -223,9 +216,9 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
             eat(e, sprite, game.player.pos.x > center(e).x);
             game.player.health = -99.0;
             game.player.invincible = 9999;
-            game.player.data.insert("hidden".into(), 1.0);
-            game.player.data.insert("bounced".into(), 1.0);
-            game.data.insert("draw_hud".into(), 0.0);
+            game.player.set_value("hidden", 1.0);
+            game.player.set_value("bounced", 1.0);
+            game.set_value("draw_hud", 0.0);
             if crate::statistics::is_real_level(game) {
                 game.lifetime_stats
                     .enemy_death(crate::statistics::EnemyDeath::ManTrap);
@@ -272,14 +265,13 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
     }
     eat(e, sprite, victim.pos.x > e.pos.x);
     if family == "oDamsel" && victim.held {
-        game.player.held = None;
-        game.player.pickup_item_type.clear();
+        game.player.clear_held_item();
     }
     if family == "oShopkeeper" {
         if victim.health > 0 {
-            e.data.insert("ate_shopkeeper".into(), 1.0);
+            e.set_value("ate_shopkeeper", 1.0);
         }
-        if victim.data.get("has_gun").copied().unwrap_or(1.0) != 0.0 {
+        if victim.value_or("has_gun", 1.0) != 0.0 {
             let pos = victim.pos;
             let velocity_x = victim.vel.x;
             let gun = game.spawn("oShotgun", pos.offset(8.0, 8.0));
@@ -289,16 +281,15 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
             if let Some(gun) = game.world.entity_mut(gun) {
                 gun.vel = Vec2::new(horizontal, vertical);
                 crate::economy::clear_sale(gun);
-                gun.data.insert("for_sale".into(), 0.0);
-                gun.data
-                    .insert("released_by_enemy_tick".into(), game.tick as f64);
+                gun.set_value("for_sale", 0.0);
+                gun.set_value("released_by_enemy_tick", game.tick as f64);
             }
         }
     }
     if let Some(victim) = game.world.entity_mut(id) {
         victim.alive = false;
         if family == "oShopkeeper" {
-            victim.data.insert("has_gun".into(), 0.0);
+            victim.set_value("has_gun", 0.0);
         }
     }
     // `instance_destroy()` in the source collision runs Destroy immediately.

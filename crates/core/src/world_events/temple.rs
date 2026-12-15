@@ -13,10 +13,10 @@ pub(super) fn create(game: &mut Game, id: u64) {
     // oDrawnSprite Create, then oSolid Create, then oTemple Create. These run
     // before the child random draws and any nested synchronous item Create.
     super::initialize_solid(entity, "None");
-    entity.data.insert("runtime_temple_created".into(), 1.0);
+    entity.set_value("runtime_temple_created", 1.0);
     let origin = entity.pos;
     let roll = game.rng.range(100) + 1;
-    entity.data.insert("n".into(), f64::from(roll));
+    entity.set_value("n", f64::from(roll));
     let sprite = if city {
         Some("sGTemple")
     } else if roll < 20 {

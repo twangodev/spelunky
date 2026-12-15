@@ -60,13 +60,12 @@ pub(crate) fn initialize_level(game: &mut Game) {
     if game.flags.contains("hub") || game.data.contains_key("progression_initialized") {
         return;
     }
-    game.data.insert("progression_initialized".into(), 1.);
-    game.data
-        .insert("progression_level".into(), game.world.level as f64);
+    game.set_value("progression_initialized", 1.);
+    game.set_value("progression_level", game.world.level as f64);
     game.flags.remove("ghost_exists");
     game.flags.remove("ghost_warning");
     crate::music::room_create(game);
-    game.data.insert("udjat_blink_counter".into(), 0.);
+    game.set_value("udjat_blink_counter", 0.);
     if game.world.dark {
         game.flags.insert("had_dark_level".into());
     }
@@ -76,7 +75,7 @@ pub(crate) fn initialize_level(game: &mut Game) {
     if game.world.name == "Black Market" {
         game.flags.insert("made_black_market".into());
     }
-    if game.flags.contains("murderer") || game.data.get("thiefLevel").copied().unwrap_or(0.) > 0. {
+    if game.flags.contains("murderer") || game.value("thiefLevel") > 0. {
         // scrInitLevel's with(oExit) visits every freshly created ordinary
         // exit, even when a keeper already occupies it. oXGold inherits the
         // parent's "Exit" type; oXMarket's Create changes it to "Market Exit".
@@ -105,7 +104,7 @@ pub(crate) fn initialize_level(game: &mut Game) {
 
 /// oLevel553 Step16 precedes camera and activation work.
 pub(crate) fn level_music_step(game: &mut Game) {
-    let timer = game.data.get("music_fade_timer").copied().unwrap_or(0.0);
+    let timer = game.value("music_fade_timer");
     if !game.flags.contains("music_fade") || timer >= 100.0 {
         return;
     }
@@ -114,16 +113,16 @@ pub(crate) fn level_music_step(game: &mut Game) {
     {
         // Keep signed source requests, even beyond this port's positive-Hz backend domain.
         let hz = game.source_music.frequency(music) - 100;
-        game.data.insert("music_frequency".into(), hz as f64);
+        game.set_value("music_frequency", hz as f64);
         game.set_source_music_frequency(music, hz);
     }
-    game.data.insert("music_fade_timer".into(), timer + 1.0);
+    game.set_value("music_fade_timer", timer + 1.0);
 }
 
 fn ghost_step(game: &mut Game) {
     // The level clock advances only while its player is alive. Dead world
     // ticks must not be reinterpreted as elapsed run time.
-    let elapsed = game.data.get("xtime").copied().unwrap_or(0.);
+    let elapsed = game.value("xtime");
     if game.world.level <= 1
         || game.world.area == Area::Boss
         || game.is_load_level()

@@ -9,7 +9,7 @@ bit-vec = "0.8"
 num-bigint = "0.4"
 num-integer = "0.1"
 postcard.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 encoding_rs.workspace = true
 indexmap = "2"

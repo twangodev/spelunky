@@ -95,8 +95,8 @@ fn rescue_held_damsel(game: &mut Game, id: u64, door_center: Vec2, action: ExitA
     } else {
         "sDamselExit2".into()
     };
-    damsel.data.insert("inactive".into(), 1.);
-    damsel.data.insert("canPickUp".into(), 0.);
+    damsel.set_value("inactive", 1.);
+    damsel.set_value("canPickUp", 0.);
     game.player.held = None;
     record_damsel_rescue(game);
     if crate::statistics::is_real_level(game) {
@@ -114,7 +114,7 @@ pub(super) fn redeem_held_idol(game: &mut Game, id: u64, action: ExitAction) {
     let value = idol.value("value").max(0.) as u32;
     // Player Step pays `value * (global.levelType + 1)` directly. Read its
     // mirrored source global so Olmec's levelType=4 payout remains fivefold.
-    let level_type = game.data.get("levelType").copied().unwrap_or(0.0).max(0.0) as u32;
+    let level_type = game.value("levelType").max(0.0) as u32;
     let multiplier = level_type.saturating_add(1);
     let amount = value.saturating_mul(multiplier);
     if action == ExitAction::LeaveRoom {
@@ -163,7 +163,7 @@ fn complete_exit(game: &mut Game, door_id: u64) {
     if crate::catalog::is_a(object, "oExit") {
         // Classic oPlayer1 Step clears holdArrow in the inherited oExit
         // branch, including the Market and City of Gold portals.
-        game.player.data.insert("hold_arrow".into(), 0.0);
+        game.player.set_value("hold_arrow", 0.0);
     }
     let center = door_center(door.pos);
     if object == "oXMarket" {
@@ -247,7 +247,7 @@ fn settle_held_item(game: &mut Game, id: u64, center: Vec2, ending: bool) -> boo
         object => {
             // Destroy the old instance without fragments, retaining only its type.
             set_transition_carry(&mut game.flags, Some(object));
-            item.data.insert("breakPieces".into(), 0.);
+            item.set_value("breakPieces", 0.);
             retire_held_item(item);
         }
     }
@@ -274,8 +274,8 @@ fn advance_from_ordinary_exit(game: &mut Game) {
     let next_level = game.world.level.saturating_add(1);
     // Player Step advances currLevel before the exit animation. The port's
     // loader uses next_level; keep the source and loader in sync at this edge.
-    game.data.insert("currLevel".into(), f64::from(next_level));
-    game.data.insert("next_level".into(), f64::from(next_level));
+    game.set_value("currLevel", f64::from(next_level));
+    game.set_value("next_level", f64::from(next_level));
 }
 
 fn dislodge_grabbing_monkeys(game: &mut Game) {
@@ -292,12 +292,12 @@ fn dislodge_grabbing_monkeys(game: &mut Game) {
         {
             continue;
         }
-        let x_vel = f64::from(game.rng.range(2)) - f64::from(game.rng.range(2));
+        let x_vel = game.rng.scatter_axis(0.0, 2);
         let monkey = game.world.entity_mut(id).unwrap();
         monkey.vel = Vec2::new(x_vel, -4.);
         monkey.state = 1;
-        monkey.data.insert("vine_counter".into(), 20.);
-        monkey.data.insert("grab_counter".into(), 60.);
+        monkey.set_value("vine_counter", 20.);
+        monkey.set_value("grab_counter", 60.);
     }
 }
 

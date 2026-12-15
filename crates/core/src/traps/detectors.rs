@@ -54,13 +54,13 @@ pub(super) fn init_entity(entity: &mut Entity) {
     match entity.object.as_str() {
         "oTemp" => {
             crate::world_events::initialize_solid(entity, "Arrow Trap");
-            entity.data.insert("fired".into(), 0.0);
+            entity.set_value("fired", 0.0);
         }
         "oArrowTrapLeft" | "oArrowTrapRight" | "oArrowTrapLeftLit" | "oArrowTrapRightLit" => {
             entity.alarms[1] = 1;
         }
         "oSpearTrapTop" | "oSpearTrapBottom" | "oSpearTrapLit" => {
-            entity.data.insert("invincible".into(), 0.0);
+            entity.set_value("invincible", 0.0);
             init_spear(entity);
         }
         _ => {}
@@ -78,17 +78,15 @@ pub(crate) fn initialize_source_jungle_spear(entity: &mut Entity) {
     {
         return;
     }
-    entity
-        .data
-        .insert("source_spear_create_initialized".into(), 1.0);
+    entity.set_value("source_spear_create_initialized", 1.0);
     crate::world_events::initialize_solid(entity, "None");
     init_spear(entity);
 }
 
 fn init_spear(entity: &mut Entity) {
-    entity.data.insert("fired".into(), 0.0);
-    entity.data.insert("firedMax".into(), 50.0);
-    entity.data.insert("prox".into(), 4.0);
+    entity.set_value("fired", 0.0);
+    entity.set_value("firedMax", 50.0);
+    entity.set_value("prox", 4.0);
     if entity.object != "oSpearTrapBottom" {
         entity.set_image_speed(0.5);
     }
@@ -107,10 +105,10 @@ pub(super) fn create(game: &mut Game, instance: Instance) {
     match h.object.as_str() {
         "oArrowTrapLeft" | "oArrowTrapRight" | "oArrowTrapLeftLit" | "oArrowTrapRightLit" => {
             game.data.insert(format!("{}:fired", h.data_key), 0.0);
-            if matches!(instance, Instance::Terrain(_)) {
-                if let Some(alarms) = instance.alarms_mut(game) {
-                    alarms[1] = 1;
-                }
+            if matches!(instance, Instance::Terrain(_))
+                && let Some(alarms) = instance.alarms_mut(game)
+            {
+                alarms[1] = 1;
             }
         }
         "oArrowRepeaterL" | "oArrowRepeaterR" => {
@@ -194,8 +192,8 @@ fn emit_arrow(game: &mut Game, h: &Hazard, speed: f64, offset: f64) {
     if let Some(arrow) = game.world.entity_mut(id) {
         arrow.vel.x = speed;
         arrow.facing = if speed > 0.0 { 1 } else { -1 };
-        arrow.data.insert("armed".into(), 1.0);
-        arrow.data.insert("owner".into(), -1.0);
+        arrow.set_value("armed", 1.0);
+        arrow.set_value("owner", -1.0);
     }
 }
 
@@ -211,13 +209,13 @@ pub(super) fn alarm(game: &mut Game, instance: Instance, index: u8) {
             }
             let area = detector(game, &h, right(&h.object));
             let detector = game.spawn_mut("oArrowTrapTest", Vec2::new(area.x, area.y));
-            detector.data.insert("image_xscale".into(), area.w / 16.0);
+            detector.set_value("image_xscale", area.w / 16.0);
             match instance {
                 Instance::Entity(parent) => {
-                    detector.data.insert("trap_entity".into(), parent as f64);
+                    detector.set_value("trap_entity", parent as f64);
                 }
                 Instance::Terrain(tile) => {
-                    detector.data.insert("trap_tile".into(), tile as f64);
+                    detector.set_value("trap_tile", tile as f64);
                 }
                 Instance::Player => unreachable!(),
             }
@@ -242,7 +240,7 @@ pub(super) fn step_instance(game: &mut Game, instance: Instance) {
         "oTemp" => temp_step(game, &h),
         "oArrowRepeaterL" | "oArrowRepeaterR" => {
             let key = format!("{}:fired", h.data_key);
-            let fired = game.data.get(&key).copied().unwrap_or(0.0);
+            let fired = game.value(&key);
             if fired > 0.0 {
                 game.data.insert(key, fired - 1.0);
             } else if game.state != crate::RunState::Dead {
@@ -258,17 +256,16 @@ pub(super) fn step_instance(game: &mut Game, instance: Instance) {
             if active && !spear_support(game, Vec2::new(h.pos.x, h.pos.y + 16.0), "oSolid") {
                 instance.destroy_solid_self(game);
             }
-            if h.object == "oSpearTrapBottom" {
-                if let Some(id) = h.id {
-                    if let Some(e) = crate::dispatcher::stored_entity_mut(game, id) {
-                        e.pos.x = e.pos.x.ceil();
-                        e.pos.y = e.pos.y.ceil();
-                    }
-                }
+            if h.object == "oSpearTrapBottom"
+                && let Some(id) = h.id
+                && let Some(e) = crate::dispatcher::stored_entity_mut(game, id)
+            {
+                e.pos.x = e.pos.x.ceil();
+                e.pos.y = e.pos.y.ceil();
             }
         }
         "oSpearsLeft" => {
-            let Some(e) = live_entity(game, instance) else {
+            let Some(e) = instance.live_entity(&game.world) else {
                 return;
             };
             let offset = match e.sprite.as_str() {
@@ -284,8 +281,8 @@ pub(super) fn step_instance(game: &mut Game, instance: Instance) {
                 !spear_support(game, anchor, "oSpearTrapTop")
                     && !spear_support(game, anchor, "oSpearTrapBottom")
             });
-            if let Some(e) = live_entity_mut(game, instance) {
-                e.data.insert("depth".into(), 995.0);
+            if let Some(e) = instance.live_entity_mut(&mut game.world) {
+                e.set_value("depth", 995.0);
                 if unsupported {
                     e.alive = false;
                 }
@@ -297,7 +294,7 @@ pub(super) fn step_instance(game: &mut Game, instance: Instance) {
 }
 
 pub(super) fn collision(game: &mut Game, instance: Instance, other: Instance) {
-    let Some(e) = live_entity(game, instance) else {
+    let Some(e) = instance.live_entity(&game.world) else {
         return;
     };
     if e.object != "oArrowTrapTest" {
@@ -331,19 +328,19 @@ pub(super) fn collision(game: &mut Game, instance: Instance, other: Instance) {
     }
     if let Some(h) = trap.and_then(|trap| hazard(game, trap)) {
         let key = format!("{}:fired", h.data_key);
-        if game.data.get(&key).copied().unwrap_or(0.0) == 0.0 {
+        if game.value(&key) == 0.0 {
             fire_arrow(game, &h);
             game.data.insert(key, 1.0);
             game.sound("sndArrowTrap", h.pos);
         }
     }
-    if let Some(detector) = live_entity_mut(game, instance) {
+    if let Some(detector) = instance.live_entity_mut(&mut game.world) {
         detector.alive = false;
     }
 }
 
 pub(super) fn animation_end(game: &mut Game, instance: Instance) {
-    if let Some(entity) = live_entity_mut(game, instance)
+    if let Some(entity) = instance.live_entity_mut(&mut game.world)
         && entity.object == "oSpearsLeft"
     {
         entity.alive = false;
@@ -382,11 +379,7 @@ fn spear_value(game: &Game, h: &Hazard, field: &str, fallback: f64) -> f64 {
 
 fn spear_set_fired(game: &mut Game, h: &Hazard, fired: f64) {
     if let Some(id) = h.id {
-        game.world
-            .entity_mut(id)
-            .unwrap()
-            .data
-            .insert("fired".into(), fired);
+        game.world.entity_mut(id).unwrap().set_value("fired", fired);
     }
     // Preserve the terrain adapter's state and existing inspection alias.
     game.data.insert(format!("{}:cooldown", h.data_key), fired);
@@ -400,7 +393,7 @@ fn spear_emit(game: &mut Game, h: &Hazard, right: bool, maximum: f64) {
     if right {
         game.world.entity_mut(id).unwrap().sprite = "sSpearsRight".into();
         if let Some(receiver) = h.id.and_then(|id| game.world.entity_mut(id)) {
-            receiver.data.insert("spears".into(), id as f64);
+            receiver.set_value("spears", id as f64);
         }
     }
     spear_set_fired(game, h, maximum);
@@ -408,12 +401,7 @@ fn spear_emit(game: &mut Game, h: &Hazard, right: bool, maximum: f64) {
 
 fn spear_step(game: &mut Game, h: &Hazard) {
     let key = format!("{}:cooldown", h.data_key);
-    let mut fired = spear_value(
-        game,
-        h,
-        "fired",
-        game.data.get(&key).copied().unwrap_or(0.0),
-    );
+    let mut fired = spear_value(game, h, "fired", game.value(&key));
     if fired > 0.0 {
         fired -= 1.0;
     }
@@ -421,7 +409,7 @@ fn spear_step(game: &mut Game, h: &Hazard) {
     let prox = spear_value(game, h, "prox", 4.0);
     let maximum = spear_value(game, h, "firedMax", 50.0);
     if let Some(receiver) = h.id.and_then(|id| game.world.entity_mut(id)) {
-        receiver.data.insert("range".into(), 64.0);
+        receiver.set_value("range", 64.0);
     }
     let center = h.pos.offset(8.0, 8.0);
     // Each source side performs Player, Enemy, MoveableSolid, Item in order.
@@ -585,8 +573,7 @@ fn temp_emit(game: &mut Game, h: &Hazard, speed: f64) {
         game.world
             .entity_mut(id)
             .unwrap()
-            .data
-            .insert("arrow".into(), arrow as f64);
+            .set_value("arrow", arrow as f64);
     }
 }
 
@@ -613,7 +600,7 @@ fn select_nearest_target(
         _ => return target,
     };
     if let Some(receiver) = trap.id.and_then(|id| game.world.entity_mut(id)) {
-        receiver.data.insert("obj".into(), object_id);
+        receiver.set_value("obj", object_id);
     }
     target
 }
@@ -633,10 +620,9 @@ fn temp_moving(game: &Game, target: Instance) -> bool {
 
 fn temp_step(game: &mut Game, h: &Hazard) {
     let key = format!("{}:fired", h.data_key);
-    let mut fired = h.id.and_then(|id| game.world.entity(id)).map_or_else(
-        || game.data.get(&key).copied().unwrap_or(0.0),
-        |e| e.value("fired"),
-    );
+    let mut fired =
+        h.id.and_then(|id| game.world.entity(id))
+            .map_or_else(|| game.value(&key), |e| e.value("fired"));
     let center = h.pos.offset(8.0, 8.0);
     let mut try_fire = |game: &mut Game, target: Instance, origin: Vec2, requires_motion: bool| {
         let pos = target.position(game);
@@ -668,7 +654,7 @@ fn temp_step(game: &mut Game, h: &Hazard) {
     }
     if let Some(id) = h.id {
         let receiver = game.world.entity_mut(id).unwrap();
-        receiver.data.insert("fired".into(), fired);
+        receiver.set_value("fired", fired);
         receiver.pos.x = receiver.pos.x.ceil();
         receiver.pos.y = receiver.pos.y.ceil();
     } else {
@@ -678,11 +664,7 @@ fn temp_step(game: &mut Game, h: &Hazard) {
 
 fn temp_set_fired(game: &mut Game, h: &Hazard, fired: f64) {
     if let Some(id) = h.id {
-        game.world
-            .entity_mut(id)
-            .unwrap()
-            .data
-            .insert("fired".into(), fired);
+        game.world.entity_mut(id).unwrap().set_value("fired", fired);
     } else {
         game.data.insert(format!("{}:fired", h.data_key), fired);
     }

@@ -324,9 +324,36 @@ impl Default for Player {
     }
 }
 impl Player {
+    /// Returns the numeric value for a key, or zero if the key is absent.
+    pub fn value(&self, key: &str) -> f64 {
+        self.value_or(key, 0.0)
+    }
+
+    pub(crate) fn value_or(&self, key: &str, fallback: f64) -> f64 {
+        self.data.get(key).copied().unwrap_or(fallback)
+    }
+
+    pub(crate) fn set_value(&mut self, key: &str, value: f64) {
+        self.data.insert(key.into(), value);
+    }
+
     pub(crate) fn is_visible(&self) -> bool {
-        self.data.get("hidden").copied().unwrap_or(0.0) == 0.0
-            && self.data.get("visible") != Some(&0.0)
+        self.value("hidden") == 0.0 && self.data.get("visible") != Some(&0.0)
+    }
+
+    pub(crate) fn clear_held_item(&mut self) {
+        self.held = None;
+        self.pickup_item_type.clear();
+    }
+
+    pub(crate) fn clear_held_item_if(&mut self, id: u64) {
+        if self.held == Some(id) {
+            self.clear_held_item();
+        }
+    }
+
+    pub(crate) fn detach_held_instance(&mut self, id: u64) {
+        self.held = self.held.filter(|&held| held != id);
     }
 
     pub(crate) fn controller_active(&self) -> bool {
@@ -348,10 +375,10 @@ impl Player {
         crate::animation::assign(&mut self.sprite, &mut self.animation, next);
     }
     pub fn image_speed(&self) -> f64 {
-        self.data.get("animation_speed").copied().unwrap_or(1.0)
+        self.value_or("animation_speed", 1.0)
     }
     pub fn set_image_speed(&mut self, speed: f64) {
-        self.data.insert("animation_speed".into(), speed);
+        self.set_value("animation_speed", speed);
     }
     /// oPlayer1's source hurt block excludes every character's exit sprite,
     /// independently of the invincibility countdown used by contact damage.
@@ -365,9 +392,7 @@ impl Player {
     /// Classic stores the stunned flag independently from its countdown.
     /// Throws can remain stunned in flight after the countdown reaches zero.
     pub fn is_stunned(&self) -> bool {
-        self.stun > 0
-            || self.state == PlayerState::Stunned
-            || self.data.get("source_stunned").copied().unwrap_or(0.0) != 0.0
+        self.stun > 0 || self.state == PlayerState::Stunned || self.value("source_stunned") != 0.0
     }
     /// Current source sprite mask for collision events, separate from the
     /// platform engine's custom rectangle returned by `bounds()`.
@@ -394,12 +419,8 @@ impl Player {
         CollisionTransform::from_data(&self.data, || (-0.0, None))
     }
     pub fn bounds(&self) -> Rect {
-        let half = self
-            .data
-            .get("collision_half_width")
-            .copied()
-            .unwrap_or(5.0);
-        let top = self.data.get("collision_top").copied().unwrap_or(-8.0);
+        let half = self.value_or("collision_half_width", 5.0);
+        let top = self.value_or("collision_top", -8.0);
         Rect::new(self.pos.x - half, self.pos.y + top, half * 2.0, 8.0 - top)
     }
     pub fn has(&self, name: &str) -> bool {
@@ -454,10 +475,10 @@ impl Entity {
         crate::animation::assign(&mut self.sprite, &mut self.animation, next);
     }
     pub fn image_speed(&self) -> f64 {
-        self.data.get("animation_speed").copied().unwrap_or(1.0)
+        self.value_or("animation_speed", 1.0)
     }
     pub fn set_image_speed(&mut self, speed: f64) {
-        self.data.insert("animation_speed".into(), speed);
+        self.set_value("animation_speed", speed);
     }
     /// Collision-event mask from the current sprite/object mask. Movement
     /// overrides in `data["collision_*"]` deliberately do not affect this.
@@ -550,12 +571,27 @@ impl Entity {
             engine_active: true,
         }
     }
+
+    const ITEM_BOUND_KEYS: [&str; 4] = ["bboxLeft", "bboxTop", "bboxRight", "bboxBottom"];
+
+    pub(crate) fn set_item_bounds(&mut self, bounds: [f64; 4]) {
+        for (key, value) in Self::ITEM_BOUND_KEYS.into_iter().zip(bounds) {
+            self.set_value(key, value);
+        }
+    }
+
+    pub(crate) fn ensure_item_bounds(&mut self, defaults: [f64; 4]) {
+        for (key, value) in Self::ITEM_BOUND_KEYS.into_iter().zip(defaults) {
+            self.set_default(key, value);
+        }
+    }
+
     /// Set movement bounds as left, top, right, and bottom offsets from the origin.
     pub(crate) fn set_movement_bounds(&mut self, [left, top, right, bottom]: [f64; 4]) {
-        self.data.insert("collision_left".into(), left);
-        self.data.insert("collision_top".into(), top);
-        self.data.insert("collision_right".into(), right);
-        self.data.insert("collision_bottom".into(), bottom);
+        self.set_value("collision_left", left);
+        self.set_value("collision_top", top);
+        self.set_value("collision_right", right);
+        self.set_value("collision_bottom", bottom);
     }
 
     pub fn bounds(&self) -> Rect {
@@ -571,7 +607,20 @@ impl Entity {
         }
     }
     pub fn value(&self, key: &str) -> f64 {
-        self.data.get(key).copied().unwrap_or(0.0)
+        self.value_or(key, 0.0)
+    }
+
+    /// Returns the numeric value for a key, or the fallback if the key is absent.
+    pub fn value_or(&self, key: &str, fallback: f64) -> f64 {
+        self.data.get(key).copied().unwrap_or(fallback)
+    }
+
+    pub(crate) fn set_value(&mut self, key: &str, value: f64) {
+        self.data.insert(key.into(), value);
+    }
+
+    pub(crate) fn set_default(&mut self, key: &str, value: f64) {
+        self.data.entry(key.into()).or_insert(value);
     }
 
     pub(crate) fn is_live_terrain_metadata_in_cell(&self, x: usize, y: usize) -> bool {
@@ -879,6 +928,12 @@ impl World {
         self.entities
             .iter()
             .position(|entity| entity.is_live_terrain_metadata_in_cell(x, y))
+    }
+
+    pub(crate) fn terrain_metadata_in_cell(&self, x: f64, y: f64) -> Option<&Entity> {
+        self.live_named("oTerrainMetadata").find(|entity| {
+            (entity.pos.x / TILE_SIZE).floor() == x && (entity.pos.y / TILE_SIZE).floor() == y
+        })
     }
 
     pub(crate) fn terrain_metadata_at_center(&self, center: Vec2) -> Option<&Entity> {
@@ -1544,10 +1599,15 @@ impl Rng {
             RngAlgorithm::Gm8Lcg32V1 => ((self.next_u64() * u64::from(upper)) >> 32) as u32,
         }
     }
+    pub(crate) fn scatter_axis(&mut self, origin: f64, spread: u32) -> f64 {
+        origin + f64::from(self.range(spread)) - f64::from(self.range(spread))
+    }
+
     pub(crate) fn scatter(&mut self, center: Vec2, spread: u32) -> Vec2 {
-        let mut scatter_axis =
-            |origin: f64| origin + f64::from(self.range(spread)) - f64::from(self.range(spread));
-        Vec2::new(scatter_axis(center.x), scatter_axis(center.y))
+        Vec2::new(
+            self.scatter_axis(center.x, spread),
+            self.scatter_axis(center.y, spread),
+        )
     }
     /// Exact finite-integer subset of source floor(random(max-min+1))+min.
     /// Both endpoints are i32; signed width magnitude must be <=2^21. This
@@ -1712,7 +1772,7 @@ fn classic_down_to_run() -> bool {
     true
 }
 
-/// Source view_object[0], independent of the followed actor's controller state.
+/// Source `view_object[0]`, independent of the followed actor's controller state.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ViewTarget {
     #[default]
@@ -1749,14 +1809,14 @@ impl RenderHistory {
         };
         let game = previous_draw.unwrap_or(current);
         let mut history = Self {
-            player_red_color: game.player.data.get("red_color").copied().unwrap_or(0.0),
+            player_red_color: game.player.value("red_color"),
             arrow_level_tick: game.level_tick,
             ..Self::default()
         };
         for actor in game.entities_including_hidden() {
             match actor.object.as_str() {
                 "oWeb" => {
-                    let alpha = actor.data.get("image_alpha").copied().unwrap_or(1.0);
+                    let alpha = actor.value_or("image_alpha", 1.0);
                     history.web_alpha.insert(actor.id, alpha);
                 }
                 "oArrow" if previous_draw.is_some() => {
@@ -1839,7 +1899,7 @@ pub use DeathStatsSnapshot as RunStats;
 
 impl RunStats {
     pub fn capture(game: &Game) -> Self {
-        let count = |key: &str| game.data.get(key).copied().unwrap_or_default().max(0.0) as u32;
+        let count = |key: &str| game.value(key).max(0.0) as u32;
         Self {
             money: game.player.money,
             kills: count("kills"),
@@ -1849,6 +1909,19 @@ impl RunStats {
 }
 
 impl Game {
+    /// Returns the numeric value for a key, or zero if the key is absent.
+    pub fn value(&self, key: &str) -> f64 {
+        self.value_or(key, 0.0)
+    }
+
+    pub(crate) fn value_or(&self, key: &str, fallback: f64) -> f64 {
+        self.data.get(key).copied().unwrap_or(fallback)
+    }
+
+    pub(crate) fn set_value(&mut self, key: &str, value: f64) {
+        self.data.insert(key.into(), value);
+    }
+
     pub fn set_simulation_view_extent(
         &mut self,
         width: f64,
@@ -1875,6 +1948,17 @@ impl Game {
             self.world.height as f64 * 16.0,
         )
     }
+    pub(crate) fn held_entity(&self) -> Option<&Entity> {
+        self.world.entity(self.player.held?)
+    }
+
+    /// Detach the live actor while leaving its pickup type for the caller's release logic.
+    pub(crate) fn release_held_entity(&mut self) -> Option<&mut Entity> {
+        let item = self.world.entity_mut(self.player.held.take()?)?;
+        item.held = false;
+        Some(item)
+    }
+
     pub(crate) fn entities_including_hidden(&self) -> impl Iterator<Item = &Entity> {
         self.world
             .entities

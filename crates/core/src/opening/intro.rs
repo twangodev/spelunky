@@ -95,7 +95,7 @@ fn setup_intro_walls(game: &mut Game) {
                 ("source_h", 16.),
                 ("depth", 3.),
             ] {
-                e.data.insert(key.into(), value);
+                e.set_value(key, value);
             }
         }
     }
@@ -255,7 +255,7 @@ fn intro_props(game: &mut Game) {
             "oIntroBG" | "oMoon" => {
                 let speed = if e.object == "oMoon" { 0.01 } else { 0.02 };
                 let offset = e.value("xOff") - if camera != 0. { speed } else { 0. };
-                e.data.insert("xOff".into(), offset);
+                e.set_value("xOff", offset);
                 e.pos.x = camera + offset + if e.object == "oMoon" { 208. } else { 0. };
             }
             "oBatIntro" => {
@@ -265,7 +265,7 @@ fn intro_props(game: &mut Game) {
                     e.state = 1;
                     e.vel.x = -game.rng.unit() * 3. - 2.;
                     e.vel.y = -game.rng.unit();
-                    e.data.insert("yAcc".into(), -game.rng.unit() * 0.2);
+                    e.set_value("yAcc", -game.rng.unit() * 0.2);
                     let pos = e.pos;
                     game.sound("sndBat", pos);
                 }

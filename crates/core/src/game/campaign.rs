@@ -120,8 +120,8 @@ impl Game {
     fn load_tutorial_world(&mut self) {
         // xSTART/xTUTORIAL assign these before room_goto(rTutorial). The
         // tutorial bypasses scrInitLevel, so both entry paths publish them.
-        self.data.insert("currLevel".into(), 0.0);
-        self.data.insert("levelType".into(), 0.0);
+        self.set_value("currLevel", 0.0);
+        self.set_value("levelType", 0.0);
         self.set_tutorial_supplies();
 
         self.world = if self.generation_revision == GenerationRevision::SourceClassicV2 {
@@ -182,7 +182,7 @@ impl Game {
             "shake_toggle",
             "water_counter",
         ]) {
-            self.data.insert(key.into(), 0.);
+            self.set_value(key, 0.);
         }
         for (key, value) in generation::SourceProbabilities::default()
             .counters()
@@ -194,7 +194,7 @@ impl Game {
                 ("currLevel", 1),
             ])
         {
-            self.data.insert(key.into(), f64::from(value));
+            self.set_value(key, f64::from(value));
         }
     }
 
@@ -268,11 +268,7 @@ impl Game {
     }
 
     fn read_campaign_chance(&self, key: &str, minimum: i32) -> i32 {
-        let value = self
-            .data
-            .get(key)
-            .copied()
-            .unwrap_or(f64::from(DEFAULT_CAMPAIGN_CHANCE));
+        let value = self.value_or(key, f64::from(DEFAULT_CAMPAIGN_CHANCE));
         // Reject invalid saved history before generation can advance the RNG.
         assert!(
             value.is_finite()
@@ -287,9 +283,8 @@ impl Game {
         // scrInitLevel publishes these source globals before generating the
         // room. Keep the serialized source namespace aligned with `World`,
         // including direct hub starts and ordinary transition loads.
-        self.data.insert("currLevel".into(), f64::from(level));
-        self.data
-            .insert("levelType".into(), f64::from(campaign_level_type(level)));
+        self.set_value("currLevel", f64::from(level));
+        self.set_value("levelType", f64::from(campaign_level_type(level)));
         let context = self.generation_context();
         let source_classic = self.generation_revision == GenerationRevision::SourceClassicV2;
         let mut state = self.campaign_generation_state();
@@ -351,11 +346,9 @@ impl Game {
             self.flags.insert("made_market_entrance".into());
         }
         // scrEntityGen clears exit-animation suppression after population.
-        self.data.insert("cleanSolids".into(), 0.0);
-        self.data
-            .insert("marketChance".into(), f64::from(state.market_chance));
-        self.data
-            .insert("goldChance".into(), f64::from(state.gold_chance));
+        self.set_value("cleanSolids", 0.0);
+        self.set_value("marketChance", f64::from(state.market_chance));
+        self.set_value("goldChance", f64::from(state.gold_chance));
     }
 
     pub fn next_level(&mut self) {
@@ -385,7 +378,7 @@ impl Game {
             // room. The source uses floor(xtime / 1000), then wraps its
             // displayed seconds at 60; only seconds 0 through 20 suppress the
             // next room's dark-level roll.
-            let seconds = (self.data.get("xtime").copied().unwrap_or(0.0) / 1000.0).floor();
+            let seconds = (self.value("xtime") / 1000.0).floor();
             let seconds = if seconds > 59.0 {
                 seconds % 60.0
             } else {

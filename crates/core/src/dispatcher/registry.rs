@@ -1,8 +1,9 @@
 //! Source resource arrays, ordered registration, and identity queries.
-use super::{Instance, State};
+use super::{Instance, State, membership::actor_slots};
 use crate::{Entity, Game, catalog};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub(super) fn source_name(game: &Game, instance: Instance) -> &str {
     if let Instance::Entity(id) = instance
@@ -127,9 +128,7 @@ fn unregister_replaced_terrain(game: &mut Game) {
         state,
         |entry| !matches!(entry, Instance::Terrain(index) if changes.contains(index)),
     );
-    state
-        .known_terrain
-        .retain(|index, _| !changes.contains(index));
+    Arc::make_mut(&mut state.known_terrain).retain(|index, _| !changes.contains(index));
     let changed_keys: std::collections::HashSet<_> =
         changes.into_iter().map(|index| index.to_string()).collect();
     game.data.retain(|key, _| {
@@ -189,8 +188,7 @@ fn register_births(game: &mut Game) {
             .push(instance);
         if let Instance::Terrain(i) = instance {
             let t = &game.world.tiles[i];
-            game.dispatcher
-                .known_terrain
+            Arc::make_mut(&mut game.dispatcher.known_terrain)
                 .insert(i, (t.creation_serial, t.object.clone()));
             // Terrain Create initializes local source fields and alarms.
             crate::traps::create(game, instance);
@@ -198,39 +196,40 @@ fn register_births(game: &mut Game) {
     }
 }
 
-struct ActorNames<'a> {
-    stored: &'a str,
-    live: Option<&'a str>,
-    in_world: bool,
+#[derive(PartialEq)]
+enum SourceQuery {
+    ResourceChanges,
+    Descendants,
 }
 
-impl<'a> ActorNames<'a> {
-    fn source(&self) -> &'a str {
-        self.live.unwrap_or(self.stored)
-    }
-}
-
-// A retired slot and a live slot may share an ID. Snapshot both resolutions
-// only for the duration of a query with no callbacks or storage changes.
-fn indexed_actors<'a>(game: &'a Game, hidden: &'a [Entity]) -> FxHashMap<u64, ActorNames<'a>> {
-    let visible = &game.world.entities;
-    let mut names =
-        FxHashMap::with_capacity_and_hasher(visible.len() + hidden.len(), Default::default());
-    let stored = visible
-        .iter()
-        .map(|e| (e, true))
-        .chain(hidden.iter().map(|e| (e, false)));
-    for (actor, in_world) in stored {
-        let entry = names.entry(actor.id).or_insert(ActorNames {
-            stored: &actor.object,
-            live: None,
-            in_world,
-        });
-        if in_world && actor.alive && entry.live.is_none() {
-            entry.live = Some(entity_source_name(game, actor).unwrap_or(entry.stored));
+fn indexed_sources<'a>(game: &'a Game, query: SourceQuery) -> impl Fn(Instance) -> Option<&'a str> {
+    let actors = &game.world.entities;
+    let slots = actor_slots(actors);
+    let mut hidden = FxHashMap::default();
+    if query == SourceQuery::Descendants {
+        hidden.reserve(game.dispatcher.hidden_entities.len());
+        for actor in &game.dispatcher.hidden_entities {
+            hidden.entry(actor.id).or_insert(actor.object.as_str());
         }
     }
-    names
+    let terrain = terrain_names(&game.world, &game.dispatcher.hidden_tiles);
+    move |instance| match instance {
+        Instance::Entity(id) => {
+            let Some(entry) = slots.get(&id) else {
+                return hidden.get(&id).copied();
+            };
+            let stored = &actors[entry.stored].object;
+            if query == SourceQuery::Descendants && stored == "oTerrainMetadata" {
+                return None;
+            }
+            let live = entry
+                .live
+                .and_then(|i| entity_source_name(game, &actors[i]));
+            Some(live.unwrap_or(stored))
+        }
+        Instance::Terrain(index) => Some(terrain(index)),
+        Instance::Player => Some(instance.object(game)),
+    }
 }
 
 pub(super) fn terrain_names<'a>(
@@ -253,20 +252,14 @@ pub(super) fn terrain_names<'a>(
 
 fn move_changed_instances(game: &mut Game) {
     // instance_change moves the existing identity into its new resource list.
-    let actors = indexed_actors(game, &[]);
-    let terrain = terrain_names(&game.world, &game.dispatcher.hidden_tiles);
+    let source = indexed_sources(game, SourceQuery::ResourceChanges);
     let migrations: Vec<_> = game
         .dispatcher
         .resource_order
         .iter()
         .flat_map(|(&key, list)| list.iter().map(move |&instance| (key, instance)))
-        .filter_map(|(old, instance)| {
-            let name = match instance {
-                Instance::Entity(id) => actors.get(&id)?.source(),
-                Instance::Terrain(index) => terrain(index),
-                Instance::Player => instance.object(game),
-            };
-            let new = catalog::class_resource_id(name).unwrap_or(i32::MAX);
+        .filter_map(move |(old, instance)| {
+            let new = catalog::class_resource_id(source(instance)?).unwrap_or(i32::MAX);
             (new != old).then_some((old, new, instance))
         })
         .collect();
@@ -291,16 +284,47 @@ pub fn descendant_instances(game: &Game, parent: &str) -> Vec<Instance> {
     matches
 }
 
+/// A detached receiver keeps its registration slot until its callback completes.
+pub(crate) fn first_active_descendant_position(
+    game: &Game,
+    family: &str,
+    receiver: Option<&Entity>,
+) -> Option<crate::Vec2> {
+    let source = indexed_sources(game, SourceQuery::Descendants);
+    let receiver = receiver.filter(|entity| entity.is_active_member_of(family));
+    for &instance in &game.dispatcher.registration_order {
+        if source(instance).is_some_and(|name| catalog::is_a(name, family)) {
+            match instance {
+                Instance::Entity(id) => {
+                    if let Some(entity) = game.world.entity(id).filter(|e| e.engine_active) {
+                        return Some(entity.pos);
+                    }
+                }
+                Instance::Terrain(i)
+                    if game.world.tiles.get(i).is_some_and(|t| t.engine_active) =>
+                {
+                    return Some(game.world.tile_origin(i));
+                }
+                Instance::Player if game.player.engine_active => return Some(game.player.pos),
+                _ => {}
+            }
+        }
+        if let Some(entity) = receiver
+            && instance == Instance::Entity(entity.id)
+        {
+            return Some(entity.pos);
+        }
+    }
+    None
+}
+
 pub(crate) fn active_descendant_entities<'a>(
     game: &'a Game,
     parent: &str,
 ) -> impl Iterator<Item = &'a Entity> {
     descendant_instances(game, parent)
         .into_iter()
-        .filter_map(|instance| match instance {
-            Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
+        .filter_map(|instance| instance.live_entity(&game.world))
         .filter(|entity| entity.engine_active)
 }
 
@@ -308,24 +332,10 @@ pub(crate) fn descendant_families<const N: usize>(
     game: &Game,
     parents: [&str; N],
 ) -> [Vec<Instance>; N] {
-    let entities = indexed_actors(game, &game.dispatcher.hidden_entities);
-    let terrain = terrain_names(&game.world, &game.dispatcher.hidden_tiles);
+    let source = indexed_sources(game, SourceQuery::Descendants);
     let mut families = std::array::from_fn(|_| Vec::new());
     for &instance in &game.dispatcher.registration_order {
-        let object = match instance {
-            Instance::Entity(id) => {
-                let Some(matches) = entities.get(&id) else {
-                    continue;
-                };
-                if matches.in_world && matches.stored == "oTerrainMetadata" {
-                    continue;
-                }
-                matches.source()
-            }
-            Instance::Terrain(index) => terrain(index),
-            Instance::Player => instance.object(game),
-        };
-        if let Some(ancestors) = catalog::object_ancestors(object) {
+        if let Some(ancestors) = source(instance).and_then(catalog::object_ancestors) {
             for (parent, members) in parents.iter().zip(&mut families) {
                 if ancestors.contains(parent) {
                     members.push(instance);

@@ -142,11 +142,7 @@ pub(super) fn add_record_displays(world: &mut World, flags: &BTreeSet<String>) {
     for (flag, source_flag, y) in NEW_RECORD_MARKERS {
         if flags.contains(flag) || flags.contains(source_flag) {
             let id = world.spawn("oNew", Vec2::new(272.0, y));
-            world
-                .entity_mut(id)
-                .unwrap()
-                .data
-                .insert("visible".into(), 1.0);
+            world.entity_mut(id).unwrap().set_value("visible", 1.0);
         }
     }
 
@@ -169,15 +165,15 @@ pub(super) fn initialize(game: &mut Game, source_start: u8) {
     // oHighscores Create resets these globals on every entry, including
     // a return from a challenge or a completed campaign. In particular,
     // stale campaign levels must not survive into a score-room session.
-    game.data.insert("currLevel".into(), 1.0);
-    game.data.insert("message_timer".into(), 0.0);
+    game.set_value("currLevel", 1.0);
+    game.set_value("message_timer", 0.0);
     // oHighscores owns this alternating phase as an instance variable;
     // keep it separate from oLevel's global shakeToggle.
-    game.data.insert("scores_shake_toggle".into(), 0.0);
-    game.data.insert("scores_yview".into(), 0.0);
-    game.data.insert("xview".into(), 0.0);
+    game.set_value("scores_shake_toggle", 0.0);
+    game.set_value("scores_yview", 0.0);
+    game.set_value("xview", 0.0);
     game.player.equipment.remove("Jordans");
-    game.data.insert("arrows".into(), 0.0);
+    game.set_value("arrows", 0.0);
     for key in ["mini1", "mini2", "mini3"] {
         game.data.remove(key);
     }
@@ -198,21 +194,20 @@ pub(super) fn step(game: &mut Game) {
 
 /// oHighscores Step, including its instance-local alternating shake phase.
 fn scores_camera_step(game: &mut Game) {
-    let shake = game.data.get("shake").copied().unwrap_or(0.0);
+    let shake = game.value("shake");
     if shake > 0.0 {
-        let toggle = game.data.get("scores_shake_toggle").copied().unwrap_or(0.0) != 0.0;
+        let toggle = game.value("scores_shake_toggle") != 0.0;
         let yview = if toggle {
-            game.data.get("scores_yview").copied().unwrap_or(0.0) + 1.0 + game.rng.range(8) as f64
+            game.value("scores_yview") + 1.0 + game.rng.range(8) as f64
         } else {
             0.0
         };
-        game.data.insert("scores_yview".into(), yview);
-        game.data
-            .insert("scores_shake_toggle".into(), f64::from(!toggle));
-        game.data.insert("shake".into(), shake - 1.0);
+        game.set_value("scores_yview", yview);
+        game.set_value("scores_shake_toggle", f64::from(!toggle));
+        game.set_value("shake", shake - 1.0);
     } else {
-        game.data.insert("xview".into(), 0.0);
-        game.data.insert("scores_yview".into(), 0.0);
+        game.set_value("xview", 0.0);
+        game.set_value("scores_yview", 0.0);
     }
 }
 
@@ -235,11 +230,11 @@ fn clear_highscores(game: &mut Game) {
         "total_wins",
         "total_deaths",
     ] {
-        game.data.insert(key.into(), 0.);
+        game.set_value(key, 0.);
     }
     reset_tunnel_balances(game);
     game.flags.insert("highscores_clear_requested".into());
-    game.data.insert("shake".into(), 60.);
+    game.set_value("shake", 60.);
 }
 pub(super) fn scores_step(game: &mut Game) {
     let ids = game
@@ -257,14 +252,14 @@ pub(super) fn scores_step(game: &mut Game) {
             CollisionPrecision::BoundingBox,
         );
         if pressed && button.value("pushed") == 0. {
-            button.data.insert("counter".into(), 20.);
+            button.set_value("counter", 20.);
             game.sound("sndClick", button.pos);
         }
-        button.data.insert("pushed".into(), f64::from(pressed));
+        button.set_value("pushed", f64::from(pressed));
         if pressed {
             let counter = button.value("counter");
             if counter > 0. {
-                button.data.insert("counter".into(), counter - 1.);
+                button.set_value("counter", counter - 1.);
             }
             if button.value("counter") == 1. {
                 clear_highscores(game);
@@ -282,7 +277,7 @@ pub(super) fn scores_step(game: &mut Game) {
                 "hub_record_kills",
                 "hub_record_saves",
             ] {
-                game.data.insert(key.into(), 0.);
+                game.set_value(key, 0.);
             }
             game.flags.insert("hub_records_erased".into());
         } else {
@@ -295,7 +290,7 @@ pub(super) fn scores_step(game: &mut Game) {
         let visible = f64::from(game.player.pos.y >= 156.0);
         for e in &mut game.world.entities {
             if e.object == "oNew" {
-                e.data.insert("visible".into(), visible);
+                e.set_value("visible", visible);
             }
         }
     }

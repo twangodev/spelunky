@@ -1,5 +1,6 @@
 //! Classic item interactions. Reference: oItem, oPlayer1 Step and scrUseItem.
 use crate::collision_queries::source_point_bbox;
+use crate::dispatcher::Instance;
 use crate::model::*;
 use crate::movement::{BodyContacts, SolidLines, displacement, floor_friction};
 mod buried_create;
@@ -9,6 +10,7 @@ mod inventory;
 pub use inventory::{carried_object, inventory_object};
 pub mod utility;
 pub mod weapons;
+pub(crate) use buried_create::{initialize_source_jungle_child, initialize_terrain_child};
 pub(crate) use collectibles::player_step as player_collectibles;
 pub(crate) use explosives::end_instance;
 pub(crate) use utility::initialize_dice;
@@ -69,58 +71,44 @@ pub fn is_item(name: &str) -> bool {
 pub fn init_entity(entity: &mut Entity) {
     if entity.object == "oBow" && !entity.data.contains_key("new") {
         let new = f64::from(entity.value("bow_picked_up") == 0.0);
-        entity.data.insert("new".into(), new);
+        entity.set_value("new", new);
     }
     if entity.value("items_initialized") != 0.0 {
         return;
     }
-    entity.data.insert("items_initialized".into(), 1.0);
+    entity.set_value("items_initialized", 1.0);
     if is_item(&entity.object) && !matches!(entity.object.as_str(), "oArrow" | "oFlare") {
-        entity.data.entry("gravity".into()).or_insert(0.6);
-        entity.data.entry("bounceFactor".into()).or_insert(0.5);
-        entity.data.entry("frictionFactor".into()).or_insert(0.3);
-        entity.data.entry("canPickUp".into()).or_insert(1.0);
-        entity.data.entry("damage".into()).or_insert(1.0);
-        entity.data.entry("breakPieces".into()).or_insert(1.0);
+        entity.set_default("gravity", 0.6);
+        entity.set_default("bounceFactor", 0.5);
+        entity.set_default("frictionFactor", 0.3);
+        entity.set_default("canPickUp", 1.0);
+        entity.set_default("damage", 1.0);
+        entity.set_default("breakPieces", 1.0);
         if entity.object == "oFishBone" {
-            entity.data.insert("gravity".into(), 0.2);
+            entity.set_value("gravity", 0.2);
         }
     }
     if matches!(
         entity.object.as_str(),
         "oGoldIdol" | "oCrystalSkull" | "oLampItem" | "oLampRedItem"
     ) {
-        entity.data.insert("heavy".into(), 1.0);
+        entity.set_value("heavy", 1.0);
     }
     if matches!(entity.object.as_str(), "oGoldIdol" | "oCrystalSkull") {
-        entity.data.entry("trigger".into()).or_insert(1.0);
+        entity.set_default("trigger", 1.0);
         let value = if entity.object == "oCrystalSkull" {
             15000.0
         } else {
             5000.0
         };
-        entity.data.entry("value".into()).or_insert(value);
+        entity.set_default("value", value);
     }
     if entity.object == "oFireFrogArmed" {
-        entity.data.insert("heavy".into(), 1.0);
-        for (key, value) in [
-            ("bboxLeft", -6.0),
-            ("bboxTop", 0.0),
-            ("bboxRight", 6.0),
-            ("bboxBottom", 8.0),
-        ] {
-            entity.data.insert(key.into(), value);
-        }
+        entity.set_value("heavy", 1.0);
+        entity.set_item_bounds([-6.0, 0.0, 6.0, 8.0]);
     }
     if entity.object == "oMattockHead" {
-        for (key, value) in [
-            ("bboxLeft", -6.0),
-            ("bboxTop", -4.0),
-            ("bboxRight", 6.0),
-            ("bboxBottom", 4.0),
-        ] {
-            entity.data.insert(key.into(), value);
-        }
+        entity.set_item_bounds([-6.0, -4.0, 6.0, 4.0]);
     }
     if entity.object == "oWhipPre" {
         entity.alarms[0] = 3;
@@ -139,10 +127,7 @@ fn inherited_item_depth(has_spectacles: bool) -> f64 {
 /// overrides. Every Classic oItem descendant's Create calls inherited.
 pub(crate) fn initialize_inherited_depth(entity: &mut Entity, has_spectacles: bool) {
     if crate::catalog::is_a(&entity.object, "oItem") {
-        entity
-            .data
-            .entry("depth".into())
-            .or_insert(inherited_item_depth(has_spectacles));
+        entity.set_default("depth", inherited_item_depth(has_spectacles));
     }
 }
 
@@ -160,9 +145,9 @@ pub(crate) fn player_balance_step(game: &mut Game) {
         inventory::reset_balance_timer(game);
         return;
     }
-    let timer = game.player.data.get("whoaTimer").copied().unwrap_or(0.0);
+    let timer = game.player.value("whoaTimer");
     if timer > 0.0 {
-        game.player.data.insert("whoaTimer".into(), timer - 1.0);
+        game.player.set_value("whoaTimer", timer - 1.0);
         return;
     }
     let Some(item) = game.player.held.and_then(|id| game.world.entity_mut(id)) else {
@@ -191,16 +176,6 @@ pub(crate) fn handles(object: &str) -> bool {
         || matches!(object, "oWhip" | "oWhipPre" | "oTarget" | "oBatTarget")
 }
 
-/// Context-dependent but RNG-free Create fields for the selected terrain
-/// children. A marker protects subsequent producer overrides on reentry.
-pub(crate) fn initialize_terrain_child(entity: &mut Entity, has_spectacles: bool) {
-    buried_create::initialize(entity, has_spectacles);
-}
-
-pub(crate) fn initialize_source_jungle_child(entity: &mut Entity, has_spectacles: bool) {
-    buried_create::initialize_source_jungle(entity, has_spectacles);
-}
-
 pub(crate) fn create_instance(game: &mut Game, id: u64) {
     // Root Basket has no Create event and must not inherit Item defaults.
     let Some(entity) = game.world.entity(id) else {
@@ -225,12 +200,8 @@ pub(crate) fn create_instance(game: &mut Game, id: u64) {
             "oRock" | "oJar" | "oSkull" | "oBasketball"
         ) && entity.value("source_item_depth_initialized") == 0.0
         {
-            entity
-                .data
-                .insert("source_item_depth_initialized".into(), 1.0);
-            entity
-                .data
-                .insert("depth".into(), inherited_item_depth(has_spectacles));
+            entity.set_value("source_item_depth_initialized", 1.0);
+            entity.set_value("depth", inherited_item_depth(has_spectacles));
         }
     } else {
         initialize_terrain_child(entity, has_spectacles);
@@ -249,9 +220,7 @@ pub(crate) fn player_attack_step(game: &mut Game, input: &InputFrame) {
     // controller keys retain their last characterStepEvent values.
     if game.player_is_dead() {
         if input.attack_pressed {
-            game.player
-                .data
-                .insert("source_k_attack_pressed".into(), 1.0);
+            game.player.set_value("source_k_attack_pressed", 1.0);
         } else {
             game.player.data.remove("source_k_attack_pressed");
         }
@@ -266,14 +235,8 @@ pub(crate) fn player_attack_step(game: &mut Game, input: &InputFrame) {
 /// independent physical checkAttackPressed/checkStartPressed query.
 pub(crate) fn player_containers(game: &mut Game, input: &InputFrame) -> bool {
     let cached = InputFrame {
-        up: game.player.data.get("source_k_up").copied().unwrap_or(0.0) >= 0.5,
-        attack_pressed: game
-            .player
-            .data
-            .get("source_k_attack_pressed")
-            .copied()
-            .unwrap_or(0.0)
-            >= 0.5,
+        up: game.player.value("source_k_up") >= 0.5,
+        attack_pressed: game.player.value("source_k_attack_pressed") >= 0.5,
         ..*input
     };
     let consumed = collectibles::interact(game, &cached);
@@ -406,9 +369,9 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
                 0.0,
                 game.generation_revision,
             );
-            e.data.insert("rotation".into(), rotation);
+            e.set_value("rotation", rotation);
             if let Some(source_image_angle) = source_image_angle {
-                e.data.insert("image_angle".into(), source_image_angle);
+                e.set_value("image_angle", source_image_angle);
             }
         }
         // Preserve the held-facing sprite for a newly dropped weapon.
@@ -457,7 +420,7 @@ fn step_dice(game: &mut Game, id: u64, mut dice: Entity) {
             } else {
                 101.0
             };
-            dice.data.insert("depth".into(), depth);
+            dice.set_value("depth", depth);
         }
     }
     game.world.replace_stored_entity(id, dice);
@@ -472,7 +435,7 @@ fn step_dice(game: &mut Game, id: u64, mut dice: Entity) {
 fn step_fragile_item(game: &mut Game, id: u64, mut item: Entity) {
     // Jar and Skull replace the parent Step without action_inherited.
     for contact in ["colTop", "colLeft", "colRight", "colBot"] {
-        item.data.insert(contact.into(), 0.0);
+        item.set_value(contact, 0.0);
     }
     let broken = if item.held {
         align_held(game, &mut item);
@@ -480,8 +443,7 @@ fn step_fragile_item(game: &mut Game, id: u64, mut item: Entity) {
     } else {
         advance_item_body(game, &mut item)
     };
-    item.data
-        .insert("depth".into(), if item.held { 1.0 } else { 100.0 });
+    item.set_value("depth", if item.held { 1.0 } else { 100.0 });
     game.world.replace_stored_entity(id, item);
 
     // Lava runs Destroy immediately; impact and terrain response decide
@@ -496,15 +458,14 @@ fn step_fragile_item(game: &mut Game, id: u64, mut item: Entity) {
     let broke_on_creature = crate::enemies::fragile_item_step_impacts(game, id);
     if broken || broke_on_creature {
         if game.world.entity(id).is_some_and(|item| item.held) {
-            game.player.held = None;
-            game.player.pickup_item_type.clear();
+            game.player.clear_held_item();
         }
         destroy_fragile_item(game, id);
     }
     update_depth(game, id, false);
 }
 
-pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Instance) {
+pub(crate) fn collision(game: &mut Game, id: u64, other: Instance) {
     let Some(receiver) = game.world.entity(id) else {
         return;
     };
@@ -536,15 +497,14 @@ fn whip_jar(game: &mut Game, pos: Vec2, held: bool) {
     game.spawn("oSmokePuff", pos);
     for _ in 0..3 {
         let piece = game.spawn("oRubbleSmall", pos.offset(-2.0, -2.0));
-        let velocity = f64::from(1 + game.rng.range(3)) - f64::from(1 + game.rng.range(3));
+        let velocity = game.rng.scatter_axis(0.0, 3);
         if let Some(piece) = game.world.entity_mut(piece) {
             piece.vel.x = velocity;
         }
     }
     spawn_jar_loot(game, pos, false, false);
     if held {
-        game.player.held = None;
-        game.player.pickup_item_type.clear();
+        game.player.clear_held_item();
     }
 }
 
@@ -566,8 +526,8 @@ pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {
         && let Some(item) = game.world.entity_mut(id)
         && crate::catalog::is_a(&item.object, "oItem")
     {
-        item.data.insert("safe".into(), 0.0);
-        item.data.insert("safe_ticks".into(), 0.0);
+        item.set_value("safe", 0.0);
+        item.set_value("safe_ticks", 0.0);
     }
     weapons::alarm(game, id, alarm);
     explosives::alarm(game, id, alarm);
@@ -625,15 +585,8 @@ fn select_inventory(game: &mut Game, input: &InputFrame) -> bool {
 /// before the separate Bow release callback checks its type.
 pub(crate) fn player_actions_before_pay(game: &mut Game, input: &InputFrame) -> bool {
     game.player
-        .data
-        .insert("attack_held".into(), f64::from(input.attack));
-    if game
-        .player
-        .held
-        .is_some_and(|id| game.world.entity(id).is_none())
-    {
-        game.player.held = None;
-    }
+        .set_value("attack_held", f64::from(input.attack));
+    game.player.held = game.held_entity().map(|item| item.id);
     if !game.player_can_act() {
         return false;
     }
@@ -678,7 +631,7 @@ pub(crate) fn player_is_ducking(player: &Player) -> bool {
 fn empty_attack_allowed(game: &Game) -> bool {
     game.player.attack_timer == 0
         && game.player.state != PlayerState::Ducking
-        && game.player.data.get("duck_to_hang").copied().unwrap_or(0.0) == 0.0
+        && game.player.value("duck_to_hang") == 0.0
         && !matches!(game.player.sprite.as_str(), "sPExit" | "sDamselExit")
 }
 
@@ -725,13 +678,12 @@ fn drop_held_weapon(player: &mut Player, item: &mut Entity) {
     start_item_safety_period(item);
     let speed = if item.value("heavy") != 0.0 { 4.0 } else { 8.0 };
     item.vel = Vec2::new((f64::from(player.facing) * speed + player.vel.x) * 0.4, 0.5);
-    player.held = None;
-    player.pickup_item_type.clear();
+    player.clear_held_item();
 }
 
 fn start_item_safety_period(entity: &mut Entity) {
-    entity.data.insert("safe".into(), 1.0);
-    entity.data.insert("safe_ticks".into(), 10.0);
+    entity.set_value("safe", 1.0);
+    entity.set_value("safe_ticks", 10.0);
     entity.alarms[2] = 10;
 }
 
@@ -740,7 +692,7 @@ fn update_depth(game: &mut Game, id: u64, entered_held: bool) {
         return;
     };
     if let Some(depth) = item_step_depth(game, &game.world.entities[slot], entered_held) {
-        game.world.entities[slot].data.insert("depth".into(), depth);
+        game.world.entities[slot].set_value("depth", depth);
     }
 }
 
@@ -791,8 +743,8 @@ pub(crate) fn cancel_player_attack_after_hurt(game: &mut Game) {
 /// tumble movement, without the late hit branch's velocity or armed writes.
 pub(crate) fn release_held_before_stunned_motion(game: &mut Game) {
     drop_held(game, |item| {
-        item.data.insert("visible".into(), 1.0);
-        item.data.insert("hidden".into(), 0.0);
+        item.set_value("visible", 1.0);
+        item.set_value("hidden", 0.0);
     });
 }
 
@@ -805,7 +757,7 @@ pub(super) fn release_held_after_hit(game: &mut Game) {
     let item_type = inventory::source_type(item).to_owned();
     item.held = false;
     item.vel = Vec2::new(game.player.vel.x, -6.0);
-    item.data.insert("armed".into(), 1.0);
+    item.set_value("armed", 1.0);
     if item_type == "Damsel" {
         item.state = 2;
     }
@@ -825,10 +777,9 @@ pub fn drop_held_with_velocity(game: &mut Game, velocity: Vec2) -> Option<u64> {
 
 fn drop_held(game: &mut Game, on_drop: impl FnOnce(&mut Entity)) -> Option<u64> {
     weapons::fire_bow_on_drop(game);
-    let id = game.player.held.take()?;
-    let dropped_type = if let Some(item) = game.world.entity_mut(id) {
+    let id = game.player.held?;
+    let dropped_type = if let Some(item) = game.release_held_entity() {
         let item_type = inventory::source_type(item).to_owned();
-        item.held = false;
         on_drop(item);
         item_type
     } else {
@@ -894,8 +845,8 @@ fn pick_up(game: &mut Game) -> bool {
     let entity = game.world.entity_mut(id).unwrap();
     entity.held = true;
     if picking_up_item && entity.object == "oBow" && bow_is_new(entity) {
-        entity.data.insert("new".into(), 0.0);
-        entity.data.insert("bow_picked_up".into(), 1.0);
+        entity.set_value("new", 0.0);
+        entity.set_value("bow_picked_up", 1.0);
         *game.data.entry("arrows".into()).or_default() += 6.0;
     }
     inventory::source_type(entity).clone_into(&mut game.player.pickup_item_type);
@@ -969,7 +920,7 @@ fn throw_item(game: &mut Game, id: u64, input: &InputFrame) {
             -3.0
         };
         start_item_safety_period(entity);
-        entity.data.insert("owner".into(), 1.0);
+        entity.set_value("owner", 1.0);
         if wall {
             entity.pos.x -= facing * 8.0;
         }
@@ -997,7 +948,7 @@ fn throw_item(game: &mut Game, id: u64, input: &InputFrame) {
             } else if input.down {
                 entity.vel.y = 6.0;
             }
-            entity.data.insert("gravity".into(), 0.1);
+            entity.set_value("gravity", 0.1);
         }
     }
     game.player.held = None;
@@ -1029,7 +980,7 @@ pub(super) fn align_held(game: &Game, entity: &mut Entity) {
     let y_offset = if ducking { ducking_y } else { standing_y };
     entity.pos = pos.offset(f64::from(facing) * 4.0, y_offset);
     entity.facing = facing;
-    entity.data.insert("depth".into(), 1.0);
+    entity.set_value("depth", 1.0);
     // Jar/Skull replace Item Step and have no hand-empty reconciliation.
     entity.held = fragile || game.player.held.is_some();
 }
@@ -1064,16 +1015,14 @@ fn spawn_whip_part(game: &mut Game, pre: bool, tunnelman: bool) {
     );
     init_entity(entity);
     entity.facing = facing;
-    entity
-        .data
-        .insert("damage".into(), if tunnelman { 2.0 } else { 1.0 });
-    entity.data.insert("owner".into(), 1.0);
+    entity.set_value("damage", if tunnelman { 2.0 } else { 1.0 });
+    entity.set_value("owner", 1.0);
     if tunnelman {
-        entity.data.insert("owner_player".into(), 1.0);
-        entity.data.insert("character_mattock".into(), 1.0);
+        entity.set_value("owner_player", 1.0);
+        entity.set_value("character_mattock", 1.0);
         entity.timer = if pre { 3 } else { 5 };
         if !pre {
-            entity.data.insert("puncture".into(), 1.0);
+            entity.set_value("puncture", 1.0);
         }
     }
     entity.set_sprite(if facing < 0 { left } else { right });
@@ -1113,6 +1062,15 @@ fn clear_whip_when_not_whipping(game: &mut Game) {
                 entity.alive = false;
             }
         }
+    }
+}
+
+fn remove_unsupported_spikes(game: &mut Game, spike: Instance) {
+    if let Instance::Terrain(index) = spike {
+        let width = game.world.width;
+        game.world.set_tile(index % width, index / width, "");
+    } else if let Some(actor) = spike.live_entity_mut(&mut game.world) {
+        actor.alive = false;
     }
 }
 
@@ -1181,7 +1139,7 @@ fn sink_in_lava(game: &Game, item: &mut Entity, gravity: &str) -> bool {
     if !lava_at(game, body) {
         return false;
     }
-    item.data.insert(gravity.into(), 0.0);
+    item.set_value(gravity, 0.0);
     item.vel = Vec2::default();
     item.pos.y += 0.05;
     true
@@ -1190,7 +1148,7 @@ fn sink_in_lava(game: &Game, item: &mut Entity, gravity: &str) -> bool {
 fn apply_item_lava(game: &Game, item: &mut Entity) {
     if !sink_in_lava(game, item, "gravity") {
         // A mitt overrides acceleration for one tick.
-        item.data.insert("gravity".into(), 0.6);
+        item.set_value("gravity", 0.6);
     }
 }
 
@@ -1233,6 +1191,104 @@ fn ceiling_bounce(entity: &mut Entity) {
     }
 }
 
+fn resolve_inherited_impacts(game: &mut Game, item: &mut Entity) {
+    game.world.replace_stored_entity(item.id, item.clone());
+    crate::enemies::inherited_item_step_impacts(game, item.id);
+    if let Some(updated) = game.world.stored_entity(item.id) {
+        item.clone_from(updated);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ProjectileMotion {
+    Fired,
+    Thrown,
+    Sticky,
+}
+
+impl ProjectileMotion {
+    fn advance_or_sink(self, game: &Game, body: &mut Entity) {
+        if self.advance(game, body) && submerged_in_lava(game, body) {
+            body.alive = false;
+        }
+    }
+
+    fn advance(self, game: &Game, body: &mut Entity) -> bool {
+        let solid = SolidLines::new(&game.world, body.id);
+        let bounds = |entity: &Entity| match self {
+            Self::Fired => item_bounds(entity),
+            Self::Thrown | Self::Sticky => explosives::projectile_bounds(entity),
+        };
+        if game.world.active_solid_at(body.pos) {
+            solid.contacts(bounds(body)).escape(body);
+            return false;
+        }
+        let tick = match self {
+            Self::Fired => game.engine_time(),
+            Self::Thrown | Self::Sticky => body.value("simulation_tick") as u64,
+        };
+        let dx = displacement(body.vel.x, tick);
+        let dy = displacement(body.vel.y, tick);
+        solid.move_by(body, dx, dy, bounds);
+        let contacts = solid.contacts(bounds(body));
+        contacts.record(body);
+        let BodyContacts {
+            left,
+            right,
+            bottom,
+            top,
+        } = contacts;
+        let wall = left || right;
+        if !wall {
+            body.set_value("stuck", 0.0);
+        }
+        if self == Self::Fired {
+            if !bottom && body.value("stuck") == 0.0 {
+                body.vel.y += body.value("gravity");
+            }
+            body.vel.y = body.vel.y.min(8.0);
+        } else if !bottom {
+            body.vel.y = (body.vel.y + body.value_or("gravity", 0.6)).min(8.0);
+        }
+        if wall {
+            body.vel.x *= -0.5;
+        }
+        if bottom {
+            let (bounce, friction) = match self {
+                Self::Fired => (body.value("bounceFactor"), body.value("frictionFactor")),
+                Self::Thrown | Self::Sticky => (0.5, 0.3),
+            };
+            body.vel = floor_bounce(body.vel, bounce, friction);
+            if body.vel.y.abs() < 1.0 {
+                settle_on_floor(&solid, body, bounds);
+            }
+        }
+        if self == Self::Sticky {
+            if wall || bottom || top {
+                body.vel = Vec2::default();
+                if bottom {
+                    body.pos.y += 1.0;
+                }
+            }
+        } else {
+            if self == Self::Fired && body.object == "oArrow" && body.vel.x.abs() > 6.0 {
+                if wall {
+                    body.pos.x += if left { -2.0 } else { 2.0 };
+                    body.vel = Vec2::default();
+                }
+                body.set_value("stuck", 1.0);
+            } else if body.value("stuck") == 0.0 {
+                crate::movement::nudge_from_walls(&mut body.pos, left, right);
+            }
+            if solid.top(bounds(body)) {
+                ceiling_bounce(body);
+            }
+        }
+        apply_item_lava(game, body);
+        true
+    }
+}
+
 impl BodyContacts {
     fn record(self, entity: &mut Entity) {
         for (name, value) in [
@@ -1241,7 +1297,7 @@ impl BodyContacts {
             ("colBot", self.bottom),
             ("colTop", self.top),
         ] {
-            entity.data.insert(name.into(), f64::from(value));
+            entity.set_value(name, f64::from(value));
         }
     }
 
@@ -1276,24 +1332,13 @@ pub(crate) fn tick_inherited_ball_body(game: &mut Game, entity: &mut Entity) {
         return;
     }
     crate::economy::item_step(game, entity);
-    let held_branch = entity.held;
-    // oItem Step rewrites this every active frame. Damsel's child Step
-    // inherits that parent body before applying its own state/depth changes.
-    entity.data.insert(
-        "depth".into(),
-        if held_branch {
-            1.0
-        } else if game.player.has("Spectacles") {
-            51.0
-        } else {
-            101.0
-        },
-    );
-    if held_branch {
+    if entity.held {
         align_held(game, entity);
-    }
-    if !held_branch && advance_item_body(game, entity) {
-        entity.alive = false;
+    } else {
+        entity.set_value("depth", inherited_item_depth(game.player.has("Spectacles")));
+        if advance_item_body(game, entity) {
+            entity.alive = false;
+        }
     }
     let id = entity.id;
     let existing = game.world.stored_entity_index(id);
@@ -1344,13 +1389,8 @@ fn advance_item_body(game: &mut Game, entity: &mut Entity) -> bool {
         top,
         bottom,
     } = contacts;
-    if fragile {
-        // Jar and skull override oItem: gravity precedes collision response.
-        if entity.vel.y < 6.0 {
-            entity.vel.y += entity.value("gravity");
-        }
-    } else if dice {
-        if !bottom && entity.vel.y < 6.0 {
+    if overrides_parent {
+        if (fragile || !bottom) && entity.vel.y < 6.0 {
             entity.vel.y += entity.value("gravity");
         }
     } else {
@@ -1370,9 +1410,6 @@ fn advance_item_body(game: &mut Game, entity: &mut Entity) -> bool {
             destroy = true;
         }
         entity.vel.x = -velocity.x * 0.5;
-        if !overrides_parent {
-            entity.data.insert("gravity".into(), 0.6);
-        }
     }
     if entity.object == "oJar" {
         // oJar Step tests its origin after moveTo and the top/side response,
@@ -1396,9 +1433,6 @@ fn advance_item_body(game: &mut Game, entity: &mut Entity) -> bool {
             entity.value("bounceFactor"),
             entity.value("frictionFactor"),
         );
-        if !overrides_parent {
-            entity.data.insert("gravity".into(), 0.6);
-        }
         if !fragile && entity.vel.y.abs() < 1.0 {
             settle_on_floor(&solid, entity, item_bounds);
         }
@@ -1409,9 +1443,6 @@ fn advance_item_body(game: &mut Game, entity: &mut Entity) -> bool {
     }
     if !fragile && solid.top(item_bounds(entity)) {
         ceiling_bounce(entity);
-        if !dice {
-            entity.data.insert("gravity".into(), 0.6);
-        }
     }
     if fragile && entity.vel.y.abs() < 1.0 {
         let bounds = body_bounds(entity, entity.pos);
@@ -1512,7 +1543,7 @@ fn advance_treasure_body(game: &mut Game, entity: &mut Entity) {
             && game.generation_revision == crate::GenerationRevision::SourceClassicV2
         {
             // Classic writes status here, leaving the Step guard's state ACTIVE.
-            entity.data.insert("status".into(), entity.value("STATIC"));
+            entity.set_value("status", entity.value("STATIC"));
         }
     }
     crate::movement::nudge_from_walls(&mut entity.pos, left, right);
@@ -1548,11 +1579,11 @@ fn break_item_callback(game: &mut Game, id: u64, repeat: bool) {
     if !repeat && entity.value("break_done") != 0.0 {
         return;
     }
-    entity.data.insert("break_done".into(), 1.0);
+    entity.set_value("break_done", 1.0);
     entity.alive = false;
     let pos = entity.pos;
     let jar = crate::catalog::is_a(&entity.object, "oJar");
-    let pieces = entity.data.get("breakPieces").copied().unwrap_or(1.0) != 0.0;
+    let pieces = entity.value_or("breakPieces", 1.0) != 0.0;
     let left = entity.value("colLeft") != 0.0;
     let right = entity.value("colRight") != 0.0;
     let top = entity.value("colTop") != 0.0;
@@ -1582,7 +1613,7 @@ fn break_item_callback(game: &mut Game, id: u64, repeat: bool) {
             } else if right {
                 -f64::from(1 + game.rng.range(3))
             } else {
-                f64::from(1 + game.rng.range(3)) - f64::from(1 + game.rng.range(3))
+                game.rng.scatter_axis(0.0, 3)
             };
             piece.vel.y = f64::from(game.rng.range(4)) * if top { 1.0 } else { -1.0 };
             index += 1;

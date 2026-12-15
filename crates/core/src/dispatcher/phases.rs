@@ -1,8 +1,10 @@
 //! Resource-ordered phase runners. Births are reconciled between resource lists.
 use super::{
-    EntityHandler, Instance, ItemTrapPrecedence, Phase, advance_alarm, level_step,
-    membership::can_receive_events, normal_instance, registry::registration_revision, source_name,
-    sync_newborns,
+    EntityHandler, Instance, Phase, advance_alarm, level_step,
+    membership::{ActorSlots, actor_slots, can_receive_events},
+    normal_instance,
+    registry::registration_revision,
+    source_name, sync_newborns,
 };
 use crate::{Game, InputFrame, RunState, catalog};
 use rustc_hash::FxHashMap;
@@ -42,44 +44,18 @@ pub(super) fn visit_resources(game: &mut Game, mut callback: impl FnMut(&mut Gam
     }
 }
 
-struct AlarmReceiver {
-    first_index: usize,
-    any_alive: bool,
-    any_active: bool,
-}
-
-fn alarm_receivers(game: &Game) -> FxHashMap<u64, AlarmReceiver> {
-    let mut receivers =
-        FxHashMap::with_capacity_and_hasher(game.world.entities.len(), Default::default());
-    for (position, entity) in game.world.entities.iter().enumerate() {
-        let entry = receivers.entry(entity.id).or_insert(AlarmReceiver {
-            first_index: position,
-            any_alive: false,
-            any_active: false,
-        });
-        // Membership and liveness are separate queries, even for duplicate IDs.
-        entry.any_alive |= entity.alive;
-        entry.any_active |= entity.engine_active;
-    }
-    receivers
-}
-
 fn alarm_slots<'a>(
     game: &'a mut Game,
     instance: Instance,
     linear: bool,
-    indices: &mut Option<FxHashMap<u64, AlarmReceiver>>,
+    indices: &mut Option<FxHashMap<u64, ActorSlots>>,
 ) -> Option<&'a mut [i32; 12]> {
     if !linear && let Instance::Entity(id) = instance {
         let entry = indices
-            .get_or_insert_with(|| alarm_receivers(game))
+            .get_or_insert_with(|| actor_slots(&game.world.entities))
             .get(&id)
-            .filter(|entry| entry.any_alive && entry.any_active)?;
-        return game
-            .world
-            .entities
-            .get_mut(entry.first_index)
-            .map(|entity| &mut entity.alarms);
+            .filter(|entry| entry.live.is_some() && entry.any_active)?;
+        return Some(&mut game.world.entities[entry.stored].alarms);
     }
     if can_receive_events(game, instance) {
         return instance.alarms_mut(game);
@@ -129,7 +105,7 @@ fn dispatch_alarm(game: &mut Game, i: Instance, index: u8) {
         Instance::Terrain(_) => crate::traps::alarm(game, i, index),
         Instance::Entity(id) => {
             let object = source_name(game, i);
-            let handler = EntityHandler::for_event(object, ItemTrapPrecedence::ItemFirst);
+            let handler = EntityHandler::for_object(object);
             // oDamsel and oBall/oBall2 retain their inherited oItem alarms
             // after the primary handler, using the original receiver's class.
             let inherits_item = matches!(handler, EntityHandler::Enemy | EntityHandler::Trap)

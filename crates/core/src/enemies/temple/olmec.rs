@@ -25,12 +25,12 @@ pub(super) fn init(e: &mut Entity) {
             e.state = START1;
             e.timer = 0;
             e.set_sprite("sOlmecStart1");
-            e.data.insert("intro_stage".into(), 0.0);
-            e.data.insert("shopWall".into(), 0.0);
-            e.data.insert("my_gravity".into(), 0.2);
-            e.data.insert("invincible".into(), 1.0);
-            e.data.insert("no_stomp".into(), 1.0);
-            e.data.insert("no_whip".into(), 1.0);
+            e.set_value("intro_stage", 0.0);
+            e.set_value("shopWall", 0.0);
+            e.set_value("my_gravity", 0.2);
+            e.set_value("invincible", 1.0);
+            e.set_value("no_stomp", 1.0);
+            e.set_value("no_whip", 1.0);
         }
         "oOlmecSlam" => {
             e.alarms[0] = 1;
@@ -44,7 +44,7 @@ pub(super) fn create_local(rng: &mut crate::Rng, e: &mut Entity) {
     if e.object == "oOlmec" && e.value("olmec_facing_created") == 0.0 {
         // Bootstrap must preserve any producer writes after the initial draw.
         e.facing = if rng.range(2) == 0 { -1 } else { 1 };
-        e.data.insert("olmec_facing_created".into(), 1.0);
+        e.set_value("olmec_facing_created", 1.0);
     } else if e.object == "oOlmecDebris" {
         initialize_debris(rng, e);
     }
@@ -55,8 +55,8 @@ pub(super) fn create(game: &mut Game, e: &mut Entity) {
         "oOlmec" => {
             // Literal final Create writes. Automatic follow occurs pre-Draw,
             // after the first Level Step has observed this canonical Y400.
-            game.data.insert("camera_hborder".into(), 0.0);
-            game.data.insert("camera_vborder".into(), 0.0);
+            game.set_value("camera_hborder", 0.0);
+            game.set_value("camera_vborder", 0.0);
             game.camera.y = 400.0;
             game.view_target = crate::ViewTarget::Object("oOlmec".into());
         }
@@ -72,7 +72,7 @@ pub(super) fn alarm(game: &mut Game, e: &mut Entity, index: u8) {
         ("oOlmec", 1..=6) => intro_alarm(game, e, index),
         ("oOlmecSlam", 0) => e.alive = false,
         ("oYellowBall", 0) => {
-            e.data.insert("invincible".into(), 0.0);
+            e.set_value("invincible", 0.0);
         }
         ("oYellowBall", 1) => {
             const TRAIL_LIMIT: usize = 12;
@@ -103,7 +103,7 @@ pub(super) fn slam_solid_collision(game: &mut Game, other: Instance) {
         Instance::Player => return,
     };
     if let Some(target) = target {
-        target.data.insert("cleanDeath".into(), 0.0);
+        target.set_value("cleanDeath", 0.0);
     }
     remove_slam_decoration(game, origin);
     other.destroy_solid_self(game);
@@ -187,7 +187,7 @@ fn active_family_positions(game: &Game, family: &str) -> Vec<(u64, Vec2)> {
 
 pub(super) fn intro_alarm(game: &mut Game, boss: &mut Entity, index: u8) {
     if (1..=4).contains(&index) {
-        boss.data.insert("intro_stage".into(), f64::from(index));
+        boss.set_value("intro_stage", f64::from(index));
     }
     match index {
         1..=3 => {
@@ -208,7 +208,7 @@ pub(super) fn intro_alarm(game: &mut Game, boss: &mut Entity, index: u8) {
                 let vx = match index {
                     1 => 1.0 + f64::from(game.rng.range(4)),
                     2 => -(1.0 + f64::from(game.rng.range(4))),
-                    _ => f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
+                    _ => game.rng.scatter_axis(0.0, 4),
                 };
                 let vy = -(1.0 + f64::from(game.rng.range(3)));
                 game.world.entity_mut(debris).unwrap().vel = Vec2::new(vx, vy);
@@ -238,7 +238,7 @@ pub(super) fn intro_alarm(game: &mut Game, boss: &mut Entity, index: u8) {
         4 => {
             boss.state = BOUNCE;
             boss.timer = 0;
-            boss.data.insert("toggle".into(), 1.0);
+            boss.set_value("toggle", 1.0);
             boss.alarms[6] = 20;
             game.sound("sndBigJump", boss.pos);
             game.sound("sndAlert", boss.pos);
@@ -254,11 +254,11 @@ pub(super) fn intro_alarm(game: &mut Game, boss: &mut Entity, index: u8) {
             }
         }
         5 => {
-            game.data.insert("camera_hborder".into(), 128.0);
-            game.data.insert("camera_vborder".into(), 64.0);
+            game.set_value("camera_hborder", 128.0);
+            game.set_value("camera_vborder", 64.0);
             game.camera.x = 0.0;
             game.view_target = crate::ViewTarget::Player;
-            game.player.data.insert("active".into(), 1.0);
+            game.player.set_value("active", 1.0);
             boss.state = IDLE;
             boss.timer = 100;
             crate::music::play(game, "musBoss", true);
@@ -284,7 +284,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
     // Source myGrav is stateful, and its increment precedes the fresh full
     // contact probes. The literal comparison permits an overshoot above six.
     if e.vel.y < 6.0 {
-        e.vel.y += e.data.get("my_gravity").copied().unwrap_or(0.2);
+        e.vel.y += e.value_or("my_gravity", 0.2);
     }
     if contacts_edge(&game.world, e, Edge::Top) {
         spawn(game, "oOlmecSlam", Vec2::new(e.pos.x, e.pos.y - 16.0));
@@ -320,7 +320,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
             if let Some(Instance::Entity(id)) = controller
                 && let Some(controller) = game.world.entity_mut(id)
             {
-                controller.data.insert("olmecDead".into(), 1.0);
+                controller.set_value("olmecDead", 1.0);
             }
         }
         game.flags.insert("olmec_dead".into());
@@ -332,15 +332,15 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
     // Physical level callbacks retain a live engine Player. Like the other
     // enemy distance helpers, use inclusive cached sprite bounds, not smooth
     // selected-frame or controller rectangles.
-    e.data.insert(
-        "dist".into(),
+    e.set_value(
+        "dist",
         crate::world_events::mask_distance(
             e.collision_mask().point_bounds(),
             game.player.collision_mask().point_bounds(),
         ) + 32.0,
     );
-    e.data.insert(
-        "carryPlayer".into(),
+    e.set_value(
+        "carryPlayer",
         f64::from(
             game.player.engine_active
                 && game.player.collision_mask().intersects_rectangle_bbox(
@@ -363,7 +363,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
             }
         }
         IDLE => {
-            e.data.insert("toggle".into(), 1.0);
+            e.set_value("toggle", 1.0);
             e.timer = e.timer.saturating_sub(1);
             if e.timer == 0 {
                 e.state = BOUNCE;
@@ -404,7 +404,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
                     e.vel.x += acceleration;
                 }
                 if e.vel.x.abs() >= 2.0 {
-                    e.data.insert("toggle".into(), f64::from(!toggle));
+                    e.set_value("toggle", f64::from(!toggle));
                 }
             }
             let inactive = !game.player.controller_active();
@@ -416,12 +416,12 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
                 e.state = PREPARE;
                 e.timer = 20;
                 e.vel = Vec2::default();
-                e.data.insert("my_gravity".into(), 0.0);
+                e.set_value("my_gravity", 0.0);
             }
         }
         DROWNING => {
             e.vel = Vec2::new(0.0, 0.1);
-            e.data.insert("my_gravity".into(), 0.0);
+            e.set_value("my_gravity", 0.0);
             crate::camera_shake::request(game, 10.0);
             game.sound_if_idle("sndFlame", e.pos);
         }
@@ -429,15 +429,15 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
         PREPARE => {
             e.state = SLAM;
             e.vel.y = 5.0;
-            e.data.insert("my_gravity".into(), 0.2);
-            e.data.insert("slammed".into(), 0.0);
+            e.set_value("my_gravity", 0.2);
+            e.set_value("slammed", 0.0);
         }
         SLAM => {
-            e.data.insert("carryPlayer".into(), 0.0);
+            e.set_value("carryPlayer", 0.0);
             if grounded {
                 if e.value("slammed") == 0.0 {
                     spawn(game, "oOlmecSlam", Vec2::new(e.pos.x, e.pos.y + 64.0));
-                    e.data.insert("slammed".into(), 1.0);
+                    e.set_value("slammed", 1.0);
                     crate::camera_shake::request(game, 5.0);
                 } else {
                     let idle = game.rng.chance(1, 2);
@@ -486,12 +486,12 @@ pub(super) fn initialize_debris(rng: &mut crate::Rng, e: &mut Entity) {
     if e.value("started") == 0.0 {
         // Inherited oDrawnSprite Create precedes the own random launch.
         e.text.insert("type".into(), String::new());
-        e.data.insert("blinkToggle".into(), 0.0);
+        e.set_value("blinkToggle", 0.0);
         e.vel = Vec2::new(rng.unit() * 4.0 - rng.unit() * 4.0, -1.0 - rng.unit() * 2.0);
-        e.data.insert("started".into(), 1.0);
-        e.data.insert("gravity".into(), 0.6);
-        e.data.insert("invincible".into(), 1.0);
-        e.data.insert("bounce".into(), 1.0);
+        e.set_value("started", 1.0);
+        e.set_value("gravity", 0.6);
+        e.set_value("invincible", 1.0);
+        e.set_value("bounce", 1.0);
         e.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
         e.set_sprite(match rng.range(3) {
             0 => "sOlmecDebris2",
@@ -525,7 +525,7 @@ pub(super) fn initialize_yellow_ball(rng: &mut crate::Rng, e: &mut Entity) {
     if e.value("launch") != 0.0 {
         // Inherited DrawnSprite Create precedes the three launch draws.
         e.text.insert("type".into(), String::new());
-        e.data.insert("blinkToggle".into(), 0.0);
+        e.set_value("blinkToggle", 0.0);
         // Source Create consumes yVel, xVel, then the sign draw, immediately
         // after its caller's preceding emissions have been created.
         let vy = -4.0 - rng.unit() * 3.0;
@@ -534,7 +534,7 @@ pub(super) fn initialize_yellow_ball(rng: &mut crate::Rng, e: &mut Entity) {
             vx = -vx;
         }
         e.vel = Vec2::new(vx, vy);
-        e.data.insert("launch".into(), 0.0);
+        e.set_value("launch", 0.0);
     }
 }
 /// Literal collision_rectangle(..., family, precise=0, notme=0).

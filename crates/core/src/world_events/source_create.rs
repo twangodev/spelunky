@@ -9,7 +9,7 @@ use super::{
 
 pub(crate) fn initialize_solid(entity: &mut Entity, kind: &str) {
     for field in ["blinkToggle", "invincible", "shopWall", "cleanDeath"] {
-        entity.data.insert(field.into(), 0.0);
+        entity.set_value(field, 0.0);
     }
     entity.text.insert("type".into(), kind.into());
     entity.text.insert("treasure".into(), String::new());
@@ -20,7 +20,7 @@ pub(crate) fn init_entity(e: &mut Entity) {
     if e.value("world_create_initialized") != 0.0 {
         return;
     }
-    e.data.insert("world_create_initialized".into(), 1.0);
+    e.set_value("world_create_initialized", 1.0);
     let speed = match e.object.as_str() {
         // Parentless oCavemanWorship owns only this Create assignment.
         "oCavemanWorship" => Some(0.25),
@@ -38,33 +38,33 @@ pub(crate) fn init_entity(e: &mut Entity) {
     }
     if e.object == "oWeb" {
         // oWeb Create: life = 12; dying = false.
-        e.data.insert("life".into(), 12.0);
-        e.data.insert("dying".into(), 0.0);
+        e.set_value("life", 12.0);
+        e.set_value("dying", 0.0);
     }
     if catalog::is_a(&e.object, "oDetritus") {
-        e.data.insert("bounce".into(), 1.0);
+        e.set_value("bounce", 1.0);
     }
     match e.object.as_str() {
         "oBackdrop" => {
             // Classic Create puts authored backdrops behind the full scene.
-            e.data.insert("depth".into(), 1_000_000_000.0);
+            e.set_value("depth", 1_000_000_000.0);
         }
         "oForeground" => {
             // Classic Create places foreground overlays just above ordinary actors.
-            e.data.insert("depth".into(), 1.0);
+            e.set_value("depth", 1.0);
         }
         "oCape" => {
             // oCape Create assigns open=false; its default image_speed stays 1.
-            e.data.insert("open".into(), 0.0);
+            e.set_value("open", 0.0);
         }
         "oHardBlock" | "oLavaSolid" => {
             // Both concrete source Creates override oSolid's false default.
-            e.data.insert("invincible".into(), 1.0);
+            e.set_value("invincible", 1.0);
         }
         "oGrave" => initialize_solid(e, "None"),
         "oRubbleDark" => {
             // oRubbleDark inherits oDrawnSprite Create before its own Create.
-            e.data.insert("blinkToggle".into(), 0.0);
+            e.set_value("blinkToggle", 0.0);
             e.text.insert("type".into(), String::new());
         }
         "oSmallCollect" | "oBigCollect" | "oHeart" => e.alarms[0] = 30,
@@ -79,18 +79,18 @@ pub(crate) fn init_entity(e: &mut Entity) {
         "oBurn" | "oFlareSpark" => e.vel.y = -0.1,
         "oLeaf" => {
             e.vel.y = 0.4;
-            e.data.insert("gravity".into(), 0.01);
+            e.set_value("gravity", 0.01);
         }
         "oParaUsed" => {
             // oParaUsed Create sets yVel and yAcc for its fallen decoration Step.
             e.vel.y = 0.0;
-            e.data.insert("gravity".into(), 0.2);
+            e.set_value("gravity", 0.2);
         }
         _ => {}
     }
     if catalog::is_a(&e.object, "oRubblePiece") {
-        e.data.entry("gravity".into()).or_insert(0.6);
-        e.data.insert("world_effect_initialized".into(), 1.0);
+        e.set_default("gravity", 0.6);
+        e.set_value("world_effect_initialized", 1.0);
     }
     if matches!(e.object.as_str(), "oLamp" | "oLampRed" | "oTikiTorch") {
         light::initialize_emitter(e);
@@ -106,7 +106,7 @@ pub(crate) fn create_local(
         // oGrave Create: rand(1,5), then its literal sGrave2..sGrave6 switch.
         // Cemetery's possible sGraveAsh assignment follows this callback.
         entity.set_sprite(&format!("sGrave{}", context.rng.range(5) + 2));
-        entity.data.insert("grave_create_initialized".into(), 1.0);
+        entity.set_value("grave_create_initialized", 1.0);
     }
 }
 
@@ -171,7 +171,7 @@ fn source_create_variables(entity: &mut Entity) {
             "type".into(),
             crate::items::explosives::source_type_for_object(&entity.object).to_owned(),
         );
-        entity.data.entry("active".into()).or_insert(1.0);
+        entity.set_default("active", 1.0);
     }
     if catalog::create_defaults(&entity.object).solid {
         entity.text.insert("type".into(), "None".into());
@@ -190,8 +190,8 @@ fn source_create_variables(entity: &mut Entity) {
         entity.object.as_str(),
         "oBat" | "oGhost" | "oScarab" | "oPiranha" | "oJaws" | "oUFO" | "oDeadFish"
     ) {
-        entity.data.insert("xAcc".into(), 0.2);
-        entity.data.insert("yAcc".into(), 0.2);
+        entity.set_value("xAcc", 0.2);
+        entity.set_value("yAcc", 0.2);
     }
     // The item and enemy types were resolved above. Placement objects have
     // their own labels even when they represent an item or enemy.
@@ -205,7 +205,7 @@ fn source_create_variables(entity: &mut Entity) {
             return;
         }
         "oWater" | "oWaterSwim" => {
-            entity.data.insert("checked".into(), 0.0);
+            entity.set_value("checked", 0.0);
             "Water"
         }
         "oShopkeeper" | "oShopkeeper2" => {
@@ -215,7 +215,7 @@ fn source_create_variables(entity: &mut Entity) {
             "Shopkeeper"
         }
         "oSacAltarLeft" | "oSacAltarRight" => {
-            entity.data.insert("defile".into(), 1.0);
+            entity.set_value("defile", 1.0);
             "Altar"
         }
         "oLava" => "Lava",
@@ -240,7 +240,7 @@ fn source_create_variables(entity: &mut Entity) {
         "oTreeBranchTile" => "Tree Branch",
         "oMsgSign" => "Message Sign",
         _ if catalog::is_a(&entity.object, "oWater") => {
-            entity.data.insert("checked".into(), 0.0);
+            entity.set_value("checked", 0.0);
             "Water"
         }
         _ if catalog::is_a(&entity.object, "oRubblePiece") => "None",
@@ -268,20 +268,20 @@ fn initialize_source_item_create(entity: &mut Entity) {
         }
         "oShotgun" | "oKey" => {
             if entity.object == "oKey" {
-                entity.data.insert("active".into(), 1.0);
-                entity.data.insert("cost".into(), 0.0);
+                entity.set_value("active", 1.0);
+                entity.set_value("cost", 0.0);
             }
             initialize_source_motion_fields(entity);
             entity.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
         }
         "oChest" | "oCrate" => {
             initialize_source_crate_create(entity, 0.0);
-            entity.data.insert("yVel".into(), 0.0);
-            entity.data.insert("yAcc".into(), 0.2);
+            entity.set_value("yVel", 0.0);
+            entity.set_value("yAcc", 0.2);
         }
         "oBones" | "oFakeBones" => {
-            entity.data.insert("yVel".into(), entity.vel.y);
-            entity.data.insert("yAcc".into(), 0.2);
+            entity.set_value("yVel", entity.vel.y);
+            entity.set_value("yAcc", 0.2);
         }
         "oDarkFall" => {
             entity.set_movement_bounds([0.0, 0.0, 16.0, 8.0]);
@@ -291,11 +291,11 @@ fn initialize_source_item_create(entity: &mut Entity) {
                 ("timeFall", 20.0),
                 ("timeFallMax", 20.0),
             ] {
-                entity.data.insert(key.into(), value);
+                entity.set_value(key, value);
             }
         }
         "oSkull" => {
-            entity.data.insert("active".into(), 1.0);
+            entity.set_value("active", 1.0);
             entity.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
             for (key, value) in [
                 ("x_acc", 0.0),
@@ -306,7 +306,7 @@ fn initialize_source_item_create(entity: &mut Entity) {
                 ("colRight", 0.0),
                 ("colBot", 0.0),
             ] {
-                entity.data.insert(key.into(), value);
+                entity.set_value(key, value);
             }
         }
         "oLockedChest" => initialize_source_crate_create(entity, -2.0),
@@ -326,11 +326,11 @@ fn initialize_source_treasure(entity: &mut Entity, half_width: f64, half_height:
     ] {
         entity.data.remove(field);
     }
-    entity.data.entry("myGrav".into()).or_insert(0.6);
-    entity.data.insert("STATIC".into(), 0.0);
-    entity.data.insert("ACTIVE".into(), 1.0);
+    entity.set_default("myGrav", 0.6);
+    entity.set_value("STATIC", 0.0);
+    entity.set_value("ACTIVE", 1.0);
     entity.set_movement_bounds([-half_width, -half_height, half_width, half_height]);
-    entity.data.insert("yOff".into(), half_height);
+    entity.set_value("yOff", half_height);
 }
 
 fn initialize_source_olmec_create(entity: &mut Entity) {
@@ -367,16 +367,16 @@ fn initialize_source_olmec_create(entity: &mut Entity) {
         ("view_vborder[0]", 0.0),
         ("view_yview[0]", 400.0),
     ] {
-        entity.data.insert(key.into(), value);
+        entity.set_value(key, value);
     }
     entity.text.insert("view_object[0]".into(), "oOlmec".into());
 }
 
 pub(super) fn initialize_source_motion_fields(entity: &mut Entity) {
-    entity.data.insert("xVel".into(), entity.vel.x);
-    entity.data.insert("yVel".into(), entity.vel.y);
-    entity.data.entry("xAcc".into()).or_insert(0.0);
-    entity.data.entry("yAcc".into()).or_insert(0.0);
+    entity.set_value("xVel", entity.vel.x);
+    entity.set_value("yVel", entity.vel.y);
+    entity.set_default("xAcc", 0.0);
+    entity.set_default("yAcc", 0.0);
 }
 
 pub(super) fn source_uses_make_active(object: &str) -> bool {
@@ -391,24 +391,24 @@ pub(crate) fn initialize_source_big_treasure_create(entity: &mut Entity) {
     entity.vel = Vec2::new(0.0, 0.0);
     initialize_source_motion_fields(entity);
     entity.set_movement_bounds([0.0, 0.0, 32.0, 32.0]);
-    entity.data.insert("myGrav".into(), 0.6);
-    entity.data.insert("trigger".into(), 1.0);
+    entity.set_value("myGrav", 0.6);
+    entity.set_value("trigger", 1.0);
 }
 
 pub(crate) fn initialize_source_ball_create(entity: &mut Entity) {
     entity.text.insert("type".into(), "Ball".into());
-    entity.data.entry("blinkToggle".into()).or_insert(0.0);
+    entity.set_default("blinkToggle", 0.0);
     initialize_source_motion_fields(entity);
     entity.set_movement_bounds([-5.0, -5.0, 5.0, 5.0]);
-    entity.data.insert("heavy".into(), 1.0);
-    entity.data.insert("myGrav".into(), 1.0);
+    entity.set_value("heavy", 1.0);
+    entity.set_value("myGrav", 1.0);
 }
 
 pub(crate) fn initialize_source_ending_silhouette_create(entity: &mut Entity) {
     entity.vel = Vec2::new(-6.0, -8.0);
-    entity.data.insert("xVel".into(), -6.0);
-    entity.data.insert("yVel".into(), -8.0);
-    entity.data.insert("myGrav".into(), 0.6);
+    entity.set_value("xVel", -6.0);
+    entity.set_value("yVel", -8.0);
+    entity.set_value("myGrav", 0.6);
 }
 
 /// Population cannot dispatch through Game::spawn; run the same explicit
@@ -421,21 +421,19 @@ pub(crate) fn initialize_source_generated_create(entity: &mut Entity) {
     source_create_variables(entity);
     initialize_source_item_create(entity);
     crate::creation::initialize_source_jungle_market(entity);
-    entity
-        .data
-        .insert("source_generated_create_initialized".into(), 1.0);
+    entity.set_value("source_generated_create_initialized", 1.0);
 }
 
 fn initialize_source_crate_create(entity: &mut Entity, collision_top: f64) {
-    entity.data.insert("active".into(), 1.0);
-    entity.data.insert("xVel".into(), entity.vel.x);
-    entity.data.insert("yVel".into(), entity.vel.y);
-    entity.data.insert("xAcc".into(), 0.0);
-    entity.data.insert("yAcc".into(), 0.2);
+    entity.set_value("active", 1.0);
+    entity.set_value("xVel", entity.vel.x);
+    entity.set_value("yVel", entity.vel.y);
+    entity.set_value("xAcc", 0.0);
+    entity.set_value("yAcc", 0.2);
     entity.set_movement_bounds([-6.0, collision_top, 6.0, 8.0]);
-    entity.data.insert("x_acc".into(), 0.0);
-    entity.data.insert("y_acc".into(), 0.2);
-    entity.data.insert("heavy".into(), 1.0);
+    entity.set_value("x_acc", 0.0);
+    entity.set_value("y_acc", 0.2);
+    entity.set_value("heavy", 1.0);
 }
 
 /// Inherited `oDrawnSprite.Create` assignments run for these explicit source
@@ -446,6 +444,6 @@ pub(crate) fn initialize_source_drawn_sprite_create(entity: &mut Entity) {
         || catalog::is_a(&entity.object, "oRubblePiece")
     {
         entity.text.entry("type".into()).or_default();
-        entity.data.entry("blinkToggle".into()).or_insert(0.0);
+        entity.set_default("blinkToggle", 0.0);
     }
 }

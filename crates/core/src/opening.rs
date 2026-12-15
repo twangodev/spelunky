@@ -86,8 +86,8 @@ impl OpeningState {
 }
 
 fn hide_player(game: &mut Game) {
-    game.player.data.insert("hidden".into(), 1.);
-    game.player.data.insert("active".into(), 0.);
+    game.player.set_value("hidden", 1.);
+    game.player.set_value("active", 0.);
     // There is no source player instance. Keep the mandatory Rust record away
     // from inherited item/contact queries until the real source Create point.
     game.player.place_at(Vec2::new(-10000., -10000.));
@@ -149,8 +149,8 @@ fn alarms(game: &mut Game, state: &mut OpeningState) {
     {
         let rope = game.spawn_mut("oRopeThrow", Vec2::new(pos.x + 16., pos.y));
         items::init_entity(rope);
-        rope.data.insert("falling".into(), 1.);
-        rope.data.insert("armed".into(), 1.);
+        rope.set_value("falling", 1.);
+        rope.set_value("armed", 1.);
         state.dummy_alarms[1] = 50;
         state.dummy_status = 3;
         game.sound("sndThrow", pos);

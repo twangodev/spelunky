@@ -203,7 +203,7 @@ pub fn initialize(game: &mut Game, kind: HubKind) {
         }
         crate::generation::initialize_hub_canopy(&mut game.world, game.generation_revision);
     }
-    game.data.insert("hub_draw_status".into(), 0.0);
+    game.set_value("hub_draw_status", 0.0);
     if kind.challenge() {
         challenges::initialize(game, kind);
     }
@@ -261,9 +261,9 @@ fn reset_run_on_entry(game: &mut Game, kind: HubKind) {
     if reset_tutorial_run {
         game.flags.retain(|flag| !flag.starts_with("title_start:"));
         game.flags.insert("title_start:3".into());
-        game.data.insert("message_timer".into(), 0.0);
+        game.set_value("message_timer", 0.0);
         for key in ["mini1", "mini2", "mini3"] {
-            game.data.insert(key.into(), 0.0);
+            game.set_value(key, 0.0);
         }
     }
 }
@@ -287,7 +287,7 @@ pub fn tick(game: &mut Game, _input: &InputFrame) {
                 60..=69 => 2.0,
                 _ => 3.0,
             };
-            game.data.insert("hub_draw_status".into(), draw);
+            game.set_value("hub_draw_status", draw);
         }
         match kind {
             HubKind::Title => {}

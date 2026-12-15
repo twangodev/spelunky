@@ -16,7 +16,7 @@ pub(crate) fn shop_room(pos: Vec2) -> (i32, i32) {
 pub(crate) fn remember_shop_room(keeper: &mut Entity) {
     let (x, y) = shop_room(keeper.pos);
     for (key, value) in [("shop_room_x", x), ("shop_room_y", y)] {
-        keeper.data.entry(key.into()).or_insert(f64::from(value));
+        keeper.set_default(key, f64::from(value));
     }
 }
 
@@ -39,7 +39,7 @@ fn active_keepers(game: &Game) -> impl Iterator<Item = &Entity> {
 }
 
 fn is_wanted(game: &Game) -> bool {
-    game.flags.contains("murderer") || game.data.get("thiefLevel").copied().unwrap_or(0.) > 0.
+    game.flags.contains("murderer") || game.value("thiefLevel") > 0.
 }
 
 /// Base cost assigned on pickup Create, before shop inflation and producer overrides.
@@ -71,8 +71,8 @@ pub(crate) fn in_shop(game: &Game, pos: Vec2) -> bool {
 /// These are also the Teleporter's target variables; keep query side effects
 /// separate from item/enemy callers of the pure room-membership adapter.
 pub(crate) fn player_in_shop(game: &mut Game, pos: Vec2) -> bool {
-    game.player.data.insert("tx".into(), pos.x);
-    game.player.data.insert("ty".into(), pos.y);
+    game.player.set_value("tx", pos.x);
+    game.player.set_value("ty", pos.y);
     in_shop(game, pos)
 }
 
@@ -117,12 +117,12 @@ pub(crate) fn keeper_attack_step(game: &mut Game, keeper: &mut Entity) {
     for item in game.world.active_family_entities_mut("oItem") {
         clear_sale(item);
     }
-    keeper.data.insert("angered".into(), 1.);
+    keeper.set_value("angered", 1.);
 }
 
 pub(crate) fn clear_sale(item: &mut Entity) {
-    item.data.insert("cost".into(), 0.);
-    item.data.insert("forSale".into(), 0.);
+    item.set_value("cost", 0.);
+    item.set_value("forSale", 0.);
 }
 
 pub(crate) fn clear_sale_by_id(game: &mut Game, id: u64) {
@@ -211,7 +211,7 @@ fn rolled_dice(world: &World) -> Option<[&Entity; 2]> {
 }
 
 fn settle_dice(game: &mut Game) {
-    let bet = game.player.data.get("bet").copied().unwrap_or(0.);
+    let bet = game.player.value("bet");
     if bet <= 0. {
         return;
     }
@@ -239,9 +239,7 @@ fn settle_dice(game: &mut Game) {
             // then the second pair at the awarded item's shifted position.
             prize_poofs(game, pos);
             let object = high_end_prize(&mut game.rng);
-            game.spawn_mut(object, pos)
-                .data
-                .insert("inDiceHouse".into(), 1.);
+            game.spawn_mut(object, pos).set_value("inDiceHouse", 1.);
             let awarded = Vec2::new(
                 pos.x + if game.player.pos.x < pos.x { -32. } else { 32. },
                 pos.y,
@@ -252,7 +250,7 @@ fn settle_dice(game: &mut Game) {
             prize_poofs(game, awarded);
             if let Some(prize) = game.world.entity_mut(id) {
                 clear_sale(prize);
-                prize.data.insert("inDiceHouse".into(), 0.);
+                prize.set_value("inDiceHouse", 0.);
             }
         }
         say(game, "YOU ROLLED A SEVEN!", "YOU WIN A PRIZE!", 200);
@@ -266,10 +264,10 @@ fn settle_dice(game: &mut Game) {
         };
         say(game, format!("YOU ROLLED A {total}!"), message, 200);
     }
-    game.player.data.insert("bet".into(), 0.);
+    game.player.set_value("bet", 0.);
     for id in ids {
         if let Some(die) = game.world.entity_mut(id) {
-            die.data.insert("rolled".into(), 0.);
+            die.set_value("rolled", 0.);
         }
     }
 }
@@ -309,17 +307,15 @@ pub(crate) fn item_step(game: &mut Game, item: &mut Entity) {
         if item.value("cost") > 0. && item.value("forSale") > 0. && !in_shop(game, item.pos) {
             count_in_level(game, "itemsStolen", LifetimeCounter::ItemsStolen);
             anger(game, item.pos, "COME BACK HERE, THIEF!");
-            item.data.insert("cost".into(), 0.);
+            item.set_value("cost", 0.);
         }
     } else {
-        item.data.insert("cost".into(), 0.);
+        item.set_value("cost", 0.);
     }
 }
 
 pub(crate) fn held_priced_item(game: &Game) -> Option<&Entity> {
-    game.world
-        .entity(game.player.held?)
-        .filter(|item| item.value("cost") > 0.)
+    game.held_entity().filter(|item| item.value("cost") > 0.)
 }
 
 /// Player Step580 runs before doors and its later inventory/pay actions.
@@ -411,13 +407,11 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
         clear_sale_by_id(game, id);
         count_in_level(game, "itemsStolen", LifetimeCounter::ItemsStolen);
     }
-    if let Some(id) = game.player.held
-        && game
-            .world
-            .entity(id)
-            .is_some_and(|item| item.value("forSale") == 0. && item.value("cost") == 0.)
+    if let Some(item) = game.held_entity()
+        && item.value("forSale") == 0.0
+        && item.value("cost") == 0.0
     {
-        crate::items::collectibles::grant(game, id);
+        crate::items::collectibles::grant(game, item.id);
     }
     player_pay_step(game, input);
 }
@@ -463,27 +457,26 @@ pub(crate) fn player_pay_step(game: &mut Game, input: &InputFrame) {
         let price = item.value("cost").max(0.) as u32;
         if price > game.player.money {
             item.held = false;
-            game.player.held = None;
-            game.player.pickup_item_type.clear();
+            game.player.clear_held_item();
             say(game, "YOU HAVEN'T GOT ENOUGH MONEY!", "", 80);
             purchase_failed = true;
         } else if price > 0 {
             let id = item.id;
             acquire_shop_item(game, id, price);
-            game.data.insert("message_timer".into(), 80.);
+            game.set_value("message_timer", 80.);
         }
     }
     if craps_room(game) {
         if wanted {
             return;
         }
-        let bet = game.player.data.get("bet").copied().unwrap_or(0.);
+        let bet = game.player.value("bet");
         let cost = bet_price(game.world.level);
         if bet > 0. {
             say(game, "ONE BET AT A TIME!", "PLEASE ROLL THE DICE!", 200);
         } else if game.player.money >= cost {
             game.player.money -= cost;
-            game.player.data.insert("bet".into(), cost as f64);
+            game.player.set_value("bet", cost as f64);
             count_in_level(game, "diceGamesPlayed", LifetimeCounter::DiceGamesPlayed);
             say(game, format!("YOU BET ${cost}!"), "NOW ROLL THE DICE!", 200);
         } else {

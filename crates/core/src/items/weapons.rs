@@ -3,13 +3,12 @@
 //! Reference: scrUseItem, scrFireBow, oBullet, oArrow, oMattockHit,
 //! oPsychicWaveP and oFlare events in Classic 1.1. Enemy damage is dispatched
 //! by the enemy subsystem, after projectile movement.
-use super::item_bounds;
+use super::ProjectileMotion;
 use crate::collision_queries::source_point_bbox;
 use crate::economy::classic_pickup_price;
 use crate::enemies::shop_dialogue::pickup_buy_message;
 use crate::game::set_transition_carry;
 use crate::model::*;
-use crate::movement::{BodyContacts, SolidLines, displacement};
 use crate::statistics::{EnemyDeath, LifetimeStats, MiscDeath};
 
 fn attack_sprite(game: &Game) -> &'static str {
@@ -23,9 +22,9 @@ fn attack_sprite(game: &Game) -> &'static str {
 }
 
 fn owned(e: &mut Entity, damage: f64) {
-    e.data.insert("owner".into(), 1.0);
-    e.data.insert("owner_player".into(), 1.0);
-    e.data.insert("damage".into(), damage);
+    e.set_value("owner", 1.0);
+    e.set_value("owner_player", 1.0);
+    e.set_value("damage", damage);
 }
 
 /// GameMaker uses the selected sprite's mask when no explicit mask is set.
@@ -48,11 +47,9 @@ fn selected_sprite_bounds(e: &mut Entity) {
 }
 
 fn remember_swing(player: &mut Player, held_id: u64, mattock: bool, age: f64) {
-    player.data.insert("weapon_melee_age".into(), age);
-    player
-        .data
-        .insert("weapon_melee_mattock".into(), f64::from(mattock));
-    player.data.insert("weapon_melee_id".into(), held_id as f64);
+    player.set_value("weapon_melee_age", age);
+    player.set_value("weapon_melee_mattock", f64::from(mattock));
+    player.set_value("weapon_melee_id", held_id as f64);
 }
 
 fn spawn_swing<'a>(
@@ -80,7 +77,7 @@ pub fn init_entity(e: &mut Entity) {
         "oShotgun" | "oMattock" | "oPistol" | "oMachete"
     ) {
         let cost = classic_pickup_price(&e.object);
-        e.data.entry("cost".into()).or_insert(cost);
+        e.set_default("cost", cost);
         e.text
             .entry("buyMessage".into())
             .or_insert_with(|| pickup_buy_message(&e.object, cost));
@@ -88,7 +85,7 @@ pub fn init_entity(e: &mut Entity) {
     if e.value("weapon_initialized") != 0.0 {
         return;
     }
-    e.data.insert("weapon_initialized".into(), 1.0);
+    e.set_value("weapon_initialized", 1.0);
     // These Creates inherit DrawnSprite first. Specialized front/rear
     // hitboxes then overwrite Whip's type/damage; only front Whip declares
     // puncture, so rear hitboxes intentionally leave that property absent.
@@ -102,44 +99,36 @@ pub fn init_entity(e: &mut Entity) {
         _ => None,
     };
     if let Some((kind, damage, puncture)) = hitbox_create {
-        e.data.insert("blinkToggle".into(), 0.0);
+        e.set_value("blinkToggle", 0.0);
         e.text.insert("type".into(), kind.into());
-        e.data.insert("damage".into(), damage);
+        e.set_value("damage", damage);
         if let Some(puncture) = puncture {
-            e.data.insert("puncture".into(), puncture);
+            e.set_value("puncture", puncture);
         }
     }
     if is_hand_weapon(&e.object) || matches!(e.object.as_str(), "oArrow" | "oFlare") {
-        // setCollisionBounds configures movement, not the sprite mask.
         let half_height = if e.object == "oMattock" { 6.0 } else { 4.0 };
-        for (key, value) in [
-            ("bboxLeft", -4.0),
-            ("bboxTop", -half_height),
-            ("bboxRight", 4.0),
-            ("bboxBottom", half_height),
-        ] {
-            e.data.insert(key.into(), value);
-        }
-        e.data.entry("canPickUp".into()).or_insert(1.0);
-        e.data.entry("bounceFactor".into()).or_insert(0.5);
-        e.data.entry("frictionFactor".into()).or_insert(0.3);
+        e.set_item_bounds([-4.0, -half_height, 4.0, half_height]);
+        e.set_default("canPickUp", 1.0);
+        e.set_default("bounceFactor", 0.5);
+        e.set_default("frictionFactor", 0.3);
     }
     match e.object.as_str() {
         "oBow" => e.set_image_speed(0.0),
         "oArrow" => {
-            e.data.insert("gravity".into(), 0.2);
+            e.set_value("gravity", 0.2);
         }
         "oFlare" => {
             e.set_image_speed(0.3);
             e.alarms[0] = 1;
-            e.data.entry("dist_to_player".into()).or_insert(0.0);
-            e.data.insert("gravity".into(), 0.6);
-            e.data.insert("invincible".into(), 1.0);
+            e.set_default("dist_to_player", 0.0);
+            e.set_value("gravity", 0.6);
+            e.set_value("invincible", 1.0);
         }
         "oPsychicWaveP" => {
             e.set_image_speed(0.25);
             e.timer = 5;
-            e.data.insert("damage".into(), 3.0);
+            e.set_value("damage", 3.0);
         }
         "oWhipPre" | "oMachetePre" | "oMattockPre" => {
             e.alarms[0] = 3;
@@ -148,11 +137,11 @@ pub fn init_entity(e: &mut Entity) {
         "oSlash" => e.set_image_speed(1.0),
         "oShotgunBlastLeft" | "oShotgunBlastRight" => e.set_image_speed(0.8),
         "oWebBall" => {
-            e.data.insert("invincible".into(), 1.0);
+            e.set_value("invincible", 1.0);
             // Entity initialization has no RNG access. The first weapon
             // update supplies the source Create event's inclusive rand(20,100).
             if !e.data.contains_key("life") {
-                e.data.insert("web_life_pending".into(), 1.0);
+                e.set_value("web_life_pending", 1.0);
             }
         }
         _ => {}
@@ -171,9 +160,9 @@ pub(super) fn initialize_web_ball(rng: &mut Rng, e: &mut Entity) {
     if rng.chance(1, 2) {
         e.vel.x *= -1.0;
     }
-    e.data.insert("life".into(), f64::from(20 + rng.range(81)));
+    e.set_value("life", f64::from(20 + rng.range(81)));
     e.data.remove("web_life_pending");
-    e.data.insert("web_create_initialized".into(), 1.0);
+    e.set_value("web_create_initialized", 1.0);
 }
 
 fn launch_speed(speed: f64, facing: f64, minimum: f64) -> f64 {
@@ -195,12 +184,7 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
         return false;
     }
     let ducking = super::player_is_ducking(&game.player);
-    let firing = game
-        .player
-        .data
-        .get("weapon_cooldown")
-        .copied()
-        .unwrap_or(0.0);
+    let firing = game.player.value("weapon_cooldown");
     let melee = matches!(object, "oMachete" | "oMattock");
     if (melee && (ducking || game.player.attack_timer > 0))
         || (!melee && object != "oBow" && (ducking || firing != 0.0))
@@ -214,11 +198,11 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
             if input.down {
                 return true;
             }
-            let armed = game.player.data.get("bow_armed").copied().unwrap_or(0.0) != 0.0;
-            let arrows = game.data.get("arrows").copied().unwrap_or(0.0);
+            let armed = game.player.value("bow_armed") != 0.0;
+            let arrows = game.value("arrows");
             if !ducking && firing == 0.0 && !armed && arrows > 0.0 {
-                game.player.data.insert("bow_armed".into(), 1.0);
-                game.player.data.insert("bow_strength".into(), 0.0);
+                game.player.set_value("bow_armed", 1.0);
+                game.player.set_value("bow_strength", 0.0);
                 game.sound("sndBowPull", pos);
             } else if arrows <= 0.0 {
                 crate::enemies::shop_dialogue::say(game, "I'M OUT OF ARROWS!", "", 80);
@@ -237,10 +221,10 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
             game.player.animation = 0.0;
             game.player.set_image_speed(if mattock { 0.2 } else { 1.0 });
             if mattock {
-                game.player.data.insert("cantJump".into(), 20.0);
+                game.player.set_value("cantJump", 20.0);
             }
             if let Some(held) = game.world.entity_mut(held_id) {
-                held.data.insert("hidden".into(), 1.0);
+                held.set_value("hidden", 1.0);
             }
             remember_swing(&mut game.player, held_id, mattock, 0.0);
         }
@@ -260,7 +244,7 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
             init_entity(e);
             owned(e, 3.0);
             e.vel.x = 6.0 * facing;
-            game.player.data.insert("weapon_cooldown".into(), 20.0);
+            game.player.set_value("weapon_cooldown", 20.0);
             game.sound("sndPsychic", pos);
         }
         _ => {
@@ -306,55 +290,46 @@ pub fn use_weapon(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
                 game.player.vel.x -= facing * if shotgun { 3.0 } else { 1.0 };
             }
             game.player
-                .data
-                .insert("weapon_cooldown".into(), if shotgun { 40.0 } else { 20.0 });
+                .set_value("weapon_cooldown", if shotgun { 40.0 } else { 20.0 });
             game.sound("sndShotgun", pos);
         }
     }
     true
 }
 
-/// Attaches one inventory bomb to the drawn arrow. The source fuse is 80
-/// simulation ticks and starts while the player is still drawing the bow.
-/// Returns true when the bomb-button action belongs to the drawn bow.
+const BOMB_ARROW_FUSE_TICKS: f64 = 80.0;
+
+fn reset_bomb_arrow(player: &mut Player) {
+    player.set_value("bow_bomb_armed", 0.0);
+    player.set_value("bow_bomb_fuse", BOMB_ARROW_FUSE_TICKS);
+}
+
+/// Returns true when the drawn bow consumes the button press. Inventory stays unchanged.
 pub fn arm_bomb_arrow(game: &mut Game) -> bool {
     if !holding_drawn_bow(game) {
         return false;
     }
-    if game
-        .player
-        .data
-        .get("bow_bomb_armed")
-        .copied()
-        .unwrap_or(0.0)
-        != 0.0
-    {
+    if game.player.value("bow_bomb_armed") != 0.0 {
         return true;
     }
     if game.player.bombs <= 0.0 || game.player_is_incapacitated() {
         return true;
     }
-    // Classic's bomb-arrow branch requires a bomb, but does not consume one.
-    // The decrement belongs to the separate dedicated bomb-throw branch.
-    game.player.data.insert("bow_bomb_armed".into(), 1.0);
+    game.player.set_value("bow_bomb_armed", 1.0);
     // `bombArrowCounter` survives while a normal arrow is held and resumes if
     // Bomb is pressed again; only a fired or expired bomb arrow resets it.
     game.player
         .data
         .entry("bow_bomb_fuse".into())
-        .or_insert(80.0);
-    game.player.data.insert("hold_arrow".into(), 2.0);
+        .or_insert(BOMB_ARROW_FUSE_TICKS);
+    game.player.set_value("hold_arrow", 2.0);
     game.player.alarms[11] = 1;
     true
 }
 
 fn holding_drawn_bow(game: &Game) -> bool {
-    game.player.data.get("bow_armed").copied().unwrap_or(0.0) != 0.0
-        && game
-            .player
-            .held
-            .and_then(|id| game.world.entity(id))
-            .is_some_and(|item| item.object == "oBow")
+    game.player.value("bow_armed") != 0.0
+        && game.held_entity().is_some_and(|item| item.object == "oBow")
 }
 
 /// oPlayer1 Step fires a drawn bow before releasing the item on stun/death.
@@ -375,29 +350,22 @@ pub(crate) fn fire_bow_on_late_hurt(game: &mut Game) {
 /// WHOA uses the held receiver's source type and GameMaker's boolean threshold.
 /// Other drop paths retain their existing guards independently.
 pub(crate) fn fire_bow_on_balance(game: &mut Game) {
-    if game.player.data.get("bow_armed").copied().unwrap_or(0.0) >= 0.5 && holds_bow_type(game) {
+    if game.player.value("bow_armed") >= 0.5 && holds_bow_type(game) {
         fire_bow(game);
     }
 }
 
 fn holds_bow_type(game: &Game) -> bool {
-    game.player
-        .held
-        .and_then(|id| game.world.entity(id))
+    game.held_entity()
         .is_some_and(|item| super::explosives::source_type(item) == "Bow")
 }
 
 fn fire_bow(game: &mut Game) {
-    let strength = game.player.data.get("bow_strength").copied().unwrap_or(0.0);
+    let strength = game.player.value("bow_strength");
     // scrFireBow branches on `holdArrow == ARROW_BOMB`; the fuse-active flag
     // is separate because the arrow can expire while the bow stays drawn.
-    let bomb_arrow = game.player.data.get("hold_arrow").copied().unwrap_or(0.0) == 2.0;
-    let bomb_fuse = game
-        .player
-        .data
-        .get("bow_bomb_fuse")
-        .copied()
-        .unwrap_or(80.0);
+    let bomb_arrow = game.player.value("hold_arrow") == 2.0;
+    let bomb_fuse = game.player.value_or("bow_bomb_fuse", BOMB_ARROW_FUSE_TICKS);
     let facing = f64::from(game.player.facing);
     let mut pos = Vec2::new(game.player.pos.x + 14.0 * facing, game.player.pos.y);
     if game.world.active_solid_at(pos) {
@@ -410,9 +378,9 @@ fn fire_bow(game: &mut Game) {
     let e = game.spawn_mut("oArrow", pos);
     init_entity(e);
     owned(e, 1.0);
-    e.data.insert("safe".into(), 1.0);
+    e.set_value("safe", 1.0);
     e.alarms[2] = 10;
-    e.data.insert("thrown_by_player".into(), 1.0);
+    e.set_value("thrown_by_player", 1.0);
     e.vel.x = launch_speed(speed, facing, 1.0);
     e.sprite = if bomb_arrow {
         "sBombArrowRight"
@@ -421,88 +389,20 @@ fn fire_bow(game: &mut Game) {
     }
     .into();
     if bomb_arrow {
-        e.data.insert("bomb_arrow".into(), 1.0);
+        e.set_value("bomb_arrow", 1.0);
         e.alarms[1] = bomb_fuse as i32;
-        game.player.data.insert("bow_bomb_armed".into(), 0.0);
-        game.player.data.insert("bow_bomb_fuse".into(), 80.0);
+        reset_bomb_arrow(&mut game.player);
     }
     if let Some(ammo) = game.data.get_mut("arrows") {
         // scrFireBow decrements even a zero resource balance on late hurt.
         *ammo -= 1.0;
     }
-    game.player.data.insert("weapon_cooldown".into(), 10.0);
-    game.player.data.insert("bow_armed".into(), 0.0);
-    game.player.data.insert("bow_strength".into(), 0.0);
-    game.player.data.insert("hold_arrow".into(), 0.0);
+    game.player.set_value("weapon_cooldown", 10.0);
+    game.player.set_value("bow_armed", 0.0);
+    game.player.set_value("bow_strength", 0.0);
+    game.player.set_value("hold_arrow", 0.0);
     game.sound("sndArrowTrap", pos);
     game.stop_sound("sndBowPull");
-}
-
-/// oArrow and oFlare explicitly inherit oItem Step before their own code.
-/// Keep movement on the room's integer moveTo clock and preserve the original
-/// order of wall bounce, ground friction, arrow embedding and ceiling bounce.
-fn tick_item_body(game: &Game, e: &mut Entity) {
-    if !super::item_body_active(game, e) {
-        return;
-    }
-    if e.held {
-        super::align_held(game, e);
-        return;
-    }
-    let solid = SolidLines::new(&game.world, e.id);
-    if game.world.active_solid_at(e.pos) {
-        solid.contacts(item_bounds(e)).escape(e);
-        return;
-    }
-    let dx = displacement(e.vel.x, game.engine_time());
-    let dy = displacement(e.vel.y, game.engine_time());
-    solid.move_by(e, dx, dy, item_bounds);
-    let contacts = solid.contacts(item_bounds(e));
-    contacts.record(e);
-    let BodyContacts {
-        left,
-        right,
-        bottom,
-        ..
-    } = contacts;
-    if !left && !right {
-        e.data.insert("stuck".into(), 0.0);
-    }
-    if !bottom && e.value("stuck") == 0.0 {
-        e.vel.y += e.value("gravity");
-    }
-    e.vel.y = e.vel.y.min(8.0);
-    if left || right {
-        e.vel.x *= -0.5;
-        e.data.insert("gravity".into(), 0.6);
-    }
-    if bottom {
-        e.data.insert("gravity".into(), 0.6);
-        e.vel = super::floor_bounce(e.vel, e.value("bounceFactor"), e.value("frictionFactor"));
-        if e.vel.y.abs() < 1.0 {
-            super::settle_on_floor(&solid, e, item_bounds);
-        }
-    }
-    if e.object == "oArrow" && e.vel.x.abs() > 6.0 {
-        if left {
-            e.pos.x -= 2.0;
-            e.vel = Vec2::default();
-        } else if right {
-            e.pos.x += 2.0;
-            e.vel = Vec2::default();
-        }
-        e.data.insert("stuck".into(), 1.0);
-    } else if e.value("stuck") == 0.0 {
-        crate::movement::nudge_from_walls(&mut e.pos, left, right);
-    }
-    if solid.top(item_bounds(e)) {
-        super::ceiling_bounce(e);
-        e.data.insert("gravity".into(), 0.6);
-    }
-    super::apply_item_lava(game, e);
-    if super::submerged_in_lava(game, e) {
-        e.alive = false;
-    }
 }
 
 /// Historical adapter retained for the existing unit assertions.
@@ -702,54 +602,22 @@ fn mattock_decorations(game: &mut Game, origin: Vec2) {
 }
 
 fn mattock_sweeps(game: &mut Game) {
-    use crate::dispatcher::Instance;
     crate::dispatcher::register_instances(game);
     for instance in crate::dispatcher::descendant_instances(game, "oTreasure") {
-        if let Instance::Entity(id) = instance {
-            if let Some(treasure) = game.world.entity_mut(id) {
-                treasure.state = 1;
-            }
+        if let Some(treasure) = instance.live_entity_mut(&mut game.world) {
+            treasure.state = 1;
         }
     }
-    for instance in crate::dispatcher::descendant_instances(game, "oSpikes") {
-        let point = instance.position(game);
-        let point = Vec2::new(point.x, point.y + 16.0);
-        let supported = crate::dispatcher::descendant_instances(game, "oSolid")
-            .into_iter()
-            .any(|solid| match solid {
-                Instance::Entity(id) => game
-                    .world
-                    .entity(id)
-                    .is_some_and(|body| body.mask_contains(point, CollisionPrecision::BoundingBox)),
-                Instance::Terrain(index) => game.world.tiles.get(index).is_some_and(|tile| {
-                    !tile.object.is_empty()
-                        && game
-                            .world
-                            .tile_mask_at_index(index)
-                            .contains(point, CollisionPrecision::BoundingBox)
-                }),
-                Instance::Player => false,
-            });
-        if !supported {
-            match instance {
-                Instance::Entity(id) => {
-                    if let Some(spikes) = game.world.entity_mut(id) {
-                        spikes.alive = false;
-                    }
-                }
-                Instance::Terrain(index) => {
-                    game.world
-                        .set_tile(index % game.world.width, index / game.world.width, "");
-                }
-                Instance::Player => {}
-            }
+    for spike in crate::dispatcher::descendant_instances(game, "oSpikes") {
+        let pos = spike.position(game);
+        if !crate::collision_queries::registered_solid_at(game, Vec2::new(pos.x, pos.y + 16.0)) {
+            super::remove_unsupported_spikes(game, spike);
         }
     }
 }
 
 fn mattock_break(game: &mut Game, origin: Vec2) {
-    game.player.held = None;
-    game.player.pickup_item_type.clear();
+    game.player.clear_held_item();
     set_transition_carry(&mut game.flags, None);
     game.spawn_mut("oMattockHead", origin).vel.y = -2.0;
     game.sound("sndMattockBreak", origin);
@@ -906,31 +774,21 @@ fn mattock_dig(game: &mut Game, e: &Entity) {
 
 /// Player Step's held bomb-arrow counter precedes item activation/use.
 pub fn pre_tick(game: &mut Game) {
-    if game
-        .player
-        .data
-        .get("bow_bomb_armed")
-        .copied()
-        .unwrap_or(0.0)
-        == 0.0
-    {
+    if game.player.value("bow_bomb_armed") == 0.0 {
         return;
     }
     let fuse = game
         .player
         .data
         .entry("bow_bomb_fuse".into())
-        .or_insert(80.0);
+        .or_insert(BOMB_ARROW_FUSE_TICKS);
     if *fuse > 0.0 {
         *fuse -= 1.0;
     } else {
         game.spawn("oExplosion", game.player.pos);
-        if !game.flags.contains("low_graphics") {
-            crate::world_events::create_flames(game, game.player.pos, 3);
-        }
-        game.player.data.insert("bow_bomb_armed".into(), 0.0);
-        game.player.data.insert("bow_bomb_fuse".into(), 80.0);
-        game.player.data.insert("hold_arrow".into(), 0.0);
+        crate::world_events::explosion_flames(game, game.player.pos);
+        reset_bomb_arrow(&mut game.player);
+        game.player.set_value("hold_arrow", 0.0);
     }
     // oPlayer1 Step57–60 queries even on the detonation tick. The script
     // assigns Player tx/ty before the nearest-keeper anger callback.
@@ -952,7 +810,7 @@ pub(crate) fn firing_tick(game: &mut Game) {
 /// firing_tick separately and only calls the late release helper below.
 pub fn player_step(game: &mut Game) {
     firing_tick(game);
-    let released = game.player.data.get("attack_held").copied().unwrap_or(0.0) == 0.0;
+    let released = game.player.value("attack_held") == 0.0;
     player_step_with_release(game, released);
 }
 
@@ -982,34 +840,29 @@ pub(crate) fn held_weapon_step(item: &mut Entity, facing: i8) {
 
 /// Mixed-device play can release Attack while another device still holds it.
 pub(crate) fn player_step_with_release(game: &mut Game, attack_released: bool) {
-    if game.player.data.get("bow_armed").copied().unwrap_or(0.0) == 0.0 {
+    if game.player.value("bow_armed") == 0.0 {
         return;
     }
-    let held = game.player.data.get("attack_held").copied().unwrap_or(0.0) != 0.0;
-    let bow_strength = game.player.data.get("bow_strength").copied().unwrap_or(0.0);
+    let held = game.player.value("attack_held") != 0.0;
+    let bow_strength = game.player.value("bow_strength");
     // Player Step1505–1516: charge first, cancel only a missing held ID
     // inside this strict gate, then assign holdArrow = ARROW_NORM.
     if held && bow_strength < 12.0 {
-        game.player
-            .data
-            .insert("bow_strength".into(), bow_strength + 0.2);
+        game.player.set_value("bow_strength", bow_strength + 0.2);
         if game.player.held.is_none() {
-            game.player.data.insert("bow_armed".into(), 0.0);
-            game.player.data.insert("bow_strength".into(), 0.0);
+            game.player.set_value("bow_armed", 0.0);
+            game.player.set_value("bow_strength", 0.0);
             game.stop_sound("sndBowPull");
         }
         // Classic assigns `holdArrow = ARROW_NORM` on every charge Step
         // inside this strict gate, replacing any bomb arrow but leaving
         // the independent fuse counter running.
-        game.player.data.insert("bow_bomb_armed".into(), 0.0);
-        game.player.data.insert("hold_arrow".into(), 1.0);
+        game.player.set_value("bow_bomb_armed", 0.0);
+        game.player.set_value("hold_arrow", 1.0);
     }
     // Player Step1518 and scrFireBow independently guard release and the
     // actual held receiver's type. A different item is not cancellation.
-    if attack_released
-        && game.player.data.get("bow_armed").copied().unwrap_or(0.0) != 0.0
-        && holds_bow_type(game)
-    {
+    if attack_released && game.player.value("bow_armed") != 0.0 && holds_bow_type(game) {
         fire_bow(game);
     }
 }
@@ -1023,7 +876,7 @@ pub(super) fn bow_step(game: &Game, bow: &mut Entity) {
         } else {
             "sBowRight"
         });
-        let strength = game.player.data.get("bow_strength").copied().unwrap_or(0.0);
+        let strength = game.player.value("bow_strength");
         if strength >= 10.0 {
             3.0
         } else if strength > 6.0 {
@@ -1046,9 +899,7 @@ pub fn attack_step(game: &mut Game) {
         "sAttackLeft" | "sDamselAttackL" | "sTunnelAttackL"
     );
     let current = game
-        .player
-        .held
-        .and_then(|id| game.world.entity(id))
+        .held_entity()
         .filter(|item| attack_art && item.engine_active)
         .and_then(|item| match super::explosives::source_type(item) {
             "Machete" => Some((item.id, false)),
@@ -1059,7 +910,7 @@ pub fn attack_step(game: &mut Game) {
         if let Some(&id) = game.player.data.get("weapon_melee_id")
             && let Some(held) = game.world.entity_mut(id as u64)
         {
-            held.data.insert("hidden".into(), 0.0);
+            held.set_value("hidden", 0.0);
         }
         // An empty restored hand can still take the ordinary whip path.
         game.player.data.remove("weapon_melee_age");
@@ -1073,8 +924,8 @@ pub fn attack_step(game: &mut Game) {
         } else {
             spawn_swing(game, "oSlash", ["sSlashLeft", "sSlashRight"], 16.0)
         };
-        hit.data.insert("puncture".into(), 1.0);
-        hit.data.insert("weapon_id".into(), weapon_id as f64);
+        hit.set_value("puncture", 1.0);
+        hit.set_value("weapon_id", weapon_id as f64);
         game.sound("sndWhip", game.player.pos);
     } else if before < 2.0 && !game.world.has_active_family("oMachetePre") {
         // Both weapons check oMachetePre. Its sibling oMattockPre cannot block this.
@@ -1171,9 +1022,9 @@ pub fn step_instance(game: &mut Game, id: u64) {
                 e.value("rotation"),
                 game.generation_revision,
             );
-            e.data.insert("rotation".into(), angle);
+            e.set_value("rotation", angle);
             if let Some(source_image_angle) = source_image_angle {
-                e.data.insert("image_angle".into(), source_image_angle);
+                e.set_value("image_angle", source_image_angle);
             }
             if game.world.name == "rMoon" {
                 crate::dispatcher::register_instances(game);
@@ -1202,8 +1053,8 @@ pub fn step_instance(game: &mut Game, id: u64) {
         "oFlare" => {
             // The child event continues after inherited lava destruction.
             inherited_item_step(game, &mut e);
-            e.data.insert(
-                "dist_to_player".into(),
+            e.set_value(
+                "dist_to_player",
                 crate::world_events::mask_distance(
                     e.collision_mask().point_bounds(),
                     game.player.collision_mask().point_bounds(),
@@ -1214,20 +1065,19 @@ pub fn step_instance(game: &mut Game, id: u64) {
                 game.spawn("oSplash", e.pos);
                 game.sound("sndSplash", e.pos);
                 if e.held {
-                    game.player.held = None;
-                    game.player.pickup_item_type.clear();
+                    game.player.clear_held_item();
                     e.held = false;
                 }
                 e.alive = false;
             }
-            e.data.insert("light_radius".into(), 96.0);
+            e.set_value("light_radius", 96.0);
         }
         "oPsychicWaveP" => {
             if e.timer > 0 {
                 e.timer -= 1;
                 e.pos.x += e.vel.x;
-                e.data.insert(
-                    "psychic_direction".into(),
+                e.set_value(
+                    "psychic_direction",
                     if e.vel.x > 0.0 {
                         0.0
                     } else {
@@ -1238,8 +1088,8 @@ pub fn step_instance(game: &mut Game, id: u64) {
                 let target = crate::dispatcher::active_descendant_entities(game, "oEnemy")
                     .min_by(|a, b| e.pos.distance(a.pos).total_cmp(&e.pos.distance(b.pos)));
                 if let Some(target) = target {
-                    e.data.insert(
-                        "psychic_direction".into(),
+                    e.set_value(
+                        "psychic_direction",
                         (e.pos.y - target.pos.y - 8.0).atan2(target.pos.x + 8.0 - e.pos.x),
                     );
                 }
@@ -1254,7 +1104,7 @@ pub fn step_instance(game: &mut Game, id: u64) {
                 let velocity = (e.vel != Vec2::default() || life.is_some()).then_some(e.vel);
                 initialize_web_ball(&mut game.rng, &mut e);
                 if let Some(life) = life {
-                    e.data.insert("life".into(), life);
+                    e.set_value("life", life);
                 }
                 if let Some(velocity) = velocity {
                     e.vel = velocity;
@@ -1266,7 +1116,7 @@ pub fn step_instance(game: &mut Game, id: u64) {
             }
             if e.value("life") > 0.0 {
                 let life = e.value("life") - 1.0;
-                e.data.insert("life".into(), life);
+                e.set_value("life", life);
             } else {
                 e.set_sprite("sWebCreate");
                 e.state = 1;
@@ -1301,21 +1151,24 @@ pub fn step_instance(game: &mut Game, id: u64) {
     }
 }
 
-/// Publish inherited movement before its oItem rectangle damage queries. The
-/// child Arrow/Flare event continues only after these source callbacks finish.
-fn inherited_item_step(game: &mut Game, e: &mut Entity) -> bool {
-    let impacts = super::item_body_active(game, e);
-    tick_item_body(game, e);
-    if let Some(slot) = game.world.stored_entity_mut(e.id) {
-        *slot = e.clone();
+fn inherited_item_step(game: &mut Game, e: &mut Entity) {
+    if move_if_active(game, e) {
+        super::resolve_inherited_impacts(game, e);
+    } else {
+        game.world.replace_stored_entity(e.id, e.clone());
     }
-    if impacts {
-        crate::enemies::inherited_item_step_impacts(game, e.id);
+}
+
+fn move_if_active(game: &Game, e: &mut Entity) -> bool {
+    if !super::item_body_active(game, e) {
+        return false;
     }
-    if let Some(updated) = game.world.stored_entity(e.id) {
-        *e = updated.clone();
+    if e.held {
+        super::align_held(game, e);
+    } else {
+        ProjectileMotion::Fired.advance_or_sink(game, e);
     }
-    e.alive
+    true
 }
 
 /// These objects move through explicit Step code, not GM's speed variable.
@@ -1375,8 +1228,7 @@ pub fn animation_end(game: &mut Game, id: u64) {
     match e.object.as_str() {
         "oWebBall" if e.sprite == "sWebCreate" => {
             game.spawn_mut("oWeb", e.pos.offset(-8.0, -8.0))
-                .data
-                .insert("dying".into(), 1.0);
+                .set_value("dying", 1.0);
         }
         "oMattockHit" => {
             let hit = e.clone();
@@ -1398,7 +1250,7 @@ pub fn alarm(game: &mut Game, id: u64, number: u8) {
     match (e.object.as_str(), number) {
         ("oMachetePre" | "oMattockPre", 0) => e.alive = false,
         ("oWebBall", 0) => {
-            e.data.insert("invincible".into(), 0.0);
+            e.set_value("invincible", 0.0);
         }
         ("oWebBall", 1) => {
             crate::dispatcher::register_instances(game);
@@ -1412,17 +1264,11 @@ pub fn alarm(game: &mut Game, id: u64, number: u8) {
             game.world.entity_mut(id).unwrap().alarms[1] = 4;
         }
         ("oBullet", 0) | ("oArrow", 2) => {
-            e.data.insert("safe".into(), 0.0);
+            e.set_value("safe", 0.0);
         }
         ("oArrow", 1) => {
             game.spawn("oExplosion", origin);
-            if !game.flags.contains("low_graphics") {
-                crate::world_events::create_flames(game, origin, 3);
-            }
-            if game.player.held == Some(id) {
-                game.player.held = None;
-            }
-            game.world.entity_mut(id).unwrap().alive = false;
+            super::explosives::finish_detonation(game, id, origin);
         }
         ("oFlare", 0) => {
             let pos = game.rng.scatter(e.pos, 4);

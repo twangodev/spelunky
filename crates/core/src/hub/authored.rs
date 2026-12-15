@@ -92,8 +92,7 @@ pub fn world(kind: HubKind, unlocks: &BTreeSet<String>) -> World {
                 world
                     .entity_mut(hand)
                     .unwrap()
-                    .data
-                    .insert("animation_speed".into(), 0.5);
+                    .set_value("animation_speed", 0.5);
             }
             for (x, y) in FIRST_TIME_BRICKS {
                 add_instance(&mut world, "oBrick", Vec2::new(x, y), false);
@@ -184,7 +183,7 @@ pub(crate) fn add_instance(world: &mut World, object: &str, pos: Vec2, challenge
         if matches!(object, "oHardBlock" | "oLavaSolid")
             || challenge && object == "oBrick" && border
         {
-            metadata.data.insert("invincible".into(), 1.0);
+            metadata.set_value("invincible", 1.0);
         }
     }
 }
@@ -339,8 +338,8 @@ pub(super) fn initialize_authored_room_creates(game: &mut Game, kind: HubKind) -
                     );
                 }
                 "oSunRoom" => {
-                    game.data
-                        .insert("hub_alarm0".into(), f64::from(200 + game.rng.range(101)));
+                    let delay = 200 + game.rng.range(101);
+                    game.set_value("hub_alarm0", f64::from(delay));
                 }
                 _ => {}
             }
@@ -424,7 +423,7 @@ pub(super) fn initialize_authored_tile_create(game: &mut Game, object: &str, met
             let (roll, surface) = GroundSurface::roll(&mut game.rng, object, false);
             let in_intro = game.world.name == "rIntro";
             if let Some(metadata) = game.world.entity_mut(metadata_id) {
-                metadata.data.insert("n".into(), f64::from(roll));
+                metadata.set_value("n", f64::from(roll));
                 let preserve = match object {
                     "oBrick" => brick_sprite_overridden(metadata),
                     _ => in_intro,

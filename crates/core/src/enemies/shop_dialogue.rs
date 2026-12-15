@@ -20,7 +20,7 @@ pub(crate) fn say(
     second: impl Into<String>,
     ticks: u32,
 ) {
-    game.data.insert("message_timer".into(), f64::from(ticks));
+    game.set_value("message_timer", f64::from(ticks));
     game.events.push(GameEvent::Dialogue(SourceMessage {
         first: first.into(),
         second: second.into(),
@@ -85,7 +85,7 @@ pub(super) fn tick(game: &mut Game, keeper: &mut Entity, peaceful: bool) {
         _ => String::new(),
     };
     say(game, first, second, 200);
-    keeper.data.insert("welcomed".into(), 1.0);
+    keeper.set_value("welcomed", 1.0);
 }
 
 fn pickup_description(object: &str) -> &'static str {

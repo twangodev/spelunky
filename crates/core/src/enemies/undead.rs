@@ -3,7 +3,7 @@
 //! Automatic animation and paired Collision events belong to the engine dispatcher.
 use super::contact;
 use super::motion::{self, StunPose, solid_above, solid_below};
-use super::{bounds, move_body};
+use super::move_body;
 #[cfg(test)]
 use crate::PlayerState;
 use crate::{Entity, Game, Rect, Vec2, World};
@@ -19,20 +19,17 @@ pub fn init(e: &mut Entity) {
     e.facing = 1;
     e.vel = Vec2::new(if e.object == "oVampire" { 2.5 } else { 0.0 }, 0.0);
     e.set_image_speed(if e.object == "oZombie" { 0.4 } else { 0.5 });
-    e.data.insert(
-        "stun_time".into(),
+    e.set_value(
+        "stun_time",
         if e.object == "oVampire" { 60.0 } else { 200.0 },
     );
-    e.data.insert(
-        "bloodless".into(),
-        if e.object == "oZombie" { 0.0 } else { 1.0 },
-    );
+    e.set_value("bloodless", if e.object == "oZombie" { 0.0 } else { 1.0 });
     if e.object == "oVampire" {
         // oEnemy Create gives Vampire myGravNorm/myGravWater of 0.2; the
         // inherited Step refreshes this before every Vampire child Step.
-        e.data.insert("my_grav".into(), 0.2);
+        e.set_value("my_grav", 0.2);
     }
-    e.data.insert("source_facing_pending".into(), 1.0);
+    e.set_value("source_facing_pending", 1.0);
     // Skeleton Create leaves sSkeletonCreateL; only its Step selects idle/walk.
     if e.object != "oSkeleton" {
         e.set_sprite(if e.object == "oZombie" {
@@ -48,9 +45,9 @@ pub(super) fn create_local(ctx: &mut crate::creation::EntityCreateContext<'_>, e
         e.facing = if ctx.rng.range(2) == 0 { -1 } else { 1 };
         // Create uses collision_point(x, y, oWater, 0, 0), including descendants.
         if ctx.world.point_family_active(e.pos, "oWater") {
-            e.data.insert("swimming".into(), 1.0);
+            e.set_value("swimming", 1.0);
         }
-        e.data.insert("source_facing_pending".into(), 0.0);
+        e.set_value("source_facing_pending", 0.0);
     }
 }
 
@@ -90,7 +87,7 @@ pub(super) fn create(game: &mut Game, e: &mut Entity) {
         super::create_skeleton_player_facing(e, first_active_player_position(game));
     } else if e.value("source_facing_pending") > 0.0 {
         e.facing = 1;
-        e.data.insert("source_facing_pending".into(), 0.0);
+        e.set_value("source_facing_pending", 0.0);
     }
 }
 
@@ -100,13 +97,6 @@ pub fn tick(game: &mut Game, e: &mut Entity) {
         "oZombie" => zombie(game, e),
         "oVampire" => vampire(game, e),
         _ => {}
-    }
-}
-
-pub(super) fn alarm(_game: &mut Game, e: &mut Entity, index: u8) {
-    // oVampire Alarm 0 overrides the inherited event with one variable write.
-    if e.object == "oVampire" && index == 0 {
-        e.data.insert("whipped".into(), 0.0);
     }
 }
 
@@ -124,7 +114,7 @@ pub(super) fn tick_held(game: &mut Game, e: &mut Entity) {
 
 // Source collision helpers probe boundary lines, not the translated full body.
 fn side(world: &World, e: &Entity, direction: i8, distance: f64) -> bool {
-    let r = bounds(e);
+    let r = e.bounds();
     let x = if direction < 0 {
         r.x - distance
     } else {
@@ -154,17 +144,14 @@ fn debris(game: &mut Game, e: &mut Entity) {
     if e.value("undead_debris") != 0.0 {
         return;
     }
-    e.data.insert("undead_debris".into(), 1.0);
+    e.set_value("undead_debris", 1.0);
     let p = e.pos.offset(8.0, 8.0);
     for _ in 0..3 {
         crate::world_events::spawn_detritus(game, "oBone", p);
     }
     let id = game.spawn("oSkull", p);
     let y_velocity = -f64::from(1 + game.rng.range(3));
-    let velocity = Vec2::new(
-        f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
-        y_velocity,
-    );
+    let velocity = Vec2::new(game.rng.scatter_axis(0.0, 4), y_velocity);
     if let Some(skull) = game.world.entity_mut(id) {
         skull.vel = velocity;
     }
@@ -220,6 +207,13 @@ fn skeleton(game: &mut Game, e: &mut Entity) {
         });
     }
 }
+
+fn rest_after_jump(game: &mut Game, e: &mut Entity) {
+    e.state = 0;
+    e.vel = Vec2::default();
+    e.timer = 40 + game.rng.range(61);
+}
+
 fn zombie(game: &mut Game, e: &mut Entity) {
     motion::move_body_preserving_velocity(&game.world, e, 0.2);
     if game.world.active_solid_at(e.pos.offset(8.0, 8.0)) {
@@ -242,26 +236,17 @@ fn zombie(game: &mut Game, e: &mut Entity) {
     match e.state {
         0 => {
             e.vel.x = 0.0;
-            if e.timer > 0 {
-                e.timer -= 1;
-            } else if distance < 64.0 {
+            let wake_distance = if motion::tick_delay(&mut e.timer) {
+                64.0
+            } else {
+                48.0
+            };
+            if distance < wake_distance && game.player.value("swimming") == 0.0 {
                 e.state = 1;
-            }
-            if distance < 48.0 {
-                e.state = 1;
-            }
-            if game.player.data.get("swimming").copied().unwrap_or(0.0) != 0.0 {
-                e.state = 0;
-            }
-            if e.state == 1 {
                 game.sound("sndZombie", e.pos);
             }
         }
-        2 if grounded => {
-            e.state = 0;
-            e.vel = Vec2::default();
-            e.timer = 40 + game.rng.range(61);
-        }
+        2 if grounded => rest_after_jump(game, e),
         1 => {
             if grounded {
                 let big = game.rng.chance(1, 4);
@@ -294,7 +279,7 @@ fn zombie(game: &mut Game, e: &mut Entity) {
 fn vampire(game: &mut Game, e: &mut Entity) {
     if e.state == 98 {
         // The child runs after oEnemy Step: only a stunned child writes 0.6.
-        e.data.insert("my_grav".into(), 0.6);
+        e.set_value("my_grav", 0.6);
     }
     let my_grav = e.value("my_grav");
     let gravity = if e.held || matches!(e.state, 6 | 7) {
@@ -307,9 +292,12 @@ fn vampire(game: &mut Game, e: &mut Entity) {
     move_body(&game.world, e, 0.0);
     e.vel.y = (incoming_y + gravity).min(10.0);
     let grounded = solid_below(&game.world, e);
-    let ceiling = solid_above(&game.world, e);
-    let left = side(&game.world, e, -1, 1.0);
-    let right = side(&game.world, e, 1, 1.0);
+    let contacts = motion::BodyContacts {
+        bottom: grounded,
+        top: solid_above(&game.world, e),
+        left: side(&game.world, e, -1, 1.0),
+        right: side(&game.world, e, 1, 1.0),
+    };
     if motion::walker_crushed(&game.world, e) {
         game.spawn("oSmokePuff", e.pos.offset(8.0, 8.0));
         game.sound("sndCavemanDie", e.pos);
@@ -330,8 +318,8 @@ fn vampire(game: &mut Game, e: &mut Entity) {
     let distance = distance_to_point(e, target.offset(-8.0, -8.0));
     match e.state {
         0 => {
-            e.data.insert("bounced".into(), 0.0);
-            motion::idle_walker(game, e, grounded, ceiling);
+            e.set_value("bounced", 0.0);
+            motion::idle_walker(game, e, grounded, contacts.top);
             if distance < 96.0 {
                 if target.x < e.pos.x + 8.0 {
                     e.facing = -1;
@@ -342,15 +330,13 @@ fn vampire(game: &mut Game, e: &mut Entity) {
             }
         }
         1 => {
-            if left || right {
+            if contacts.left || contacts.right {
                 e.facing *= -1;
             }
             if grounded {
                 let stop = game.rng.chance(1, 100);
                 if stop || !motion::floor_ahead(&game.world, e, e.facing) {
-                    e.state = 0;
-                    e.timer = 20 + game.rng.range(31);
-                    e.vel.x = 0.0;
+                    motion::pause_patrol(game, e, 0);
                     if !stop {
                         e.vel.y = 0.0;
                     }
@@ -365,7 +351,7 @@ fn vampire(game: &mut Game, e: &mut Entity) {
         2 => {
             e.set_image_speed(1.0);
             if side(&game.world, e, e.facing, 4.0) {
-                if ceiling {
+                if contacts.top {
                     e.facing *= -1;
                 } else {
                     e.state = 5;
@@ -385,13 +371,11 @@ fn vampire(game: &mut Game, e: &mut Entity) {
             e.vel.x = f64::from(e.facing) * 4.0;
         }
         4 => {
-            if (e.facing < 0 && left) || (e.facing > 0 && right) {
+            if (e.facing < 0 && contacts.left) || (e.facing > 0 && contacts.right) {
                 e.facing *= -1;
                 e.vel.x = -e.vel.x;
             } else if grounded {
-                e.state = 0;
-                e.vel = Vec2::default();
-                e.timer = 40 + game.rng.range(61);
+                rest_after_jump(game, e);
             } else if !water(&game.world, e.pos.offset(8.0, 8.0))
                 && (game.rng.chance(1, 100) || water(&game.world, e.pos.offset(8.0, 24.0)))
             {
@@ -405,57 +389,7 @@ fn vampire(game: &mut Game, e: &mut Entity) {
                 e.state = 4;
             }
         }
-        6 => {
-            e.vel = Vec2::default();
-            if super::player_available(game)
-                && ((distance < 90.0 && target.y > e.pos.y + 16.0)
-                    || !game.world.active_solid_at(e.pos.offset(8.0, -1.0)))
-            {
-                e.state = 7;
-                game.sound("sndBat", e.pos);
-            }
-        }
-        7 => {
-            e.vel = Vec2::default();
-            let at_ceiling = game.world.active_solid_at(e.pos.offset(8.0, -1.0));
-            if super::player_available(game) {
-                if distance < 160.0 {
-                    let delta = Vec2::new(target.x - (e.pos.x + 8.0), target.y - (e.pos.y + 8.0));
-                    let length = delta.x.hypot(delta.y);
-                    if length > 0.0 {
-                        e.vel = Vec2::new(delta.x / length * 2.0, delta.y / length * 2.0);
-                    }
-                    if (right && target.x > e.pos.x + 8.0) || (left && target.x < e.pos.x + 8.0) {
-                        e.vel = Vec2::new(0.0, if target.y < e.pos.y + 8.0 { -2.0 } else { 2.0 });
-                    }
-                    if ((ceiling && target.y < e.pos.y + 8.0)
-                        || (grounded && target.y > e.pos.y + 8.0))
-                        && (target.x - e.pos.x).abs() > 8.0
-                    {
-                        e.vel = Vec2::new(if target.x < e.pos.x + 8.0 { -2.0 } else { 2.0 }, 0.0);
-                    }
-                    if water(&game.world, e.pos.offset(8.0, 16.0)) && e.vel.y > 0.0 {
-                        e.vel = Vec2::new(0.0, -2.0);
-                    }
-                    if water(&game.world, Vec2::new(e.pos.x, e.pos.y + 12.0)) && target.y >= e.pos.y
-                    {
-                        e.vel = Vec2::default();
-                    }
-                } else if at_ceiling {
-                    e.state = 6;
-                } else {
-                    e.vel.y = -2.0;
-                }
-                e.facing = if target.x < e.pos.x + 8.0 { -1 } else { 1 };
-                if grounded || water(&game.world, e.pos) {
-                    e.state = 0;
-                }
-            } else if at_ceiling {
-                e.state = 6;
-            } else {
-                e.vel.y = -1.0;
-            }
-        }
+        6 | 7 => vampire_bat(game, e, distance, contacts),
         98 => {
             if !grounded {
                 e.set_sprite(match motion::stun_pose(e, e.value("bounced") > 0.0) {
@@ -470,10 +404,7 @@ fn vampire(game: &mut Game, e: &mut Entity) {
             if motion::stun_expired(e, grounded) && e.health > 0 {
                 e.state = 0;
                 e.held = false;
-                if game.player.held == Some(e.id) {
-                    game.player.held = None;
-                    game.player.pickup_item_type.clear();
-                }
+                game.player.clear_held_item_if(e.id);
             }
         }
         99 => {
@@ -490,21 +421,14 @@ fn vampire(game: &mut Game, e: &mut Entity) {
         _ => {}
     }
     if e.state >= 98 {
-        let contacts = motion::BodyContacts {
-            left,
-            right,
-            top: ceiling,
-            bottom: grounded,
-        };
         let impact_y = e.vel.y;
         motion::settle_stunned(e, contacts, impact_y);
     }
     // Source applies friction even in bat form.
     motion::apply_walking_friction(e);
-    if e.state == 6 {
-        e.set_sprite("sVampireBatHang");
-    } else if e.state < 98 && e.state != 3 {
+    if e.state < 98 && e.state != 3 {
         e.set_sprite(match e.state {
+            6 => "sVampireBatHang",
             7 => "sVampireBatLeft",
             4 => "sVampireJumpL",
             _ if e.vel.x.abs() > 0.0 => "sVampireRunL",
@@ -517,6 +441,55 @@ fn vampire(game: &mut Game, e: &mut Entity) {
         } else {
             "sVampireDHeldL"
         });
+    }
+}
+
+fn vampire_bat(game: &mut Game, e: &mut Entity, distance: f64, contacts: motion::BodyContacts) {
+    e.vel = Vec2::default();
+    let target = game.player.pos;
+    let available = super::player_available(game);
+    let can_roost = || game.world.active_solid_at(e.pos.offset(8.0, -1.0));
+    if e.state == 6 {
+        if available && ((distance < 90.0 && target.y > e.pos.y + 16.0) || !can_roost()) {
+            e.state = 7;
+            game.sound("sndBat", e.pos);
+        }
+        return;
+    }
+    let at_ceiling = can_roost();
+    let origin = e.pos.offset(8.0, 8.0);
+    if available && distance < 160.0 {
+        let length = target.distance(origin);
+        if length > 0.0 {
+            e.vel = Vec2::new(
+                (target.x - origin.x) / length * 2.0,
+                (target.y - origin.y) / length * 2.0,
+            );
+        }
+        if (contacts.right && target.x > origin.x) || (contacts.left && target.x < origin.x) {
+            e.vel = Vec2::new(0.0, if target.y < origin.y { -2.0 } else { 2.0 });
+        }
+        if ((contacts.top && target.y < origin.y) || (contacts.bottom && target.y > origin.y))
+            && (target.x - e.pos.x).abs() > 8.0
+        {
+            e.vel = Vec2::new(if target.x < origin.x { -2.0 } else { 2.0 }, 0.0);
+        }
+        if water(&game.world, e.pos.offset(8.0, 16.0)) && e.vel.y > 0.0 {
+            e.vel = Vec2::new(0.0, -2.0);
+        }
+        if water(&game.world, Vec2::new(e.pos.x, e.pos.y + 12.0)) && target.y >= e.pos.y {
+            e.vel = Vec2::default();
+        }
+    } else if at_ceiling {
+        e.state = 6;
+    } else {
+        e.vel.y = if available { -2.0 } else { -1.0 };
+    }
+    if available {
+        e.facing = if target.x < origin.x { -1 } else { 1 };
+        if contacts.bottom || water(&game.world, e.pos) {
+            e.state = 0;
+        }
     }
 }
 

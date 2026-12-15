@@ -33,7 +33,7 @@ pub(super) fn initialize(game: &mut Game) {
             None => {}
         }
         if let Some(e) = game.world.entity_mut(id) {
-            e.data.insert("opening_created".into(), 1.);
+            e.set_value("opening_created", 1.);
         }
     }
 }

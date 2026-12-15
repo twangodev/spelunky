@@ -51,7 +51,7 @@ fn configured_swimming_onset_rejects_tiny_rectangle_only_overlap() {
         ));
         environmental_prelude(&mut game);
         assert_eq!(
-            value(&game.player, "swimming", 0.0),
+            game.player.value("swimming"),
             0.0,
             "SOURCE_POINT_HAS_NO_AREA"
         );

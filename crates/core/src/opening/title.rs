@@ -72,10 +72,10 @@ pub(super) fn land_player(player: &mut Player, pos: Vec2, character: Character) 
     player.facing = -1;
     player.state = PlayerState::Falling;
     player.data.remove("hidden");
-    player.data.insert("active".into(), 1.);
+    player.set_value("active", 1.);
     player.animation = 0.;
     player.set_sprite(character.idle_sprite());
-    player.data.insert("depth".into(), 50.);
+    player.set_value("depth", 50.);
 }
 
 pub(super) fn update_darkness(game: &Game, state: &mut OpeningState) {

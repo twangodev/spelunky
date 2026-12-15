@@ -366,7 +366,7 @@ impl SolidReceiver {
     }
 
     fn clean_source(&mut self) -> &crate::model::Entity {
-        self.source.data.insert("cleanDeath".into(), 1.0);
+        self.source.set_value("cleanDeath", 1.0);
         &self.source
     }
 
@@ -402,33 +402,20 @@ fn solid_kind(source: &crate::Entity) -> &str {
 }
 
 fn solid_source(world: &World, receiver: Receiver) -> crate::Entity {
-    let origin = receiver.origin;
-    match receiver.instance {
-        FamilyInstance::Tile(index) => {
-            let mut source = crate::Entity::new(0, &world.tiles[index].object, origin);
-            source.creation_serial = receiver.serial;
-            let center = origin.offset(8.0, 8.0);
-            if let Some(metadata) = world.terrain_metadata_at_center(center) {
-                source.data = metadata.data.clone();
-                source.text = metadata.text.clone();
-                source.animation = metadata.animation;
-                if let Some(sprite) = metadata.text.get("terrain_sprite") {
-                    source.sprite = sprite.clone();
-                }
-            }
-            source
+    let (mut source, metadata) = receiver.capture_parent(world);
+    if let Some(metadata) = metadata {
+        source.animation = metadata.animation;
+        if let Some(sprite) = metadata.text.get("terrain_sprite") {
+            source.sprite = sprite.clone();
         }
-        FamilyInstance::Entity(id) => world.entity(id).unwrap().clone(),
     }
+    source
 }
 
 fn remove_clean_support(world: &mut World, receiver: &SolidReceiver) {
-    // set_tile marks any removal dirty; source overriding Destroy events do
-    // not all inherit oSolid. Let the audited callback select checkWater.
-    let was_dirty = world.fluid_dirty;
     match receiver.instance {
         FamilyInstance::Tile(index) => {
-            world.set_tile(index % world.width, index / world.width, "");
+            receivers::clear_tile_without_fluid_check(world, index);
             let center = receiver.origin.offset(8.0, 8.0);
             for metadata in world.entities.iter_mut().filter(|entity| {
                 entity.alive && entity.object == "oTerrainMetadata" && entity.pos == center
@@ -438,12 +425,11 @@ fn remove_clean_support(world: &mut World, receiver: &SolidReceiver) {
         }
         FamilyInstance::Entity(id) => {
             if let Some(entity) = world.entity_mut(id) {
-                entity.data.insert("cleanDeath".into(), 1.0);
+                entity.set_value("cleanDeath", 1.0);
                 entity.alive = false;
             }
         }
     }
-    world.fluid_dirty = was_dirty;
 }
 
 fn retire_temple_receiver(world: &mut World, rng: &mut Rng, receiver: &mut SolidReceiver) {
@@ -592,21 +578,16 @@ fn cemetery_prepass(world: &mut World, rng: &mut Rng, context: super::Generation
 }
 
 fn set_receiver_data(world: &mut World, instance: FamilyInstance, key: &str, value: f64) {
-    match instance {
-        FamilyInstance::Tile(index) => {
-            super::tiles::terrain_property(
-                world,
-                index % world.width,
-                index / world.width,
-                key,
-                value,
-            );
-        }
-        FamilyInstance::Entity(id) => {
-            if let Some(entity) = world.entity_mut(id) {
-                entity.data.insert(key.into(), value);
-            }
-        }
+    let target = match instance {
+        FamilyInstance::Tile(index) => Some(super::terrain::centered_metadata(
+            world,
+            index % world.width,
+            index / world.width,
+        )),
+        FamilyInstance::Entity(id) => world.entity_mut(id),
+    };
+    if let Some(entity) = target {
+        entity.set_value(key, value);
     }
 }
 
@@ -960,7 +941,7 @@ fn background_column(world: &mut World, origin: Vec2, sprite: &str) {
         ("source_h", 48.0),
         ("depth", 9005.0),
     ] {
-        column.data.insert(key.into(), value);
+        column.set_value(key, value);
     }
 }
 
@@ -1205,7 +1186,7 @@ fn populate_internal(
     rng: &mut Rng,
     flags: &BTreeSet<String>,
     context: super::GenerationContext,
-    mut campaign: Option<&mut super::GenerationState>,
+    campaign: Option<&mut super::GenerationState>,
     room_path: Option<&[[u8; 4]; 5]>,
 ) {
     let source_classic = campaign
@@ -1255,9 +1236,8 @@ fn populate_internal(
             rng,
             &water,
             &mut state,
-            campaign,
+            need_market.then_some(campaign),
             room_path.expect("canonical generation carries actual roomPath"),
-            need_market,
             context.has_spectacles,
         );
         jungle_population(world, rng, cemetery);
@@ -1282,7 +1262,7 @@ fn populate_internal(
     } else {
         None
     };
-    if let Some(campaign) = campaign.as_deref_mut() {
+    if let Some(campaign) = campaign {
         campaign.gold_chance = gold_chance;
     }
     for support in &supports {
@@ -1563,14 +1543,15 @@ fn populate_internal(
             world.spawn("oKey", free_near(world, world.entrance));
         }
     }
-    if need_market && !exists(world, "oXMarket") {
-        if let Some(support) = supports.iter().find(|support| {
+    if need_market
+        && !exists(world, "oXMarket")
+        && let Some(support) = supports.iter().find(|support| {
             support.y > 2
                 && solid(world, support.x, support.y - 1)
                 && !in_shop(world, support.x, support.y)
-        }) {
-            spawn(world, rng, "oXMarket", support.x, support.y - 1);
-        }
+        })
+    {
+        spawn(world, rng, "oXMarket", support.x, support.y - 1);
     }
     if world.area == Area::Temple && world.level == 14 && !made_gold {
         // The second `with oSolid` is a fresh pass after enemy/treasure

@@ -65,8 +65,8 @@ pub(crate) fn initialize_tree(world: &mut crate::World, x: usize, y: usize) -> u
         world.spawn_hidden_terrain_metadata(pos)
     };
     entity.text.insert("type".into(), "Tree".into());
-    entity.data.insert("burning".into(), 0.0);
-    entity.data.insert("tree_initialized".into(), 1.0);
+    entity.set_value("burning", 0.0);
+    entity.set_value("tree_initialized", 1.0);
     entity.id
 }
 
@@ -123,8 +123,8 @@ pub(crate) fn initialize_leaves(world: &mut crate::World, id: u64, cemetery: boo
     };
     let e = world.entity_mut(id).unwrap();
     e.sprite = sprite.into();
-    e.data.insert("sprite_set".into(), 0.0);
-    e.data.insert("leaves_initialized".into(), 1.0);
+    e.set_value("sprite_set", 0.0);
+    e.set_value("leaves_initialized", 1.0);
 }
 
 pub(super) fn canopy(game: &mut Game, e: &mut Entity) {

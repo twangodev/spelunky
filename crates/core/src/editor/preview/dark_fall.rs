@@ -123,7 +123,7 @@ fn break_receiver(room: &mut PreviewRoom, receiver: &PreviewInstance) {
     let mut smoke = Entity::new(0, "oSmokePuff", receiver.pos.offset(8.0, 8.0));
     smoke.vel.y = 0.1;
     smoke.set_image_speed(0.4);
-    smoke.data.insert("yAcc".into(), 0.1);
+    smoke.set_value("yAcc", 0.1);
     room.append_body(smoke);
     for _ in 0..3 {
         let pos = Vec2::new(
@@ -135,7 +135,7 @@ fn break_receiver(room: &mut PreviewRoom, receiver: &PreviewInstance) {
         // xVel=rand(1,3)-rand(1,3), yVel=-rand(0,3), exactly five rolls each.
         rubble.vel.x = (1 + room.rng.range(3)) as f64 - (1 + room.rng.range(3)) as f64;
         rubble.vel.y = -(room.rng.range(4) as f64);
-        rubble.data.insert("yAcc".into(), 0.6);
+        rubble.set_value("yAcc", 0.6);
         room.append_body(rubble);
     }
     // DarkFall inherits Solid/Destroy, including spike removal/checkWater.

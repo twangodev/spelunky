@@ -854,10 +854,6 @@
           "module": "crates/core/src/items/utility.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/utility.rs"
-        },
-        {
           "kind": "instance_event_family_registration",
           "module": "crates/core/src/items/utility.rs"
         },
@@ -3051,10 +3047,6 @@
           "module": "crates/core/src/items/utility.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/utility.rs"
-        },
-        {
           "kind": "instance_event_family_registration",
           "module": "crates/core/src/items/utility.rs"
         },
@@ -3887,10 +3879,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/utility.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/utility.rs"
@@ -5482,10 +5470,6 @@
           "module": "crates/core/src/items/utility.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/utility.rs"
-        },
-        {
           "kind": "instance_event_family_registration",
           "module": "crates/core/src/items/utility.rs"
         },
@@ -5550,10 +5534,6 @@
           "module": "crates/core/src/items/utility.rs"
         },
         {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/utility.rs"
-        },
-        {
           "kind": "instance_event_family_registration",
           "module": "crates/core/src/items/utility.rs"
         },
@@ -5579,10 +5559,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/enemies/ice.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/enemies/ice.rs"
@@ -9031,6 +9007,10 @@
           "module": "crates/core/src/enemies.rs"
         },
         {
+          "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/enemies.rs"
+        },
+        {
           "kind": "enemy_dispatch_registration",
           "module": "crates/core/src/enemies.rs"
         },
@@ -9918,6 +9898,10 @@
         },
         {
           "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/enemies.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items.rs"
         },
         {
@@ -10305,10 +10289,6 @@
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/collectibles.rs"
-        },
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/items/utility.rs"
         },
         {
           "kind": "explicit_object_match_arm",
@@ -10993,10 +10973,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/enemies/ice.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/enemies/ice.rs"
@@ -11872,10 +11848,6 @@
     {
       "category": "gameplay",
       "handlers": [
-        {
-          "kind": "explicit_object_match_arm",
-          "module": "crates/core/src/enemies/ice.rs"
-        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/enemies/ice.rs"

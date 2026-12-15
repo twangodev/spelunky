@@ -1,6 +1,7 @@
 use crate::{
     characters::{Character, selected},
-    model::{Entity, Game, GenerationRevision, InputFrame, Rect, Vec2, World},
+    collision_queries::solid_mask,
+    model::{Entity, Game, GenerationRevision, InputFrame, Rect, Vec2},
 };
 
 use super::{
@@ -53,20 +54,13 @@ pub(super) fn init_actor(game: &mut Game, s: &mut EndingState, id: u64) {
             if source {
                 crate::world_events::initialize_source_big_treasure_create(e);
             }
-            e.data.insert("gravity".into(), 0.6);
+            e.set_value("gravity", 0.6);
         }
         "oBall2" => {
             crate::items::init_entity(e);
-            for (key, value) in [
-                ("bboxLeft", -5.),
-                ("bboxTop", -5.),
-                ("bboxRight", 5.),
-                ("bboxBottom", 5.),
-                ("heavy", 1.),
-                ("gravity", 1.),
-                ("depth", 101.),
-            ] {
-                e.data.insert(key.into(), value);
+            e.set_item_bounds([-5.0, -5.0, 5.0, 5.0]);
+            for (key, value) in [("heavy", 1.), ("gravity", 1.), ("depth", 101.)] {
+                e.set_value(key, value);
             }
             if source {
                 crate::world_events::initialize_source_ball_create(e);
@@ -74,7 +68,7 @@ pub(super) fn init_actor(game: &mut Game, s: &mut EndingState, id: u64) {
         }
         "oPlayerSil" | "oTreasureSil" => {
             e.vel = Vec2::new(-6., -8.);
-            e.data.insert("gravity".into(), 0.6);
+            e.set_value("gravity", 0.6);
             if source {
                 crate::world_events::initialize_source_ending_silhouette_create(e);
             }
@@ -86,7 +80,7 @@ pub(super) fn init_actor(game: &mut Game, s: &mut EndingState, id: u64) {
                 e.sprite = "sCamelTunnel".into();
             }
         }
-        "oCaravan" if game.data.get("damsels").copied().unwrap_or(0.) > 0. => {
+        "oCaravan" if game.data.get("damsels").is_some_and(|&saves| saves > 0.0) => {
             e.sprite = if damsel { "sCaravan3" } else { "sCaravan2" }.into();
         }
         "oVolcanoFlame" => {
@@ -95,7 +89,7 @@ pub(super) fn init_actor(game: &mut Game, s: &mut EndingState, id: u64) {
                 -1. - game.rng.unit() * 2.,
             );
             let gravity = f64::from(1 + game.rng.range(6)) * 0.1;
-            e.data.insert("gravity".into(), gravity);
+            e.set_value("gravity", gravity);
         }
         "oBurn" => e.vel.y = -0.1,
         "oHeart" => {
@@ -104,32 +98,31 @@ pub(super) fn init_actor(game: &mut Game, s: &mut EndingState, id: u64) {
         "oBGEnd3" => {
             e.pos.x -= 64.;
             e.previous_pos = e.pos;
-            e.data.insert("x_off".into(), -64.);
+            e.set_value("x_off", -64.);
         }
         "oIntroBG" => {
             // oIntroBG Create initializes xOff before the Credits1 Step pins
             // the sprite to the view. Credits1 creates it at x=-120, but
             // its first source Step moves it to view_xview + xOff (zero).
-            e.data.insert("x_off".into(), 0.);
+            e.set_value("x_off", 0.);
         }
         "oLavaSpray" => {
-            e.data.insert("y_acc".into(), 0.);
+            e.set_value("y_acc", 0.);
         }
         "oBricks" | "oGame" | "oEnd" | "oEnd2" | "oEnd3" | "oEndCustom" | "oTransition"
         | "oCredits1" | "oCredits2" => {
-            e.data.insert("hidden".into(), 1.);
+            e.set_value("hidden", 1.);
         }
         _ => {}
     }
     if let Some(night) = credits::scenery_night_sprite(&e.object) {
-        e.data.insert("scroll".into(), 0.);
+        e.set_value("scroll", 0.);
         if s.kind == EndingKind::TitleCredits {
             e.sprite = night.into();
         }
     }
     if e.object.starts_with("oPDummy") {
-        e.data
-            .insert("image_xscale".into(), if e.facing > 0 { -1. } else { 1. });
+        e.set_value("image_xscale", if e.facing > 0 { -1. } else { 1. });
     }
 }
 pub(super) fn spawn(game: &mut Game, s: &mut EndingState, object: &str, pos: Vec2) -> u64 {
@@ -146,7 +139,7 @@ pub(super) fn spawn(game: &mut Game, s: &mut EndingState, object: &str, pos: Vec
                 // The producer replaces linkVal after instance_create, but
                 // the source object's own Create starts it at two.
                 actor.text.insert("type".into(), "Chain".into());
-                actor.data.insert("linkVal".into(), 2.);
+                actor.set_value("linkVal", 2.);
             }
             _ => {}
         }
@@ -162,15 +155,14 @@ pub(super) fn add_carry_ornaments(game: &mut Game, s: &mut EndingState) {
     if game.player.has("Cape") {
         spawn(game, s, "oCape", Vec2::default());
     }
-    if game.data.get("kali_punish").copied().unwrap_or(0.) >= 2. {
+    if game.value("kali_punish") >= 2. {
         spawn(game, s, "oBall2", Vec2::new(pos.x, pos.y + 2.));
         for link in 1..=4 {
             let id = spawn(game, s, "oChain2", pos);
             game.world
                 .entity_mut(id)
                 .unwrap()
-                .data
-                .insert("linkVal".into(), link as f64);
+                .set_value("linkVal", link as f64);
         }
     }
 }
@@ -195,8 +187,8 @@ pub(super) fn actor_alarm(game: &mut Game, s: &mut EndingState, id: u64, i: usiz
                     let treasure = game.world.entity_mut(treasure).unwrap();
                     treasure.vel = Vec2::new(-3., -4.);
                     if game.generation_revision == GenerationRevision::SourceClassicV2 {
-                        treasure.data.insert("xVel".into(), -3.0);
-                        treasure.data.insert("yVel".into(), -4.0);
+                        treasure.set_value("xVel", -3.0);
+                        treasure.set_value("yVel", -4.0);
                     }
                 }
                 game.sound("sndClick", pos);
@@ -207,12 +199,12 @@ pub(super) fn actor_alarm(game: &mut Game, s: &mut EndingState, id: u64, i: usiz
                 if let Some(pos) = game.world.first_stored("oEndPlat").map(|e| e.pos) {
                     spawn(game, s, "oLavaSpray", Vec2::new(pos.x, pos.y + 30.));
                 }
-                game.data.insert("shake".into(), 9999.);
+                game.set_value("shake", 9999.);
                 alarm(s, id, 4, 10);
             }
             4 => {
                 if let Some(e) = game.world.first_stored_mut("oLavaSpray") {
-                    e.data.insert("y_acc".into(), -0.1);
+                    e.set_value("y_acc", -0.1);
                 }
             }
             5 => {
@@ -264,8 +256,8 @@ pub(super) fn actor_step(game: &mut Game, s: &mut EndingState, e: &mut Entity, i
         "oBall2" => {
             crate::items::tick_single_item_body(game, e);
             if e.data.contains_key("myGrav") {
-                e.data.insert("xVel".into(), e.vel.x);
-                e.data.insert("yVel".into(), e.vel.y);
+                e.set_value("xVel", e.vel.x);
+                e.set_value("yVel", e.vel.y);
             }
             crate::traps::tether_ball_to_dummy(game, e);
         }
@@ -285,19 +277,19 @@ pub(super) fn actor_step(game: &mut Game, s: &mut EndingState, e: &mut Entity, i
                     }
                     carried.vel.y = e.vel.y;
                     if source {
-                        carried.data.insert("yVel".into(), e.vel.y);
+                        carried.set_value("yVel", e.vel.y);
                     }
                     if carried.object == "oBigTreasure" {
-                        carried.data.insert("gravity".into(), 0.);
+                        carried.set_value("gravity", 0.);
                         if source {
-                            carried.data.insert("myGrav".into(), 0.);
+                            carried.set_value("myGrav", 0.);
                         }
                     }
                 }
             }
             if e.pos.y < -16. && e.state == 0 {
                 e.vel.y = 0.;
-                e.data.insert("y_acc".into(), 0.);
+                e.set_value("y_acc", 0.);
                 alarm(s, e.id, 0, 40);
                 e.state = 1;
             }
@@ -315,11 +307,11 @@ pub(super) fn actor_step(game: &mut Game, s: &mut EndingState, e: &mut Entity, i
                 e.vel.x += 0.1;
             }
             if e.vel.y < 6. {
-                e.vel.y += e.data.get("myGrav").copied().unwrap_or(0.6);
+                e.vel.y += e.value_or("myGrav", 0.6);
             }
             if source_motion_fields {
-                e.data.insert("xVel".into(), e.vel.x);
-                e.data.insert("yVel".into(), e.vel.y);
+                e.set_value("xVel", e.vel.x);
+                e.set_value("yVel", e.vel.y);
             }
             if e.object == "oTreasureSil" && e.pos.y > 240. {
                 enter(game, s, EndingStage::Landing, "rEnd3");
@@ -408,7 +400,7 @@ pub(super) fn animate(e: &mut Entity) {
             e.alive = false;
         }
         if e.object == "oDamselKiss" && matches!(e.sprite.as_str(), "sDamselKissL" | "sPKissL") {
-            e.data.insert("kissed".into(), 1.);
+            e.set_value("kissed", 1.);
             e.sprite = if e.sprite == "sPKissL" {
                 "sStandLeft"
             } else {
@@ -451,7 +443,7 @@ pub(super) fn dummy_step(game: &mut Game, s: &mut EndingState, e: &mut Entity) {
             .into();
             alarm(s, e.id, 5, 30);
         } else {
-            actor.data.insert("talk".into(), 1.);
+            actor.set_value("talk", 1.);
         }
         return;
     }
@@ -531,7 +523,7 @@ fn landing_step(game: &mut Game, s: &mut EndingState, e: &mut Entity) {
                 alarm(s, e.id, 2, 50);
                 e.sprite = selected(game).idle_sprite().into();
                 e.facing = 1;
-                e.data.insert("image_xscale".into(), -1.);
+                e.set_value("image_xscale", -1.);
                 set_menu(game, true);
             }
         }
@@ -561,10 +553,10 @@ pub(super) fn treasure_step(game: &mut Game, s: &mut EndingState, e: &mut Entity
     }
     let row = |y| Rect::new(e.pos.x, y, 32., 1.);
     let column = |x| Rect::new(x, e.pos.y, 1., 32.);
-    let top = solid_edge(&game.world, row(e.pos.y - 1.), e.id);
-    let left = solid_edge(&game.world, column(e.pos.x - 1.), e.id);
-    let right = solid_edge(&game.world, column(e.pos.x + 32.), e.id);
-    let bottom = solid_edge(&game.world, row(e.pos.y + 32.), e.id);
+    let top = solid_mask(&game.world, row(e.pos.y - 1.), e.id);
+    let left = solid_mask(&game.world, column(e.pos.x - 1.), e.id);
+    let right = solid_mask(&game.world, column(e.pos.x + 32.), e.id);
+    let bottom = solid_mask(&game.world, row(e.pos.y + 32.), e.id);
     if top && e.vel.y < 0. {
         e.vel.y = -e.vel.y * 0.8;
     }
@@ -582,26 +574,12 @@ pub(super) fn treasure_step(game: &mut Game, s: &mut EndingState, e: &mut Entity
         e.vel.y = if e.vel.y > 1. { -e.vel.y * 0.5 } else { 0. };
         e.vel.x = crate::movement::floor_friction(e.vel.x, 0.3);
     }
-    if solid_edge(&game.world, row(e.pos.y + 31.), e.id) && e.vel.y.abs() < 1. {
+    if solid_mask(&game.world, row(e.pos.y + 31.), e.id) && e.vel.y.abs() < 1. {
         e.pos.y -= 1.;
         e.vel.y = 0.;
     }
     if source_motion_fields {
-        e.data.insert("xVel".into(), e.vel.x);
-        e.data.insert("yVel".into(), e.vel.y);
+        e.set_value("xVel", e.vel.x);
+        e.set_value("yVel", e.vel.y);
     }
-}
-
-fn solid_edge(world: &World, probe: Rect, excluded: u64) -> bool {
-    // oBigTreasure calls the shared isCollision* line helpers. Preserve their
-    // RTE endpoint conversion, oSolid ancestry, active-instance filter, and
-    // held-target visibility instead of treating this as a solid-flag Rect.
-    world.solid_line_except(
-        Vec2::new(probe.x.round_ties_even(), probe.y.round_ties_even()),
-        Vec2::new(
-            (probe.x + probe.w - 1.0).round_ties_even(),
-            (probe.y + probe.h - 1.0).round_ties_even(),
-        ),
-        excluded,
-    )
 }

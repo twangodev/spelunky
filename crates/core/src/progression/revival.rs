@@ -35,9 +35,9 @@ pub(super) fn revive(game: &mut Game) {
     game.player.vel = Vec2::default();
     game.player.health = 4.0;
     game.player.invincible = 60;
-    game.player.data.insert("blink".into(), 60.);
-    game.player.data.insert("active".into(), 1.);
-    game.player.data.insert("visible".into(), 1.);
+    game.player.set_value("blink", 60.);
+    game.player.set_value("active", 1.);
+    game.player.set_value("visible", 1.);
     game.player.data.remove("hidden");
     // Revival resets death, not the separate stun flag or its countdown.
     // A fatal explosion therefore retains its source 100-tick stun.

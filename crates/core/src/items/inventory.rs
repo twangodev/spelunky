@@ -60,18 +60,17 @@ pub(super) fn reset_balance_timer(game: &mut Game) {
 
 /// scrHoldItem runs Create synchronously and discards all former instance state.
 pub(crate) fn hold_item_type(game: &mut Game, item_type: &str) {
-    game.player.held = None;
-    game.player.pickup_item_type.clear();
+    game.player.clear_held_item();
     let Some(object) = hold_object(item_type) else {
         return;
     };
     let id = game.spawn(object, game.player.pos);
     let entity = game.world.entity_mut(id).expect("fresh source held item");
     entity.held = true;
-    entity.data.insert("cost".into(), 0.0);
-    entity.data.insert("new".into(), 0.0);
+    entity.set_value("cost", 0.0);
+    entity.set_value("new", 0.0);
     if object == "oBow" {
-        entity.data.insert("bow_picked_up".into(), 1.0);
+        entity.set_value("bow_picked_up", 1.0);
     }
     game.player.held = Some(id);
     game.player.pickup_item_type = item_type.to_owned();
@@ -85,8 +84,7 @@ pub fn restore_stashed_item(game: &mut Game) {
 
 pub(super) fn finish_held_release(game: &mut Game, released_type: &str) {
     if released_type == game.player.pickup_item_type {
-        game.player.held = None;
-        game.player.pickup_item_type.clear();
+        game.player.clear_held_item();
     } else {
         restore_stashed_item(game);
     }
@@ -106,7 +104,7 @@ pub fn inventory_object(game: &Game) -> Option<&'static str> {
 }
 
 fn legacy_held_type(game: &Game) -> Option<&'static str> {
-    let held = game.world.entity(game.player.held?)?;
+    let held = game.held_entity()?;
     if !held.held || held.value("stashed") != 0.0 {
         return None;
     }
@@ -140,14 +138,12 @@ pub(crate) fn migrate_legacy_stash(game: &mut Game) {
         game.player.pickup_item_type = item_type.to_owned();
     }
     let entity = game.world.stored_entity_mut(id).unwrap();
-    entity.data.insert("breakPieces".into(), 0.0);
+    entity.set_value("breakPieces", 0.0);
     entity.held = false;
     entity.alive = false;
     entity.alarms = crate::dispatcher::unset_alarms();
     entity.data.remove("stashed");
-    if game.player.held == Some(id) {
-        game.player.held = None;
-    }
+    game.player.detach_held_instance(id);
 }
 
 enum ReservedSupply {
@@ -167,7 +163,7 @@ fn reserve_supply(game: &mut Game, supply: ReservedSupply) {
     entity.held = true;
     match supply {
         ReservedSupply::Bomb => {
-            entity.data.insert("sticky".into(), f64::from(paste));
+            entity.set_value("sticky", f64::from(paste));
             game.player.bombs -= 1.0;
         }
         ReservedSupply::Rope => game.player.ropes -= 1.0,
@@ -214,8 +210,7 @@ pub fn cycle_inventory(game: &mut Game) {
         game.world
             .entity_mut(id)
             .unwrap()
-            .data
-            .insert("breakPieces".into(), 0.0);
+            .set_value("breakPieces", 0.0);
         super::break_item(game, id);
     }
     if game.player.bombs > 0.0 {

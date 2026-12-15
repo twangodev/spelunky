@@ -161,7 +161,7 @@ impl Game {
             // room is constructed. Exit animation sets it to suppress Destroy
             // drops while leaving the old room, so linked custom rooms must
             // clear it before their terrain and instance Creates run.
-            self.data.insert("cleanSolids".into(), 0.0);
+            self.set_value("cleanSolids", 0.0);
             self.flags.remove("cleanSolids");
         }
         self.world = level.to_world();
@@ -169,8 +169,8 @@ impl Game {
         // rLoadLevel Create resets currLevel before oGame.Create runs
         // scrInitLevel. That room then derives levelType 0 for the custom
         // load, independently of any campaign that was open before it.
-        self.data.insert("currLevel".into(), 1.0);
-        self.data.insert("levelType".into(), 0.0);
+        self.set_value("currLevel", 1.0);
+        self.set_value("levelType", 0.0);
         self.world.source_create_projection = source_classic;
         self.world.source_room_path = historical_room_path;
         let context = self.generation_context();
@@ -191,8 +191,8 @@ impl Game {
         }
         self.world.entrance =
             level::linked_entrance(&self.world, previous).unwrap_or(self.world.entrance);
-        self.data.insert(
-            "custom_music".into(),
+        self.set_value(
+            "custom_music",
             // Classic startMusic compares these authored codes exactly.
             match level.music.as_str() {
                 "LUSH" => 1.0,
@@ -278,10 +278,10 @@ impl Game {
         self.game_over = Default::default();
         self.player.alarms = dispatcher::unset_alarms();
         self.player.engine_active = true;
-        self.data.insert("xmoney".into(), 0.);
-        self.data.insert("xtime".into(), 0.);
+        self.set_value("xmoney", 0.);
+        self.set_value("xtime", 0.);
         // oLevel Create clears duration, but not global.shakeToggle.
-        self.data.insert("shake".into(), 0.);
+        self.set_value("shake", 0.);
         // Authored room defaults; runtime Create can select another target
         // before the first Level Step. Do not infer it from Player.active.
         self.view_target = ViewTarget::Player;
@@ -293,8 +293,7 @@ impl Game {
         self.player.facing = 1;
         self.player.state = PlayerState::Falling;
         self.player.grounded = false;
-        self.player.held = None;
-        self.player.pickup_item_type.clear();
+        self.player.clear_held_item();
         self.player.stun = 0;
         self.player.attack_timer = 0;
         // characterCreateEvent initializes jumpTime to jumpTimeTotal. This
@@ -309,11 +308,10 @@ impl Game {
         self.player
             .set_sprite(characters::selected(self).idle_sprite());
         self.player.data.clear();
-        self.player.data.insert("active".into(), 1.0);
+        self.player.set_value("active", 1.0);
         self.player.invincible = 0;
-        self.data
-            .insert("darkness".into(), if self.world.dark { 1.0 } else { 0.0 });
-        self.data.insert("darkness_lerp".into(), 0.0);
+        self.set_value("darkness", if self.world.dark { 1.0 } else { 0.0 });
+        self.set_value("darkness_lerp", 0.0);
         self.data.retain(|key, _| {
             !key.starts_with("hazard:")
                 && !key.starts_with("hazard_entity:")
@@ -341,7 +339,7 @@ impl Game {
         // oPlayer1 Create disables its controller only in the authored rOlmec
         // room. oOlmec Create starts the zero-border boss camera at Y=400.
         if self.is_authored_boss_room() {
-            self.player.data.insert("active".into(), 0.0);
+            self.player.set_value("active", 0.0);
             self.camera = Vec2::new(0.0, 400.0);
         }
         self.flags.remove("source_game_inactive");

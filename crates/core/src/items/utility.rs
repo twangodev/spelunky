@@ -12,52 +12,40 @@ pub fn init_entity(entity: &mut Entity) {
     if entity.value("utility_initialized") != 0.0 {
         return;
     }
-    entity.data.insert("utility_initialized".into(), 1.0);
-    let image_speed = match entity.object.as_str() {
-        "oFlareCrate" => 0.2,
-        "oFlareSpark" => 0.4,
-        // None of these Create events overrides GameMaker's default speed.
-        "oTeleporter" | "oLampItem" | "oLampRedItem" | "oBasketball" | "oDice" => 1.,
+    entity.set_value("utility_initialized", 1.0);
+    let bounds = match entity.object.as_str() {
+        "oFlareCrate" => return entity.set_image_speed(0.2),
+        "oFlareSpark" => {
+            entity.set_image_speed(0.4);
+            entity.vel.y = -0.1;
+            return;
+        }
+        "oDice" => [-6.0, 0.0, 6.0, 8.0],
+        "oBasketball" | "oLampItem" | "oLampRedItem" | "oTeleporter" => [-4.0, -4.0, 4.0, 4.0],
         _ => return,
     };
-    entity.set_image_speed(image_speed);
-    let movement_bounds = match entity.object.as_str() {
-        "oDice" => Some((-6.0, 0.0, 6.0, 8.0)),
-        "oBasketball" | "oLampItem" | "oLampRedItem" | "oTeleporter" => {
-            Some((-4.0, -4.0, 4.0, 4.0))
-        }
-        _ => None,
-    };
-    if let Some((left, top, right, bottom)) = movement_bounds {
-        for (key, value) in [
-            ("bboxLeft", left),
-            ("bboxTop", top),
-            ("bboxRight", right),
-            ("bboxBottom", bottom),
-        ] {
-            entity.data.entry(key.into()).or_insert(value);
-        }
-    }
+    entity.set_image_speed(1.0);
+    entity.ensure_item_bounds(bounds);
     match entity.object.as_str() {
         "oTeleporter" => {
             let cost = crate::economy::classic_pickup_price(&entity.object);
-            entity.data.entry("cost".into()).or_insert(cost);
+            entity.set_default("cost", cost);
         }
         "oBasketball" => {
-            entity.data.insert("bounceFactor".into(), 0.7);
-            entity.data.insert("frictionFactor".into(), 0.6);
+            entity.set_value("bounceFactor", 0.7);
+            entity.set_value("frictionFactor", 0.6);
             entity.data.entry("bounces".into()).or_default();
             entity.data.entry("wallBounce".into()).or_default();
             entity.data.entry("goingIn".into()).or_default();
         }
         "oDice" => {
-            entity.data.insert("heavy".into(), 1.0);
+            entity.set_value("heavy", 1.0);
             entity.data.entry("rolled".into()).or_default();
             entity.data.entry("rolling".into()).or_default();
         }
         "oLampItem" | "oLampRedItem" => {
-            entity.data.insert("heavy".into(), 1.0);
-            entity.data.entry("value".into()).or_insert(1000.0);
+            entity.set_value("heavy", 1.0);
+            entity.set_default("value", 1000.0);
             // oScreen Begin Step draws the white lamp circle at (x,y-4).
             // Red lamps tint nearby player light rather than emitting a circle.
             let radius = if entity.object == "oLampItem" {
@@ -65,14 +53,11 @@ pub fn init_entity(entity: &mut Entity) {
             } else {
                 0.0
             };
-            entity.data.insert("light_radius".into(), radius);
-            entity.data.insert("light_offset_y".into(), -4.0);
+            entity.set_value("light_radius", radius);
+            entity.set_value("light_offset_y", -4.0);
             if entity.object == "oLampRedItem" {
-                entity.data.insert("red_light_range".into(), 96.0);
+                entity.set_value("red_light_range", 96.0);
             }
-        }
-        "oFlareSpark" => {
-            entity.vel.y = -0.1;
         }
         _ => {}
     }
@@ -86,10 +71,8 @@ pub(crate) fn initialize_dice(rng: &mut Rng, entity: &mut Entity) {
         return;
     }
     init_entity(entity);
-    entity
-        .data
-        .insert("value".into(), f64::from(1 + rng.range(6)));
-    entity.data.insert("dice_create_initialized".into(), 1.0);
+    entity.set_value("value", f64::from(1 + rng.range(6)));
+    entity.set_value("dice_create_initialized", 1.0);
 }
 
 /// A free Teleporter can reach scrUseItem's collision query before any shop
@@ -112,12 +95,7 @@ pub fn use_utility(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
         return false;
     }
     let origin = game.player.pos;
-    let firing = game
-        .player
-        .data
-        .get("weapon_cooldown")
-        .copied()
-        .unwrap_or(0.0);
+    let firing = game.player.value("weapon_cooldown");
     let mut target = if input.up {
         // scrUseItem's Up target assignment has no duck/firing/whipping gate.
         let mut target = Vec2::new(origin.x, origin.y - 16.0 * f64::from(4 + game.rng.range(5)));
@@ -159,8 +137,8 @@ pub fn use_utility(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
         }
         target.y -= 16.0;
     }
-    game.player.data.insert("tx".into(), target.x);
-    game.player.data.insert("ty".into(), target.y);
+    game.player.set_value("tx", target.x);
+    game.player.set_value("ty", target.y);
     for _ in 0..3 {
         let pos = Vec2::new(
             origin.x - 4.0 + f64::from(game.rng.range(9)),
@@ -242,10 +220,7 @@ pub(super) fn source_rectangle_bbox(game: &Game, first: Vec2, second: Vec2, fami
 fn active_targets<'a>(game: &'a Game, family: &str) -> impl Iterator<Item = &'a Entity> {
     ordered_family_candidates(game, family)
         .into_iter()
-        .filter_map(|instance| match instance {
-            crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
+        .filter_map(|instance| instance.live_entity(&game.world))
         .filter(|target| target.engine_active)
 }
 
@@ -270,14 +245,12 @@ pub(crate) fn deflect_from_rim(ball: &mut Entity, rim_x: f64) {
     } else if distance < 4.0 {
         ball.vel = Vec2::new(if ball.pos.x < center { 1.0 } else { -0.2 }, -0.5);
     }
-    ball.data
-        .insert("bounces".into(), ball.value("bounces") + 10.0);
+    ball.set_value("bounces", ball.value("bounces") + 10.0);
 }
 
 pub(crate) fn tick_rim_bounces(ball: &mut Entity) {
     if ball.value("bounces") > 0.0 {
-        ball.data
-            .insert("bounces".into(), ball.value("bounces") - 1.0);
+        ball.set_value("bounces", ball.value("bounces") - 1.0);
     }
 }
 
@@ -294,9 +267,9 @@ pub(crate) fn score_basket(game: &mut Game, ball: &Entity) {
 
 fn basketball_step(game: &mut Game, ball: &mut Entity) {
     if ball.value("colLeft") != 0.0 || ball.value("colRight") != 0.0 {
-        ball.data.insert("wallBounce".into(), 1.0);
+        ball.set_value("wallBounce", 1.0);
     } else if ball.value("colBot") != 0.0 {
-        ball.data.insert("wallBounce".into(), 0.0);
+        ball.set_value("wallBounce", 0.0);
     }
     if source_rectangle_bbox(
         game,
@@ -308,11 +281,11 @@ fn basketball_step(game: &mut Game, ball: &mut Entity) {
     {
         ball.vel.y = -ball.vel.y * 0.8;
         let Some(id) = nearest_basketball_target(game, ball.pos, "oRimDeflect") else {
-            ball.data.insert("obj".into(), -4.0);
+            ball.set_value("obj", -4.0);
             basketball_owner_error(game, "obj.x: instance_nearest(oRimDeflect) returned noone");
             return;
         };
-        ball.data.insert("obj".into(), id as f64);
+        ball.set_value("obj", id as f64);
         deflect_from_rim(ball, game.world.entity(id).unwrap().pos.x);
     }
     tick_rim_bounces(ball);
@@ -323,18 +296,18 @@ fn basketball_step(game: &mut Game, ball: &mut Entity) {
             // The represented stock Moon controller owns virtual alarm/data
             // slots. Configured scoring scenes must contain that controller.
             if crate::hub::challenge_alarm_resource(game) == Some(715) {
-                game.data.insert("hub_alarm0".into(), 20.0);
+                game.set_value("hub_alarm0", 20.0);
             }
             ball.vel = Vec2::default();
-            ball.data.insert("goingIn".into(), 1.0);
+            ball.set_value("goingIn", 1.0);
             let Some(id) = nearest_basketball_target(game, ball.pos, "oBasket") else {
                 // Empty instance_nearest returns noone (-4). The following
                 // obj.sprite_index assignment fails before the held tail.
-                ball.data.insert("obj".into(), -4.0);
+                ball.set_value("obj", -4.0);
                 basketball_owner_error(game, "obj.sprite_index: oBasket has no active instance");
                 return;
             };
-            ball.data.insert("obj".into(), id as f64);
+            ball.set_value("obj", id as f64);
             let basket = game.world.entity_mut(id).unwrap();
             basket.set_sprite("sBasketSwoosh");
             basket.animation = 0.0;
@@ -352,7 +325,7 @@ fn basketball_step(game: &mut Game, ball: &mut Entity) {
             ball.held = false;
         }
     } else {
-        ball.data.insert("goingIn".into(), 0.0);
+        ball.set_value("goingIn", 0.0);
     }
     let sprite = if ball.held
         && source_point_bbox(game, Vec2::new(ball.pos.x, ball.pos.y + 6.0), "oSolid")
@@ -421,7 +394,7 @@ pub(crate) fn dice_begin_step(game: &mut Game, entity: &mut Entity) -> bool {
         return false;
     }
     if entity.value("cost") > 0.0 && crate::economy::live_keepers(game).next().is_none() {
-        entity.data.insert("cost".into(), 0.0);
+        entity.set_value("cost", 0.0);
     }
     if game.is_level() && !crate::economy::in_shop(game, entity.pos) {
         crate::economy::anger(game, entity.pos, "COME BACK HERE, THIEF!");
@@ -453,8 +426,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
             game.spawn("oSplash", entity.pos);
             game.sound("sndSplash", entity.pos);
             if entity.held {
-                game.player.held = None;
-                game.player.pickup_item_type.clear();
+                game.player.clear_held_item();
                 entity.held = false;
                 // Source clears the held receiver before synchronous Poof
                 // Create; preserve prior retirement in the published slot.
@@ -471,11 +443,9 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
             }
             if entity.vel.x.abs() > 2.0 || entity.vel.y.abs() > 2.0 {
                 entity.set_sprite("sDiceRoll");
-                entity
-                    .data
-                    .insert("value".into(), f64::from(1 + game.rng.range(6)));
-                if game.player.data.get("bet").copied().unwrap_or(0.0) > 0.0 {
-                    entity.data.insert("rolling".into(), 1.0);
+                entity.set_value("value", f64::from(1 + game.rng.range(6)));
+                if game.player.value("bet") > 0.0 {
+                    entity.set_value("rolling", 1.0);
                 }
             } else {
                 // isCollisionBottom(1) is a single line at bb, not a
@@ -496,8 +466,8 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
                         if entity.value("rolled") != 0.0 {
                             crate::economy::anger(game, entity.pos, "COME BACK HERE, THIEF!");
                         }
-                        entity.data.insert("rolled".into(), 1.0);
-                        entity.data.insert("rolling".into(), 0.0);
+                        entity.set_value("rolled", 1.0);
+                        entity.set_value("rolling", 0.0);
                     }
                     let sprite = format!("sDice{}", entity.value("value") as u32);
                     entity.set_sprite(&sprite);

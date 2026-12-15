@@ -1,5 +1,5 @@
 //! Classic enemy body movement, contact probes, and stunned-body settlement.
-use super::inherited;
+use super::{inherited, solid_mask};
 pub(crate) use crate::movement::BodyContacts;
 use crate::movement::{SolidLines, displacement};
 use crate::{Entity, Game, Rect, Vec2, World};
@@ -21,38 +21,6 @@ pub(crate) fn body_overlaps_solid(world: &World, e: &Entity) -> bool {
         "oSolid",
         Some(e.id),
         crate::CollisionPrecision::Precise,
-    )
-}
-
-/// isCollisionLadder retains the reversed/equal cached inset arguments and
-/// tests LadderTop before Ladder. The caller's whole sprite mask is not used.
-pub(crate) fn body_overlaps_ladder(world: &World, e: &Entity) -> bool {
-    let bounds = e.bounds();
-    let first = Vec2::new(bounds.x + 8.0, bounds.y + 8.0);
-    let second = Vec2::new(bounds.x + bounds.w - 8.0, bounds.y + bounds.h - 8.0);
-    ["oLadderTop", "oLadder"].into_iter().any(|family| {
-        world.rectangle_family_except(
-            first,
-            second,
-            family,
-            Some(e.id),
-            crate::CollisionPrecision::Precise,
-        )
-    })
-}
-
-pub(crate) fn solid_mask(world: &World, r: Rect, excluded: u64) -> bool {
-    // Every caller builds a one-pixel movement/contact probe corresponding to
-    // isCollisionLeft/Right/Top/Bottom. Preserve the source's independent
-    // endpoint rounding and hierarchy lookup; an engine `solid` flag and the
-    // held state do not change membership in an explicit oSolid query.
-    world.solid_line_except(
-        Vec2::new(r.x.round_ties_even(), r.y.round_ties_even()),
-        Vec2::new(
-            (r.x + r.w - 1.0).round_ties_even(),
-            (r.y + r.h - 1.0).round_ties_even(),
-        ),
-        excluded,
     )
 }
 
@@ -119,9 +87,7 @@ fn resolve_body_motion(
         }
         e.pos.y += f64::from(dy.signum());
     }
-    let b = e.bounds();
-    let feet = Rect::new(b.x, b.y + b.h, b.w, 1.0);
-    let grounded = solid_mask(world, feet, e.id);
+    let grounded = solid_below(world, e);
     e.vel.y = if stop_on_contact && grounded && dy >= 0 {
         0.0
     } else {
@@ -147,6 +113,12 @@ pub(crate) fn steer_toward(e: &mut Entity, target: Vec2, speed: f64) {
         e.vel = Vec2::default();
     }
     e.facing = if target.x < origin.x { -1 } else { 1 };
+}
+
+pub(super) fn solid_side_strip(world: &World, e: &Entity, direction: i8) -> bool {
+    let b = e.bounds();
+    let x = if direction < 0 { b.x - 1.0 } else { b.x + b.w };
+    solid_mask(world, Rect::new(x, b.y, 1.0, b.h), e.id)
 }
 
 pub(super) fn side_contact(world: &World, e: &Entity, facing: i8) -> bool {
@@ -233,6 +205,25 @@ pub(super) fn walker_crushed(world: &World, e: &Entity) -> bool {
         && world.active_solid_at(e.pos.offset(8.0, if e.state >= 98 { 12.0 } else { 8.0 }))
 }
 
+/// A crush runs Destroy synchronously and then resumes the current Step.
+pub(super) fn check_walker_crush(game: &mut Game, e: &mut Entity) {
+    if walker_crushed(&game.world, e) {
+        super::create_blood(game, e, e.pos.offset(8.0, 8.0), 3);
+        game.sound("sndCavemanDie", e.pos);
+        e.alive = false;
+        super::destroyed(game, e);
+    }
+}
+
+pub(super) fn enter_walker_death(game: &mut Game, e: &mut Entity, sprite: &str) {
+    if e.value("dead") == 0.0 {
+        super::record_death(game, e);
+        game.sound("sndCavemanDie", e.pos);
+        e.set_value("dead", 1.0);
+    }
+    e.set_sprite(sprite);
+}
+
 pub(super) fn check_boss_crush(world: &World, e: &mut Entity) {
     let center = e.pos.offset(16.0, 16.0);
     if world.active_solid_at(center) {
@@ -254,6 +245,107 @@ pub(super) fn scatter_boss_debris(game: &mut Game, e: &Entity, blood_count: u32,
             e.pos.y + bone_y + f64::from(game.rng.range(7)),
         );
         game.spawn("oBone", pos);
+    }
+}
+
+pub(super) enum BossPatrol {
+    YetiKing,
+    TombLord { hit_wall: bool },
+}
+
+impl BossPatrol {
+    const IDLE: i32 = 0;
+    const WALK: i32 = 1;
+    const TURN: i32 = 2;
+    const ATTACK: i32 = 3;
+
+    fn set_pose(&self, e: &mut Entity) {
+        let (left, right) = match (self, e.state) {
+            (Self::YetiKing, Self::IDLE) => ("sYetiKingLeft", "sYetiKingRight"),
+            (Self::YetiKing, Self::WALK) => ("sYetiKingWalkL", "sYetiKingWalkR"),
+            (Self::YetiKing, Self::TURN) => ("sYetiKingTurnR", "sYetiKingTurnL"),
+            (Self::YetiKing, Self::ATTACK) => ("sYetiKingYellL", "sYetiKingYellR"),
+            (Self::TombLord { .. }, Self::IDLE) => ("sTombLordLeft", "sTombLordRight"),
+            (Self::TombLord { .. }, Self::WALK) => ("sTombLordWalkL", "sTombLordWalkR"),
+            (Self::TombLord { .. }, Self::TURN) => ("sTombLordTurnR", "sTombLordTurnL"),
+            (Self::TombLord { .. }, Self::ATTACK) => ("sTombLordAttackL", "sTombLordAttackR"),
+            _ => return,
+        };
+        e.set_sprite(if e.facing < 0 { left } else { right });
+    }
+
+    fn walk(&self, game: &Game, e: &mut Entity, can_turn: bool, attack_timer: &str) {
+        let (origin, wall) = match self {
+            Self::YetiKing => (
+                e.pos.offset(16.0, 16.0),
+                side_contact(&game.world, e, e.facing),
+            ),
+            Self::TombLord { hit_wall } => (center(e), *hit_wall),
+        };
+        let player = game.player.pos;
+        let ahead = (player.x - origin.x) * f64::from(e.facing);
+        if wall || (can_turn && ahead < 0.0 && (player.y - (e.pos.y + 32.0)).abs() < 16.0) {
+            // WALK leaves horizontal speed intact for the next moveTo before TURN.
+            e.state = Self::TURN;
+            match self {
+                Self::YetiKing => e.set_value("counter", 30.0),
+                Self::TombLord { .. } => e.timer = 30,
+            }
+            self.set_pose(e);
+        } else if ahead > 0.0 && (player.y - origin.y).abs() < 32.0 && e.value(attack_timer) == 0.0
+        {
+            e.state = Self::ATTACK;
+            e.animation = 0.0;
+            e.vel.x = 0.0;
+            self.set_pose(e);
+        } else {
+            e.vel.x = f64::from(e.facing);
+        }
+    }
+
+    pub fn step(&self, game: &mut Game, e: &mut Entity, attack: impl FnOnce(&mut Game, &Entity)) {
+        let attack_timer = match self {
+            Self::YetiKing => "attack_timer",
+            Self::TombLord { .. } => "attack_cooldown",
+        };
+        super::countdown(e, attack_timer);
+        super::countdown(e, "hit_cooldown");
+        match e.state {
+            Self::IDLE | Self::WALK => {
+                let timer = match self {
+                    Self::YetiKing => {
+                        super::countdown(e, "counter");
+                        e.value("counter")
+                    }
+                    Self::TombLord { .. } => {
+                        e.timer = e.timer.saturating_sub(1);
+                        f64::from(e.timer)
+                    }
+                };
+                if e.state == Self::WALK {
+                    self.walk(game, e, timer == 0.0, attack_timer);
+                } else if timer <= 0.0 {
+                    e.state = Self::WALK;
+                }
+            }
+            Self::TURN => e.vel.x = 0.0,
+            Self::ATTACK => {
+                e.vel.x = 0.0;
+                e.set_image_speed(0.5);
+                e.set_value(attack_timer, 100.0);
+                if (7.0..=12.0).contains(&e.animation) {
+                    attack(game, e);
+                }
+            }
+            98.. if matches!(self, Self::TombLord { .. }) => e.state = Self::WALK,
+            _ => {}
+        }
+        if body_overlaps_solid(&game.world, e) {
+            e.pos.y -= 2.0;
+        }
+        if matches!(e.state, Self::IDLE | Self::WALK) {
+            self.set_pose(e);
+        }
     }
 }
 
@@ -294,6 +386,30 @@ pub(super) fn idle_wall(world: &World, e: &Entity) -> bool {
     wall_ahead(world, e, -1) || wall_ahead(world, e, 1)
 }
 
+pub(super) fn pause_patrol(game: &mut Game, e: &mut Entity, idle_state: i32) {
+    e.state = idle_state;
+    e.timer = 20 + game.rng.range(31);
+    e.vel.x = 0.0;
+}
+
+pub(super) fn roll_patrol_pause(game: &mut Game, e: &mut Entity, idle_state: i32) {
+    if game.rng.chance(1, 100) {
+        pause_patrol(game, e, idle_state);
+    }
+}
+
+pub(super) fn resume_patrol(game: &mut Game, e: &mut Entity, grounded: bool) -> bool {
+    if grounded {
+        e.timer = e.timer.saturating_sub(1);
+    }
+    if e.timer != 0 {
+        return false;
+    }
+    e.facing = super::random_facing(game);
+    e.state = 1;
+    true
+}
+
 pub(super) fn idle_walker(game: &mut Game, e: &mut Entity, grounded: bool, ceiling: bool) {
     if grounded && idle_wall(&game.world, e) {
         e.vel = Vec2::new(f64::from(e.facing), -6.0);
@@ -302,13 +418,7 @@ pub(super) fn idle_walker(game: &mut Game, e: &mut Entity, grounded: bool, ceili
     if e.vel.y < 0.0 && ceiling {
         e.vel.y = 0.0;
     }
-    if grounded {
-        e.timer = e.timer.saturating_sub(1);
-    }
-    if e.timer == 0 {
-        e.facing = super::random_facing(game);
-        e.state = 1;
-    }
+    resume_patrol(game, e, grounded);
 }
 
 pub(super) enum StunPose {
@@ -331,20 +441,19 @@ pub(super) fn stun_pose(e: &Entity, bounced: bool) -> StunPose {
 
 pub(super) fn stun_landing(game: &mut Game, e: &mut Entity, grounded: bool) {
     if grounded && e.value("bounced") == 0.0 {
-        e.data.insert("bounced".into(), 1.0);
+        e.set_value("bounced", 1.0);
         super::create_blood(game, e, e.pos.offset(8.0, 8.0), 1);
     }
 }
 
+pub(super) fn tick_delay(timer: &mut u32) -> bool {
+    let ready_on_entry = *timer == 0;
+    *timer = timer.saturating_sub(1);
+    ready_on_entry
+}
+
 pub(super) fn stun_expired(e: &mut Entity, grounded: bool) -> bool {
-    if !grounded && !e.held {
-        return false;
-    }
-    if e.timer == 0 {
-        return true;
-    }
-    e.timer -= 1;
-    false
+    (grounded || e.held) && tick_delay(&mut e.timer)
 }
 
 // These wakeups release the player even if their held ID has changed.
@@ -355,8 +464,7 @@ pub(super) fn wake_when_supported(game: &mut Game, e: &mut Entity, grounded: boo
     e.state = 0;
     if e.held {
         e.held = false;
-        game.player.held = None;
-        game.player.pickup_item_type.clear();
+        game.player.clear_held_item();
     }
     true
 }

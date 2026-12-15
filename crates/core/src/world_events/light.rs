@@ -6,12 +6,11 @@ use std::sync::LazyLock;
 
 pub(super) fn initialize_emitter(e: &mut Entity) {
     let torch = e.object == "oTikiTorch";
-    e.data
-        .insert("light_radius".into(), if torch { 32.0 } else { 96.0 });
-    e.data.insert("light_offset_x".into(), 8.0);
-    e.data.insert("light_offset_y".into(), 8.0);
+    e.set_value("light_radius", if torch { 32.0 } else { 96.0 });
+    e.set_value("light_offset_x", 8.0);
+    e.set_value("light_offset_y", 8.0);
     if e.object == "oLampRed" {
-        e.data.insert("red_light_range".into(), 96.0);
+        e.set_value("red_light_range", 96.0);
     }
 }
 
@@ -168,8 +167,7 @@ pub(crate) fn sample_light_distances(game: &mut Game) {
         }
     }
     game.player
-        .data
-        .insert("dist_to_nearest_light_source".into(), distance);
+        .set_value("dist_to_nearest_light_source", distance);
 }
 
 /// oLevel later selects the nearest Flare using the player's new position,
@@ -183,22 +181,17 @@ pub(crate) fn lighting_tick(game: &mut Game) {
     } else {
         nearest_sources(game, FLARE)[FLARE_INDEX].map_or(160., |source| source.flare_distance)
     };
-    let nearest = game
-        .player
-        .data
-        .get("dist_to_nearest_light_source")
-        .copied()
-        .unwrap_or(999.);
+    let nearest = game.player.value_or("dist_to_nearest_light_source", 999.);
     if nearest < 200. && nearest < distance {
         distance = nearest;
     }
     let mut darkness = if distance == 0. { 0. } else { distance / 160. };
-    let lerp = game.data.get("darkness_lerp").copied().unwrap_or(0.);
+    let lerp = game.value("darkness_lerp");
     if lerp > 0. {
         darkness = lerp;
-        game.data.insert("darkness_lerp".into(), lerp - 0.1);
+        game.set_value("darkness_lerp", lerp - 0.1);
     }
-    game.data.insert("darkness".into(), darkness.min(0.9));
+    game.set_value("darkness", darkness.min(0.9));
 }
 
 const SCREEN_RED_SAMPLE_TICK: &str = "source_screen_red_sample_tick";
@@ -249,14 +242,13 @@ pub(super) fn capture_screen_red_lamps(game: &mut Game, screen_present: bool) {
         return;
     }
     let distances = current_red_lamp_distances(game);
-    game.data
-        .insert(SCREEN_RED_SAMPLE_TICK.into(), game.level_tick as f64);
+    game.set_value(SCREEN_RED_SAMPLE_TICK, game.level_tick as f64);
     for (key, distance) in SCREEN_RED_DISTANCE_KEYS.into_iter().zip(distances) {
         if let Some(distance) = distance {
-            game.data.insert(key.into(), distance);
+            game.set_value(key, distance);
             // Source runs the static class first and carried class second.
             // Even an out-of-range second class writes this Player variable.
-            game.player.data.insert("dist_to_lamp".into(), distance);
+            game.player.set_value("dist_to_lamp", distance);
         }
     }
 }

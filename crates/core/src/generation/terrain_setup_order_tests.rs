@@ -158,7 +158,11 @@ fn source_setup_visits_actual_exterior_boundary_parent() {
     // scrInitLevel's i=42,j=0 birth: x=672 outside 42-column tile storage.
     // Use its real synchronous constructor and caller overrides, no manual
     // instance identity, sprite, initialization, or source RNG assignment.
-    create_source_boundary(&mut world, &mut rng, 42, 0, "oBrick", false, true);
+    Boundary::Wall {
+        object: "oBrick",
+        city: false,
+    }
+    .create(&mut world, &mut rng, (42, 0));
     let parent = world.first_stored("oBrick").unwrap().id;
     assert!(world.tile(42, 0).is_none());
     assert_eq!(world.entity(parent).unwrap().pos, Vec2::new(672., 0.));

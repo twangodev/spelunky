@@ -176,7 +176,7 @@ pub(super) fn step_instance(game: &mut Game, instance: crate::dispatcher::Instan
 /// Called synchronously by the actual altar Destroy body, including tiles.
 pub(crate) fn destroyed(game: &mut Game, source: &crate::Entity) {
     if !game.flags.contains("altar_defile_cascade")
-        && source.data.get("defile").copied().unwrap_or(1.) != 0.
+        && source.value_or("defile", 1.) != 0.
         && source.value("altar_defiled") == 0.
     {
         punish(game);
@@ -192,11 +192,7 @@ pub(crate) fn offering_entity(game: &mut Game, entity: &mut crate::Entity) {
         return;
     };
     let damsel = entity.object == "oDamsel";
-    let status = entity
-        .data
-        .get("status")
-        .copied()
-        .unwrap_or(entity.state as f64);
+    let status = entity.value_or("status", entity.state as f64);
     if if damsel {
         status != 2. && status != 99.
     } else {
@@ -205,7 +201,7 @@ pub(crate) fn offering_entity(game: &mut Game, entity: &mut crate::Entity) {
         return;
     }
     if entity.held || entity.vel.x != 0. || entity.vel.y != 0. {
-        entity.data.insert("sacrifice_count".into(), 20.);
+        entity.set_value("sacrifice_count", 20.);
         return;
     }
     let feet = if damsel {
@@ -234,12 +230,12 @@ pub(crate) fn offering_entity(game: &mut Game, entity: &mut crate::Entity) {
     let Some(altar) = altar else {
         return;
     };
-    let count = entity.data.get("sacrifice_count").copied().unwrap_or(20.);
+    let count = entity.value_or("sacrifice_count", 20.);
     if count > 0. {
-        entity.data.insert("sacrifice_count".into(), count - 1.);
+        entity.set_value("sacrifice_count", count - 1.);
         return;
     }
-    let favor = entity.data.get("favor").copied().unwrap_or(base_favor);
+    let favor = entity.value_or("favor", base_favor);
     let amount = if damsel || status == 98. {
         favor
     } else {
@@ -255,13 +251,13 @@ pub(crate) fn offering_entity(game: &mut Game, entity: &mut crate::Entity) {
     game.spawn("oFlame", pos);
     game.sound("sndSmallExplode", pos);
     crate::enemies::create_blood(game, entity, pos, 3);
-    let prior = game.data.get("favor").copied().unwrap_or(0.);
+    let prior = game.value("favor");
     let devoured = prior <= -8.;
     if !devoured {
         *game.data.entry("favor".into()).or_default() += amount;
     }
     if prior < 0. && !devoured && favor > 0. {
-        entity.data.insert("favor".into(), 0.);
+        entity.set_value("favor", 0.);
     }
     let first = match (damsel, devoured) {
         (true, true) => "KALI DEVOURS YOUR SACRIFICE!",
@@ -275,18 +271,13 @@ pub(crate) fn offering_entity(game: &mut Game, entity: &mut crate::Entity) {
         game.events.push(GameEvent::Dialogue(crate::SourceMessage {
             first: first.into(),
             second: GIFT_MESSAGE.into(),
-            ticks: game
-                .data
-                .get("message_timer")
-                .copied()
-                .unwrap_or(0.)
-                .max(0.) as u32,
+            ticks: game.value("message_timer").max(0.) as u32,
         }));
         game.source_runtime_error("scrGetFavorMsg: oSacAltarRight.x has no active instance; sacrifice code block aborted.");
         return;
     };
     crate::enemies::shop_dialogue::say(game, first, second, 200);
-    game.data.insert("shake".into(), 10.);
+    game.set_value("shake", 10.);
     entity.alive = false;
 }
 
@@ -325,8 +316,8 @@ enum RewardOutcome {
 }
 
 fn reward(game: &mut Game, _altar: Vec2, offering_y: f64) -> RewardOutcome {
-    let favor = game.data.get("favor").copied().unwrap_or(0.0);
-    let gift = game.data.get("kali_gift").copied().unwrap_or(0.0);
+    let favor = game.value("favor");
+    let gift = game.value("kali_gift");
     let message = if favor <= -8.0 {
         "SHE SEEMS VERY ANGRY WITH YOU!"
     } else if favor < 0.0 {
@@ -338,15 +329,15 @@ fn reward(game: &mut Game, _altar: Vec2, offering_y: f64) -> RewardOutcome {
             "SHE SEEMS ECSTATIC WITH YOU!"
         } else if gift < 3.0 && game.player.bombs < 80.0 {
             game.player.bombs = 99.0;
-            game.data.insert("kali_gift".into(), 3.0);
+            game.set_value("kali_gift", 3.0);
             "YOUR SATCHEL FEELS VERY FULL NOW!"
         } else {
             game.player.health += 4.0 + f64::from(game.rng.range(5));
-            game.data.insert("kali_gift".into(), gift + 1.0);
+            game.set_value("kali_gift", gift + 1.0);
             "YOU FEEL INVIGORATED!"
         }
     } else if favor >= 16.0 && gift < 2.0 {
-        game.data.insert("kali_gift".into(), 2.0);
+        game.set_value("kali_gift", 2.0);
         let Some(right) = right_altar_position(game) else {
             // The unguarded getter aborts the caller before instance_create.
             // The original modal Ignore/Abort choice remains unmodeled.
@@ -357,7 +348,7 @@ fn reward(game: &mut Game, _altar: Vec2, offering_y: f64) -> RewardOutcome {
     } else if favor >= 16.0 {
         "SHE SEEMS VERY HAPPY WITH YOU!"
     } else if favor >= 8.0 && gift < 1.0 {
-        game.data.insert("kali_gift".into(), 1.0);
+        game.set_value("kali_gift", 1.0);
         if let Some(altar) = right_altar_position(game) {
             let gift_pos = Vec2::new(altar.x, offering_y - 8.0);
             for x_velocity in [-1.0, 1.0] {
@@ -404,7 +395,7 @@ fn spawn_gift(game: &mut Game, object: &str, pos: Vec2) {
 }
 
 fn punish(game: &mut Game) {
-    let count = game.data.get("kali_punish").copied().unwrap_or(0.0) as u32;
+    let count = game.value("kali_punish") as u32;
     crate::enemies::shop_dialogue::say(
         game,
         "YOU DARE DEFILE MY ALTAR?",
@@ -417,8 +408,7 @@ fn punish(game: &mut Game) {
         game.spawn("oBall", game.player.pos);
         for link in 1..=4 {
             game.spawn_mut("oChain", game.player.pos)
-                .data
-                .insert("linkVal".into(), link as f64);
+                .set_value("linkVal", link as f64);
         }
     } else if count >= 2 && !(game.world.dark && ghost_exists(game)) {
         game.world.dark = true;
@@ -436,7 +426,7 @@ fn punish(game: &mut Game) {
         }
     }
     // Source increments AFTER punishment births, BEFORE its with-family.
-    game.data.insert("kali_punish".into(), (count + 1) as f64);
+    game.set_value("kali_punish", (count + 1) as f64);
     crate::dispatcher::register_instances(game);
     let targets = crate::dispatcher::descendant_instances(game, "oSacAltarLeft");
     game.flags.insert("altar_defile_cascade".into());
@@ -448,7 +438,7 @@ fn punish(game: &mut Game) {
             let Some(entity) = game.world.entity_mut(id) else {
                 continue;
             };
-            entity.data.insert("defile".into(), 0.0);
+            entity.set_value("defile", 0.0);
         }
         // The terrain callback sets defile=false before any child Creates.
         target.destroy_solid_self(game);
@@ -528,7 +518,7 @@ pub(crate) fn idol_pickup(game: &mut Game, id: u64) -> bool {
         return false;
     };
     if !crate::catalog::is_a(&entity.object, "oGoldIdol")
-        || entity.data.get("trigger").copied().unwrap_or(1.) == 0.
+        || entity.value_or("trigger", 1.) == 0.
         || game.is_load_level()
     {
         return false;
@@ -555,9 +545,9 @@ pub(crate) fn idol_pickup(game: &mut Game, id: u64) -> bool {
             for id in idol_trap_receivers(game) {
                 let dist = idol_trap_distance_to_character(game, id);
                 if let Some(entity) = game.world.entity_mut(id) {
-                    entity.data.insert("dist".into(), dist);
+                    entity.set_value("dist", dist);
                     if dist < 90.0 {
-                        entity.data.insert("dying".into(), 1.0);
+                        entity.set_value("dying", 1.0);
                     }
                 }
             }
@@ -598,7 +588,7 @@ pub(crate) fn idol_pickup(game: &mut Game, id: u64) -> bool {
                         continue;
                     };
                     let origin = entity.pos;
-                    entity.data.insert("dist".into(), dist);
+                    entity.set_value("dist", dist);
                     if dist < 90.0 {
                         crate::items::explosives::destroy_solid_self(game, id);
                     }
@@ -609,10 +599,10 @@ pub(crate) fn idol_pickup(game: &mut Game, id: u64) -> bool {
         }
         Area::Ice | Area::Boss => {}
     }
-    if matches!(game.world.area, Area::Mines | Area::Temple) {
-        if let Some(entity) = game.world.entity_mut(id) {
-            entity.data.insert("trigger".into(), 0.);
-        }
+    if matches!(game.world.area, Area::Mines | Area::Temple)
+        && let Some(entity) = game.world.entity_mut(id)
+    {
+        entity.set_value("trigger", 0.);
     }
     false
 }
@@ -634,25 +624,24 @@ pub(crate) fn idol_step(game: &mut Game, id: u64) {
     {
         return;
     }
-    let unsupported =
-        entity.value("colBot") == 0. && entity.data.get("trigger").copied().unwrap_or(1.) != 0.;
+    let unsupported = entity.value("colBot") == 0. && entity.value_or("trigger", 1.) != 0.;
     let feet = Vec2::new(pos.x, pos.y + 4.);
     let smooth_brick = game.world.point_family_active(feet, "oBrickSmooth");
     // The source reads oShopkeeper.status/x directly, rather than selecting a
     // nearby eligible keeper. Use the current active family array's first one.
     let keeper = crate::dispatcher::descendant_instances(game, "oShopkeeper")
         .into_iter()
-        .find_map(|instance| super::live_entity(game, instance));
+        .find_map(|instance| instance.live_entity(&game.world));
     if game.is_level()
         && !entity.held
         && smooth_brick
-        && game.data.get("thiefLevel").copied().unwrap_or(0.) == 0.
+        && game.value("thiefLevel") == 0.
         && !game.flags.contains("murderer")
         && keeper.is_some_and(|keeper| keeper.state == 0 && (pos.x - keeper.pos.x).abs() < 80.)
     {
         // GoldIdol Step reads the source global directly, including its
         // levelType=4 payout in Olmec's Lair.
-        let level_type = game.data.get("levelType").copied().unwrap_or(0.0).max(0.0);
+        let level_type = game.value("levelType").max(0.0);
         let amount = entity.value("value") * (level_type + 1.0);
         *game.data.entry("collect".into()).or_default() += amount;
         let counter = game.data.entry("collectCounter".into()).or_default();
@@ -670,8 +659,7 @@ pub(crate) fn idol_step(game: &mut Game, id: u64) {
     game.world
         .stored_entity_mut(id)
         .unwrap()
-        .data
-        .insert("trigger".into(), 0.);
+        .set_value("trigger", 0.);
     *game.data.entry("idols_grabbed".into()).or_default() += 1.;
     game.lifetime_stats
         .increment(crate::statistics::LifetimeCounter::IdolsGrabbed);

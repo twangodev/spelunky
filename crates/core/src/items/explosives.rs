@@ -1,7 +1,7 @@
 //! Bombs and ropes translated from Classic 1.1's oItem, oBomb, oRopeThrow,
 //! oExplosion, and oPlayer1 events. All durations are simulation ticks.
+use super::ProjectileMotion;
 use crate::model::*;
-use crate::movement::{BodyContacts, SolidLines, displacement};
 
 pub use super::inventory::{cycle_inventory, restore_stashed_item};
 pub(crate) use super::inventory::{
@@ -20,15 +20,15 @@ pub fn init_entity(entity: &mut Entity) {
     match entity.object.as_str() {
         "oBomb" => {
             entity.sprite = "sBomb".into();
-            entity.data.entry("armed".into()).or_insert(0.0);
-            entity.data.entry("attached_id".into()).or_insert(0.0);
-            entity.data.entry("sticky_x".into()).or_insert(0.0);
-            entity.data.entry("sticky_y".into()).or_insert(0.0);
+            entity.set_default("armed", 0.0);
+            entity.set_default("attached_id", 0.0);
+            entity.set_default("sticky_x", 0.0);
+            entity.set_default("sticky_y", 0.0);
         }
         "oFireFrogBomb" => {
-            entity.data.insert("armed".into(), 0.0);
-            entity.data.insert("swimming".into(), 0.0);
-            entity.data.insert("heavy".into(), 1.0);
+            entity.set_value("armed", 0.0);
+            entity.set_value("swimming", 0.0);
+            entity.set_value("heavy", 1.0);
             entity.timer = BOMB_FUSE;
             entity.alarms[1] = BOMB_FUSE as i32;
         }
@@ -50,7 +50,7 @@ pub fn init_entity(entity: &mut Entity) {
             entity.text.insert("type".into(), "Rope".into());
             entity.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
             if entity.object == "oRope" {
-                entity.data.insert("burn_timer".into(), 0.0);
+                entity.set_value("burn_timer", 0.0);
             }
         }
         "oRopeBurn" => {
@@ -59,7 +59,7 @@ pub fn init_entity(entity: &mut Entity) {
         }
         _ => return,
     }
-    entity.data.insert("explosives_initialized".into(), 1.0);
+    entity.set_value("explosives_initialized", 1.0);
 }
 
 fn can_act(game: &Game) -> bool {
@@ -86,7 +86,7 @@ fn rope_solid_rectangle(world: &World, first: Vec2, second: Vec2) -> bool {
 pub fn arm_bomb(bomb: &mut Entity) {
     init_entity(bomb);
     if bomb.value("armed") == 0.0 {
-        bomb.data.insert("armed".into(), 1.0);
+        bomb.set_value("armed", 1.0);
         bomb.sprite = "sBombArmed".into();
         bomb.timer = BOMB_FUSE;
         bomb.animation = 0.0;
@@ -101,21 +101,21 @@ pub fn arm_bomb(bomb: &mut Entity) {
 pub(super) fn arm_source_carried_bomb(bomb: &mut Entity) {
     init_entity(bomb);
     bomb.sprite = "sBombArmed".into();
-    bomb.data.insert("armed".into(), 1.0);
+    bomb.set_value("armed", 1.0);
     bomb.alarms[0] = 80;
     bomb.set_image_speed(0.2);
 }
 
 fn arm_rope(rope: &mut Entity, player: Vec2) {
-    rope.data.insert("armed".into(), 1.0);
-    rope.data.insert("px".into(), player.x);
-    rope.data.insert("py".into(), player.y);
+    rope.set_value("armed", 1.0);
+    rope.set_value("px", player.x);
+    rope.set_value("py", player.y);
 }
 
 fn start_rope_fall(rope: &mut Entity) {
     rope.vel = Vec2::default();
-    rope.data.insert("armed".into(), 0.0);
-    rope.data.insert("falling".into(), 1.0);
+    rope.set_value("armed", 0.0);
+    rope.set_value("falling", 1.0);
 }
 
 #[derive(Clone, Copy)]
@@ -180,12 +180,12 @@ impl RopeSource {
             origin.y.round_ties_even(),
         );
         rope.pos = snapped;
-        rope.data.insert("t".into(), 1.0);
+        rope.set_value("t", 1.0);
 
         let anchor = self.anchor(&game.world, player, snapped);
         let rope = game.world.entity_mut(id).unwrap();
         let Some(anchor) = anchor else {
-            rope.data.insert("t".into(), 0.0);
+            rope.set_value("t", 0.0);
             if let Self::Held(old_pos) = self {
                 game.spawn_mut("oRopeThrow", old_pos).vel = Vec2::new(3.2 * facing, 0.5);
             }
@@ -261,8 +261,7 @@ pub fn use_bomb(game: &mut Game, input: &InputFrame) {
     init_entity(bomb);
     bomb.vel = velocity;
     arm_bomb(bomb);
-    bomb.data
-        .insert("sticky".into(), if paste { 1.0 } else { 0.0 });
+    bomb.set_value("sticky", if paste { 1.0 } else { 0.0 });
     super::start_item_safety_period(bomb);
     game.player.bombs -= 1.0;
     game.sound("sndThrow", pos);
@@ -311,9 +310,8 @@ pub(super) fn create_instance(game: &mut Game, slot: usize) {
     }
     init_entity(entity);
     if entity.object == "oExplosion" {
-        let mut explosion = entity.clone();
-        announce_explosion(game, &mut explosion);
-        game.world.entities[slot] = explosion;
+        let origin = begin_explosion(entity);
+        announce_explosion(game, origin);
     }
 }
 
@@ -323,9 +321,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         return;
     };
     init_entity(&mut entity);
-    entity
-        .data
-        .insert("simulation_tick".into(), game.engine_time() as f64);
+    entity.set_value("simulation_tick", game.engine_time() as f64);
     match entity.object.as_str() {
         "oBomb" | "oFireFrogBomb" => {
             step_bomb_body(game, &mut entity);
@@ -341,47 +337,34 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
 }
 
 pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {
-    let Some(entity) = game.world.entity(id) else {
+    let Some(bomb) = game.world.entity_mut(id) else {
         return;
     };
-    let object = entity.object.clone();
-    if !matches!(object.as_str(), "oBomb" | "oFireFrogBomb") {
-        return;
-    }
-    match alarm {
-        0 if object == "oBomb" => {
-            let bomb = game.world.entity_mut(id).unwrap();
+    match (bomb.object.as_str(), alarm) {
+        ("oBomb", 0) => {
             bomb.set_image_speed(1.0);
             bomb.alarms[1] = 40;
         }
-        1 => {
-            let pos = game.world.entity(id).unwrap().pos;
-            // Create executes immediately; contact effects await the collision phase.
+        ("oBomb" | "oFireFrogBomb", 1) => {
+            let pos = bomb.pos;
+            let fire_frog = bomb.object == "oFireFrogBomb";
             game.spawn("oExplosion", pos);
-            if object == "oFireFrogBomb" {
-                // This child Alarm emits blood before the guarded flame script.
-                // Its Create explicitly sets bloodless=false.
+            if fire_frog {
                 let bomb = game.world.entity(id).unwrap().clone();
                 crate::enemies::create_blood(game, &bomb, pos, 3);
             }
-            if !game.flags.contains("low_graphics") {
-                crate::world_events::create_flames(game, pos, 3);
-            }
-            if game.player.held == Some(id) {
-                game.player.held = None;
-            }
-            game.world.entity_mut(id).unwrap().alive = false;
+            finish_detonation(game, id, pos);
             destroy_bomb(game, id);
         }
-        2 if object == "oBomb" => {
-            game.world
-                .entity_mut(id)
-                .unwrap()
-                .data
-                .insert("safe_ticks".into(), 0.0);
-        }
+        ("oBomb", 2) => bomb.set_value("safe_ticks", 0.0),
         _ => {}
     }
+}
+
+pub(super) fn finish_detonation(game: &mut Game, id: u64, pos: Vec2) {
+    crate::world_events::explosion_flames(game, pos);
+    game.player.detach_held_instance(id);
+    game.world.entity_mut(id).unwrap().alive = false;
 }
 
 /// The dispatcher has already tested the pair's automatic collision masks.
@@ -459,7 +442,7 @@ pub(crate) fn collision(game: &mut Game, self_id: u64, other: crate::dispatcher:
                     },
                     -6.0,
                 );
-                entity.data.insert("burning".into(), 50.0);
+                entity.set_value("burning", 50.0);
                 if entity.object == "oDamsel" {
                     entity.state = 2;
                 }
@@ -474,7 +457,7 @@ pub(crate) fn collision(game: &mut Game, self_id: u64, other: crate::dispatcher:
                         // Do not cancel Alarm 0: its pending callback may reset Alarm 1.
                         entity.alarms[1] = 4 + game.rng.range(5) as i32;
                         entity.timer = entity.alarms[1] as u32;
-                        entity.data.insert("attached_id".into(), 0.0);
+                        entity.set_value("attached_id", 0.0);
                         if entity.pos.y < explosion.pos.y {
                             entity.vel.y = -(2.0 + f64::from(game.rng.range(3)));
                         }
@@ -502,8 +485,7 @@ pub(crate) fn collision(game: &mut Game, self_id: u64, other: crate::dispatcher:
                 }
                 if entity.held {
                     entity.held = false;
-                    game.player.held = None;
-                    game.player.pickup_item_type.clear();
+                    game.player.clear_held_item();
                 }
             }
             let fragile = !entity.alive && matches!(entity.object.as_str(), "oJar" | "oSkull");
@@ -557,38 +539,25 @@ fn explosion_solid_cleanup(game: &mut Game) {
         treasure.state = 1;
     }
 
-    let spikes = crate::dispatcher::descendant_instances(game, "oSpikes");
-    for spike in spikes {
+    for spike in crate::dispatcher::descendant_instances(game, "oSpikes") {
         if !crate::dispatcher::is_active(game, spike) {
             continue;
         }
-        let position = spike.position(game);
-        if game
+        let pos = spike.position(game);
+        if !game
             .world
-            .point_family_active(Vec2::new(position.x, position.y + 16.0), "oSolid")
+            .point_family_active(Vec2::new(pos.x, pos.y + 16.0), "oSolid")
         {
-            continue;
-        }
-        match spike {
-            crate::dispatcher::Instance::Entity(id) => {
-                if let Some(entity) = game.world.entity_mut(id) {
-                    entity.alive = false;
-                }
-            }
-            crate::dispatcher::Instance::Terrain(index) => {
-                game.world
-                    .set_tile(index % game.world.width, index / game.world.width, "");
-            }
-            crate::dispatcher::Instance::Player => {}
+            super::remove_unsupported_spikes(game, spike);
         }
     }
 }
 
 pub(crate) fn animation_end(game: &mut Game, id: u64) {
-    if let Some(entity) = game.world.entity_mut(id) {
-        if entity.object == "oExplosion" {
-            entity.alive = false;
-        }
+    if let Some(entity) = game.world.entity_mut(id)
+        && entity.object == "oExplosion"
+    {
+        entity.alive = false;
     }
 }
 
@@ -606,7 +575,7 @@ pub(crate) fn end_instance(game: &mut Game, id: u64) {
     if let Some(pos) = target_pos {
         bomb.pos = Vec2::new(pos.x - offset.x, pos.y - offset.y);
     } else {
-        bomb.data.insert("attached_id".into(), 0.0);
+        bomb.set_value("attached_id", 0.0);
     }
 }
 
@@ -630,9 +599,7 @@ pub(crate) fn tick_entities(game: &mut Game) {
             continue;
         };
         init_entity(&mut entity);
-        entity
-            .data
-            .insert("simulation_tick".into(), game.engine_time() as f64);
+        entity.set_value("simulation_tick", game.engine_time() as f64);
         match entity.object.as_str() {
             "oBomb" | "oFireFrogBomb" => {
                 let normal_step = tick_bomb(game, &mut entity);
@@ -643,7 +610,7 @@ pub(crate) fn tick_entities(game: &mut Game) {
             }
             "oRopeThrow" => tick_rope(game, entity.held, &mut entity),
             "oExplosion" => {
-                announce_explosion(game, &mut entity);
+                announce_explosion(game, begin_explosion(&mut entity));
                 apply_explosion(game, &entity);
                 entity.timer = entity.timer.saturating_sub(1);
                 entity.animation += 0.8;
@@ -687,7 +654,7 @@ pub fn end_tick(game: &mut Game) {
             if let Some(pos) = target_pos {
                 bomb.pos = pos.offset(-dx, -dy);
             } else {
-                bomb.data.insert("attached_id".into(), 0.0);
+                bomb.set_value("attached_id", 0.0);
             }
         }
     }
@@ -706,9 +673,7 @@ fn tick_bomb(game: &mut Game, bomb: &mut Entity) -> bool {
             if let Some(stored) = game.world.entity_mut(bomb.id) {
                 stored.alive = false;
             }
-            if game.player.held == Some(bomb.id) {
-                game.player.held = None;
-            }
+            game.player.detach_held_instance(bomb.id);
             explode(game, bomb.pos);
             return false;
         }
@@ -736,59 +701,54 @@ fn step_bomb_body(game: &mut Game, bomb: &mut Entity) {
     }
     // Attachment is an oBomb End Step position override, not an oItem Step
     // guard. Retain ordinary motion, gravity and environment checks here.
-    let normal_motion = projectile_motion(
-        &game.world,
-        bomb,
-        bomb.value("sticky") != 0.0 && bomb.sprite == "sBombArmed",
-    );
-    if normal_motion {
-        // oItem Step sinks in lava before testing the destruction point.
-        // Authored lava is an instance, not necessarily a terrain tile.
-        super::apply_item_lava(game, bomb);
-        if super::lava_at(game, Rect::new(bomb.pos.x, bomb.pos.y - 5.0, 1.0, 1.0)) {
-            if bomb.object == "oBomb" {
-                if let Some(stored) = game.world.entity_mut(bomb.id) {
-                    *stored = bomb.clone();
-                }
-                explode(game, bomb.pos);
-                // oItem Step uses direct Creates here, outside graphicsHigh
-                // and scrCreateFlame's cap16. Each child retains Detritus's cap32.
-                for _ in 0..3 {
-                    game.spawn("oFlame", bomb.pos);
-                }
-                game.sound("sndExplosion", bomb.pos);
-            }
-            // The receiver remains live through the synchronous effect Creates.
-            bomb.alive = false;
-            if let Some(stored) = game.world.stored_entity_mut(bomb.id) {
+    let motion = if bomb.value("sticky") != 0.0 && bomb.sprite == "sBombArmed" {
+        ProjectileMotion::Sticky
+    } else {
+        ProjectileMotion::Thrown
+    };
+    if motion.advance(game, bomb)
+        && super::lava_at(game, Rect::new(bomb.pos.x, bomb.pos.y - 5.0, 1.0, 1.0))
+    {
+        if bomb.object == "oBomb" {
+            if let Some(stored) = game.world.entity_mut(bomb.id) {
                 *stored = bomb.clone();
             }
-            // Destroy clears the OLD backlink here. The later sticky branch is
-            // still in this entered Item code block and can assign a new one.
-            // Preserve the callback latch when the detached receiver is published.
-            destroy_bomb(game, bomb.id);
-            if let Some(stored) = game.world.stored_entity(bomb.id) {
-                *bomb = stored.clone();
+            explode(game, bomb.pos);
+            // oItem Step uses direct Creates here, outside graphicsHigh
+            // and scrCreateFlame's cap16. Each child retains Detritus's cap32.
+            for _ in 0..3 {
+                game.spawn("oFlame", bomb.pos);
             }
+            game.sound("sndExplosion", bomb.pos);
+        }
+        // The receiver remains live through the synchronous effect Creates.
+        bomb.alive = false;
+        if let Some(stored) = game.world.stored_entity_mut(bomb.id) {
+            *stored = bomb.clone();
+        }
+        // Destroy clears the OLD backlink here. The later sticky branch is
+        // still in this entered Item code block and can assign a new one.
+        // Preserve the callback latch when the detached receiver is published.
+        destroy_bomb(game, bomb.id);
+        if let Some(stored) = game.world.stored_entity(bomb.id) {
+            *bomb = stored.clone();
         }
     }
     if bomb.object == "oBomb"
         && bomb.value("sticky") != 0.0
         && bomb.value("attached_id") == 0.0
         && (bomb.vel.x.abs() > 2.0 || bomb.vel.y.abs() > 2.0)
+        && let Some((id, pos)) = sticky_target(game, bomb.pos)
     {
-        if let Some((id, pos)) = sticky_target(game, bomb.pos) {
-            bomb.data.insert("attached_id".into(), id as f64);
-            bomb.data.insert("sticky_x".into(), pos.x - bomb.pos.x);
-            bomb.data.insert("sticky_y".into(), pos.y - bomb.pos.y);
-            // oItem Step248/266 overwrites the backlink. The earlier bomb is
-            // deliberately left attached: the one-bomb restriction is commented out.
-            game.world
-                .entity_mut(id)
-                .unwrap()
-                .data
-                .insert("bomb_id".into(), bomb.id as f64);
-        }
+        bomb.set_value("attached_id", id as f64);
+        bomb.set_value("sticky_x", pos.x - bomb.pos.x);
+        bomb.set_value("sticky_y", pos.y - bomb.pos.y);
+        // oItem Step248/266 overwrites the backlink. The earlier bomb is
+        // deliberately left attached: the one-bomb restriction is commented out.
+        game.world
+            .entity_mut(id)
+            .unwrap()
+            .set_value("bomb_id", bomb.id as f64);
     }
 }
 
@@ -823,10 +783,10 @@ pub(crate) fn destroy_bomb(game: &mut Game, id: u64) {
     if bomb.alive || bomb.value("bomb_destroyed") != 0.0 {
         return;
     }
-    bomb.data.insert("bomb_destroyed".into(), 1.0);
+    bomb.set_value("bomb_destroyed", 1.0);
     let target = bomb.value("attached_id") as u64;
     if let Some(receiver) = game.world.entity_mut(target) {
-        receiver.data.insert("bomb_id".into(), 0.0);
+        receiver.set_value("bomb_id", 0.0);
     }
 }
 
@@ -840,9 +800,9 @@ pub(crate) fn sticky_receiver_destroyed(game: &mut Game, receiver: &mut Entity) 
     {
         return;
     }
-    receiver.data.insert("sticky_destroyed".into(), 1.0);
+    receiver.set_value("sticky_destroyed", 1.0);
     if let Some(bomb) = game.world.entity_mut(receiver.value("bomb_id") as u64) {
-        bomb.data.insert("attached_id".into(), 0.0);
+        bomb.set_value("attached_id", 0.0);
     }
 }
 
@@ -895,11 +855,11 @@ pub(super) fn fire_frog_bomb_tail(game: &mut Game, bomb: &mut Entity) {
     if water {
         if bomb.value("swimming") == 0.0 {
             game.spawn("oSplash", bomb.pos);
-            bomb.data.insert("swimming".into(), 1.0);
+            bomb.set_value("swimming", 1.0);
             game.sound("sndSplash", bomb.pos);
         }
     } else {
-        bomb.data.insert("swimming".into(), 0.0);
+        bomb.set_value("swimming", 0.0);
     }
 }
 
@@ -935,8 +895,8 @@ pub(super) fn warn_shopkeeper(game: &mut Game, bomb: &mut Entity) {
     }
     // scrGetRoomX/Y in the guarded roomPath expression write the calling
     // Bomb's scratch coordinates even when that room is not a shop.
-    bomb.data.insert("tx".into(), bomb.pos.x);
-    bomb.data.insert("ty".into(), bomb.pos.y);
+    bomb.set_value("tx", bomb.pos.x);
+    bomb.set_value("ty", bomb.pos.y);
     let bounds = bomb.collision_mask().point_bounds();
     if crate::economy::in_shop(game, bomb.pos)
         && keepers
@@ -951,70 +911,13 @@ pub(super) fn warn_shopkeeper(game: &mut Game, bomb: &mut Entity) {
     }
 }
 
-fn projectile_bounds(entity: &Entity) -> Rect {
+pub(super) fn projectile_bounds(entity: &Entity) -> Rect {
     let pos = entity.pos;
     if entity.object == "oFireFrogBomb" {
         Rect::new(pos.x - 6.0, pos.y - 4.0, 12.0, 12.0)
     } else {
         Rect::new(pos.x - 4.0, pos.y - 4.0, 8.0, 8.0)
     }
-}
-
-fn projectile_motion(world: &World, entity: &mut Entity, sticky: bool) -> bool {
-    let solid = SolidLines::new(world, entity.id);
-    if world.active_solid_at(entity.pos) {
-        solid.contacts(projectile_bounds(entity)).escape(entity);
-        return false;
-    }
-    let time = entity.value("simulation_tick") as u64;
-    let dx = displacement(entity.vel.x, time);
-    let dy = displacement(entity.vel.y, time);
-    solid.move_by(entity, dx, dy, projectile_bounds);
-    let contacts = solid.contacts(projectile_bounds(entity));
-    contacts.record(entity);
-    let BodyContacts {
-        left,
-        right,
-        bottom: floor,
-        top: ceiling,
-    } = contacts;
-    let side = left || right;
-    if !side {
-        entity.data.insert("stuck".into(), 0.0);
-    }
-    if !floor {
-        let gravity = entity.data.get("gravity").copied().unwrap_or(0.6);
-        entity.vel.y = (entity.vel.y + gravity).min(8.0);
-    }
-    if side || floor || ceiling {
-        entity.data.insert("gravity".into(), 0.6);
-    }
-    if side {
-        entity.vel.x *= -0.5;
-    }
-    if floor {
-        entity.vel = super::floor_bounce(entity.vel, 0.5, 0.3);
-        if entity.vel.y.abs() < 1.0 {
-            super::settle_on_floor(&solid, entity, projectile_bounds);
-        }
-    }
-    if sticky {
-        if side || floor || ceiling {
-            entity.vel = Vec2::default();
-            if floor {
-                entity.pos.y += 1.0;
-            }
-        }
-    } else {
-        if entity.value("stuck") == 0.0 {
-            crate::movement::nudge_from_walls(&mut entity.pos, left, right);
-        }
-        if solid.top(projectile_bounds(entity)) {
-            super::ceiling_bounce(entity);
-            entity.data.insert("gravity".into(), 0.6);
-        }
-    }
-    true
 }
 
 /// Items captured the entered held branch before align_held can clear held.
@@ -1024,26 +927,16 @@ pub(super) fn rope_throw_step_after_attachment(
     held_branch: bool,
 ) {
     init_entity(rope);
-    rope.data
-        .insert("simulation_tick".into(), game.engine_time() as f64);
+    rope.set_value("simulation_tick", game.engine_time() as f64);
     tick_rope(game, held_branch, rope);
 }
 
 fn tick_rope(game: &mut Game, held_branch: bool, rope: &mut Entity) {
-    // oItem's inherited Step always runs for ropes, even outside the view and
-    // while the custom rope extension step is suppressing their velocity.
-    if !held_branch && projectile_motion(&game.world, rope, false) {
-        super::apply_item_lava(game, rope);
-        if super::submerged_in_lava(game, rope) {
-            rope.alive = false;
-        }
+    if !held_branch {
+        ProjectileMotion::Thrown.advance_or_sink(game, rope);
     }
-    // Lava retires the actor before inherited impacts. Its own Step can still deploy rope.
-    game.world.replace_stored_entity(rope.id, rope.clone());
-    crate::enemies::inherited_item_step_impacts(game, rope.id);
-    if let Some(slot) = game.world.stored_entity(rope.id) {
-        *rope = slot.clone();
-    }
+    // The child Step can still deploy the rope after lava retires its receiver.
+    super::resolve_inherited_impacts(game, rope);
     if rope.value("armed") != 0.0 && rope.vel.y >= 0.0 {
         let snapped = (rope.pos.x / 16.0).round_ties_even() * 16.0;
         let near = if rope.value("px") < snapped {
@@ -1066,12 +959,12 @@ fn tick_rope(game: &mut Game, held_branch: bool, rope: &mut Entity) {
     rope.vel = Vec2::default();
     rope.pos.y += 8.0;
     let count = rope.value("fall_count") + 1.0;
-    rope.data.insert("fall_count".into(), count);
+    rope.set_value("fall_count", count);
     let y = (rope.pos.y + 4.0).round_ties_even();
     let left = Vec2::new((rope.pos.x - 4.0).round_ties_even(), y);
     let right = Vec2::new((rope.pos.x + 3.0).round_ties_even(), y);
     if count > 16.0 || game.world.solid_line_except(left, right, rope.id) {
-        rope.data.insert("falling".into(), 0.0);
+        rope.set_value("falling", 0.0);
         rope.pos.y -= 8.0;
         rope.alive = false;
     } else {
@@ -1091,7 +984,7 @@ fn tick_rope_burn(game: &mut Game, rope: &mut Entity) {
     if burn == 0.0 && in_lava && rope.object == "oRope" {
         spawn_rope_part(game, "oRopeBurn", Vec2::new(rope.pos.x + 8.0, rope.pos.y));
     } else if burn > 1.0 {
-        rope.data.insert("burn_timer".into(), burn - 1.0);
+        rope.set_value("burn_timer", burn - 1.0);
     } else if burn == 1.0 {
         // oRope Step releases a climber touching the segment being removed.
         // Waiting for a later ladder query leaves the player climbing a rope
@@ -1147,33 +1040,34 @@ fn tick_burning_flame(game: &mut Game, flame: &mut Entity) {
         })
         .map(|rope| rope.id);
     if let Some(rope) = nearest.and_then(|id| game.world.entity_mut(id)) {
-        rope.data.insert("burn_timer".into(), 1.0);
+        rope.set_value("burn_timer", 1.0);
     }
 }
 
 fn explode(game: &mut Game, pos: Vec2) {
-    let id = game.spawn("oExplosion", pos);
-    init_entity(game.world.entity_mut(id).unwrap());
-    // Legacy direct fixtures retain immediate contact scanning below. Runtime
-    // Create only announces the blast; the dispatcher owns its contact phase.
-    let mut explosion = game.world.entity(id).unwrap().clone();
-    announce_explosion(game, &mut explosion);
-    *game.world.entity_mut(id).unwrap() = explosion.clone();
+    let explosion = game.spawn_mut("oExplosion", pos);
+    let id = explosion.id;
+    init_entity(explosion);
+    let origin = begin_explosion(explosion);
+    announce_explosion(game, origin);
     if game.dispatcher.phase == crate::dispatcher::Phase::Idle {
-        apply_explosion(game, &explosion);
+        let snapshot = game.world.entity(id).unwrap().clone();
+        apply_explosion(game, &snapshot);
     }
 }
 
-fn announce_explosion(game: &mut Game, explosion: &mut Entity) {
+fn begin_explosion(explosion: &mut Entity) -> Option<Vec2> {
     if explosion.value("announced") != 0.0 {
-        return;
+        return None;
     }
-    explosion.data.insert("announced".into(), 1.0);
-    game.events.push(GameEvent::Explosion {
-        pos: explosion.pos,
-        radius: 24.0,
-    });
-    game.sound("sndExplosion", explosion.pos);
+    explosion.set_value("announced", 1.0);
+    Some(explosion.pos)
+}
+
+fn announce_explosion(game: &mut Game, origin: Option<Vec2>) {
+    let Some(pos) = origin else { return };
+    game.events.push(GameEvent::Explosion { pos, radius: 24.0 });
+    game.sound("sndExplosion", pos);
     crate::camera_shake::request(game, 5.0);
 }
 
@@ -1198,7 +1092,7 @@ pub(crate) fn player_explosion_hurt(game: &mut Game) {
     let speed = 4.0 + f64::from(game.rng.range(3));
     game.player.vel = Vec2::new(if pos.x > nearest.x { speed } else { -speed }, -6.0);
     game.player.stun = 100;
-    game.player.data.insert("burning".into(), 50.0);
+    game.player.set_value("burning", 50.0);
     crate::player::script_player_blood(game, 1);
 }
 
@@ -1266,7 +1160,7 @@ fn apply_explosion(game: &mut Game, explosion: &Entity) {
                 // particular an overlapping blast resets this short fuse again.
                 entity.sprite = "sBombArmed".into();
                 entity.set_image_speed(1.0);
-                entity.data.insert("attached_id".into(), 0.0);
+                entity.set_value("attached_id", 0.0);
                 entity.alarms[1] = 4 + game.rng.range(5) as i32;
                 entity.timer = entity.alarms[1] as u32;
                 if entity.pos.y < explosion.pos.y {
@@ -1296,7 +1190,7 @@ fn apply_explosion(game: &mut Game, explosion: &Entity) {
                     },
                     -6.0,
                 );
-                entity.data.insert("burning".into(), 50.0);
+                entity.set_value("burning", 50.0);
                 if entity.object == "oDamsel" {
                     entity.state = 2;
                 }
@@ -1308,30 +1202,27 @@ fn apply_explosion(game: &mut Game, explosion: &Entity) {
                 if matches!(entity.object.as_str(), "oJar" | "oSkull") {
                     fragile_destroy = Some(entity.id);
                 }
-            } else if crate::catalog::is_a(&entity.object, "oItem") {
-                if entity.object != "oRopeThrow" || entity.value("falling") == 0.0 {
-                    entity.vel.y += if entity.pos.y < explosion.pos.y {
-                        -6.0
-                    } else {
-                        6.0
-                    };
-                    let speed = 4.0 + f64::from(game.rng.range(3));
-                    entity.vel.x += if entity.pos.x < explosion.pos.x {
-                        -speed
-                    } else {
-                        speed
-                    };
-                }
+            } else if crate::catalog::is_a(&entity.object, "oItem")
+                && (entity.object != "oRopeThrow" || entity.value("falling") == 0.0)
+            {
+                entity.vel.y += if entity.pos.y < explosion.pos.y {
+                    -6.0
+                } else {
+                    6.0
+                };
+                let speed = 4.0 + f64::from(game.rng.range(3));
+                entity.vel.x += if entity.pos.x < explosion.pos.x {
+                    -speed
+                } else {
+                    speed
+                };
             }
             // Classic only releases held receivers in the Explosion ↔ oItem
             // collision event. Its separate oEnemy event damages and knocks
             // back carried enemies without changing `held` or player fields.
             if entity.held && crate::catalog::is_a(&entity.object, "oItem") {
                 entity.held = false;
-                if game.player.held == Some(entity.id) {
-                    game.player.held = None;
-                    game.player.pickup_item_type.clear();
-                }
+                game.player.clear_held_item_if(entity.id);
             }
         }
         if let Some(id) = fragile_destroy {
@@ -1467,11 +1358,10 @@ fn destroy_terrain_impl(game: &mut Game, x: usize, y: usize, respect_invincibili
         // The source with-loop assigns defile=false before instance_destroy.
         // Terrain stores that source field in the associated live metadata.
         if let Some(metadata) = &mut metadata {
-            metadata.data.insert("defile".into(), 0.0);
+            metadata.set_value("defile", 0.0);
             crate::dispatcher::stored_entity_mut(game, metadata.id)
                 .unwrap()
-                .data
-                .insert("defile".into(), 0.0);
+                .set_value("defile", 0.0);
         }
     }
     if !begin_solid_destroy(game, receiver, cascade) {
@@ -1489,7 +1379,7 @@ fn destroy_terrain_impl(game: &mut Game, x: usize, y: usize, respect_invincibili
         }
     }
     if cascade {
-        source.data.insert("defile".into(), 0.0);
+        source.set_value("defile", 0.0);
     }
     let SolidDestroy {
         family,
@@ -1502,16 +1392,16 @@ fn destroy_terrain_impl(game: &mut Game, x: usize, y: usize, respect_invincibili
     // Block/Xoc families additionally have source global-city loot branches.
     let stored_gold =
         source.data.contains_key("gold_chunks") || source.data.contains_key("gold_nuggets");
-    if source.value("frozen_caveman") != 0.0 && solid_outputs_enabled(game, &source, family) {
-        if let Some(metadata) = &metadata {
-            // Only this terrain adapter can promise a virtual occupant release.
-            // A merely adjacent/stale metadata instance cannot suppress an
-            // independently stored Ice/FrozenCaveman Destroy callback.
-            crate::dispatcher::stored_entity_mut(game, metadata.id)
-                .unwrap()
-                .data
-                .insert("frozen_caveman_release_pending".into(), 1.0);
-        }
+    if source.value("frozen_caveman") != 0.0
+        && solid_outputs_enabled(game, &source, family)
+        && let Some(metadata) = &metadata
+    {
+        // Only this terrain adapter can promise a virtual occupant release.
+        // A merely adjacent/stale metadata instance cannot suppress an
+        // independently stored Ice/FrozenCaveman Destroy callback.
+        crate::dispatcher::stored_entity_mut(game, metadata.id)
+            .unwrap()
+            .set_value("frozen_caveman_release_pending", 1.0);
     }
     solid_destroy_body(game, &source, family, !stored_gold);
     let outputs_enabled = solid_outputs_enabled(game, &source, family);
@@ -1527,7 +1417,7 @@ fn destroy_terrain_impl(game: &mut Game, x: usize, y: usize, respect_invincibili
             } {
                 let pos = game.rng.scatter(center, 5);
                 let velocity = Vec2::new(
-                    f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
+                    game.rng.scatter_axis(0.0, 4),
                     2.0 + f64::from(game.rng.range(3)),
                 );
                 game.spawn_mut(object, pos).vel = velocity;
@@ -1546,8 +1436,8 @@ fn destroy_terrain_impl(game: &mut Game, x: usize, y: usize, respect_invincibili
                 .filter(|name| outputs_enabled || name.starts_with('o'))
             {
                 let object = super::collectibles::embedded_treasure_object(treasure);
-                let dx = metadata.data.get("treasure_dx").copied().unwrap_or(0.0);
-                let dy = metadata.data.get("treasure_dy").copied().unwrap_or(0.0);
+                let dx = metadata.value("treasure_dx");
+                let dy = metadata.value("treasure_dy");
                 let child = game.spawn_mut(object, center.offset(dx, dy));
                 if treasure.starts_with('o') && crate::catalog::is_a(object, "oItem") {
                     // Concrete descriptors retain deferred Set2 Create debt;
@@ -1562,18 +1452,18 @@ fn destroy_terrain_impl(game: &mut Game, x: usize, y: usize, respect_invincibili
             // representation must not release the same occupant on its Step.
             let stored = crate::dispatcher::stored_entity_mut(game, metadata.id).unwrap();
             stored.data.remove("frozen_caveman_release_pending");
-            stored.data.insert("frozen_caveman_released".into(), 1.0);
+            stored.set_value("frozen_caveman_released", 1.0);
             let caveman = game.spawn_mut("oCaveman", center.offset(-8.0, -8.0));
             crate::enemies::init_entity(caveman);
             caveman.state = 98;
             caveman.timer = 200;
-            caveman.data.insert("invincible".into(), 20.0);
+            caveman.set_value("invincible", 20.0);
         }
     }
-    if let Some(metadata) = metadata {
-        if let Some(stored) = crate::dispatcher::stored_entity_mut(game, metadata.id) {
-            stored.alive = false;
-        }
+    if let Some(metadata) = metadata
+        && let Some(stored) = crate::dispatcher::stored_entity_mut(game, metadata.id)
+    {
+        stored.alive = false;
     }
     crate::dispatcher::retire_solid_terrain(game, y * game.world.width + x, serial);
     finish_solid_destroy(game, receiver);
@@ -1615,8 +1505,7 @@ fn solid_outputs_enabled(game: &Game, entity: &Entity, family: &str) -> bool {
     }
     entity.value("cleanDeath") == 0.0
         && (matches!(family, "oBlock" | "oXocBlock")
-            || (!game.flags.contains("cleanSolids")
-                && game.data.get("cleanSolids").copied().unwrap_or(0.0) == 0.0))
+            || (!game.flags.contains("cleanSolids") && game.value("cleanSolids") == 0.0))
 }
 
 fn solid_destroy_body(game: &mut Game, entity: &Entity, family: &str, release_gold: bool) {
@@ -1631,11 +1520,7 @@ fn solid_destroy_body(game: &mut Game, entity: &Entity, family: &str, release_go
         } else {
             format!("hazard_entity:{}:fired", entity.id)
         };
-        game.data
-            .get(&key)
-            .copied()
-            .unwrap_or(entity.value("fired"))
-            != 0.0
+        game.value_or(&key, entity.value("fired")) != 0.0
     });
     if family == "oXocBlock" {
         // tile_layer_find(99,x,y) removes the individual foreground mural
@@ -1647,8 +1532,8 @@ fn solid_destroy_body(game: &mut Game, entity: &Entity, family: &str, release_go
         // horizontal range than the guarded tan rubble families below.
         for _ in 0..2 {
             let pos = Vec2::new(
-                entity.pos.x + 8.0 + f64::from(game.rng.range(5)) - f64::from(game.rng.range(5)),
-                entity.pos.y + 8.0 + f64::from(game.rng.range(9)) - f64::from(game.rng.range(9)),
+                game.rng.scatter_axis(entity.pos.x + 8.0, 5),
+                game.rng.scatter_axis(entity.pos.y + 8.0, 9),
             );
             game.spawn_mut("oRubbleSmall", pos)
                 .set_sprite("sRubbleTanSmall");
@@ -1747,7 +1632,7 @@ fn solid_destroy_body(game: &mut Game, entity: &Entity, family: &str, release_go
             for _ in 0..count {
                 let pos = game.rng.scatter(center, 5);
                 let vel = Vec2::new(
-                    f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
+                    game.rng.scatter_axis(0.0, 4),
                     2.0 + f64::from(game.rng.range(3)),
                 );
                 game.spawn_mut(object, pos).vel = vel;
@@ -1879,10 +1764,7 @@ pub(crate) fn destroy_generated_block_literal(
         let pos = rng.scatter(center, 5);
         // Source creates each collectible before launch RNG/overrides.
         let id = crate::creation::spawn_generated_entity(world, rng, object, pos);
-        let velocity = Vec2::new(
-            f64::from(rng.range(4)) - f64::from(rng.range(4)),
-            2.0 + f64::from(rng.range(3)),
-        );
+        let velocity = Vec2::new(rng.scatter_axis(0.0, 4), 2.0 + f64::from(rng.range(3)));
         if let Some(gold) = world.entity_mut(id) {
             gold.vel = velocity;
         }
@@ -2185,7 +2067,7 @@ pub(crate) fn destroy_detached_olmec(game: &mut Game, source: &mut Entity) {
         *source = published;
     }
     source.alive = false;
-    source.data.insert("destroy_done".into(), 1.0);
+    source.set_value("destroy_done", 1.0);
     finish_solid_destroy(game, receiver);
 }
 
@@ -2300,7 +2182,7 @@ fn destroy_solid_instance_impl(game: &mut Game, id: u64, respect_invincibility: 
     solid_destroy_body(game, &entity, family, true);
     if let Some(stored) = crate::dispatcher::stored_entity_mut(game, id) {
         stored.alive = false;
-        stored.data.insert("destroy_done".into(), 1.0);
+        stored.set_value("destroy_done", 1.0);
     }
     finish_solid_destroy(game, receiver);
     true
@@ -2923,7 +2805,7 @@ mod tests {
         g.world.entity_mut(block).unwrap().solid = true;
         let mut bomb = Entity::new(999, "oBomb", Vec2::new(88.0, 88.0));
         bomb.vel = Vec2::new(12.0, 0.0);
-        projectile_motion(&g.world, &mut bomb, false);
+        ProjectileMotion::Thrown.advance(&g, &mut bomb);
         assert!(bomb.pos.x <= 92.0);
         assert!(bomb.vel.x < 0.0);
     }

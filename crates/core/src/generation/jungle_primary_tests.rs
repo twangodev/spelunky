@@ -41,9 +41,8 @@ fn run(
         rng,
         &water,
         &mut treasure,
-        campaign,
+        market.then_some(campaign),
         path,
-        market,
         true,
     );
 }

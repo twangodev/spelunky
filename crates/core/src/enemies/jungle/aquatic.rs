@@ -1,5 +1,5 @@
 //! Piranha and Jaws swimming, targeting, and animation callbacks.
-use super::super::{center, create_blood, destroyed, move_body, record_death};
+use super::super::{center, create_blood, destroyed, motion, move_body, record_death};
 use super::{collision_offset, countdown, water};
 use crate::dispatcher::Instance;
 use crate::{Entity, Game, Vec2, World};
@@ -11,7 +11,7 @@ const HUNT_NPC: i32 = 3;
 const TURN: i32 = 3;
 
 fn player_swimming(game: &Game) -> bool {
-    !game.player_is_dead() && game.player.data.get("swimming").copied().unwrap_or(0.0) != 0.0
+    !game.player_is_dead() && game.player.value("swimming") != 0.0
 }
 
 fn open_water(world: &World, point: Vec2) -> bool {
@@ -48,7 +48,7 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
             // a swimming NPC therefore takes priority over a nearby player.
             if let Some(target) = nearest_swimmer(game, e.pos) {
                 e.state = HUNT_NPC;
-                e.data.insert("fish_target".into(), target as f64);
+                e.set_value("fish_target", target as f64);
             }
         }
         ATTACK if hunting_player => {
@@ -57,11 +57,9 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
         }
         ATTACK => pause_piranha(game, e),
         PAUSE => {
-            e.data.insert("can_bite".into(), 1.0);
+            e.set_value("can_bite", 1.0);
             e.vel = Vec2::default();
-            if e.timer > 0 {
-                e.timer -= 1;
-            } else {
+            if motion::tick_delay(&mut e.timer) {
                 e.state = IDLE;
                 e.facing = if game.rng.range(2) == 0 { 1 } else { -1 };
             }
@@ -72,7 +70,7 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
                 .and_then(|id| game.world.entity(id))
                 .map(|t| (t.id, t.pos.offset(8.0, 8.0)));
             if let Some((id, pos)) = target {
-                e.data.insert("fish_target".into(), id as f64);
+                e.set_value("fish_target", id as f64);
                 aim_piranha(game, e, pos);
                 if !swim_move(&game.world, e) {
                     pause_piranha(game, e);
@@ -86,7 +84,7 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
                         }
                     }
                     if bite {
-                        e.data.insert("can_bite".into(), 0.0);
+                        e.set_value("can_bite", 0.0);
                         e.alarms[0] = 10;
                         create_blood(game, e, e.pos.offset(4.0, 4.0), 1);
                     }
@@ -147,11 +145,8 @@ pub(super) fn nearest_swimmer(game: &Game, pos: Vec2) -> Option<u64> {
         newborns.sort_by_key(|target| target.creation_serial);
         let target = registered
             .into_iter()
-            .filter_map(|instance| match instance {
-                Instance::Entity(id) => game.world.entity(id),
-                _ => None,
-            })
-            .filter(|target| target.engine_active && crate::catalog::is_a(&target.object, family))
+            .filter_map(|instance| instance.live_entity(&game.world))
+            .filter(|target| target.is_active_member_of(family))
             .chain(newborns)
             .min_by(|a, b| a.pos.distance(pos).total_cmp(&b.pos.distance(pos)));
         if let Some(target) = target
@@ -215,17 +210,10 @@ pub(super) fn jaws(game: &mut Game, e: &mut Entity) {
             }
         }
         ATTACK if swimming => pursue_player(game, e),
-        ATTACK => {
+        PAUSE if !motion::tick_delay(&mut e.timer) => {}
+        ATTACK | PAUSE => {
             e.state = IDLE;
             snap_jaws_direction(e);
-        }
-        PAUSE => {
-            if e.timer > 0 {
-                e.timer -= 1;
-            } else {
-                e.state = IDLE;
-                snap_jaws_direction(e);
-            }
         }
         TURN => {}
         _ => {
@@ -281,10 +269,7 @@ fn pursue_player(game: &Game, e: &mut Entity) {
         } else {
             Vec2::new((target.x - mouth.x) / dist, (target.y - mouth.y) / dist)
         };
-        e.data.insert(
-            "dir".into(),
-            (-dir.y).atan2(dir.x).to_degrees().rem_euclid(360.0),
-        );
+        e.set_value("dir", (-dir.y).atan2(dir.x).to_degrees().rem_euclid(360.0));
         dir
     };
     let probe = e.pos + direction;
@@ -297,8 +282,7 @@ fn pursue_player(game: &Game, e: &mut Entity) {
 fn begin_jaws_turn(e: &mut Entity, turn_left: bool) {
     e.state = TURN;
     e.facing = if turn_left { -1 } else { 1 };
-    e.data
-        .insert("dir".into(), if turn_left { 180.0 } else { 0.0 });
+    e.set_value("dir", if turn_left { 180.0 } else { 0.0 });
     e.vel = Vec2::default();
     e.animation = 0.0;
     e.set_sprite(if turn_left {
@@ -314,8 +298,8 @@ fn begin_jaws_turn(e: &mut Entity, turn_left: bool) {
 
 fn snap_jaws_direction(e: &mut Entity) {
     let dir = e.value("dir");
-    e.data.insert(
-        "dir".into(),
+    e.set_value(
+        "dir",
         if dir > 90.0 && dir < 270.0 {
             180.0
         } else {
@@ -348,14 +332,7 @@ pub(super) fn bubbles(game: &mut Game, e: &mut Entity) {
     } else {
         40
     };
-    e.data.insert("bubble_timer".into(), f64::from(interval));
-}
-
-/// Original Alarm 0 is an engine event, independently of Piranha's Step.
-pub(super) fn alarm(_game: &mut Game, e: &mut Entity, index: u8) {
-    if e.object == "oPiranha" && index == 0 {
-        e.data.insert("can_bite".into(), 1.0);
-    }
+    e.set_value("bubble_timer", f64::from(interval));
 }
 
 pub(super) fn jaws_animation_end(e: &mut Entity, sprite: &str) {

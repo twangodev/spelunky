@@ -38,7 +38,7 @@ impl PreviewInstance {
     fn entity(&self) -> Entity {
         let mut entity = Entity::new(self.id, self.object, self.pos);
         entity.set_sprite(self.sprite);
-        entity.data.insert("depth".into(), self.depth as f64);
+        entity.set_value("depth", self.depth as f64);
         if let Some(body) = &self.body {
             entity.vel = body.vel;
             entity.state = body.state;

@@ -36,10 +36,7 @@ impl Game {
             return;
         }
         if self.flags.contains("hub_scores") {
-            self.camera = Vec2::new(
-                self.data.get("xview").copied().unwrap_or(0.0),
-                self.data.get("scores_yview").copied().unwrap_or(0.0),
-            );
+            self.camera = Vec2::new(self.value("xview"), self.value("scores_yview"));
             return;
         }
         if self.flags.contains("hub") {
@@ -74,12 +71,8 @@ impl Game {
             return;
         };
         let boss_room = self.is_authored_boss_room();
-        let hborder = self.data.get("camera_hborder").copied().unwrap_or(128.0);
-        let vborder = self
-            .data
-            .get("camera_vborder")
-            .copied()
-            .unwrap_or(if boss_room { 64.0 } else { 96.0 });
+        let hborder = self.value_or("camera_hborder", 128.0);
+        let vborder = self.value_or("camera_vborder", if boss_room { 64.0 } else { 96.0 });
         self.camera = Vec2::new(
             source_follow_axis(
                 self.camera.x,

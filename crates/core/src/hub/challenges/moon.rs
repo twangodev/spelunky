@@ -1,6 +1,6 @@
 //! Moon target actors and the legacy basketball adapter.
 
-use super::{record, value};
+use super::record;
 use crate::dispatcher::Instance;
 use crate::items::utility::{deflect_from_rim, score_basket, tick_rim_bounces};
 use crate::{Entity, Game, GameEvent, Rect, Vec2};
@@ -17,7 +17,7 @@ pub(super) fn spawn_opening_targets(game: &mut Game) {
 
 /// Root object: this Create has no Item/Enemy inheritance and no RNG draws.
 pub(crate) fn create_bat_target(game: &mut Game, id: u64) {
-    let ufo = value(game, "timer") <= 20.0;
+    let ufo = game.value("timer") <= 20.0;
     let Some(e) = game.world.entity_mut(id) else {
         return;
     };
@@ -42,7 +42,7 @@ pub(crate) fn create_bat_target(game: &mut Game, id: u64) {
         ("xMid", e.pos.x),
         ("xDiff", 0.0),
     ] {
-        e.data.insert(name.into(), field);
+        e.set_value(name, field);
     }
     if ufo {
         e.set_sprite("sUFO");
@@ -50,7 +50,7 @@ pub(crate) fn create_bat_target(game: &mut Game, id: u64) {
 }
 
 pub(crate) fn bat_target_step(game: &mut Game, id: u64) {
-    let timer = value(game, "timer");
+    let timer = game.value("timer");
     let Some(e) = game.world.entity_mut(id) else {
         return;
     };
@@ -62,18 +62,18 @@ fn move_bat_target(e: &mut Entity, timer: f64, up: f64, down: f64) {
     if e.value("dir") == up {
         e.pos.y -= e.value("difficulty");
         if e.pos.y <= 64.0 {
-            e.data.insert("dir".into(), down);
+            e.set_value("dir", down);
         }
     } else if e.value("dir") == down {
         e.pos.y += e.value("difficulty");
         if e.pos.y >= 160.0 {
-            e.data.insert("dir".into(), up);
+            e.set_value("dir", up);
         }
     }
     if timer <= 20.0 && e.pos.y > 64.0 {
         e.pos.x =
             e.value("xMid") - (crate::catalog::source_sin_degrees(e.value("xDiff")) * 32.0).abs();
-        e.data.insert("xDiff".into(), e.value("xDiff") + 0.01);
+        e.set_value("xDiff", e.value("xDiff") + 0.01);
     }
 }
 
@@ -134,7 +134,7 @@ fn bat_target_player_contact(game: &mut Game, target: &Entity) {
         defeat_bat_target(game, target, None);
     } else if game.player.invincible == 0 {
         // Dead characters retain this callback, with life clamped at zero.
-        game.player.data.insert("blink".into(), 30.0);
+        game.player.set_value("blink", 30.0);
         game.player.invincible = 30;
         game.player.vel.x = if game.player.pos.x < target.pos.x {
             -6.0
@@ -161,14 +161,14 @@ fn snapshot_in_creation_order<'a>(
 // Literal oMoonRoom Alarm 11: record/reveal, targets in creation order,
 // then entrance replacement. New instances run Create before producer writes.
 pub(super) fn moon_alarm11(game: &mut Game) {
-    let timer = value(game, "timer") - 1.0;
-    game.data.insert("timer".into(), timer);
+    let timer = game.value("timer") - 1.0;
+    game.set_value("timer", timer);
     if timer != 0.0 {
-        game.data.insert("hub_alarm11".into(), 30.0);
+        game.set_value("hub_alarm11", 30.0);
         return;
     }
-    record(game, "mini2", value(game, "baskets"));
-    game.data.insert("timer".into(), -1.0);
+    record(game, "mini2", game.value("baskets"));
+    game.set_value("timer", -1.0);
     game.game_over.draw_status = 1;
     for (_, id, pos) in snapshot_in_creation_order(game.world.active_named("oBatTarget")) {
         for y_vel in [-1.0, 1.0] {
@@ -180,15 +180,15 @@ pub(super) fn moon_alarm11(game: &mut Game) {
         game.spawn("oXScores", pos);
         game.world.entity_mut(id).unwrap().alive = false;
     }
-    game.data.insert("hub_alarm10".into(), 30.0);
+    game.set_value("hub_alarm10", 30.0);
 }
 
 // Death reveals the score without replacing the targets and entrance as timeout does.
 pub(super) fn record_death(game: &mut Game) {
-    game.data.insert("timer".into(), -1.0);
-    game.data.insert("hub_alarm10".into(), 30.0);
-    game.data.insert("moon_death_recorded".into(), 1.0);
-    record(game, "mini2", value(game, "baskets"));
+    game.set_value("timer", -1.0);
+    game.set_value("hub_alarm10", 30.0);
+    game.set_value("moon_death_recorded", 1.0);
+    record(game, "mini2", game.value("baskets"));
 }
 
 pub(in crate::hub) fn step(game: &mut Game) {
@@ -196,7 +196,7 @@ pub(in crate::hub) fn step(game: &mut Game) {
         spawn_opening_targets(game);
     }
     if (game.player.health <= 0.0 || game.player_is_dead())
-        && value(game, "moon_death_recorded") == 0.0
+        && game.value("moon_death_recorded") == 0.0
     {
         record_death(game);
     }
@@ -211,7 +211,7 @@ pub(in crate::hub) fn step(game: &mut Game) {
         .world
         .snapshot_entity_ids(|e| e.alive && e.object == "oBatTarget");
     for id in ids {
-        let timer = value(game, "timer");
+        let timer = game.value("timer");
         let e = game.world.entity_mut(id).unwrap();
         // Historical adapters use literal direction values, including for
         // fixtures that bypass the BatTarget Create event.
@@ -256,19 +256,16 @@ pub(in crate::hub) fn basketball(game: &mut Game) {
         let origin = ball.pos;
         let by_distance =
             |a: &Entity, b: &Entity| a.pos.distance(origin).total_cmp(&b.pos.distance(origin));
-        ball.data.insert("bboxLeft".into(), -4.0);
-        ball.data.insert("bboxRight".into(), 4.0);
-        ball.data.insert("bboxTop".into(), -4.0);
-        ball.data.insert("bboxBottom".into(), 4.0);
-        ball.data.insert("bounceFactor".into(), 0.7);
-        ball.data.insert("frictionFactor".into(), 0.6);
+        ball.set_item_bounds([-4.0, -4.0, 4.0, 4.0]);
+        ball.set_value("bounceFactor", 0.7);
+        ball.set_value("frictionFactor", 0.6);
         if ball.previous_pos.x != ball.pos.x
             && ball.vel.x * (ball.pos.x - ball.previous_pos.x) < 0.0
         {
-            ball.data.insert("wallBounce".into(), 1.0);
+            ball.set_value("wallBounce", 1.0);
         }
         if ball.previous_pos.y < ball.pos.y && ball.vel.y <= 0.0 {
-            ball.data.insert("wallBounce".into(), 0.0);
+            ball.set_value("wallBounce", 0.0);
         }
         if ball.value("goingIn") == 0.0 && ball.value("bounces") < 40.0 {
             let contact = Rect::new(ball.pos.x - 1.0, ball.pos.y + 4.0, 2.0, 1.0);
@@ -292,13 +289,11 @@ pub(in crate::hub) fn basketball(game: &mut Game) {
             && (ball.vel.y > 0.0 || ball.held && crate::player::source_falling(game))
         {
             score_basket(game, &ball);
-            ball.data.insert("goingIn".into(), 1.0);
+            ball.set_value("goingIn", 1.0);
             ball.vel = Vec2::default();
             ball.held = false;
-            if game.player.held == Some(ball.id) {
-                game.player.held = None;
-            }
-            game.data.insert("hub_alarm0".into(), 20.0);
+            game.player.detach_held_instance(ball.id);
+            game.set_value("hub_alarm0", 20.0);
             if let Some(basket) = game
                 .world
                 .entities
@@ -310,7 +305,7 @@ pub(in crate::hub) fn basketball(game: &mut Game) {
                 basket.animation = 0.0;
             }
         } else if !inside {
-            ball.data.insert("goingIn".into(), 0.0);
+            ball.set_value("goingIn", 0.0);
         }
         ball.set_sprite(
             if ball.held
@@ -347,36 +342,36 @@ pub(crate) fn create_target(game: &mut Game, id: u64) {
         ("hard", f64::from(e.pos.x > 208.0)),
         ("xDiff", 0.0),
     ] {
-        e.data.insert(name.into(), value);
+        e.set_value(name, value);
     }
 }
 
 pub(crate) fn target_step(game: &mut Game, id: u64) {
-    let timer = value(game, "timer");
+    let timer = game.value("timer");
     let Some(e) = game.world.entity_mut(id) else {
         return;
     };
     if e.value("dying") != 0.0 {
         if e.value("life") > 0.0 {
-            e.data.insert("life".into(), e.value("life") - 1.0);
+            e.set_value("life", e.value("life") - 1.0);
         } else {
-            e.data.insert("life".into(), 20.0);
-            e.data.insert("dying".into(), 0.0);
+            e.set_value("life", 20.0);
+            e.set_value("dying", 0.0);
         }
     } else {
         if e.value("dir") == 0.0 || e.value("dir") == 1.0 {
             let up = e.value("dir") == 0.0;
             let speed = if e.value("hard") != 0.0 { 2.0 } else { 1.0 };
             e.pos.y += if up { -speed } else { speed };
-            e.data.insert("moveOff".into(), e.value("moveOff") + 1.0);
+            e.set_value("moveOff", e.value("moveOff") + 1.0);
             if up && e.pos.y <= 64.0 || !up && e.pos.y >= 160.0 || e.value("moveOff") > 64.0 {
-                e.data.insert("dir".into(), f64::from(up));
-                e.data.insert("moveOff".into(), 0.0);
+                e.set_value("dir", f64::from(up));
+                e.set_value("moveOff", 0.0);
             }
         }
         if timer <= 30.0 {
             e.pos.x = 240.0 - (crate::catalog::source_sin_degrees(e.value("xDiff")) * 64.0).abs();
-            e.data.insert("xDiff".into(), e.value("xDiff") + 0.01);
+            e.set_value("xDiff", e.value("xDiff") + 0.01);
         }
     }
 }
@@ -399,7 +394,7 @@ pub(crate) fn target_collision(game: &mut Game, id: u64, other: Instance) {
     };
     let life = target.value("life");
     if target.value("dying") == 0.0 {
-        target.data.insert("dying".into(), 1.0);
+        target.set_value("dying", 1.0);
         let pos = target.pos;
         let distance = (arrow_y - pos.y).abs();
         let points = if distance <= 2.0 {

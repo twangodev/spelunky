@@ -52,7 +52,7 @@ impl Cheats {
                 game.player.vel = Vec2::default();
                 game.player.state = PlayerState::Falling;
                 game.player.stun = 0;
-                game.player.data.insert("source_stunned".into(), 0.0);
+                game.player.set_value("source_stunned", 0.0);
                 game.flags.insert("render_discontinuity".into());
             }
         }
@@ -121,11 +121,11 @@ impl Cheats {
                 };
                 if !sale.acquired && !stock_acquired.get(&key).copied().unwrap_or(false) {
                     if let Some(cost) = sale.cost {
-                        entity.data.insert("cost".into(), cost);
+                        entity.set_value("cost", cost);
                     } else {
                         entity.data.remove("cost");
                     }
-                    entity.data.insert("forSale".into(), sale.for_sale);
+                    entity.set_value("forSale", sale.for_sale);
                     continue;
                 }
             }
@@ -155,14 +155,14 @@ impl Cheats {
             game.flags.remove(flag);
         }
         for key in ["thiefLevel", "thief_level"] {
-            game.data.insert(key.into(), 0.0);
+            game.set_value(key, 0.0);
         }
         for entity in &mut game.world.entities {
             if entity.alive && entity.health > 0 && catalog::is_a(&entity.object, "oShopkeeper") {
                 entity.state = 0;
                 entity.vel.x = 0.0;
                 for key in ["angry", "angered", "running", "firing", "counter"] {
-                    entity.data.insert(key.into(), 0.0);
+                    entity.set_value(key, 0.0);
                 }
             }
         }

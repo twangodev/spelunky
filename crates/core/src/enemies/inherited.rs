@@ -38,7 +38,7 @@ pub(super) fn lava_point_bbox(world: &World, p: Vec2) -> bool {
 }
 
 pub(super) fn gravity(e: &Entity, fallback: f64) -> f64 {
-    e.data.get("inherited_gravity").copied().unwrap_or(fallback)
+    e.value_or("inherited_gravity", fallback)
 }
 
 pub(super) fn tick(game: &mut Game, e: &mut Entity) {
@@ -51,10 +51,10 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
         || e.pos.y <= view.y - 20.0
         || e.pos.y >= view.y + view.h + 4.0
     {
-        e.data.insert("active".into(), 0.0);
+        e.set_value("active", 0.0);
         return;
     }
-    e.data.insert("active".into(), 1.0);
+    e.set_value("active", 1.0);
     e.data.remove("inherited_gravity");
     if e.held {
         e.vel = Vec2::default();
@@ -75,8 +75,7 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
             e.held = false;
         }
     }
-    e.data
-        .insert("depth".into(), if e.held { 1.0 } else { 60.0 });
+    e.set_value("depth", if e.held { 1.0 } else { 60.0 });
     // Source probes use the unscaled image canvas. Fluid checks round down
     // half-pixels, but spear and spike blood uses the exact midpoint.
     let fallback = match e.object.as_str() {
@@ -97,7 +96,7 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
         crate::world_events::spawn_runtime_object(game, "oSplash", Vec2::new(center.x, e.pos.y));
         game.sound("sndSplash", e.pos);
     }
-    e.data.insert("swimming".into(), f64::from(swimming));
+    e.set_value("swimming", f64::from(swimming));
     if swimming && e.object == "oFireFrog" {
         let id = game.spawn("oFrog", e.pos);
         if let Some(frog) = game.world.entity_mut(id) {
@@ -120,16 +119,13 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
     };
     // Alien Step adds a literal 0.6, rather than the inherited myGrav.
     if e.object != "oAlien" {
-        e.data.insert(
-            "inherited_gravity".into(),
-            if swimming { 0.2 } else { normal },
-        );
+        e.set_value("inherited_gravity", if swimming { 0.2 } else { normal });
     }
     // oVampire's child Step mutates the same myGrav instance field that this
     // parent Step restores from myGravNorm/myGravWater. Its normal and water
     // gravity are both 0.2; the stunned child may overwrite this with 0.6.
     if e.object == "oVampire" {
-        e.data.insert("my_grav".into(), 0.2);
+        e.set_value("my_grav", 0.2);
     }
     if e.value("burning") > 0.0 {
         if game.rng.chance(1, 5) {
@@ -139,7 +135,7 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
             );
             game.spawn("oBurn", pos);
         }
-        e.data.insert("burning".into(), e.value("burning") - 1.0);
+        e.set_value("burning", e.value("burning") - 1.0);
     }
     if lava_point_bbox(&game.world, Vec2::new(center.x, e.pos.y - 1.0)) {
         e.alive = false;
@@ -155,11 +151,11 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
     ) {
         e.health = 0;
         set_counts_as_kill(e, false);
-        e.data.insert("burning".into(), 1.0);
-        e.data.insert("depth".into(), 999.0);
-        e.data.insert("inherited_gravity".into(), 0.0);
+        e.set_value("burning", 1.0);
+        e.set_value("depth", 999.0);
+        e.set_value("inherited_gravity", 0.0);
         if e.object == "oVampire" {
-            e.data.insert("my_grav".into(), 0.0);
+            e.set_value("my_grav", 0.0);
         }
         e.vel = Vec2::new(0.0, 0.1);
     }
@@ -176,7 +172,7 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
             e.state = 98;
             e.timer = e.value("stun_time") as u32;
             e.vel = Vec2::new(if pos.x < e.pos.x { 4.0 } else { -4.0 }, -6.0);
-            e.data.insert("animation_speed".into(), 0.5);
+            e.set_value("animation_speed", 0.5);
         }
         game.sound("sndHit", e.pos);
         create_blood(game, e, blood_center, if stunned_body { 2 } else { 1 });
@@ -198,9 +194,9 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
             }
         }
         e.vel = Vec2::new(0.0, 0.2);
-        e.data.insert("inherited_gravity".into(), 0.0);
+        e.set_value("inherited_gravity", 0.0);
         if e.object == "oVampire" {
-            e.data.insert("my_grav".into(), 0.0);
+            e.set_value("my_grav", 0.0);
         }
     }
     crate::traps::altar::offering_entity(game, e);
@@ -272,40 +268,14 @@ pub(super) fn stain_spike_at(game: &mut Game, e: &Entity, origin: Vec2) {
     crate::dispatcher::register_instances(game);
     let spike = crate::dispatcher::descendant_instances(game, "oSpikes")
         .into_iter()
-        .find(|instance| match *instance {
-            Instance::Entity(id) => game.world.entity(id).is_some_and(|spike| {
-                spike.engine_active && mask.intersects_mask(&spike.collision_mask())
-            }),
-            Instance::Terrain(index) => {
-                game.world.tiles[index].engine_active
-                    && mask.intersects_mask(&game.world.tile_mask_at_index(index))
-            }
-            Instance::Player => false,
-        });
-    match spike {
-        Some(Instance::Entity(id)) => {
-            if let Some(spike) = game.world.entity_mut(id) {
-                spike.set_sprite("sSpikesBlood");
-            }
-        }
-        Some(Instance::Terrain(index)) => {
-            let origin = Instance::Terrain(index).position(game);
-            let center = origin.offset(8.0, 8.0);
-            let existing = game
-                .world
-                .live_named("oTerrainMetadata")
-                .find(|metadata| {
-                    (metadata.pos.x / 16.0).floor() == (origin.x / 16.0).floor()
-                        && (metadata.pos.y / 16.0).floor() == (origin.y / 16.0).floor()
-                })
-                .map(|metadata| metadata.id);
-            let id = existing.unwrap_or_else(|| game.world.spawn("oTerrainMetadata", center));
-            let metadata = game.world.entity_mut(id).unwrap();
-            let sprite = metadata.text.entry("terrain_sprite".into()).or_default();
-            crate::animation::assign(sprite, &mut metadata.animation, "sSpikesBlood");
-        }
-        _ => {}
-    }
+        .filter_map(|instance| {
+            crate::collision_queries::active_receiver(&game.world, instance, None)
+        })
+        .find(|target| mask.intersects_mask(&target.mask))
+        .map(|target| target.instance);
+    crate::traps::stain_spikes(game, spike, |game, center| {
+        game.world.spawn("oTerrainMetadata", center)
+    });
 }
 
 fn body_projectile(game: &mut Game, e: &Entity) {

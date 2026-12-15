@@ -15,8 +15,8 @@ pub(super) fn initialize_level(game: &mut Game) {
     if game.data.contains_key(LEVEL_CREATE_MARKER) {
         return;
     }
-    game.data.insert(LEVEL_CREATE_MARKER.into(), 1.0);
-    if !game.flags.contains("hub") && game.data.get("kali_punish").copied().unwrap_or(0.0) >= 2.0 {
+    game.set_value(LEVEL_CREATE_MARKER, 1.0);
+    if !game.flags.contains("hub") && game.value("kali_punish") >= 2.0 {
         spawn_chain(game, game.player.pos, false);
     }
 }
@@ -25,7 +25,7 @@ pub(super) fn init_entity(entity: &mut Entity) {
     if matches!(entity.object.as_str(), "oBall" | "oBall2") {
         init(entity);
     } else if matches!(entity.object.as_str(), "oChain" | "oChain2") {
-        entity.data.entry("linkVal".into()).or_insert(2.0);
+        entity.set_default("linkVal", 2.0);
     }
 }
 
@@ -91,19 +91,14 @@ fn init(ball: &mut Entity) {
     if ball.value("curse_initialized") != 0.0 {
         return;
     }
-    ball.data.insert("curse_initialized".into(), 1.0);
-    ball.data.insert("heavy".into(), 1.0);
-    ball.data.insert("canPickUp".into(), 1.0);
-    ball.data.insert("gravity".into(), 1.0);
-    ball.data.insert("bounceFactor".into(), 0.5);
-    ball.data.insert("frictionFactor".into(), 0.3);
+    ball.set_value("curse_initialized", 1.0);
+    ball.set_value("heavy", 1.0);
+    ball.set_value("canPickUp", 1.0);
+    ball.set_value("gravity", 1.0);
+    ball.set_value("bounceFactor", 0.5);
+    ball.set_value("frictionFactor", 0.3);
     let bounds = [-5.0, -5.0, 5.0, 5.0];
-    for (key, value) in ["bboxLeft", "bboxTop", "bboxRight", "bboxBottom"]
-        .into_iter()
-        .zip(bounds)
-    {
-        ball.data.insert(key.into(), value);
-    }
+    ball.set_item_bounds(bounds);
     ball.set_movement_bounds(bounds);
 }
 
@@ -117,8 +112,7 @@ fn spawn_chain(game: &mut Game, pos: Vec2, presentation: bool) {
         game.world
             .entity_mut(id)
             .unwrap()
-            .data
-            .insert("linkVal".into(), f64::from(link));
+            .set_value("linkVal", f64::from(link));
     }
 }
 

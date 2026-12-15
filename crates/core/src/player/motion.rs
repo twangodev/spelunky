@@ -1,54 +1,74 @@
 //! Integer moveTo steps, slope correction, and the ball-and-chain tether.
 
+use crate::collision_queries::active_receiver;
 use crate::dispatcher::Instance;
-use crate::model::{GameEvent, InputFrame, Player, Vec2, World};
+use crate::model::{Game, GameEvent, InputFrame, Player, Vec2, World};
 use crate::movement::displacement;
 
-use super::probes::{Side, active_receiver, edge, edge_rect, first_solid_line, platform};
+use super::probes::{Side, edge, edge_rect, first_solid_line, platform};
 use super::{gm_round, grounded_state};
 
-pub(super) fn move_player(
-    w: &mut World,
-    p: &mut Player,
-    tick: u64,
-    down: bool,
-    solid_order: &[Instance],
-    events: &mut Vec<GameEvent>,
-) {
-    move_by(w, p, tick, down, p.vel, solid_order, events);
+pub(super) struct PlayerMotion<'a> {
+    pub tick: u64,
+    pub down: bool,
+    pub solids: &'a [Instance],
 }
 
-pub(super) fn move_by(
-    w: &mut World,
-    p: &mut Player,
-    tick: u64,
-    down: bool,
-    movement: Vec2,
-    solid_order: &[Instance],
-    events: &mut Vec<GameEvent>,
-) -> (i32, i32) {
-    let dx = displacement(movement.x, tick);
-    let dy = displacement(movement.y, tick);
-    let horizontal = if dx > 0 { Side::Right } else { Side::Left };
-    let vertical = if dy > 0 { Side::Bottom } else { Side::Top };
-    for _ in 0..dx.unsigned_abs() {
-        let next = Vec2::new(p.pos.x + f64::from(dx.signum()), p.pos.y);
-        let probe = edge_rect(p.bounds(), horizontal, 1.0, true);
-        if let Some(receiver) = first_solid_line(w, probe, solid_order)
-            && !try_push_block(w, receiver, dx.signum(), solid_order, events)
-        {
-            break;
+impl PlayerMotion<'_> {
+    pub fn move_by(&self, game: &mut Game, movement: Vec2) -> (i32, i32) {
+        let p = &mut game.player;
+        let w = &mut game.world;
+        let dx = displacement(movement.x, self.tick);
+        let dy = displacement(movement.y, self.tick);
+        let horizontal = if dx > 0 { Side::Right } else { Side::Left };
+        let vertical = if dy > 0 { Side::Bottom } else { Side::Top };
+        for _ in 0..dx.unsigned_abs() {
+            let next = Vec2::new(p.pos.x + f64::from(dx.signum()), p.pos.y);
+            let probe = edge_rect(p.bounds(), horizontal, 1.0, true);
+            if let Some(receiver) = first_solid_line(w, probe, self.solids)
+                && !try_push_block(w, receiver, dx.signum(), self.solids, &mut game.events)
+            {
+                break;
+            }
+            p.pos = next;
         }
-        p.pos = next;
-    }
-    for _ in 0..dy.unsigned_abs() {
-        let next = Vec2::new(p.pos.x, p.pos.y + f64::from(dy.signum()));
-        if edge(w, p, vertical, 1.0) || (!down && platform(w, p, p.pos, f64::from(dy.signum()))) {
-            break;
+        for _ in 0..dy.unsigned_abs() {
+            let next = Vec2::new(p.pos.x, p.pos.y + f64::from(dy.signum()));
+            if edge(w, p, vertical, 1.0)
+                || (!self.down && platform(w, p, p.pos, f64::from(dy.signum())))
+            {
+                break;
+            }
+            p.pos = next;
         }
-        p.pos = next;
+        (dx, dy)
     }
-    (dx, dy)
+
+    pub fn follow_slope(&self, game: &mut Game, ceiling: bool) {
+        let p = &mut game.player;
+        let velocity = p.vel;
+        if !grounded_state(p.state) || velocity.x == 0.0 {
+            self.move_by(game, velocity);
+            return;
+        }
+
+        // The inclusive slope loop raises maxSlope + 1 pixels unless the initial probe hit a ceiling.
+        let rise = if ceiling { 0.0 } else { 5.0 };
+        let original = p.pos;
+        p.pos.y -= rise;
+        let high = p.pos;
+        let (ix, iy) = self.move_by(game, Vec2::new(velocity.x, velocity.y + rise));
+        let distance = original.distance(game.player.pos);
+        if distance > f64::from(ix.abs()) {
+            let ratio = f64::from(ix.abs()) / distance * 0.9;
+            game.player.pos = high;
+            let damped = Vec2::new(
+                gm_round(f64::from(ix) * ratio),
+                gm_round(f64::from(iy) * ratio + rise),
+            );
+            self.move_by(game, damped);
+        }
+    }
 }
 
 fn try_push_block(
@@ -85,55 +105,6 @@ fn try_push_block(
         pos: destination,
     });
     true
-}
-
-pub(super) fn slope_move(
-    w: &mut World,
-    p: &mut Player,
-    time: u64,
-    down: bool,
-    col_top: bool,
-    solid_order: &[Instance],
-    events: &mut Vec<GameEvent>,
-) {
-    if !grounded_state(p.state) || p.vel.x == 0.0 {
-        move_player(w, p, time, down, solid_order, events);
-        return;
-    }
-    let original = p.pos;
-    // Classic's inclusive `for(y=y; y>=previous-maxSlope; y-=1)` raises
-    // maxSlope+1 pixels. colTop is the earlier cached collision result.
-    let rise = if col_top { 0.0 } else { 5.0 };
-    p.pos.y -= rise;
-    let high = p.pos;
-    let (ix, iy) = move_by(
-        w,
-        p,
-        time,
-        down,
-        Vec2::new(p.vel.x, p.vel.y + rise),
-        solid_order,
-        events,
-    );
-    let distance = original.distance(p.pos);
-    if distance > f64::from(ix.abs()) {
-        let ratio = f64::from(ix.abs()) / distance * 0.9;
-        p.pos = high;
-        move_by(
-            w,
-            p,
-            time,
-            down,
-            Vec2::new(
-                gm_round(f64::from(ix) * ratio),
-                gm_round(f64::from(iy) * ratio + rise),
-            ),
-            solid_order,
-            events,
-        );
-    }
-    // The original downhill loop checks cached colBot and restores its start
-    // when false; it cannot add descent. moveTo above already settles downward.
 }
 
 pub(super) fn apply_ball_tether(w: &World, p: &mut Player, input: &InputFrame, fall: &mut f64) {

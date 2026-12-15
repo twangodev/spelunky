@@ -22,7 +22,7 @@ pub fn pre_tick(game: &mut Game) {
     let instances = crate::dispatcher::descendant_families(game, families);
     for (parent, instances) in families.into_iter().zip(instances) {
         for instance in instances {
-            let Some(mut entity) = super::live_entity(game, instance).cloned() else {
+            let Some(mut entity) = instance.live_entity(&game.world).cloned() else {
                 continue;
             };
             entity.solid = true;
@@ -37,7 +37,7 @@ pub fn pre_tick(game: &mut Game) {
                 }
                 for key in ["xAcc", "yAcc"] {
                     if entity.value(key).abs() < 0.1 {
-                        entity.data.insert(key.into(), 0.0);
+                        entity.set_value(key, 0.0);
                     }
                 }
                 let velocity = entity.vel;
@@ -48,7 +48,7 @@ pub fn pre_tick(game: &mut Game) {
                 }
             } else if super::in_trap_view(game, entity.pos, 16.0, 0.0) {
                 // Source oMoveableSolid is a separate global gravity pass.
-                let gravity = entity.data.get("push_gravity").copied().unwrap_or(0.6);
+                let gravity = entity.value_or("push_gravity", 0.6);
                 entity.vel.y = (entity.vel.y + gravity).min(8.0);
                 let speed = entity.vel.y;
                 if move_moveable_solid_down(game, &mut entity, speed.ceil()) {
@@ -59,7 +59,7 @@ pub fn pre_tick(game: &mut Game) {
                 }
             }
             // Find by identity: engine order deliberately does not index storage.
-            if let Some(current) = super::live_entity_mut(game, instance) {
+            if let Some(current) = instance.live_entity_mut(&mut game.world) {
                 *current = entity;
             }
         }
@@ -84,7 +84,7 @@ pub(super) fn handles(object: &str) -> bool {
 }
 
 pub(super) fn step_instance(game: &mut Game, instance: Instance) {
-    let Some(mut entity) = super::live_entity(game, instance).cloned() else {
+    let Some(mut entity) = instance.live_entity(&game.world).cloned() else {
         return;
     };
     match entity.object.as_str() {
@@ -128,7 +128,10 @@ pub(super) fn tick(game: &mut Game) {
 
 /// These objects use script xVel/yVel, never GameMaker's hspeed/vspeed.
 pub(crate) fn outside_room(game: &mut Game, instance: Instance) {
-    if super::live_entity(game, instance).is_some_and(|entity| entity.object == "oPushBlock") {
+    if instance
+        .live_entity(&game.world)
+        .is_some_and(|entity| entity.object == "oPushBlock")
+    {
         instance.destroy_solid_self(game);
     }
 }
@@ -138,35 +141,35 @@ pub(super) fn init_entity(entity: &mut Entity) {
     if !handles(&entity.object) || entity.data.contains_key("moving_fixed_initialized") {
         return;
     }
-    entity.data.insert("moving_fixed_initialized".into(), 1.0);
+    entity.set_value("moving_fixed_initialized", 1.0);
     match entity.object.as_str() {
         "oPushBlock" => {
             // DrawnSprite → Solid → MoveableSolid → PushBlock Create.
             // All defaults are fixed; the city sprite needs local context.
             entity.vel = Vec2::default();
             crate::world_events::initialize_solid(entity, "None");
-            entity.data.insert("push_gravity".into(), 0.6);
+            entity.set_value("push_gravity", 0.6);
             entity.set_movement_bounds([0.0, 0.0, 16.0, 16.0]);
         }
         "oCeilingTrap" => {
             entity.set_image_speed(0.4);
             entity.timer = 3;
-            entity.data.insert("ceiling_initialized".into(), 1.0);
-            entity.data.insert("viscidTop".into(), 1.0);
+            entity.set_value("ceiling_initialized", 1.0);
+            entity.set_value("viscidTop", 1.0);
         }
         "oSmashTrap" | "oSmashTrapLit" | "oThwompTrap" | "oDoor" => {
-            entity.data.insert("viscidTop".into(), 1.0);
+            entity.set_value("viscidTop", 1.0);
         }
         "oBoulder" => {
-            entity.data.insert("invincible".into(), 1.0);
-            entity.data.insert("viscidTop".into(), 1.0);
+            entity.set_value("invincible", 1.0);
+            entity.set_value("viscidTop", 1.0);
         }
         "oDarkFall" => {
-            entity.data.insert("timeFall".into(), 20.0);
-            entity.data.insert("viscidTop".into(), 1.0);
+            entity.set_value("timeFall", 20.0);
+            entity.set_value("viscidTop", 1.0);
         }
         "oThinIce" => {
-            entity.data.insert("thickness".into(), 60.0);
+            entity.set_value("thickness", 60.0);
         }
         _ => {}
     }
@@ -184,12 +187,12 @@ pub(super) fn create_local(rng: &mut crate::Rng, entity: &mut Entity, city: bool
     } else {
         None
     };
-    entity.data.insert("moving_context_initialized".into(), 1.0);
+    entity.set_value("moving_context_initialized", 1.0);
     if entity.object == "oPushBlock" && city {
         entity.set_sprite("sGoldBlock");
     }
     if let Some(direction) = direction {
-        entity.data.entry("direction".into()).or_insert(direction);
+        entity.set_default("direction", direction);
     }
 }
 
@@ -205,7 +208,7 @@ pub(super) fn create(game: &mut Game, instance: Instance) {
 }
 
 pub(super) fn animation_end(game: &mut Game, instance: Instance) {
-    let Some(entity) = super::live_entity_mut(game, instance) else {
+    let Some(entity) = instance.live_entity_mut(&mut game.world) else {
         return;
     };
     if entity.object == "oCeilingTrap" && entity.sprite == "sCeilingTrapS" {
@@ -220,7 +223,7 @@ pub(super) fn collision(game: &mut Game, this: Instance, other: Instance) {
     if this == other {
         return;
     }
-    let Some(mut entity) = super::live_entity(game, this).cloned() else {
+    let Some(mut entity) = this.live_entity(&game.world).cloned() else {
         return;
     };
     let other_object = other.object(game);
@@ -268,10 +271,8 @@ pub(super) fn collision(game: &mut Game, this: Instance, other: Instance) {
                     entity.pos.y + 2.0 + f64::from(game.rng.range(13)),
                 );
                 let rubble = game.world.spawn("oRubbleDark", pos);
-                let velocity = Vec2::new(
-                    f64::from(game.rng.range(3)) - f64::from(game.rng.range(3)),
-                    -f64::from(game.rng.range(4)),
-                );
+                let velocity =
+                    Vec2::new(game.rng.scatter_axis(0.0, 3), -f64::from(game.rng.range(4)));
                 game.world.entity_mut(rubble).unwrap().vel = velocity;
             }
             entity.alive = false;
@@ -359,11 +360,11 @@ pub(crate) fn player_crush(game: &mut Game) {
         }
     }
     super::lethal(game);
-    game.player.data.insert("active".into(), 0.0);
+    game.player.set_value("active", 0.0);
     game.player.vel.y = -3.0;
     game.sound("sndDie", game.player.pos);
     crate::player::script_player_blood(game, 3);
-    game.player.data.insert("hidden".into(), 1.0);
+    game.player.set_value("hidden", 1.0);
 }
 
 fn nearest_active_smash(game: &Game, origin: Vec2) -> Option<&Entity> {
@@ -412,11 +413,7 @@ pub(crate) fn player_hurt(game: &mut Game) {
         game.player.vel.x = if knock_left { -speed } else { speed };
         game.player.vel.y = if descending { 4.0 } else { -6.0 };
         crate::player::script_player_blood(game, 1);
-        if let Some(id) = game.player.held.take() {
-            if let Some(held) = game.world.entity_mut(id) {
-                held.held = false;
-            }
-        }
+        game.release_held_entity();
     }
     let ceiling_probe = Rect::new(pos.x - 2.0, pos.y - 9.0, 5.0, 3.0);
     // collision_rectangle returns the first intersecting active family member;
@@ -520,10 +517,10 @@ fn smash(game: &mut Game, entity: &mut Entity) {
         return;
     }
     if entity.state == 99 {
-        entity.data.insert("xv".into(), 0.0);
-        entity.data.insert("yv".into(), 0.0);
-        entity.data.insert("xa".into(), 0.0);
-        entity.data.insert("ya".into(), 0.0);
+        entity.set_value("xv", 0.0);
+        entity.set_value("yv", 0.0);
+        entity.set_value("xa", 0.0);
+        entity.set_value("ya", 0.0);
         entity.pos.y += 0.05;
         if touches_lava(game, Rect::new(entity.pos.x, entity.pos.y - 1.0, 1.0, 1.0)) {
             entity.alive = false;
@@ -542,9 +539,9 @@ fn smash(game: &mut Game, entity: &mut Entity) {
             for (direction, acceleration, aligned) in candidates {
                 if aligned && !edge_blocked(game, entity, direction, 2.0) {
                     entity.state = 1;
-                    entity.data.insert("direction".into(), direction as f64);
-                    entity.data.insert("xa".into(), acceleration.x);
-                    entity.data.insert("ya".into(), acceleration.y);
+                    entity.set_value("direction", direction as f64);
+                    entity.set_value("xa", acceleration.x);
+                    entity.set_value("ya", acceleration.y);
                     break;
                 }
             }
@@ -559,8 +556,8 @@ fn smash(game: &mut Game, entity: &mut Entity) {
         if yv.abs() < 4.0 {
             yv += entity.value("ya");
         }
-        entity.data.insert("xv".into(), xv);
-        entity.data.insert("yv".into(), yv);
+        entity.set_value("xv", xv);
+        entity.set_value("yv", yv);
         // Smash uses raw xv/yv, distinct from moveTo's quantized xVel/yVel.
         entity.pos.x += xv;
         entity.pos.y += yv;
@@ -586,16 +583,16 @@ fn smash(game: &mut Game, entity: &mut Entity) {
             .active_named("oTombLord")
             .any(|lord| lord.sprite_bounds().intersects(lord_probe));
         if hit {
-            entity.data.insert("xv".into(), 0.0);
-            entity.data.insert("yv".into(), 0.0);
-            entity.data.insert("xa".into(), 0.0);
-            entity.data.insert("ya".into(), 0.0);
-            entity.data.insert("hit".into(), 1.0);
+            entity.set_value("xv", 0.0);
+            entity.set_value("yv", 0.0);
+            entity.set_value("xa", 0.0);
+            entity.set_value("ya", 0.0);
+            entity.set_value("hit", 1.0);
         }
         if hit && !contacts.into_iter().any(|contact| contact) {
             entity.state = 0;
             entity.timer = 50;
-            entity.data.insert("hit".into(), 0.0);
+            entity.set_value("hit", 0.0);
         }
     }
     if touches_lava(
@@ -627,17 +624,14 @@ fn move_solid_with_carry(
     }
     let mut obstructed = false;
     let mut carried_horizontally = false;
-    let viscid =
-        entity
-            .data
-            .get("viscidTop")
-            .copied()
-            .unwrap_or(if entity.object == "oMovingSolid" {
-                0.0
-            } else {
-                1.0
-            })
-            != 0.0;
+    let viscid = entity.value_or(
+        "viscidTop",
+        if entity.object == "oMovingSolid" {
+            0.0
+        } else {
+            1.0
+        },
+    ) != 0.0;
     for (horizontal, speed) in [(true, delta.x), (false, delta.y)] {
         let distance = scheduled_delta(speed, game.engine_time());
         let step = if horizontal {
@@ -767,7 +761,7 @@ fn thwomp(game: &mut Game, entity: &mut Entity) {
     }) {
         include_character(world.tile_mask_at_index(index));
     }
-    entity.data.insert("dist".into(), distance);
+    entity.set_value("dist", distance);
     match entity.state {
         0 if game.player.pos.y > entity.pos.y
             && distance < 96.0
@@ -813,7 +807,7 @@ fn door(game: &Game, entity: &mut Entity) {
         1 => {
             descend_to_floor(game, entity);
             if entity.state == 2 {
-                entity.data.insert("depth".into(), 100.0);
+                entity.set_value("depth", 100.0);
             }
         }
         2 => clear_floor_overlap(game, entity),
@@ -823,7 +817,7 @@ fn door(game: &Game, entity: &mut Entity) {
 
 fn ceiling(game: &mut Game, entity: &mut Entity) {
     if !entity.data.contains_key("ceiling_initialized") {
-        entity.data.insert("ceiling_initialized".into(), 1.0);
+        entity.set_value("ceiling_initialized", 1.0);
         entity.set_image_speed(0.4);
         if entity.timer == 0 {
             entity.timer = 3;
@@ -882,7 +876,7 @@ fn boulder(game: &mut Game, entity: &mut Entity) {
             } else {
                 4.5
             };
-            entity.data.insert("bounced".into(), 1.0);
+            entity.set_value("bounced", 1.0);
         }
         if entity.vel.x.abs() < 0.5 {
             entity.vel.x = 0.0;
@@ -931,7 +925,7 @@ fn sinking_block(game: &mut Game, entity: &mut Entity) {
             .active_solid_at(Vec2::new(x, entity.pos.y + 17.0))
     {
         entity.vel.y = 0.0;
-        entity.data.insert("push_gravity".into(), 0.0);
+        entity.set_value("push_gravity", 0.0);
         if !ice {
             sink_stack_above(game, entity);
         }
@@ -950,7 +944,7 @@ fn sink_stack_above(game: &mut Game, base: &Entity) {
     let mut current = bounds(base);
     while let Some(above) = blocks
         .iter()
-        .filter_map(|&instance| super::live_entity(game, instance))
+        .filter_map(|&instance| instance.live_entity(&game.world))
         .find(|block| {
             block.engine_active
                 && !stack.contains(&block.id)
@@ -970,7 +964,7 @@ fn sink_stack_above(game: &mut Game, base: &Entity) {
 }
 
 fn thin_ice(game: &mut Game, entity: &mut Entity) {
-    let mut thickness = entity.data.get("thickness").copied().unwrap_or(60.0);
+    let mut thickness = entity.value_or("thickness", 60.0);
     if game.player.engine_active
         && Rect::new(entity.pos.x, entity.pos.y - 1.0, 17.0, 3.0)
             .intersects(game.player.sprite_bounds())
@@ -985,7 +979,7 @@ fn thin_ice(game: &mut Game, entity: &mut Entity) {
             );
         }
     }
-    entity.data.insert("thickness".into(), thickness);
+    entity.set_value("thickness", thickness);
     if thickness <= 0.0 {
         entity.alive = false;
     } else {
@@ -994,16 +988,16 @@ fn thin_ice(game: &mut Game, entity: &mut Entity) {
 }
 fn dark_fall(game: &mut Game, entity: &mut Entity) {
     let touching = dark_fall_has_character_above(game, entity);
-    let mut time = entity.data.get("timeFall").copied().unwrap_or(20.0);
+    let mut time = entity.value_or("timeFall", 20.0);
     if touching {
         time -= 1.0;
         if time <= 0.0 {
-            entity.data.insert("yAcc".into(), 1.0);
+            entity.set_value("yAcc", 1.0);
         }
     } else if time < 20.0 {
         time += 1.0;
     }
-    entity.data.insert("timeFall".into(), time);
+    entity.set_value("timeFall", time);
     entity.vel.y = entity.vel.y.min(10.0);
 }
 

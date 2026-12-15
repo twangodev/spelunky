@@ -110,7 +110,7 @@ pub(super) fn tutorial() -> World {
         entity.sprite = crate::catalog::sprite(object).unwrap().into();
         if object == "oMsgSign" {
             let (index, message, message2) = tutorial_sign(x as i32, y as i32);
-            entity.data.insert("tutorial_sign".into(), index as f64);
+            entity.set_value("tutorial_sign", index as f64);
             entity.text.insert("message".into(), message.into());
             entity.text.insert("message2".into(), message2.into());
         }
@@ -310,7 +310,7 @@ fn boss_arena(
                 {
                     let entity = world.entity_mut(id).expect("new authored Olmec");
                     entity.facing = tape.olmec_facing;
-                    entity.data.insert("olmec_facing_created".into(), 1.0);
+                    entity.set_value("olmec_facing_created", 1.0);
                 }
                 // Run the source Create projection after recording the taped
                 // random facing, so its shared local handler cannot draw a
@@ -331,7 +331,7 @@ fn boss_arena(
         let entity = world.entity_mut(id).expect("new authored boss entity");
         entity.sprite = sprite.into();
         if object == "oEntrance" && x == 640.0 {
-            entity.data.insert("boss_exit".into(), 1.0);
+            entity.set_value("boss_exit", 1.0);
         }
     }
     // rOlmec instance128448: its Step opens the end portal after Olmec dies.
