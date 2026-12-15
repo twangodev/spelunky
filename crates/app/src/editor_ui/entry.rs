@@ -1,15 +1,7 @@
 use super::{EditorCommand, EditorUi};
-use spelunky_core::{Vec2, level::source_real};
+use spelunky_core::{Vec2, editor::EditorState, level::source_real};
 use winit::keyboard::KeyCode;
 
-const METADATA_FIELDS: [Field; 6] = [
-    Field::Author,
-    Field::Music,
-    Field::Life,
-    Field::Bombs,
-    Field::Ropes,
-    Field::Next,
-];
 const MAX_RECORD_CHARACTERS: usize = 38;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -67,23 +59,6 @@ pub(super) struct Entry {
 }
 
 impl Entry {
-    fn next_metadata(&self, key: KeyCode) -> Option<Field> {
-        let next = METADATA_FIELDS
-            .iter()
-            .position(|&field| field == self.field)
-            .map(|index| index + 1);
-        match (self.flow, key) {
-            (EntryFlow::Tabbed, KeyCode::Tab) => Some(
-                next.map(|index| METADATA_FIELDS[index % METADATA_FIELDS.len()])
-                    .unwrap_or(Field::Music),
-            ),
-            (EntryFlow::Wizard, KeyCode::Enter | KeyCode::NumpadEnter) => {
-                METADATA_FIELDS.get(next.unwrap_or_default()).copied()
-            }
-            _ => None,
-        }
-    }
-
     pub(super) fn help(&self) -> &'static str {
         match (self.field, self.flow) {
             (Field::OpenName, _) => "ENTER OPEN OR CREATE   ESC TITLE",
@@ -120,6 +95,40 @@ impl Entry {
             self.replace = false;
         }
     }
+
+    fn apply_metadata(&self, state: &mut EditorState) -> Result<(), String> {
+        if self.value.is_empty() {
+            let name = match self.field {
+                Field::Author => "AUTHOR",
+                Field::Music => "MUSIC",
+                Field::Next => "NEXT LEVEL",
+                _ => "STARTING VALUE",
+            };
+            return Err(format!("{name} CANNOT BE EMPTY"));
+        }
+
+        let mut level = state.level.clone();
+        let mut inventory = state.raw_starting_inventory().clone();
+        let [life, bombs, ropes] = &mut inventory;
+        let (text, starting_amount) = match self.field {
+            Field::Author => (&mut level.author, None),
+            Field::Music => (&mut level.music, None),
+            Field::Next => (&mut level.next_level, None),
+            Field::Life => (life, Some((&mut level.starting_life, 1.0))),
+            Field::Bombs => (bombs, Some((&mut level.starting_bombs, 0.0))),
+            Field::Ropes => (ropes, Some((&mut level.starting_ropes, 0.0))),
+            _ => unreachable!("only metadata fields can be applied"),
+        };
+        text.clone_from(&self.value);
+        // Invalid inventory stays in the saved text and raises real() at F5.
+        if let Some((amount, minimum)) = starting_amount
+            && let Ok(value) = source_real(text)
+        {
+            *amount = value.floor().clamp(minimum, 99.0) as i32;
+        }
+        state.replace_level_and_raw_starting_inventory(level, inventory);
+        Ok(())
+    }
 }
 
 impl EditorUi {
@@ -154,22 +163,15 @@ impl EditorUi {
             }
             KeyCode::Tab if entry.flow != EntryFlow::Tabbed => {}
             KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Tab => {
-                let next = entry.next_metadata(key);
-                let flow = entry.flow;
+                let (field, flow) = (entry.field, entry.flow);
                 self.commit_entry();
-                if self.entry.is_none()
-                    && let Some(field) = next
-                {
-                    self.begin_metadata_field(field, flow);
+                if self.entry.is_none() {
+                    self.advance_metadata(field, flow, key);
                 }
             }
             KeyCode::Backspace | KeyCode::Delete => entry.erase(),
             KeyCode::KeyA if control => entry.replace = true,
-            _ if !control => {
-                if let Some(text) = typed {
-                    entry.append_typed_text(text);
-                }
-            }
+            _ if !control && let Some(text) = typed => entry.append_typed_text(text),
             _ => {}
         }
         EditorCommand::None
@@ -194,28 +196,42 @@ impl EditorUi {
         });
     }
 
+    fn metadata_fields(&self) -> [(Field, &str); 6] {
+        let level = &self.state.level;
+        let [life, bombs, ropes] = self.state.raw_starting_inventory();
+        [
+            (Field::Author, &level.author),
+            (Field::Music, &level.music),
+            (Field::Life, life),
+            (Field::Bombs, bombs),
+            (Field::Ropes, ropes),
+            (Field::Next, &level.next_level),
+        ]
+    }
+
     pub(super) fn begin_tabbed_metadata(&mut self) {
-        self.begin_metadata_field(METADATA_FIELDS[0], EntryFlow::Tabbed);
+        let (field, value) = self.metadata_fields()[0];
+        self.begin_entry(field, value.to_owned());
     }
 
     pub(super) fn begin_metadata_wizard(&mut self) {
-        let stem = level_name_stem(self.level_name()).to_owned();
+        let stem = self.document_stem().to_owned();
         self.begin_entry_in_flow(Field::Name, stem, EntryFlow::Wizard);
     }
 
-    fn begin_metadata_field(&mut self, field: Field, flow: EntryFlow) {
-        let level = &self.state.level;
-        let [life, bombs, ropes] = self.state.raw_starting_inventory();
-        let value = match field {
-            Field::Author => &level.author,
-            Field::Music => &level.music,
-            Field::Life => life,
-            Field::Bombs => bombs,
-            Field::Ropes => ropes,
-            Field::Next => &level.next_level,
-            _ => unreachable!("only metadata fields can be selected"),
+    fn advance_metadata(&mut self, field: Field, flow: EntryFlow, key: KeyCode) {
+        let fields = self.metadata_fields();
+        let current = fields.iter().position(|&(candidate, _)| candidate == field);
+        let next = match (flow, key) {
+            (EntryFlow::Tabbed, KeyCode::Tab) => (current.unwrap_or_default() + 1) % fields.len(),
+            (EntryFlow::Wizard, KeyCode::Enter | KeyCode::NumpadEnter) => {
+                current.map_or(0, |i| i + 1)
+            }
+            _ => return,
         };
-        self.begin_entry_in_flow(field, value.clone(), flow);
+        if let Some(&(field, value)) = fields.get(next) {
+            self.begin_entry_in_flow(field, value.to_owned(), flow);
+        }
     }
 
     pub(super) fn record_at_cursor(&mut self, filter: Option<RecordKind>) {
@@ -226,11 +242,10 @@ impl EditorUi {
         // E in the original selects the first precise preview, then checks its
         // type. It must not search behind an overlapping unrelated object.
         let point = Vec2::new(24.0 + x as f64 * 16.0, 28.0 + y as f64 * 16.0);
-        let Some(instance) = self
-            .state
-            .previews
+        let previews = &self.state.previews;
+        let Some(instance) = previews
             .at_point(point, "oDrawnSprite")
-            .and_then(|id| self.state.previews.instance(id))
+            .and_then(|id| previews.instance(id))
         else {
             return;
         };
@@ -246,82 +261,38 @@ impl EditorUi {
     }
 
     pub(super) fn commit_entry(&mut self) {
-        let Some(entry) = self.entry.take() else {
+        let Some(entry) = &self.entry else {
             return;
         };
         let result = match entry.field {
-            Field::OpenName => {
-                self.entry = Some(entry);
-                return;
-            }
+            Field::OpenName => return,
             Field::Name => crate::editor_io::editor_entered_level_filename(&entry.value)
                 .map(|name| self.state.rename_document(name)),
             Field::Sign(id) | Field::Link(id) => {
                 self.state.set_preview_text(id, entry.value.clone())
             }
-            _ => self.apply_metadata(&entry),
+            _ => entry.apply_metadata(&mut self.state),
         };
         match result {
-            Ok(()) => self.status = "UPDATED. CTRL+Z TO UNDO".into(),
-            Err(error) => {
-                self.status = error;
-                self.entry = Some(entry);
+            Ok(()) => {
+                self.entry = None;
+                self.status = "UPDATED. CTRL+Z TO UNDO".into();
             }
+            Err(error) => self.status = error,
         }
-    }
-
-    fn apply_metadata(&mut self, entry: &Entry) -> Result<(), String> {
-        if entry.value.is_empty() {
-            let name = match entry.field {
-                Field::Author => "AUTHOR",
-                Field::Music => "MUSIC",
-                Field::Next => "NEXT LEVEL",
-                _ => "STARTING VALUE",
-            };
-            return Err(format!("{name} CANNOT BE EMPTY"));
-        }
-
-        let mut level = self.state.level.clone();
-        let mut inventory = self.state.raw_starting_inventory().clone();
-        let [life, bombs, ropes] = &mut inventory;
-        let (text, starting_amount) = match entry.field {
-            Field::Author => (&mut level.author, None),
-            Field::Music => (&mut level.music, None),
-            Field::Next => (&mut level.next_level, None),
-            Field::Life => (life, Some((&mut level.starting_life, 1.0))),
-            Field::Bombs => (bombs, Some((&mut level.starting_bombs, 0.0))),
-            Field::Ropes => (ropes, Some((&mut level.starting_ropes, 0.0))),
-            _ => unreachable!("only metadata fields can be applied"),
-        };
-        text.clone_from(&entry.value);
-        // Invalid inventory stays in the saved text and raises real() at F5.
-        if let Some((amount, minimum)) = starting_amount
-            && let Ok(value) = source_real(text)
-        {
-            *amount = value.floor().clamp(minimum, 99.0) as i32;
-        }
-        self.state
-            .replace_level_and_raw_starting_inventory(level, inventory);
-        Ok(())
     }
 
     pub(super) fn source_display_name(&self) -> String {
-        if let Some(entry) = self
-            .entry
-            .as_ref()
-            .filter(|entry| matches!(entry.field, Field::OpenName))
-        {
-            return entry.value.to_ascii_uppercase();
+        match &self.entry {
+            Some(entry) if entry.field == Field::OpenName => &entry.value,
+            _ => self.document_stem(),
         }
-        level_name_stem(self.level_name()).to_ascii_uppercase()
+        .to_ascii_uppercase()
     }
-}
 
-fn level_name_stem(name: &str) -> &str {
-    if name.to_ascii_lowercase().ends_with(".lvl") {
-        &name[..name.len() - 4]
-    } else {
-        name
+    fn document_stem(&self) -> &str {
+        let name = self.level_name();
+        crate::editor_io::level_stem(name).unwrap_or(name)
     }
 }
 

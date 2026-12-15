@@ -1,9 +1,5 @@
 //! Classic tile editor. Coordinates use the renderer's 320x240 logical viewport.
-use crate::{
-    atlas::{Atlas, AtlasFrame},
-    renderer::DrawQuad,
-    scene::{Panel, text},
-};
+use crate::{atlas::Atlas, renderer::DrawQuad, scene::Panel};
 use spelunky_core::{
     Vec2,
     editor::{
@@ -11,7 +7,7 @@ use spelunky_core::{
         TRAP_PALETTE,
         preview::{self, PreviewContext, cursor_sprite as editor_icon},
     },
-    level::{LEVEL_HEIGHT, LEVEL_WIDTH, Level, tile_spawn_specs},
+    level::{LEVEL_HEIGHT, LEVEL_WIDTH, Level, source_real, tile_spawn_specs},
 };
 use winit::keyboard::KeyCode;
 
@@ -69,26 +65,19 @@ enum ToolbarButton {
 }
 
 impl ToolbarButton {
-    const DRAW_ORDER: [Self; 3] = [Self::New, Self::Edit, Self::Test];
-
-    fn horizontal_bounds(self) -> std::ops::Range<f32> {
-        match self {
-            Self::New => 232.0..264.0,
-            Self::Edit => 16.0..32.0,
-            Self::Test => 272.0..304.0,
-        }
-    }
-
-    fn sprite(self, pressed: bool) -> &'static str {
-        match (self, pressed) {
-            (Self::New, false) => "sNewButton",
-            (Self::New, true) => "sNewButtonPressed",
-            (Self::Edit, false) => "sEditButton",
-            (Self::Edit, true) => "sEditButtonPressed",
-            (Self::Test, false) => "sTestButton",
-            (Self::Test, true) => "sTestButtonPressed",
-        }
-    }
+    const DRAW_ORDER: [(Self, std::ops::Range<f32>, [&'static str; 2]); 3] = [
+        (Self::New, 232.0..264.0, ["sNewButton", "sNewButtonPressed"]),
+        (
+            Self::Edit,
+            16.0..32.0,
+            ["sEditButton", "sEditButtonPressed"],
+        ),
+        (
+            Self::Test,
+            272.0..304.0,
+            ["sTestButton", "sTestButtonPressed"],
+        ),
+    ];
 
     fn at_pointer(x: f32, y: f32, top: f32) -> Option<Self> {
         if !(top..top + 16.0).contains(&y) {
@@ -96,7 +85,7 @@ impl ToolbarButton {
         }
         Self::DRAW_ORDER
             .into_iter()
-            .find(|button| button.horizontal_bounds().contains(&x))
+            .find_map(|(button, bounds, _)| bounds.contains(&x).then_some(button))
     }
 }
 
@@ -176,6 +165,11 @@ impl EditorUi {
     }
 
     pub(crate) fn install_loaded_level(&mut self, state: EditorState) {
+        self.replace_document(state);
+        self.status = format!("LOADED {}", self.level_name());
+    }
+
+    fn replace_document(&mut self, state: EditorState) {
         self.state = state;
         self.entry = None;
         self.confirmation = None;
@@ -184,11 +178,6 @@ impl EditorUi {
         self.cursor = None;
         self.pan = [0.0, 0.0];
         self.play_snapshot = None;
-        self.status = format!("LOADED {}", self.level_name());
-    }
-
-    pub(crate) fn validate_source(source: &str) -> Result<(), String> {
-        Level::parse_for_editor(source).map(|_| ())
     }
 
     pub fn load_catalog_key(&mut self, key: &str, source: &str) -> Result<(), String> {
@@ -246,18 +235,15 @@ impl EditorUi {
     }
 
     pub fn key(&mut self, key: KeyCode, typed: Option<&str>, control: bool) -> EditorCommand {
+        use KeyCode::*;
         if let Some(confirmation) = self.confirmation {
-            return match key {
-                KeyCode::KeyY => self.save_command(),
-                KeyCode::KeyN => self.complete_confirmation(),
-                KeyCode::Escape if confirmation == Confirmation::Exit => {
+            return match (key, confirmation) {
+                (KeyY, _) => self.save_command(),
+                (KeyN, action) => self.restart_document(action),
+                (Escape, Confirmation::New) => self.restart_document(Confirmation::Exit),
+                (Escape, Confirmation::Exit) => {
                     self.confirmation = None;
                     EditorCommand::None
-                }
-                // Source Escape cancels EXIT, but leaves the editor from NEW.
-                KeyCode::Escape => {
-                    self.restart_document(Field::Name);
-                    EditorCommand::Back
                 }
                 _ => EditorCommand::None,
             };
@@ -265,49 +251,40 @@ impl EditorUi {
         if self.entry.is_some() {
             return self.entry_key(key, typed, control);
         }
-        if control {
-            match key {
-                KeyCode::KeyN => self.confirm(Confirmation::New),
-                KeyCode::KeyS => return self.save_command(),
-                KeyCode::KeyE => {
-                    return EditorCommand::Export {
-                        name: self.level_name().to_owned(),
-                        text: self.document_text(),
-                    };
-                }
-                KeyCode::KeyI | KeyCode::KeyO => return EditorCommand::Import,
-                KeyCode::KeyD => return EditorCommand::ImportDirectory,
-                KeyCode::KeyZ => {
-                    self.state.undo();
-                }
-                KeyCode::KeyY => {
-                    self.state.redo();
-                }
-                _ => {}
+        match key {
+            KeyN if control => self.confirm(Confirmation::New),
+            KeyS if control => return self.save_command(),
+            KeyE if control => {
+                return EditorCommand::Export {
+                    name: self.level_name().to_owned(),
+                    text: self.document_text(),
+                };
             }
-        } else {
-            match key {
-                KeyCode::Escape => self.confirm(Confirmation::Exit),
-                KeyCode::F5 => return self.playtest(),
-                KeyCode::ArrowLeft => self.pan[0] = (self.pan[0] - 1.0).max(0.0),
-                KeyCode::ArrowRight => {
-                    self.pan[0] = (self.pan[0] + 1.0).min((LEVEL_WIDTH - COLS) as f32)
-                }
-                KeyCode::ArrowUp => self.pan[1] = (self.pan[1] - 1.0).max(0.0),
-                KeyCode::ArrowDown => {
-                    self.pan[1] = (self.pan[1] + 1.0).min((LEVEL_HEIGHT - ROWS) as f32)
-                }
-                KeyCode::KeyM => self.begin_tabbed_metadata(),
-                KeyCode::KeyE => self.record_at_cursor(None),
-                KeyCode::Digit1 => self.select_palette_group(BLOCK_PALETTE),
-                KeyCode::Digit2 => self.select_palette_group(ENEMY_PALETTE),
-                KeyCode::Digit3 => self.select_palette_group(TRAP_PALETTE),
-                KeyCode::Digit4 => self.select_palette_group(ITEM_PALETTE),
-                KeyCode::KeyA | KeyCode::PageUp => self.cycle_palette(-1),
-                KeyCode::KeyS | KeyCode::PageDown => self.cycle_palette(1),
-                KeyCode::KeyL => self.record_at_cursor(Some(RecordKind::Door)),
-                _ => {}
+            KeyI | KeyO if control => return EditorCommand::Import,
+            KeyD if control => return EditorCommand::ImportDirectory,
+            KeyZ if control => {
+                self.state.undo();
             }
+            KeyY if control => {
+                self.state.redo();
+            }
+            _ if control => {}
+            Escape => self.confirm(Confirmation::Exit),
+            F5 => return self.playtest(),
+            ArrowLeft => self.pan_by(-1.0, 0.0),
+            ArrowRight => self.pan_by(1.0, 0.0),
+            ArrowUp => self.pan_by(0.0, -1.0),
+            ArrowDown => self.pan_by(0.0, 1.0),
+            KeyM => self.begin_tabbed_metadata(),
+            KeyE => self.record_at_cursor(None),
+            KeyL => self.record_at_cursor(Some(RecordKind::Door)),
+            Digit1 => self.select_palette_group(BLOCK_PALETTE),
+            Digit2 => self.select_palette_group(ENEMY_PALETTE),
+            Digit3 => self.select_palette_group(TRAP_PALETTE),
+            Digit4 => self.select_palette_group(ITEM_PALETTE),
+            KeyA | PageUp => self.cycle_palette(-1),
+            KeyS | PageDown => self.cycle_palette(1),
+            _ => {}
         }
         EditorCommand::None
     }
@@ -316,13 +293,8 @@ impl EditorUi {
     /// shortcuts within the selected category. Positive values follow
     /// wheel-up/PageDown; negative values follow wheel-down/PageUp.
     pub fn wheel(&mut self, vertical: f32) {
-        if !self.is_source_edit_mode() || !vertical.is_finite() {
-            return;
-        }
-        if vertical > 0.0 {
-            self.cycle_palette(1);
-        } else if vertical < 0.0 {
-            self.cycle_palette(-1);
+        if self.is_source_edit_mode() && vertical.is_finite() && vertical != 0.0 {
+            self.cycle_palette(vertical.signum() as isize);
         }
     }
 
@@ -357,30 +329,29 @@ impl EditorUi {
     }
 
     fn playtest(&mut self) -> EditorCommand {
-        let starting_inventory = match self.starting_inventory_values() {
-            Ok(values) => values,
+        match self.prepare_playtest() {
+            Ok(play) => {
+                self.play_snapshot = Some((
+                    play.level.clone(),
+                    self.state.raw_starting_inventory().clone(),
+                ));
+                EditorCommand::Play(play)
+            }
             Err(error) => {
                 self.status = error;
-                return EditorCommand::None;
+                EditorCommand::None
             }
-        };
-        // Classic serializes test.tmp, then scrLoadLevel reads that file to
-        // start the test run and again when the editor room returns. Preserve
-        // those observable writer/reader quirks in both paths.
-        let source = self.document_text();
-        let document = match Level::parse_for_editor(&source) {
-            Ok(document) => document,
-            Err(error) => {
-                self.status = error;
-                return EditorCommand::None;
-            }
-        };
-        self.play_snapshot = Some((
-            document.clone(),
-            self.state.raw_starting_inventory().clone(),
-        ));
-        EditorCommand::Play(EditorPlay {
-            level: document,
+        }
+    }
+
+    fn prepare_playtest(&self) -> Result<EditorPlay, String> {
+        let [life, bombs, ropes] = self.state.raw_starting_inventory();
+        let starting_inventory = [source_real(life)?, source_real(bombs)?, source_real(ropes)?];
+        // Classic reloads test.tmp on both entry and return, including the
+        // writer and reader quirks preserved by this round trip.
+        let level = Level::parse_for_editor(&self.document_text())?;
+        Ok(EditorPlay {
+            level,
             starting_inventory,
         })
     }
@@ -396,13 +367,6 @@ impl EditorUi {
             name: self.level_name().to_owned(),
             text: self.document_text(),
         }
-    }
-
-    fn starting_inventory_values(&self) -> Result<[f64; 3], String> {
-        use spelunky_core::level::source_real;
-
-        let [life, bombs, ropes] = self.state.raw_starting_inventory();
-        Ok([source_real(life)?, source_real(bombs)?, source_real(ropes)?])
     }
 
     pub fn can_playtest_action(&self) -> bool {
@@ -422,56 +386,41 @@ impl EditorUi {
         self.status.clear();
     }
 
-    fn restart_document(&mut self, filename_field: Field) {
-        let context = self.state.previews.context;
-        let rng = self.state.previews.rng.clone();
+    fn restart_document(&mut self, action: Confirmation) -> EditorCommand {
+        let (filename_field, command) = match action {
+            Confirmation::Exit => (Field::Name, EditorCommand::Back),
+            // New opens an existing level or starts a blank document at the named path.
+            Confirmation::New => (Field::OpenName, EditorCommand::None),
+        };
         let palette_progress = self.palette_progress;
-        *self = Self::with_source_rng(context, rng);
+        *self = Self::with_source_rng(self.state.previews.context, self.source_rng().clone());
         self.set_palette_progress(palette_progress);
         self.begin_entry(filename_field, String::new());
-    }
-
-    fn complete_confirmation(&mut self) -> EditorCommand {
-        match self.confirmation {
-            Some(Confirmation::Exit) => {
-                self.restart_document(Field::Name);
-                EditorCommand::Back
-            }
-            Some(Confirmation::New) => {
-                // Classic restarts into the filename prompt: an existing name
-                // opens that level, while a new name starts a blank document.
-                self.restart_document(Field::OpenName);
-                EditorCommand::None
-            }
-            None => EditorCommand::None,
-        }
+        command
     }
 
     /// Only the host's successful persistence result may finish a Y response.
     pub fn saved(&mut self) -> EditorCommand {
-        self.complete_confirmation()
+        self.confirmation
+            .map_or(EditorCommand::None, |action| self.restart_document(action))
     }
 
     /// The authored editor room is recreated from test.tmp on actual return.
     /// Focus changes only cancel input and must not recreate preview objects.
     pub fn return_from_playtest(&mut self) {
         if let Some((document, starting_inventory)) = self.play_snapshot.take() {
-            self.state = self.document_state(
+            let state = self.document_state(
                 document,
                 starting_inventory,
                 self.level_name().to_owned(),
                 PreviewContext::default(),
                 self.source_rng().clone(),
             );
-            self.entry = None;
-            self.confirmation = None;
-            self.cursor = None;
-            // rLevelEditor is nonpersistent and reopens at its source view
-            // origin when the test level returns.
-            self.pan = [0.0, 0.0];
-            self.cancel_pointer();
+            self.replace_document(state);
+            self.pointer_sample = None;
         }
     }
+
     fn document_state(
         &self,
         level: Level,
@@ -496,16 +445,12 @@ impl EditorUi {
         self.pointer_sample = Some(pointer);
         // Modern palette/New chrome retains edge-driven interaction; map edits
         // belong exclusively to the source fixed Step, including stationary holds.
-        if !map_contains(x, y) {
-            self.pointer_step(pointer)
-        } else {
-            // Classic's button Mouse Leave events clear the pressed sprite
-            // immediately, even though map editing is sampled only at the
-            // fixed source Step. Do not let a held drag leave and re-enter a
-            // button between source ticks and turn into a click on release.
+        if map_contains(x, y) {
+            // Mouse Leave disarms immediately, even between two source ticks.
             self.armed_button = None;
-            EditorCommand::None
+            return EditorCommand::None;
         }
+        self.pointer_step(pointer)
     }
 
     /// Stop using the last in-view sample when the pointer exits the window.
@@ -528,98 +473,87 @@ impl EditorUi {
         if let Some(pointer) = pointer {
             self.pan_to_pointer_edge(pointer.x, pointer.y);
         }
-        self.state.previews.step_effects(Vec2::new(
-            16.0 + f64::from(self.pan[0]) * 16.0,
-            16.0 + f64::from(self.pan[1]) * 16.0,
-        ));
+        let [x, y] = self.pan.map(|offset| 16.0 + f64::from(offset) * 16.0);
+        self.state.previews.step_effects(Vec2::new(x, y));
         let command = pointer.map_or(EditorCommand::None, |pointer| self.pointer_step(pointer));
         self.state.previews.finish_source_frame();
         command
     }
+
+    fn pan_by(&mut self, dx: f32, dy: f32) {
+        self.pan[0] = (self.pan[0] + dx).clamp(0.0, (LEVEL_WIDTH - COLS) as f32);
+        self.pan[1] = (self.pan[1] + dy).clamp(0.0, (LEVEL_HEIGHT - ROWS) as f32);
+    }
+
     fn pan_to_pointer_edge(&mut self, x: f32, y: f32) {
         if !self.is_source_edit_mode() || !map_contains(x, y) {
             return;
         }
-        // Classic moves the room camera four source pixels per 30 Hz editor
-        // step when the cursor enters the outer 16-pixel band. The editor
-        // preview is half size, so that is a quarter tile.
-        const CAMERA_STEP_TILES: f32 = 0.25;
-        if x > MAP_RIGHT - CELL {
-            self.pan[0] = (self.pan[0] + CAMERA_STEP_TILES).min((LEVEL_WIDTH - COLS) as f32);
-        } else if x < CELL {
-            self.pan[0] = (self.pan[0] - CAMERA_STEP_TILES).max(0.0);
-        }
-        if y > MAP_BOTTOM - CELL {
-            self.pan[1] = (self.pan[1] + CAMERA_STEP_TILES).min((LEVEL_HEIGHT - ROWS) as f32);
-        } else if y < MAP_Y + CELL {
-            self.pan[1] = (self.pan[1] - CAMERA_STEP_TILES).max(0.0);
-        }
+        // The outer 16 source pixels move the camera four pixels per editor tick.
+        let edge_step = |pos: f32, start: f32, end: f32| {
+            if pos < start + CELL {
+                -0.25
+            } else if pos > end - CELL {
+                0.25
+            } else {
+                0.0
+            }
+        };
+        let dx = edge_step(x, 0.0, MAP_RIGHT);
+        let dy = edge_step(y, MAP_Y, MAP_BOTTOM);
+        self.pan_by(dx, dy);
     }
+
     fn pointer_step(
         &mut self,
         PointerSample { x, y, left, right }: PointerSample,
     ) -> EditorCommand {
-        let pressed = left && !self.pointer_left;
-        let released = !left && self.pointer_left;
-        self.pointer_left = left;
+        let was_down = std::mem::replace(&mut self.pointer_left, left);
         if !x.is_finite() || !y.is_finite() {
             return EditorCommand::None;
         }
-        let cell = map_contains(x, y).then(|| {
+        self.cursor = map_contains(x, y).then(|| {
             (
                 (x / CELL + self.pan[0]).floor() as usize,
                 ((y - MAP_Y) / CELL + self.pan[1]).floor() as usize,
             )
         });
-        self.cursor = cell;
         if !self.is_source_edit_mode() {
             return EditorCommand::None;
         }
         let button = ToolbarButton::at_pointer(x, y, self.button_y());
-        if pressed {
-            self.armed_button = button;
-        } else if self.armed_button != button {
-            self.armed_button = None;
+        match (was_down, left) {
+            (false, true) => self.armed_button = button,
+            _ if self.armed_button != button => self.armed_button = None,
+            (true, false) if let Some(clicked) = self.armed_button.take() => match clicked {
+                ToolbarButton::New => self.confirm(Confirmation::New),
+                ToolbarButton::Edit => self.begin_metadata_wizard(),
+                ToolbarButton::Test => return self.playtest(),
+            },
+            _ => {}
         }
-        if released && let Some(button) = self.armed_button.take() {
-            return match button {
-                ToolbarButton::New => {
-                    self.confirm(Confirmation::New);
-                    EditorCommand::None
-                }
-                ToolbarButton::Edit => {
-                    self.begin_metadata_wizard();
-                    EditorCommand::None
-                }
-                ToolbarButton::Test => self.playtest(),
-            };
-        }
-        if button.is_some() {
-            return EditorCommand::None;
-        }
-        if let Some((col, row)) = cell {
-            // The source Step edits only the sampled cursor cell.
-            let result = if left {
-                self.state.paint(col, row)
-            } else if right {
-                self.state.erase(col, row)
-            } else {
-                Ok(())
-            };
-            if let Err(error) = result {
-                self.status = error;
-            }
-        } else if left
-            && (PALETTE_X..PALETTE_RIGHT).contains(&x)
-            && (MAP_Y..MAP_BOTTOM).contains(&y)
-        {
-            let row = ((y - MAP_Y) / PALETTE_STEP) as usize;
-            let index = row * PALETTE_COLS + ((x - PALETTE_X) / PALETTE_STEP) as usize;
-            if let Some(&tile) = self.state.palette.get(index) {
+        let edit = match self.cursor {
+            Some((col, row)) if left => self.state.paint(col, row),
+            Some((col, row)) if right => self.state.erase(col, row),
+            None if left && let Some(tile) = self.palette_at(x, y) => {
                 self.state.selected_tile = tile;
+                Ok(())
             }
+            _ => Ok(()),
+        };
+        if let Err(error) = edit {
+            self.status = error;
         }
         EditorCommand::None
+    }
+
+    fn palette_at(&self, x: f32, y: f32) -> Option<char> {
+        if !(PALETTE_X..PALETTE_RIGHT).contains(&x) || !(MAP_Y..MAP_BOTTOM).contains(&y) {
+            return None;
+        }
+        let col = ((x - PALETTE_X) / PALETTE_STEP) as usize;
+        let row = ((y - MAP_Y) / PALETTE_STEP) as usize;
+        self.state.palette.get(row * PALETTE_COLS + col).copied()
     }
 
     fn button_y(&self) -> f32 {
@@ -640,40 +574,27 @@ impl EditorUi {
             GOLD,
         );
         if self.pan[1] == 0.0 {
-            ui.scaled(
+            let mut shortcut = |text, y| ui.scaled(text, [3.0, y], 0.5, WHITE);
+            shortcut(
                 "CTRL N NEW  CTRL S SAVE  CTRL+E EXPORT  CTRL+I IMPORT  CTRL+D FOLDER",
-                [3.0, 12.0],
-                0.5,
-                WHITE,
+                12.0,
             );
-            ui.scaled(
-                "F5 PLAY  1-4 GROUP  A/S TILE  E TEXT  L LINK",
-                [3.0, 21.0],
-                0.5,
-                WHITE,
-            );
+            shortcut("F5 PLAY  1-4 GROUP  A/S TILE  E TEXT  L LINK", 21.0);
         }
-        self.draw_map(atlas, &mut ui);
-        for (index, &tile) in self.state.palette.iter().enumerate() {
-            let x = PALETTE_X + (index % PALETTE_COLS) as f32 * PALETTE_STEP;
-            let y = MAP_Y + (index / PALETTE_COLS) as f32 * PALETTE_STEP;
-            if tile == self.state.selected_tile {
-                ui.rect([x - 1.0, y - 1.0, PALETTE_STEP, PALETTE_STEP], GOLD);
-            }
-            ui.rect([x, y, 8.0, 8.0], [0.15, 0.15, 0.16, 1.0]);
-            draw_tile(ui.quads, atlas, tile, x, y, 8.0);
-        }
+        self.draw_map(&mut ui);
+        self.draw_palette(&mut ui);
         let label = tile_spawn_specs(self.state.selected_tile)
             .first()
             .map_or("ERASER", |spawn| spawn.object);
         if self.is_source_edit_mode() {
             let button_y = self.button_y();
-            for button in ToolbarButton::DRAW_ORDER {
-                let sprite = button.sprite(self.armed_button == Some(button));
-                if let Some(frame) = atlas.sprite(sprite, 0.0) {
-                    let pos = [button.horizontal_bounds().start, button_y];
-                    ui.quads.push(sprite_quad(frame, pos, 1.0));
-                }
+            for (button, bounds, [idle, pressed]) in ToolbarButton::DRAW_ORDER {
+                let sprite = if self.armed_button == Some(button) {
+                    pressed
+                } else {
+                    idle
+                };
+                ui.icon(sprite, 0.0, [bounds.start, button_y]);
             }
         }
         ui.scaled(
@@ -744,32 +665,43 @@ impl EditorUi {
         }
     }
 
-    fn draw_map(&self, atlas: &Atlas, ui: &mut Panel<'_>) {
+    fn draw_palette(&self, ui: &mut Panel<'_>) {
+        for (index, &tile) in self.state.palette.iter().enumerate() {
+            let x = PALETTE_X + (index % PALETTE_COLS) as f32 * PALETTE_STEP;
+            let y = MAP_Y + (index / PALETTE_COLS) as f32 * PALETTE_STEP;
+            if tile == self.state.selected_tile {
+                ui.rect([x - 1.0, y - 1.0, PALETTE_STEP, PALETTE_STEP], GOLD);
+            }
+            let rect = [x, y, 8.0, 8.0];
+            ui.rect(rect, [0.15, 0.15, 0.16, 1.0]);
+            if tile == '0' {
+                continue;
+            }
+            let icon =
+                preview::preview_sprite(tile).and_then(|sprite| ui.atlas.sprite(sprite, 0.0));
+            if let Some(frame) = icon {
+                ui.quads.push(frame.quad(rect, WHITE));
+            } else {
+                ui.scaled(tile.encode_utf8(&mut [0; 4]), [x, y], 0.65, GOLD);
+            }
+        }
+    }
+
+    fn draw_map(&self, ui: &mut Panel<'_>) {
         let [fractional_x, fractional_y] = self.pan.map(|offset| offset.fract() * CELL);
         for sy in 0..=ROWS {
             let y = MAP_Y + sy as f32 * CELL - fractional_y;
             for sx in 0..=COLS {
                 let x = sx as f32 * CELL - fractional_x;
-                if let Some(rect) = map_intersection([x, y, CELL - 0.25, CELL - 0.25]) {
-                    ui.rect(rect, [0.12, 0.11, 0.10, 1.0]);
-                }
+                ui.map_rect([x, y, CELL - 0.25, CELL - 0.25], [0.12, 0.11, 0.10, 1.0]);
             }
         }
-        let draw_map_sprite = |ui: &mut Panel<'_>, sprite: &str, animation, pos| {
-            let Some(frame) = atlas.sprite(sprite, animation) else {
-                return;
-            };
-            let mut quad = sprite_quad(frame, pos, MAP_SCALE);
-            if clip_to_map(&mut quad) {
-                ui.quads.push(quad);
-            }
-        };
         for instance in self.state.previews.draw_instances() {
             let pos = [
                 ((instance.pos.x - 16.0) / 16.0 - f64::from(self.pan[0])) as f32 * CELL,
                 MAP_Y + ((instance.pos.y - 16.0) / 16.0 - f64::from(self.pan[1])) as f32 * CELL,
             ];
-            draw_map_sprite(ui, instance.sprite, instance.animation(), pos);
+            ui.map_sprite(instance.sprite, instance.animation(), pos);
             if !instance.text.is_empty() {
                 let start = ui.quads.len();
                 ui.scaled(&instance.text, pos, MAP_SCALE, WHITE);
@@ -780,7 +712,7 @@ impl EditorUi {
         }
         if let Some([x, y]) = self.visible_cursor() {
             if let Some(sprite) = editor_icon(self.state.selected_tile) {
-                draw_map_sprite(ui, sprite, 0.0, [x, y]);
+                ui.map_sprite(sprite, 0.0, [x, y]);
             }
             for edge in [
                 [x, y, CELL, 0.5],
@@ -788,9 +720,7 @@ impl EditorUi {
                 [x, y + CELL - 0.5, CELL, 0.5],
                 [x + CELL - 0.5, y, 0.5, CELL],
             ] {
-                if let Some(rect) = map_intersection(edge) {
-                    ui.rect(rect, GOLD);
-                }
+                ui.map_rect(edge, GOLD);
             }
         }
     }
@@ -813,17 +743,23 @@ fn catalog_filename(key: &str) -> String {
     format!("{key}.lvl")
 }
 
-fn sprite_quad(frame: AtlasFrame, [x, y]: [f32; 2], scale: f32) -> DrawQuad {
-    DrawQuad {
-        rect: [
-            x - frame.origin[0] * scale,
-            y - frame.origin[1] * scale,
-            frame.size[0] * scale,
-            frame.size[1] * scale,
-        ],
-        uv: frame.uv,
-        color: WHITE,
-        ..DrawQuad::default()
+impl Panel<'_> {
+    fn map_rect(&mut self, bounds: [f32; 4], color: [f32; 4]) {
+        if let Some(rect) = map_intersection(bounds) {
+            self.rect(rect, color);
+        }
+    }
+
+    fn map_sprite(&mut self, sprite: &str, animation: f64, [x, y]: [f32; 2]) {
+        let Some(frame) = self.atlas.sprite(sprite, animation) else {
+            return;
+        };
+        let [ox, oy] = frame.origin.map(|v| v * MAP_SCALE);
+        let [width, height] = frame.size.map(|v| v * MAP_SCALE);
+        let mut quad = frame.quad([x - ox, y - oy, width, height], WHITE);
+        if clip_to_map(&mut quad) {
+            self.quads.push(quad);
+        }
     }
 }
 
@@ -851,23 +787,6 @@ fn clip_to_map(quad: &mut DrawQuad) -> bool {
     ];
     quad.rect = rect;
     true
-}
-
-fn draw_tile(quads: &mut Vec<DrawQuad>, atlas: &Atlas, tile: char, x: f32, y: f32, size: f32) {
-    if tile == '0' {
-        return;
-    }
-    if let Some(frame) = preview::preview_sprite(tile).and_then(|sprite| atlas.sprite(sprite, 0.0))
-    {
-        quads.push(DrawQuad {
-            rect: [x, y, size, size],
-            uv: frame.uv,
-            color: WHITE,
-            ..DrawQuad::default()
-        });
-    } else {
-        text(quads, atlas, &tile.to_string(), x, y, 0.65, GOLD);
-    }
 }
 
 #[cfg(test)]

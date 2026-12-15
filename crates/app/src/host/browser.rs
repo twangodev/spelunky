@@ -2,21 +2,16 @@ use super::clear_control_on_focus_loss;
 #[cfg(target_arch = "wasm32")]
 use super::{App, Screen, UserEvent};
 
-#[cfg(any(target_arch = "wasm32", test))]
 pub(super) fn browser_resume_focus(document_focused: bool, active_element_is_canvas: bool) -> bool {
     document_focused && active_element_is_canvas
 }
 
-#[cfg(any(test, target_arch = "wasm32"))]
 pub(super) fn clear_control_for_browser_lifecycle_suspension(control: &mut bool) {
     clear_control_on_focus_loss(control, false);
 }
 
-#[cfg(any(test, target_arch = "wasm32"))]
 pub(super) fn reconcile_fullscreen_preference(saved: &mut bool, actual: bool) -> bool {
-    let changed = *saved != actual;
-    *saved = actual;
-    changed
+    std::mem::replace(saved, actual) != actual
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -124,9 +119,7 @@ mod platform {
                     self.focused = browser_resume_focus(document_focused, canvas_focused);
                 }
             }
-            self.reset_timing_for_suspension();
-            self.publish_lifecycle_diagnostics();
-            self.apply_audio_policy();
+            self.update_suspension(true);
             if !self.occluded
                 && let Some(window) = &self.window
             {
@@ -188,17 +181,13 @@ mod platform {
         pub(in super::super) fn suspend_browser_lifecycle(&mut self) {
             clear_control_for_browser_lifecycle_suspension(&mut self.control);
             self.occluded = true;
-            self.reset_timing_for_suspension();
-            self.publish_lifecycle_diagnostics();
-            self.apply_audio_policy();
+            self.update_suspension(true);
         }
 
         pub(in super::super) fn browser_fullscreen_changed(&mut self, fullscreen: bool) {
             if reconcile_fullscreen_preference(&mut self.store.data.settings.fullscreen, fullscreen)
             {
-                if let Err(error) = self.store.save() {
-                    self.toast(error);
-                }
+                self.save_profile();
             }
         }
     }

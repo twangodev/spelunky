@@ -6,21 +6,23 @@ use crate::{
     audio::Audio,
     cheat_ui::CheatUi,
     donation_ui::{self, TransitionDonation},
+    editor_io::Picker,
     editor_ui::{EditorCommand, EditorUi},
     input::{InputState, UiButton},
     performance::Profiler,
     renderer::{DrawQuad, Renderer},
     scene::{self, Panel, rect},
     settings_ui::{SettingsAudioAction, SettingsCommand, SettingsRuntime, SettingsUi},
-    storage::{Record, SourceHighscores, Store},
+    storage::{Record, SaveData, Settings, SourceHighscores, Store},
     viewport::Viewport,
 };
 #[cfg(test)]
-use spelunky_core::{Area, InputFrame};
+use spelunky_core::{Area, InputFrame, SourceMusicState};
 use spelunky_core::{
-    Game, GameEvent, RunState, SourceMusicCommand, SourceMusicState,
+    Game, GameEvent, RunState, RunStats, SourceMusicCommand,
+    ending::{EndingKind, EndingStage},
     hub::{HubDestination, HubKind},
-    progression::{CAMPAIGN_TUNNELS, reset_tunnel_balances, reset_tunnel_profile},
+    progression::{CAMPAIGN_TUNNELS, CampaignTunnel, reset_tunnel_balances, reset_tunnel_profile},
 };
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
@@ -29,6 +31,7 @@ use std::{
     sync::Arc,
 };
 use winit::{
+    event::ElementState,
     event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
     keyboard::KeyCode,
     window::Window,
@@ -61,8 +64,6 @@ use clock::{
 };
 #[cfg(target_arch = "wasm32")]
 use diagnostics::BrowserDiagnostics;
-#[cfg(test)]
-use diagnostics::{apply_viewport_snapshot, test_snapshot};
 use level_selector::LevelSelector;
 use pause::{
     PauseInput, apply_source_suicide, can_source_suicide, configured_pause_key, pause_menu,
@@ -72,12 +73,9 @@ use pause::{
 };
 #[cfg(test)]
 use pause::{
-    PausePortAction, SourceControllerBeginStep, SourceControllerStep, SourcePausedControl,
-    apply_source_pause_suicide, queue_paused_cheats_key, queue_paused_host_key,
-    queue_paused_menu_key, source_pause_control_precedes_hardcoded_key, source_paused_control,
-    source_screen_control_input, source_screen_start_pressed,
-    suppress_pause_menu_screen_transition_edges, take_playing_pause_request,
-    take_playing_source_tick, take_ready_pause_actions,
+    PausePortAction, SourceControllerStep, SourcePausedControl, apply_source_pause_suicide,
+    pause_requested, screen_controls, source_pause_control_precedes_hardcoded_key,
+    source_paused_control,
 };
 use window::PresentationSchedule;
 #[cfg(not(target_arch = "wasm32"))]
@@ -113,34 +111,22 @@ enum UiFrame {
     ExitUpdate,
 }
 
+enum SettingsInput {
+    Key(KeyCode),
+    PointerMove,
+    LeftButton(ElementState),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SettingsOrigin {
     Title,
     Pause,
 }
 
-impl SettingsOrigin {
-    fn screen(self) -> Screen {
-        match self {
-            Self::Title => Screen::Title,
-            Self::Pause => Screen::Pause,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CheatsOrigin {
     Playing,
     Pause,
-}
-
-impl CheatsOrigin {
-    fn screen(self) -> Screen {
-        match self {
-            Self::Playing => Screen::Playing,
-            Self::Pause => Screen::Pause,
-        }
-    }
 }
 
 impl Screen {
@@ -156,6 +142,8 @@ impl Screen {
     }
 }
 
+// Classic hides the system pointer on startup and outside the editor
+// (`scrInit` and `oLevelEditor.Step`). The host selector also supports clicks.
 fn source_cursor_visible(screen: Screen, editor: &EditorUi) -> bool {
     screen == Screen::Custom || (screen == Screen::Editor && editor.is_source_edit_mode())
 }
@@ -167,19 +155,16 @@ enum UserEvent {
     #[cfg(target_arch = "wasm32")]
     BrowserWindowFocusChanged(bool),
     #[cfg(target_arch = "wasm32")]
-    Import(
-        crate::editor_io::Picker,
-        Result<crate::editor_io::Import, String>,
-    ),
+    Import(Result<crate::editor_io::Import, (Picker, String)>),
 }
 
-fn lifetime_stats_summary_lines(stats: &spelunky_core::statistics::LifetimeStats) -> Vec<String> {
-    let sum = |values: &[u64]| {
-        values
-            .iter()
-            .fold(0_u64, |total, value| total.saturating_add(*value))
-    };
-    vec![
+fn lifetime_stats_summary_lines(stats: &spelunky_core::statistics::LifetimeStats) -> [String; 12] {
+    let sum = |values: &[u64]| values.iter().copied().fold(0, u64::saturating_add);
+    let level = sum(&stats.level_deaths);
+    let enemy = sum(&stats.enemy_deaths);
+    let misc = sum(&stats.misc_deaths);
+    let kills = stats.total_enemy_kills();
+    [
         format!(
             "CRATES OPENED: {}   CHESTS OPENED: {}",
             stats.total_crates, stats.total_chests
@@ -202,17 +187,41 @@ fn lifetime_stats_summary_lines(stats: &spelunky_core::statistics::LifetimeStats
             "DICE GAMES WON: {}   DICE GAMES LOST: {}",
             stats.dice_games_won, stats.dice_games_lost
         ),
-        format!(
-            "LEVEL DEATHS: {}   ENEMY DEATHS: {}",
-            sum(&stats.level_deaths),
-            sum(&stats.enemy_deaths)
-        ),
-        format!(
-            "MISC DEATHS: {}   ENEMY KILLS: {}",
-            sum(&stats.misc_deaths),
-            stats.total_enemy_kills()
-        ),
+        format!("LEVEL DEATHS: {level}   ENEMY DEATHS: {enemy}"),
+        format!("MISC DEATHS: {misc}   ENEMY KILLS: {kills}"),
     ]
+}
+
+fn record_line(record: &Record) -> String {
+    let seconds = record.elapsed_seconds() as f64;
+    let rules = match record.rules {
+        spelunky_core::RulesPreset::Classic => "CLASSIC",
+        spelunky_core::RulesPreset::Assisted => "ASSIST",
+    };
+    let outcome = if record.won { "WIN" } else { "" };
+    format!(
+        "${:<7} L{:02} {seconds:>5.1}S K{:03} R{:02} {rules} {outcome}",
+        record.score, record.level, record.kills, record.rescues
+    )
+}
+
+impl Panel<'_> {
+    fn caption(&mut self, text: &str, at: [f32; 2], scale: f32) {
+        self.scaled(text, at, scale, WHITE);
+    }
+
+    fn rows(
+        &mut self,
+        lines: impl IntoIterator<Item = impl AsRef<str>>,
+        [x, y]: [f32; 2],
+        spacing: f32,
+        scale: f32,
+        color: [f32; 4],
+    ) {
+        for (index, line) in lines.into_iter().enumerate() {
+            self.scaled(line.as_ref(), [x, y + index as f32 * spacing], scale, color);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,7 +260,7 @@ pub fn run() -> Result<(), String> {
             .skip(1)
             .filter(|path| is_level_argument(path))
         {
-            match crate::editor_io::read_native_level_contents(std::path::Path::new(&path)) {
+            match crate::editor_io::read_native_level_contents(Path::new(&path)) {
                 Ok(text) => app.import_level(path, text),
                 Err(error) => {
                     if let Some(notice) = &mut app.messages.notice {
@@ -273,7 +282,7 @@ pub fn run() -> Result<(), String> {
 #[cfg(not(target_arch = "wasm32"))]
 fn is_level_argument(path: &str) -> bool {
     let basename = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    basename.len() > 4 && basename.to_ascii_lowercase().ends_with(".lvl")
+    crate::editor_io::level_stem(basename).is_some_and(|stem| !stem.is_empty())
 }
 
 struct Graphics {
@@ -285,10 +294,7 @@ const MISSING_CUSTOM_LEVEL: &str = "NO SUCH LEVEL EXISTS!";
 
 #[cfg(not(target_arch = "wasm32"))]
 enum NativeLevel {
-    Indexed {
-        path: PathBuf,
-        contents: NativeLevelContents,
-    },
+    Indexed(PathBuf, NativeLevelContents),
     Removed,
 }
 
@@ -300,26 +306,17 @@ enum NativeLevelContents {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl NativeLevel {
-    fn path(&self) -> Option<&Path> {
-        match self {
-            Self::Indexed { path, .. } => Some(path),
-            Self::Removed => None,
-        }
-    }
-
     fn cached_text(&self) -> Option<&str> {
         match self {
-            Self::Indexed { contents, .. } => match contents {
-                NativeLevelContents::Cached(text) => Some(text),
-                NativeLevelContents::Unreadable(previous) => previous.as_deref(),
-            },
+            Self::Indexed(_, NativeLevelContents::Cached(text)) => Some(text),
+            Self::Indexed(_, NativeLevelContents::Unreadable(previous)) => previous.as_deref(),
             Self::Removed => None,
         }
     }
 
-    fn read_contents(&mut self) -> Result<&str, &'static str> {
-        let Self::Indexed { path, contents } = self else {
-            return Err(MISSING_CUSTOM_LEVEL);
+    fn read_contents(&mut self) -> Result<Option<&str>, &'static str> {
+        let Self::Indexed(path, contents) = self else {
+            return Ok(None);
         };
         match crate::editor_io::read_native_level_contents(path) {
             Ok(text) => *contents = NativeLevelContents::Cached(text),
@@ -328,23 +325,14 @@ impl NativeLevel {
                 if let NativeLevelContents::Cached(text) = contents {
                     *contents = NativeLevelContents::Unreadable(Some(std::mem::take(text)));
                 }
+                return Err(MISSING_CUSTOM_LEVEL);
             }
         }
-        match contents {
-            NativeLevelContents::Cached(text) => Ok(text),
-            NativeLevelContents::Unreadable(_) => Err(MISSING_CUSTOM_LEVEL),
-        }
+        Ok(self.cached_text())
     }
 
     fn blocks_selector_read(&self) -> bool {
-        matches!(
-            self,
-            Self::Removed
-                | Self::Indexed {
-                    contents: NativeLevelContents::Unreadable(_),
-                    ..
-                }
-        )
+        !matches!(self, Self::Indexed(_, NativeLevelContents::Cached(_)))
     }
 }
 
@@ -386,15 +374,12 @@ fn read_custom_level_contents<'a>(
     name: &str,
     saved: &'a BTreeMap<String, String>,
     #[cfg(not(target_arch = "wasm32"))] native: &'a mut BTreeMap<String, NativeLevel>,
-) -> Result<&'a str, &'static str> {
+) -> Result<Option<&'a str>, &'static str> {
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(level) = native.get_mut(name) {
         return level.read_contents();
     }
-    saved
-        .get(name)
-        .map(String::as_str)
-        .ok_or(MISSING_CUSTOM_LEVEL)
+    Ok(saved.get(name).map(String::as_str))
 }
 
 struct App {
@@ -512,12 +497,9 @@ fn begin_source_message(
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MenuAction {
-    Previous,
-    Next,
+    Select(usize),
     Open(Screen),
-    StartAdventure,
-    Tutorial,
-    Shortcut(u32),
+    Start(CampaignEntry),
     OpenHub(HubKind),
     SourceControl(SourceHostControl),
     Fullscreen,
@@ -530,8 +512,11 @@ enum MenuAction {
 type MenuRow = (&'static str, MenuAction);
 
 const TITLE_MENU: [MenuRow; 11] = [
-    ("START ADVENTURE", MenuAction::StartAdventure),
-    ("TUTORIAL", MenuAction::Tutorial),
+    (
+        "START ADVENTURE",
+        MenuAction::Start(CampaignEntry::Adventure),
+    ),
+    ("TUTORIAL", MenuAction::Start(CampaignEntry::Tutorial)),
     ("PLAY ORIGINAL HUB", MenuAction::OpenHub(HubKind::Title)),
     (
         "CUSTOM LEVELS",
@@ -568,12 +553,31 @@ enum CampaignEntry {
 }
 
 impl CampaignEntry {
-    fn for_title_adventure(first_time: bool) -> Self {
-        if first_time {
-            Self::Tutorial
-        } else {
-            Self::Adventure
+    fn for_profile(self, save: &SaveData) -> Self {
+        match self {
+            Self::Adventure if save.first_time => Self::Tutorial,
+            entry => entry,
         }
+    }
+
+    fn start(self, seed: u32, save: &SaveData, previous: &Game) -> Game {
+        let create = match self {
+            Self::Adventure => Game::new_with_music_and_graphics,
+            Self::Tutorial => Game::tutorial_with_music_and_graphics,
+            Self::Shortcut(level) => {
+                let mut game = direct_level_shell(seed, save, previous);
+                game.start_from_title_shortcut(level);
+                return game;
+            }
+        };
+        let mut game = create(
+            seed,
+            save.settings.rules,
+            previous.source_music.session_state(),
+            save.settings.graphics_high,
+        );
+        hydrate_run_with_session(&mut game, save, previous);
+        game
     }
 }
 
@@ -581,7 +585,7 @@ impl CampaignEntry {
 /// That portal clears `firstTime` for this process; the persisted profile is
 /// already marked as past its one-time startup by Store's serialized form.
 /// The separate Tutorial action leaves the current process flag alone.
-fn consume_title_start_onboarding(game: &mut Game, data: &mut crate::storage::SaveData) {
+fn consume_title_start_onboarding(game: &mut Game, data: &mut SaveData) {
     if game.flags.remove("first_time") {
         data.first_time = false;
     }
@@ -592,6 +596,12 @@ fn settings_audio_action_for_screen(
     action: Option<SettingsAudioAction>,
 ) -> Option<SettingsAudioAction> {
     action.filter(|_| origin != Some(SettingsOrigin::Pause))
+}
+
+fn apply_bindings(input: &mut InputState, settings: &Settings) {
+    input.set_bindings(&settings.bindings);
+    input.set_controller_bindings(&settings.controller_bindings);
+    input.set_browser_direction_bindings(settings.browser_direction_bindings);
 }
 
 impl App {
@@ -606,24 +616,20 @@ impl App {
         let mut audio = Audio::new();
         // Classic applies the saved effects level to every loaded sound once
         // during initialization. Live slider changes are resource-specific.
-        audio.set_volumes(
-            store.data.settings.music_volume,
-            store.data.settings.effects_volume,
-        );
+        let settings = &store.data.settings;
+        audio.set_volumes(settings.music_volume, settings.effects_volume);
         let sfx_preload_was_ready = audio.sfx_preload_ready();
         let mut input = InputState::default();
-        input.set_bindings(&store.data.settings.bindings);
-        input.set_controller_bindings(&store.data.settings.controller_bindings);
-        input.set_browser_direction_bindings(store.data.settings.browser_direction_bindings);
+        apply_bindings(&mut input, settings);
         // Classic suppresses the saved controller mode for this session when
         // both supported joystick slots are empty at startup.
         input.update_gamepad();
         input.initialize_controller_enabled(crate::input::startup_controller_enabled(
-            store.data.settings.controller_enabled,
+            settings.controller_enabled,
             input.gamepad_available(),
         ));
-        let mut game = Game::shell(wall_seed(), store.data.settings.rules);
-        game.set_graphics_high(store.data.settings.graphics_high);
+        let mut game = Game::shell(wall_seed(), settings.rules);
+        game.set_graphics_high(settings.graphics_high);
         hydrate_run(&mut game, &store.data);
         spelunky_core::opening::begin_intro(&mut game);
         let editor = fresh_editor_for_game(&game);
@@ -693,25 +699,30 @@ impl App {
         self.cancel_pointer_gestures(self.screen.settings_origin());
     }
     fn set_focused(&mut self, focused: bool) {
-        let focus_changed = self.focused != focused;
-        self.focused = focused;
-        self.mouse_left = false;
-        self.mouse_right = false;
-        self.level_selector.cancel_pointer();
+        let was_focused = std::mem::replace(&mut self.focused, focused);
+        self.clear_pointer_buttons();
         clear_control_on_focus_loss(&mut self.control, focused);
         // Source freezeOnLoseFocus suspends simulation without changing the
         // explicit pause state. Focus return resumes the same screen.
-        if focus_changed {
+        self.update_suspension(was_focused != focused);
+    }
+
+    fn update_suspension(&mut self, state_changed: bool) {
+        if state_changed {
             self.reset_timing_for_suspension();
             #[cfg(target_arch = "wasm32")]
             self.publish_lifecycle_diagnostics();
         }
         self.apply_audio_policy();
     }
-    fn cancel_pointer_gestures(&mut self, settings: Option<SettingsOrigin>) {
+    fn clear_pointer_buttons(&mut self) {
         self.mouse_left = false;
         self.mouse_right = false;
         self.level_selector.cancel_pointer();
+    }
+
+    fn cancel_pointer_gestures(&mut self, settings: Option<SettingsOrigin>) {
+        self.clear_pointer_buttons();
         self.settings_ui.cancel_pointer();
         self.apply_settings_audio_action(settings);
         self.editor.cancel_pointer();
@@ -821,6 +832,17 @@ impl App {
         self.apply_audio_policy();
     }
 
+    fn close_overlay(&mut self) {
+        match self.screen {
+            Screen::Settings(SettingsOrigin::Title) => self.screen(Screen::Title),
+            Screen::Cheats(CheatsOrigin::Playing) => self.screen(Screen::Playing),
+            Screen::Settings(SettingsOrigin::Pause) | Screen::Cheats(CheatsOrigin::Pause) => {
+                self.screen(Screen::Pause);
+            }
+            _ => {}
+        }
+    }
+
     fn open_cheats(&mut self) {
         let origin = if self.screen == Screen::Playing {
             CheatsOrigin::Playing
@@ -854,14 +876,9 @@ impl App {
                 // An indexed file shadows the import immediately. Pause sees
                 // blank cached text until the first file read fills it in.
                 self.native_levels
-                    .extend(catalog.paths.into_iter().map(|(name, path)| {
-                        (
-                            name,
-                            NativeLevel::Indexed {
-                                path,
-                                contents: NativeLevelContents::Cached(String::new()),
-                            },
-                        )
+                    .extend(catalog.into_iter().map(|(name, path)| {
+                        let contents = NativeLevelContents::Cached(String::new());
+                        (name, NativeLevel::Indexed(path, contents))
                     }));
             }
             Err(error) => self.toast(error),
@@ -886,9 +903,7 @@ impl App {
                 self.screen(Screen::Playing);
                 self.audio.stop_all_music();
             }
-            SourceHostControl::Quit => {
-                self.request_app_exit();
-            }
+            SourceHostControl::Quit => self.request_app_exit(),
             SourceHostControl::Editor => self.enter_fresh_editor(),
             SourceHostControl::CustomLevels => self.enter_custom_levels(),
         }
@@ -913,6 +928,10 @@ impl App {
     fn snapshot_lifetime_stats(&mut self) {
         capture_lifetime_stats(&self.game, &mut self.store.data);
     }
+    fn prepare_new_run(&mut self) {
+        self.snapshot_lifetime_stats();
+        self.messages.clear_dialogue();
+    }
     fn capture_source_records(&mut self) -> bool {
         let scores_changed = commit_source_highscore_update(&mut self.game, &mut self.store.data);
         let challenges_changed =
@@ -934,22 +953,17 @@ impl App {
         self.snapshot_lifetime_stats();
         let _ = self.store.save();
         #[cfg(not(target_arch = "wasm32"))]
-        if self.store.may_write_classic_stats_report() {
-            if let Err(error) = crate::editor_io::write_classic_stats_file(
+        if self.store.may_write_classic_stats_report()
+            && let Err(error) = crate::editor_io::export_classic_stats_report(
                 &self.store.data.lifetime_stats.to_classic_report(),
-            ) {
-                eprintln!("Cannot write Classic stats report: {error}");
-            }
+            )
+        {
+            eprintln!("Cannot write Classic stats report: {error}");
         }
     }
     fn settings_changed(&mut self) {
-        let graphics_high = self.store.data.settings.graphics_high;
         let settings = &self.store.data.settings;
-        self.input.set_bindings(&settings.bindings);
-        self.input
-            .set_controller_bindings(&settings.controller_bindings);
-        self.input
-            .set_browser_direction_bindings(settings.browser_direction_bindings);
+        apply_bindings(&mut self.input, settings);
         self.audio.set_music_volume(settings.music_volume);
         self.audio
             .set_effect_volume("sndJump", settings.effects_volume);
@@ -957,20 +971,17 @@ impl App {
             graphics.renderer.set_vsync(settings.vsync);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(window) = &self.window {
-            let currently_fullscreen = window.fullscreen().is_some();
-            if settings.fullscreen != currently_fullscreen {
-                window.set_fullscreen(fullscreen_attribute(settings.fullscreen));
-            }
+        if let Some(window) = &self.window
+            && settings.fullscreen != window.fullscreen().is_some()
+        {
+            window.set_fullscreen(fullscreen_attribute(settings.fullscreen));
         }
-        self.game.set_graphics_high(graphics_high);
+        self.game.set_graphics_high(settings.graphics_high);
         self.save_profile();
     }
     fn fullscreen(&mut self) {
         #[cfg(target_arch = "wasm32")]
-        {
-            toggle_browser_fullscreen();
-        }
+        toggle_browser_fullscreen();
         #[cfg(not(target_arch = "wasm32"))]
         {
             let fullscreen = self
@@ -981,47 +992,22 @@ impl App {
                 window.set_fullscreen(fullscreen_attribute(fullscreen));
             }
             self.store.data.settings.fullscreen = fullscreen;
+            self.save_profile();
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        self.save_profile();
     }
     fn flush_source_music(&mut self) {
         consume_source_music(&mut self.audio, &mut self.game);
     }
-    fn start_campaign(&mut self, entry: CampaignEntry) {
-        let tunnel_session = Some(tunnel_session_state(&self.game));
+    fn start_campaign(&mut self, request: CampaignEntry) {
         self.flush_source_music();
         // Classic's xSTART shortcut exits stop every music resource before
         // the destination room starts its own track. The host's title menu
         // skips that physical exit, so perform the same boundary here.
         self.audio.stop_all_music();
-        self.snapshot_lifetime_stats();
-        self.messages.clear_dialogue();
+        self.prepare_new_run();
         let seed = wall_seed() ^ fold_seed_entropy(u128::from(self.now().to_bits()));
-        let rules = self.store.data.settings.rules;
-        let music = self.game.source_music.session_state();
-        let graphics_high = self.store.data.settings.graphics_high;
-        let mut game = match entry {
-            CampaignEntry::Shortcut(level) => new_shortcut_game(
-                seed,
-                rules,
-                music,
-                graphics_high,
-                &self.store.data,
-                tunnel_session,
-                level,
-            ),
-            _ => {
-                let create = if entry == CampaignEntry::Tutorial {
-                    Game::tutorial_with_music_and_graphics
-                } else {
-                    Game::new_with_music_and_graphics
-                };
-                let mut game = create(seed, rules, music, graphics_high);
-                hydrate_run_with_session(&mut game, &self.store.data, tunnel_session);
-                game
-            }
-        };
+        let entry = request.for_profile(&self.store.data);
+        let mut game = entry.start(seed, &self.store.data, &self.game);
         if entry == CampaignEntry::Tutorial {
             game.player.bombs = 0.0;
             game.player.ropes = 2.0;
@@ -1029,6 +1015,16 @@ impl App {
         }
         self.game = game;
         self.show_new_run();
+        match request {
+            CampaignEntry::Adventure if entry == CampaignEntry::Tutorial => {
+                consume_title_start_onboarding(&mut self.game, &mut self.store.data);
+            }
+            CampaignEntry::Shortcut(_) => self.reset_timing(),
+            _ => {}
+        }
+    }
+    fn new_custom_run(&self) -> Game {
+        direct_level_shell(wall_seed(), &self.store.data, &self.game)
     }
     fn show_new_run(&mut self) {
         self.editor_play = false;
@@ -1036,8 +1032,7 @@ impl App {
         self.screen(Screen::Playing);
     }
     fn start_from_hub(&mut self, tutorial: bool, level: u32) {
-        self.snapshot_lifetime_stats();
-        self.messages.clear_dialogue();
+        self.prepare_new_run();
         self.game.start_from_hub(tutorial, level);
         if tutorial {
             self.input.apply_tutorial_sign_labels(&mut self.game);
@@ -1046,8 +1041,7 @@ impl App {
         self.show_new_run();
     }
     fn open_hub(&mut self, kind: HubKind) {
-        self.snapshot_lifetime_stats();
-        self.messages.clear_dialogue();
+        self.prepare_new_run();
         let scores =
             ProfileScores::calculate(self.store.data.source_highscores, &self.store.data.records);
         if scores.capture_unlocks(&mut self.store.data.unlocks) {
@@ -1055,204 +1049,137 @@ impl App {
         }
         let game = &mut self.game;
         resume_room_music(game);
-        game.flags.extend(
-            self.store
-                .data
-                .unlocks
-                .iter()
-                .filter(|flag| persistent_flag(flag))
-                .cloned(),
-        );
+        game.flags
+            .extend(persistent_flags(&self.store.data.unlocks).cloned());
         game.load_hub(kind);
         for (key, value) in &self.store.data.challenge_records {
             game.data.insert(format!("best_{key}"), f64::from(*value));
         }
         let plays = self.store.data.records.len();
-        let ProfileScores {
-            highscores,
-            fastest_win,
-            wins,
-        } = scores;
+        scores.publish_highscores(game);
         for (key, value) in [
-            ("best_money", f64::from(highscores.money)),
-            ("best_time", fastest_win.unwrap_or(0) as f64),
-            ("best_kills", f64::from(highscores.kills)),
-            ("best_saves", f64::from(highscores.saves)),
+            ("best_time", scores.fastest_win.unwrap_or(0) as f64),
             ("total_plays", plays as f64),
-            ("total_deaths", (plays - wins) as f64),
-            ("total_wins", wins as f64),
+            ("total_deaths", (plays - scores.wins) as f64),
+            ("total_wins", scores.wins as f64),
         ] {
             game.data.insert(key.into(), value);
         }
         self.show_new_run();
     }
+    fn port_shortcut_available(&self, key: KeyCode) -> bool {
+        match self.screen {
+            Screen::Playing | Screen::Pause => {
+                !configured_gameplay_binding(&self.input, &self.store.data.settings.bindings, key)
+            }
+            Screen::Settings(_) => !self.settings_ui.awaiting_binding(),
+            _ => !source_menu_attack_binding(self.screen, &self.input, key),
+        }
+    }
+
     fn key(&mut self, key: KeyCode, text_value: Option<&str>, shortcut_control: Option<bool>) {
         if self.browser_ended {
             return;
         }
-        let gameplay_binding = matches!(self.screen, Screen::Playing | Screen::Pause)
-            && configured_gameplay_binding(&self.input, &self.store.data.settings.bindings, key);
-        let port_shortcut_available = !gameplay_binding
-            && !source_menu_attack_binding(self.screen, &self.input, key)
-            && !(self.screen.settings_origin().is_some() && self.settings_ui.awaiting_binding());
-        if key == KeyCode::F7 && port_shortcut_available {
-            self.profiler.toggle();
-            return;
-        }
-        if let Screen::Cheats(origin) = self.screen {
-            if key == KeyCode::F4 {
-                self.fullscreen();
-            } else if self.cheat_ui.key(key, &mut self.game) {
-                self.screen(origin.screen());
+        let screen = self.screen;
+        match (screen, key) {
+            (_, KeyCode::F7) if self.port_shortcut_available(key) => return self.profiler.toggle(),
+            (Screen::Cheats(_), KeyCode::F4) => return self.fullscreen(),
+            (Screen::Cheats(_), _) => {
+                if self.cheat_ui.key(key, &mut self.game) {
+                    self.close_overlay();
+                }
+                return;
             }
-            return;
-        }
-        if key == KeyCode::F6
-            && !gameplay_binding
-            && matches!(self.screen, Screen::Playing | Screen::Pause)
-            && self.game.state == RunState::Playing
-            && self.game.opening.is_none()
-            && self.game.ending.is_none()
-        {
-            if !self.pause_input.queue_cheats(self.screen) {
-                self.open_cheats();
+            (Screen::Playing | Screen::Pause, KeyCode::F6)
+                if self.port_shortcut_available(key)
+                    && self.game.state == RunState::Playing
+                    && self.game.opening.is_none()
+                    && self.game.ending.is_none() =>
+            {
+                if !self.pause_input.queue_cheats(screen) {
+                    self.open_cheats();
+                }
+                return;
             }
-            return;
+            _ => {}
         }
-        if self.pause_input.queue_host_key(self.screen, key) {
+        if self.pause_input.queue_host_key(screen, key) {
             // Preserve the source screen Begin Step even when its Start key
             // is itself one of the hardcoded host shortcut keys.
-            let start_requested = self.pause_key(key);
-            self.pause_input.request_start(start_requested);
+            self.pause_input.request_start(self.pause_key(key));
             return;
         }
         // Deliver earlier room producers before a new F1/selector stop.
         self.flush_source_music();
-        if key == KeyCode::F4 && port_shortcut_available {
-            self.fullscreen();
-            return;
+        if key == KeyCode::F4 && self.port_shortcut_available(key) {
+            return self.fullscreen();
         }
-        let control = source_host_control(self.screen, &self.game, key);
-        if let Some(control) = control {
-            self.dispatch_source_host_control(control);
-            return;
+        if let Some(control) = source_host_control(screen, &self.game, key) {
+            return self.dispatch_source_host_control(control);
         }
-        match self.screen {
-            Screen::Donation => {
-                if matches!(key, KeyCode::Enter | KeyCode::Escape) {
-                    self.continue_transition();
-                }
+        let control = shortcut_control.unwrap_or(self.control);
+        match screen {
+            Screen::Donation if matches!(key, KeyCode::Enter | KeyCode::Escape) => {
+                self.continue_transition()
             }
+            Screen::Donation => {}
             Screen::Pause => self.paused_keyboard_event(key),
+            Screen::Playing if let Some(controls) = cinematic_controls(&self.game) => {
+                if controls.accepts_start(key) {
+                    self.cinematic_action = true;
+                    self.credits_keyboard_skip |= controls == CinematicControls::Credits;
+                }
+            }
             Screen::Playing => {
-                let game = &self.game;
-                if let Some(context) = source_start_context(game) {
-                    self.cinematic_action |= match context {
-                        SourceStartContext::Intro => source_start_key(key, true),
-                        SourceStartContext::GameOver => source_start_key(key, false),
-                        SourceStartContext::Ending => {
-                            if game.ending.as_ref().is_some_and(|ending| {
-                                ending.stage == spelunky_core::ending::EndingStage::Credits
-                            }) {
-                                self.credits_keyboard_skip |= source_credits_skip_key(key);
-                            }
-                            source_ending_start_key(key, game)
-                        }
-                    };
-                    return;
-                }
-                if source_keyboard_pause_requested(game, key, &self.store.data.settings.bindings) {
-                    // Classic resolves Bomb, Rope, and Start together in
-                    // oScreen Begin Step. Defer keyboard Start until the
-                    // gameplay tick so its higher-priority action edges are
-                    // still available before a pause clears input.
-                    self.pause_input.request_start(true);
-                }
-            }
-            Screen::Settings(_) => {
-                let was_awaiting_controller_binding =
-                    self.settings_ui.awaiting_controller_binding();
-                let command = self.settings_ui.key_with_runtime_controller(
-                    key,
-                    &mut self.store.data.settings,
-                    self.input.controller_enabled(),
-                );
-                if !was_awaiting_controller_binding
-                    && self.settings_ui.awaiting_controller_binding()
-                {
-                    self.input.arm_source_controller_capture();
-                }
-                self.apply_settings_command(command);
-            }
-            Screen::Editor => {
-                let control = shortcut_control.unwrap_or(self.control);
-                let configured_attack_conflict = control
-                    && source_editor_attack_key(&self.input, &self.editor, key, self.cursor);
-                // Classic's N key event is a no-op while editing; the Step
-                // still checks Attack afterward. M/L are port shortcuts with
-                // no matching Classic editor event, so a rebound Attack must
-                // reach that same check before those conveniences run.
-                let editor_key = if configured_attack_conflict {
-                    key
-                } else {
-                    source_editor_key_before_port_shortcut(
-                        &self.input,
-                        &self.editor,
+                // Begin Step resolves Bomb and Rope before a queued Start can clear input.
+                self.pause_input
+                    .request_start(source_keyboard_pause_requested(
+                        &self.game,
                         key,
-                        control,
-                        self.cursor,
-                    )
-                };
-                let command = if configured_attack_conflict {
-                    source_editor_key_event(&mut self.editor, key, text_value)
-                } else if editor_key == key {
-                    self.editor.key(key, text_value, control)
-                } else {
-                    self.editor.key(editor_key, None, false)
-                };
+                        &self.store.data.settings.bindings,
+                    ));
+            }
+            Screen::Custom => self.custom_level_key(key, text_value, control),
+            Screen::Settings(_) => self.settings_input(SettingsInput::Key(key)),
+            Screen::Editor => {
+                let event = EditorKey::new(&self.input, key, self.cursor);
+                let command = event.dispatch(&mut self.editor, text_value, control);
                 self.editor_command(command);
-                // Classic dispatches keyboard events before the editor Step.
-                // E can enter sign/door editing and Escape can change status;
-                // in either case the Step no longer sees an editable room.
-                if self.screen == Screen::Editor {
-                    let step_key =
-                        source_editor_key(&self.input, &self.editor, key, control, self.cursor);
-                    if step_key != key {
-                        let command = self.editor.key(step_key, None, false);
-                        self.editor_command(command);
-                    }
+                // The key event can open text entry or exit before the editor Step.
+                if self.screen == Screen::Editor
+                    && key != KeyCode::F5
+                    && event.requests_playtest(&self.editor)
+                {
+                    let command = self.editor.key(KeyCode::F5, None, false);
+                    self.editor_command(command);
                 }
                 self.apply_source_cursor_visibility();
             }
-            _ => self.menu_key(key, text_value, shortcut_control.unwrap_or(self.control)),
+            _ => self.menu_key(key),
         }
     }
 
     fn menu_rows(&self) -> impl Iterator<Item = MenuRow> + '_ {
-        let rows: &[MenuRow] = match self.screen {
-            Screen::Title => &TITLE_MENU,
-            Screen::Stats => &STATS_MENU,
-            Screen::Pause => pause_menu(self.editor_play),
-            Screen::Shortcuts => &[BACK],
-            _ => &[],
+        let (rows, tunnels): (&[MenuRow], &[CampaignTunnel]) = match self.screen {
+            Screen::Title => (&TITLE_MENU, &[]),
+            Screen::Stats => (&STATS_MENU, &[]),
+            Screen::Pause => (pause_menu(self.editor_play), &[]),
+            Screen::Shortcuts => (&[BACK], &CAMPAIGN_TUNNELS),
+            _ => (&[], &[]),
         };
-        let tunnels = if self.screen == Screen::Shortcuts {
-            &CAMPAIGN_TUNNELS[..]
-        } else {
-            &[]
-        };
+        let unlocks = &self.store.data.unlocks;
         tunnels
             .iter()
             .filter_map(|tunnel| {
                 let level = tunnel.destination();
                 // The level five portal in rTitle is always open.
-                (level == 5
-                    || shortcut_unlocked(
-                        &self.store.data.unlocks,
-                        &self.game,
-                        tunnel.shortcut_flag,
-                    ))
-                .then_some(("START AT LEVEL", MenuAction::Shortcut(level)))
+                let unlocked =
+                    level == 5 || shortcut_unlocked(unlocks, &self.game, tunnel.shortcut_flag);
+                unlocked.then_some((
+                    "START AT LEVEL",
+                    MenuAction::Start(CampaignEntry::Shortcut(level)),
+                ))
             })
             .chain(rows.iter().copied())
     }
@@ -1264,58 +1191,39 @@ impl App {
             Screen::Records => MenuAction::Open(Screen::Stats),
             _ => MenuAction::Open(Screen::Title),
         };
-        if key == KeyCode::Escape {
-            return Some(back);
-        }
-        match source_confirm_key(self.screen, &self.input, key) {
-            KeyCode::ArrowUp => Some(MenuAction::Previous),
-            KeyCode::ArrowDown => Some(MenuAction::Next),
-            key if menu_confirm_requested(self.screen, key) => {
-                match self.menu_rows().nth(self.selection) {
-                    Some((_, action)) => Some(action),
-                    None if self.screen == Screen::Title => None,
-                    None if self.screen == Screen::Pause => Some(MenuAction::Cheats),
-                    None => Some(back),
-                }
+        match menu_navigation_key(self.screen, &self.input, key) {
+            KeyCode::Escape => Some(back),
+            arrow @ (KeyCode::ArrowUp | KeyCode::ArrowDown) => {
+                let count = self.menu_rows().count().max(1);
+                let next = if arrow == KeyCode::ArrowUp {
+                    self.selection + count - 1
+                } else {
+                    self.selection + 1
+                };
+                Some(MenuAction::Select(next % count))
             }
+            KeyCode::Enter => match self.menu_rows().nth(self.selection) {
+                Some((_, action)) => Some(action),
+                None if self.screen == Screen::Title => None,
+                None if self.screen == Screen::Pause => Some(MenuAction::Cheats),
+                None => Some(back),
+            },
             _ => None,
         }
     }
 
-    fn menu_key(&mut self, key: KeyCode, text_value: Option<&str>, control: bool) {
-        if self.screen == Screen::Custom {
-            self.custom_level_key(key, text_value, control);
-            return;
-        }
+    fn menu_key(&mut self, key: KeyCode) {
         let Some(action) = self.menu_action(key) else {
             return;
         };
         match action {
-            MenuAction::Previous | MenuAction::Next => {
-                let count = self.menu_rows().count().max(1);
-                self.selection = if action == MenuAction::Previous {
-                    (self.selection + count - 1) % count
-                } else {
-                    (self.selection + 1) % count
-                };
-            }
+            MenuAction::Select(index) => self.selection = index,
             MenuAction::Open(screen) => self.screen(screen),
-            MenuAction::StartAdventure => {
-                let first_time = self.store.data.first_time;
-                self.start_campaign(CampaignEntry::for_title_adventure(first_time));
-                if first_time {
-                    consume_title_start_onboarding(&mut self.game, &mut self.store.data);
-                }
-            }
-            MenuAction::Tutorial => self.start_campaign(CampaignEntry::Tutorial),
-            MenuAction::Shortcut(level) => {
-                self.start_campaign(CampaignEntry::Shortcut(level));
-                self.reset_timing();
-            }
+            MenuAction::Start(entry) => self.start_campaign(entry),
             MenuAction::OpenHub(kind) => self.open_hub(kind),
             MenuAction::SourceControl(control) => self.dispatch_source_host_control(control),
             MenuAction::Fullscreen => self.fullscreen(),
-            MenuAction::ImportStats => self.import_classic_stats_dialog(),
+            MenuAction::ImportStats => self.open_picker(Picker::Stats),
             MenuAction::ExportStats => self.export_classic_stats_report(),
             MenuAction::EndRun => {
                 self.game.flags.insert("reset_run_on_hub".into());
@@ -1324,6 +1232,32 @@ impl App {
             MenuAction::Cheats => self.open_cheats(),
         }
     }
+    fn settings_input(&mut self, event: SettingsInput) {
+        use ElementState::*;
+        use SettingsInput::*;
+        let [x, y] = self.cursor;
+        let ui = &mut self.settings_ui;
+        let settings = &mut self.store.data.settings;
+        let can_start_capture =
+            matches!(event, Key(_) | LeftButton(Released)) && !ui.awaiting_controller_binding();
+        let controller = self.input.controller_enabled();
+        let command = match event {
+            Key(key) => ui.key_with_runtime_controller(key, settings, controller),
+            PointerMove => ui.pointer_move(x, y, self.mouse_left, settings),
+            LeftButton(Pressed) => {
+                ui.pointer_press_with_runtime_controller(x, y, settings, controller)
+            }
+            LeftButton(Released) => ui.pointer_release(x, y, settings),
+        };
+        if can_start_capture && ui.awaiting_controller_binding() {
+            self.input.arm_source_controller_capture();
+        }
+        self.apply_settings_command(command);
+        if !matches!(event, Key(_)) {
+            self.apply_settings_audio_action(self.screen.settings_origin());
+        }
+    }
+
     fn apply_settings_command(&mut self, command: SettingsCommand) {
         match command {
             SettingsCommand::Changed => {
@@ -1333,13 +1267,11 @@ impl App {
                 }
                 self.settings_changed();
             }
-            SettingsCommand::Back => {
-                if let Screen::Settings(origin) = self.screen {
-                    self.screen(origin.screen());
-                }
+            SettingsCommand::Back if matches!(self.screen, Screen::Settings(_)) => {
+                self.close_overlay()
             }
             SettingsCommand::Fullscreen => self.fullscreen(),
-            SettingsCommand::None => {}
+            SettingsCommand::Back | SettingsCommand::None => {}
         }
     }
     fn apply_settings_audio_action(&mut self, origin: Option<SettingsOrigin>) {
@@ -1357,15 +1289,32 @@ impl App {
             None => {}
         }
     }
-    fn import_classic_stats_dialog(&mut self) {
-        if self.store.data.classic_stats_imported {
-            self.toast("CLASSIC STATS HAVE ALREADY BEEN IMPORTED");
-            return;
+    fn open_picker(&mut self, picker: Picker) {
+        if matches!(picker, Picker::Stats) && self.store.data.classic_stats_imported {
+            return self.toast("CLASSIC STATS HAVE ALREADY BEEN IMPORTED");
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        match picker {
+            Picker::Stats => self.toast("DROP stats.txt ON THIS WINDOW TO IMPORT"),
+            Picker::Level => {
+                self.toast("DROP A .LVL FILE ON THIS WINDOW TO IMPORT");
+                self.editor.message("DROP A .LVL FILE ON THE WINDOW".into());
+            }
+            Picker::Folder => self
+                .editor
+                .message("NATIVE LEVELS ARE READ FROM THE levels/ FOLDER".into()),
         }
         #[cfg(target_arch = "wasm32")]
-        self.open_picker(crate::editor_io::Picker::Stats);
-        #[cfg(not(target_arch = "wasm32"))]
-        self.toast("DROP stats.txt ON THIS WINDOW TO IMPORT");
+        if let Some(proxy) = self.proxy.clone() {
+            wasm_bindgen_futures::spawn_local(async move {
+                let result = picker.read().await.map_err(|error| (picker, error));
+                let _ = proxy.send_event(UserEvent::Import(result));
+            });
+        }
+    }
+    fn editor_error(&mut self, error: String) {
+        self.editor.message(error.clone());
+        self.toast(error);
     }
     fn import_classic_stats(&mut self, report: &str) {
         match apply_classic_stats_import(&mut self.store.data, &mut self.game, report) {
@@ -1397,14 +1346,10 @@ impl App {
             self.game.rng.clone(),
         ) {
             Ok(state) => state,
-            Err(error) => {
-                self.toast(format!("INVALID LEVEL: {error}"));
-                return;
-            }
+            Err(error) => return self.toast(format!("INVALID LEVEL: {error}")),
         };
         if let Err(error) = self.store.persist_custom_level(name.clone(), contents) {
-            self.toast(error);
-            return;
+            return self.toast(error);
         }
         self.editor.install_loaded_level(state);
         self.game.rng = self.editor.source_rng().clone();
@@ -1414,45 +1359,34 @@ impl App {
         self.toast(format!("IMPORTED {name}"));
     }
     #[cfg(target_arch = "wasm32")]
-    fn import_level_directory(&mut self, files: Vec<(String, String)>) {
-        let levels = match canonical_imported_level_sources(files) {
-            Ok(levels) => levels,
-            Err(error) => {
-                self.editor.message(error.clone());
-                self.toast(error);
-                return;
-            }
-        };
+    fn import_level_directory(&mut self, files: Vec<(String, String)>) -> Result<usize, String> {
+        let levels = canonical_imported_level_sources(files)?;
         let count = levels.len();
-        if let Err(error) = self.store.persist_custom_levels(levels) {
-            self.editor.message(error.clone());
-            self.toast(error);
-        } else {
-            self.toast(format!("IMPORTED {count} LEVELS"));
-        }
+        self.store.persist_custom_levels(levels)?;
+        Ok(count)
     }
-    fn import_dialog(&mut self) {
-        #[cfg(target_arch = "wasm32")]
-        self.open_picker(crate::editor_io::Picker::Level);
+    fn save_editor_document(&mut self, name: &str, text: String) -> Result<EditorCommand, String> {
+        let key = editor_level_key(name)?;
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.toast("DROP A .LVL FILE ON THIS WINDOW TO IMPORT");
-            self.editor.message("DROP A .LVL FILE ON THE WINDOW".into());
+        match self.native_levels.get_mut(&key) {
+            Some(NativeLevel::Indexed(path, contents)) => {
+                crate::editor_io::save_native_level_at_path(path, &text)?;
+                *contents = NativeLevelContents::Cached(text.clone());
+            }
+            Some(NativeLevel::Removed) | None => {
+                crate::editor_io::save_native_level(name, &text)?;
+                self.native_levels.remove(&key);
+            }
         }
-    }
-    #[cfg(target_arch = "wasm32")]
-    fn import_level_directory_dialog(&mut self) {
-        self.open_picker(crate::editor_io::Picker::Folder);
-    }
-    #[cfg(target_arch = "wasm32")]
-    fn open_picker(&mut self, picker: crate::editor_io::Picker) {
-        let Some(proxy) = self.proxy.clone() else {
-            return;
+        self.store.data.custom_levels.insert(key.clone(), text);
+        let save = if cfg!(target_arch = "wasm32") {
+            EditorSave::ProfileOnly
+        } else {
+            EditorSave::NativeFileWritten
         };
-        wasm_bindgen_futures::spawn_local(async move {
-            let _ = proxy.send_event(UserEvent::Import(picker, picker.read().await));
-        });
+        Ok(save.complete(&mut self.editor, &key, self.store.save()))
     }
+
     fn editor_command(&mut self, command: EditorCommand) {
         if self.screen == Screen::Editor {
             self.game.rng = self.editor.source_rng().clone();
@@ -1464,109 +1398,42 @@ impl App {
         match command {
             EditorCommand::None => {}
             EditorCommand::OpenLevel { name } => {
-                #[cfg(not(target_arch = "wasm32"))]
-                let native_key = crate::editor_io::canonical_level_target_key(&name);
-                #[cfg(not(target_arch = "wasm32"))]
-                if let Some(level) = self.native_levels.get_mut(&native_key)
-                    && level.path().is_some()
-                {
-                    match level.read_contents() {
-                        Ok(contents) => {
-                            open_editor_level_contents(&mut self.editor, &name, contents)
-                        }
-                        Err(error) => {
-                            self.editor.message(error.into());
-                            self.toast(error);
-                        }
-                    }
-                    return;
-                }
-                let sources = CustomLevelSources {
-                    saved: &self.store.data.custom_levels,
+                if let Err(error) = open_editor_level_name(
+                    &mut self.editor,
+                    &name,
+                    &self.store.data.custom_levels,
                     #[cfg(not(target_arch = "wasm32"))]
-                    native: Some(&self.native_levels),
-                };
-                open_editor_level_name(&mut self.editor, sources, &name);
+                    &mut self.native_levels,
+                ) {
+                    self.editor_error(error.into());
+                }
             }
             EditorCommand::Back => {
                 self.flush_source_music();
                 prepare_editor_return(&mut self.game);
-                self.editor_play = false;
                 self.editor_test_previous_level.clear();
-                self.recorded = false;
-                self.open_hub(spelunky_core::hub::HubKind::Title);
+                self.open_hub(HubKind::Title);
             }
-            EditorCommand::Import => self.import_dialog(),
-            EditorCommand::ImportDirectory => {
-                #[cfg(target_arch = "wasm32")]
-                self.import_level_directory_dialog();
-                #[cfg(not(target_arch = "wasm32"))]
-                self.editor
-                    .message("NATIVE LEVELS ARE READ FROM THE levels/ FOLDER".into());
-            }
-            EditorCommand::Save { name, text } => {
-                let key = match editor_level_key(&name) {
-                    Ok(key) => key,
-                    Err(error) => {
-                        complete_editor_save(&mut self.editor, &name, Err(error));
-                        return;
-                    }
-                };
-                #[cfg(not(target_arch = "wasm32"))]
-                let native_save = self
-                    .native_levels
-                    .get(&key)
-                    .and_then(NativeLevel::path)
-                    .map_or_else(
-                        || crate::editor_io::save_native_level(&name, &text),
-                        |path| crate::editor_io::save_native_level_at_path(path, &text),
-                    );
-                #[cfg(not(target_arch = "wasm32"))]
-                if let Err(error) = native_save {
-                    complete_editor_save(&mut self.editor, &name, Err(error));
-                    return;
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                match self.native_levels.get_mut(&key) {
-                    Some(NativeLevel::Indexed { contents, .. }) => {
-                        *contents = NativeLevelContents::Cached(text.clone());
-                    }
-                    Some(NativeLevel::Removed) => {
-                        self.native_levels.remove(&key);
-                    }
-                    None => {}
-                }
-                self.store.data.custom_levels.insert(key.clone(), text);
-                let result = self.store.save();
-                #[cfg(not(target_arch = "wasm32"))]
-                let command = complete_native_editor_save(&mut self.editor, &key, result);
-                #[cfg(target_arch = "wasm32")]
-                let command = complete_editor_save(&mut self.editor, &key, result);
-                self.editor_command(command);
-            }
+            EditorCommand::Import => self.open_picker(Picker::Level),
+            EditorCommand::ImportDirectory => self.open_picker(Picker::Folder),
+            EditorCommand::Save { name, text } => match self.save_editor_document(&name, text) {
+                Ok(command) => self.editor_command(command),
+                Err(error) => self.editor.message(error),
+            },
             EditorCommand::Export { name, text } => match crate::editor_io::export(&name, &text) {
                 Ok(()) => self.editor.message(format!("EXPORTED {name}")),
                 Err(error) => self.editor.message(error),
             },
             EditorCommand::Play(test) => {
                 let editor_level_name = runtime_level_name(self.editor.level_name());
-                let previous_editor_level = self.editor_test_previous_level.clone();
-                let tunnel_session = Some(tunnel_session_state(&self.game));
                 self.flush_source_music();
-                self.snapshot_lifetime_stats();
-                self.messages.clear_dialogue();
-                let mut game = new_custom_game(
-                    wall_seed(),
-                    self.store.data.settings.rules,
-                    &self.game.source_music,
-                    self.store.data.settings.graphics_high,
-                );
-                hydrate_run_with_session(&mut game, &self.store.data, tunnel_session);
+                self.prepare_new_run();
+                let mut game = self.new_custom_run();
                 game.rng = self.editor.source_rng().clone();
                 game.load_custom_editor_test(
                     &test.level,
                     &editor_level_name,
-                    &previous_editor_level,
+                    &self.editor_test_previous_level,
                     test.starting_inventory,
                 );
                 // scrLoadLevel writes global.prevCustomLevel = levelName after
@@ -1585,7 +1452,7 @@ impl App {
     fn finish_record(&mut self) {
         self.snapshot_lifetime_stats();
         let game = &mut self.game;
-        if self.recorded || game.flags.contains("cheats_used") {
+        if self.recorded {
             return;
         }
         let Some(record) = campaign_record(game) else {
@@ -1595,90 +1462,74 @@ impl App {
         if self.editor_play {
             return;
         }
-        let improvements = record_improvements(
-            &record,
-            &self.store.data.records,
-            self.store.data.source_highscores,
-        );
-        commit_campaign_source_highscores(&mut self.store.data, &record);
+        let data = &mut self.store.data;
+        let improvements = record_improvements(&record, &data.records, data.source_highscores);
+        commit_campaign_source_highscores(data, &record);
         game.flags.extend(improvements);
-        self.store
-            .data
-            .tunnel_remaining
+        data.tunnel_remaining
             .extend(donation_ui::profile_progress(game));
-        self.store
-            .data
-            .unlocks
-            .extend(game.flags.iter().filter(|s| persistent_flag(s)).cloned());
-        self.store
-            .data
-            .unlocks
-            .extend(spelunky_core::hub::record_unlocks(
-                record.score,
-                (record.won && record.fastest_eligible).then_some(record.elapsed_seconds() as f64),
-                record.kills,
-                record.rescues,
-            ));
-        spelunky_core::hub::unlock_tunnel_man_for_trophies(&mut self.store.data.unlocks);
+        data.unlocks.extend(persistent_flags(&game.flags).cloned());
+        data.unlocks.extend(spelunky_core::hub::record_unlocks(
+            record.score,
+            (record.won && record.fastest_eligible).then_some(record.elapsed_seconds() as f64),
+            record.kills,
+            record.rescues,
+        ));
+        spelunky_core::hub::unlock_tunnel_man_for_trophies(&mut data.unlocks);
         if let Err(error) = self.store.add_record(record) {
             self.toast(error)
         }
     }
-    fn finish_cinematic(&mut self) -> bool {
-        use spelunky_core::ending::{EndingKind, EndingStage};
-        let Some(ending) = &self.game.ending else {
-            return false;
-        };
-        if ending.stage != EndingStage::Complete {
-            return false;
-        }
-        let kind = ending.kind;
-        match kind {
-            EndingKind::Campaign | EndingKind::Custom => {
-                if kind == EndingKind::Campaign {
+    fn open_run_results(&mut self) {
+        self.game.flags.insert("reset_run_on_hub".into());
+        self.open_hub(HubKind::Scores);
+    }
+
+    /// A completed cinematic or acknowledged death owns the transition even
+    /// when the source tick also left a pending room or hub destination.
+    fn handle_room_exit(&mut self) -> bool {
+        use spelunky_core::progression::GameOverDestination;
+        let game = &self.game;
+        if let Some(kind) = completed_ending(game) {
+            match kind {
+                EndingKind::Campaign => {
                     self.finish_record();
+                    self.open_run_results();
                 }
-                self.open_run_results();
-            }
-            EndingKind::TitleCredits => {
-                self.snapshot_lifetime_stats();
-                self.game.flags.remove("app_exit_requested");
-                self.flush_source_music();
-                self.request_app_exit();
-            }
-            EndingKind::Transition => self.transition(),
-            EndingKind::HubPortal => {
-                if self.game.state == RunState::Transition {
-                    self.transition();
-                } else {
+                EndingKind::Custom => self.open_run_results(),
+                EndingKind::TitleCredits => {
+                    self.snapshot_lifetime_stats();
+                    self.game.flags.remove("app_exit_requested");
+                    self.flush_source_music();
+                    self.request_app_exit();
+                }
+                EndingKind::HubPortal if game.state != RunState::Transition => {
                     self.game.ending = None;
                     self.reset_room_timing();
                 }
+                EndingKind::HubPortal | EndingKind::Transition => self.transition(),
             }
-        }
-        true
-    }
-    fn open_run_results(&mut self) {
-        self.game.flags.insert("reset_run_on_hub".into());
-        self.open_hub(spelunky_core::hub::HubKind::Scores);
-    }
-    fn finish_game_over(&mut self) -> bool {
-        use spelunky_core::progression::GameOverDestination;
-        let Some(destination) = self.game.game_over.destination else {
+        } else if let Some(destination) = game.game_over.destination {
+            self.snapshot_lifetime_stats();
+            self.capture_source_records();
+            self.save_profile();
+            match destination {
+                GameOverDestination::Editor => {
+                    // oPlayer1 Step clears global.prevCustomLevel only on the
+                    // acknowledged-death return; a successful exit keeps it.
+                    self.editor_test_previous_level.clear();
+                    self.screen(Screen::Editor);
+                }
+                GameOverDestination::CustomLevels => self.screen(Screen::Custom),
+                GameOverDestination::Scores => self.open_run_results(),
+            }
+        } else if game.state == RunState::Transition || HubDestination::is_pending(game) {
+            self.transition();
+        } else if game.state == RunState::Won {
+            self.finish_record();
+            self.open_hub(HubKind::Scores);
+        } else {
             return false;
-        };
-        self.snapshot_lifetime_stats();
-        self.capture_source_records();
-        self.save_profile();
-        match destination {
-            GameOverDestination::Editor => {
-                // oPlayer1 Step clears global.prevCustomLevel only on the
-                // acknowledged-death return; a successful exit keeps it.
-                self.editor_test_previous_level.clear();
-                self.screen(Screen::Editor);
-            }
-            GameOverDestination::CustomLevels => self.screen(Screen::Custom),
-            GameOverDestination::Scores => self.open_run_results(),
         }
         true
     }
@@ -1688,18 +1539,17 @@ impl App {
         if self.capture_source_records() {
             self.save_profile();
         }
+        let custom = self.game.flags.contains("custom");
         #[cfg(not(target_arch = "wasm32"))]
         let mut native_resolution_failed = false;
         #[cfg(not(target_arch = "wasm32"))]
-        if self.game.flags.contains("custom")
-            && let Some(key) = self.game.custom_level_target().map(str::to_owned)
+        if custom
+            && let Some(key) = self.game.custom_level_target()
+            && let Err(error) =
+                refresh_native_custom_target(Path::new("levels"), key, &mut self.native_levels)
         {
-            if let Err(error) =
-                refresh_native_custom_target(Path::new("levels"), &key, &mut self.native_levels)
-            {
-                native_resolution_failed = true;
-                self.toast(error);
-            }
+            native_resolution_failed = true;
+            self.toast(error);
         }
         let game = &mut self.game;
         consume_onboarding(game, &mut self.store.data);
@@ -1709,9 +1559,7 @@ impl App {
                 HubDestination::Tutorial => self.start_from_hub(true, 1),
                 HubDestination::Campaign(level) => self.start_from_hub(false, level),
             }
-            return;
-        }
-        if game.flags.contains("custom") {
+        } else if custom {
             let levels = CustomLevelSources {
                 saved: &self.store.data.custom_levels,
                 #[cfg(not(target_arch = "wasm32"))]
@@ -1734,21 +1582,14 @@ impl App {
                     self.screen(Screen::Custom)
                 }
             }
+        } else if completed_ending(game) != Some(EndingKind::Transition)
+            && let Some(donation) = TransitionDonation::begin(game)
+        {
+            self.donation = Some(donation);
+            self.screen(Screen::Donation);
         } else {
-            let source_transition_complete = game.ending.as_ref().is_some_and(|ending| {
-                ending.kind == spelunky_core::ending::EndingKind::Transition
-                    && ending.stage == spelunky_core::ending::EndingStage::Complete
-            });
-            if let Some(donation) = (!source_transition_complete)
-                .then(|| TransitionDonation::begin(game))
-                .flatten()
-            {
-                self.donation = Some(donation);
-                self.screen(Screen::Donation);
-            } else {
-                game.next_level();
-                self.reset_room_timing();
-            }
+            game.next_level();
+            self.reset_room_timing();
         }
     }
     fn continue_transition(&mut self) {
@@ -1819,6 +1660,75 @@ impl App {
         UiFrame::ContinueUpdate
     }
 
+    fn poll_controller(&mut self) {
+        if self.focused && !self.occluded {
+            self.input.update_gamepad();
+        }
+        #[cfg(target_arch = "wasm32")]
+        let controller_activity = self.input.take_controller_activity();
+        let browser_direction = self.input.take_browser_direction_press();
+        let mut buttons = self.input.ui_pressed();
+        if self.screen == Screen::Pause {
+            self.pause_input
+                .suppress_menu_edges(&self.input, &mut buttons);
+        }
+        if self.screen.settings_origin().is_some()
+            && settings_controller_menu_frame(
+                &mut self.settings_ui,
+                &mut self.store.data.settings,
+                browser_direction,
+                &mut buttons,
+            )
+        {
+            self.settings_changed();
+        }
+        // Gamepad state is polled, so it cannot supply the trusted browser
+        // gesture required to resume audio or retry a rejected music stream.
+        #[cfg(target_arch = "wasm32")]
+        if (!buttons.is_empty() || controller_activity) && !self.audio.is_unlocked() {
+            self.audio_activation_prompt = true;
+        }
+        let screen = self.screen;
+        if screen == Screen::Pause && buttons.contains(&UiButton::Pause) {
+            // The fixed source tick owns Start and gives it priority over menu edges.
+            return;
+        }
+        for button in buttons {
+            // A remapped control can raise several edges on the same screen.
+            if self.screen != screen {
+                break;
+            }
+            match screen {
+                Screen::Donation => {
+                    // Attack and Start arrive in the fixed tick. East must still be held then.
+                    self.donation_cancel_requested |= button == UiButton::Cancel;
+                    continue;
+                }
+                Screen::Playing if cinematic_controls(&self.game).is_some() => {
+                    self.cinematic_action |= button == UiButton::Pause;
+                    continue;
+                }
+                Screen::Playing if source_controller_pause_requested(&self.game, button) => break,
+                Screen::Playing => continue,
+                Screen::Editor if !source_editor_controller_edge_allowed(button, self.cursor) => {
+                    continue;
+                }
+                _ => {}
+            }
+            let capturing =
+                screen.settings_origin().is_some() && self.settings_ui.awaiting_binding();
+            let Some(key) = controller_menu_key(screen, button, capturing) else {
+                continue;
+            };
+            if screen == Screen::Pause {
+                // Controller navigation must bypass physical keyboard aliases.
+                self.pause_menu_key(key);
+            } else {
+                self.key(key, None, None);
+            }
+        }
+    }
+
     fn update(&mut self) {
         if self.browser_ended {
             return;
@@ -1835,97 +1745,7 @@ impl App {
         }
         let now = self.now();
         let host_frame = self.timing.begin_frame(now);
-        if self.focused && !self.occluded {
-            self.input.update_gamepad();
-        }
-        #[cfg(target_arch = "wasm32")]
-        let controller_activity = self.input.take_controller_activity();
-        let browser_direction = self.input.take_browser_direction_press();
-        let mut buttons = self.input.ui_pressed();
-        if self.screen == Screen::Pause {
-            self.pause_input
-                .suppress_menu_edges(&self.input, &mut buttons);
-        }
-        if self.screen.settings_origin().is_some() {
-            let directions_changed = settings_controller_menu_frame(
-                &mut self.settings_ui,
-                &mut self.store.data.settings,
-                browser_direction,
-                &mut buttons,
-            );
-            if directions_changed {
-                self.settings_changed();
-            }
-        }
-        // Gamepad state is polled, so it cannot supply the trusted browser
-        // gesture required to resume audio or retry a rejected music stream.
-        #[cfg(target_arch = "wasm32")]
-        if (!buttons.is_empty() || controller_activity) && !self.audio.is_unlocked() {
-            self.audio_activation_prompt = true;
-        }
-        if self.screen == Screen::Pause && buttons.contains(&UiButton::Pause) {
-            // The fixed source-tick snapshot owns Pause Start. Drop its
-            // render-rate UI edge so it cannot bypass the source latch.
-            // Start has source action priority over pause-menu navigation.
-            buttons.clear();
-        }
-        let controller_screen = self.screen;
-        for button in buttons {
-            // One physical control may be both Confirm/Cancel and remapped
-            // Start. Its remaining edges belong to the screen it came from.
-            if self.screen != controller_screen {
-                break;
-            }
-            if self.screen == Screen::Donation {
-                match button {
-                    // Classic reads Attack and Start from oGamepad once per
-                    // Step. The source-tick Donation input below owns those
-                    // controls. Keep the port's extra East/Cancel affordance
-                    // only while East remains held at a source tick.
-                    UiButton::Confirm | UiButton::Pause => {}
-                    UiButton::Cancel => self.donation_cancel_requested = true,
-                    _ => {}
-                }
-                continue;
-            }
-            if self.screen == Screen::Playing && source_start_context(&self.game).is_some() {
-                // Attack already travels through InputFrame; only Start
-                // maps to checkStartPressed in the source screen here.
-                self.cinematic_action |= button == UiButton::Pause;
-                continue;
-            }
-            if self.screen == Screen::Playing
-                && source_controller_pause_requested(&self.game, button)
-            {
-                // The fixed source-tick snapshot handles Start after the
-                // render-rate menu edge has been removed from this path.
-                break;
-            }
-            if self.screen != Screen::Playing {
-                if self.screen == Screen::Editor
-                    && button == UiButton::Confirm
-                    && !source_editor_controller_edge_allowed(button, self.cursor)
-                {
-                    // Editor Confirm is the configured controller Attack
-                    // edge in Classic, which only plays inside the view.
-                    continue;
-                }
-                let capturing =
-                    self.screen.settings_origin().is_some() && self.settings_ui.awaiting_binding();
-                if let Some(key) = controller_menu_key(self.screen, button, capturing) {
-                    if self.screen == Screen::Pause {
-                        // These are menu edges, not physical keyboard presses.
-                        // Source action edges were resolved above; keyboard aliases
-                        // must not swallow a controller navigation or confirmation.
-                        if !self.pause_input.queue_menu_key(self.screen, key) {
-                            self.menu_key(key, None, false);
-                        }
-                    } else {
-                        self.key(key, None, None);
-                    }
-                }
-            }
-        }
+        self.poll_controller();
         let sfx_preload_ready = self.audio.sfx_preload_ready();
         apply_sfx_startup_gate(
             self.screen,
@@ -1975,36 +1795,21 @@ impl App {
                     apply_source_sound(&mut self.audio, event);
                     self.messages.apply_event(event, now);
                 }
-                let source_score_changed =
-                    commit_source_highscore_update(game, &mut self.store.data);
-                if source_score_changed {
+                if commit_source_highscore_update(game, &mut self.store.data) {
                     self.save_profile();
                 }
-                if self.finish_cinematic() {
+                if self.handle_room_exit() {
                     break;
                 }
-                if self.finish_game_over() {
-                    break;
-                }
-                let state = self.game.state;
-                if state == RunState::Transition || HubDestination::is_pending(&self.game) {
-                    self.transition();
-                    break;
-                }
-                if state == RunState::Dead {
+                if self.game.state == RunState::Dead {
                     // Source writes highscores on the lethal frame, before
                     // corpse/world simulation advances the room clock again.
                     self.finish_record();
-                } else if state == RunState::Won {
-                    self.finish_record();
-                    self.open_hub(spelunky_core::hub::HubKind::Scores);
-                    break;
                 }
             }
         }
         consume_onboarding(&mut self.game, &mut self.store.data);
-        let highscores_reset = consume_highscores_reset(&mut self.game, &mut self.store.data);
-        if highscores_reset {
+        if consume_highscores_reset(&mut self.game, &mut self.store.data) {
             self.save_profile();
         }
         self.snapshot_lifetime_stats();
@@ -2026,18 +1831,12 @@ impl App {
             return;
         };
         let viewport = renderer.viewport();
+        let pixel_snap = self.store.data.settings.pixel_snap;
         if matches!(
             self.screen,
             Screen::Playing | Screen::Pause | Screen::Cheats(_) | Screen::Donation
         ) {
-            scene::game_scene_in_view_into(
-                &self.game,
-                alpha,
-                self.store.data.settings.pixel_snap,
-                atlas,
-                viewport,
-                buffers,
-            );
+            scene::game_scene_in_view_into(&self.game, alpha, pixel_snap, atlas, viewport, buffers);
         } else {
             rect(
                 &mut buffers.quads,
@@ -2045,17 +1844,25 @@ impl App {
                 [0.055, 0.035, 0.03, 1.],
             );
         }
-        let quads = &mut buffers.quads;
-        let mut ui = Panel::new(quads, atlas);
-        // Scene owns the expanded world and its HUD. Host menus, editor and
-        // overlays retain their authored coordinates within the centered UI.
-        let ui_start = ui.quads.len();
+        let mut ui = Panel::new(&mut buffers.quads, atlas);
+        let centered_ui = ui.quads.len()..;
+        self.draw_screen(&mut ui, atlas);
+        self.draw_notifications(&mut ui, atlas);
+        scene::translate_quads(&mut ui.quads[centered_ui], viewport.ui_origin());
+        if self.profiler.enabled {
+            let x = (viewport.width - 298.0).max(0.0);
+            ui.rect([x, 0.0, 298.0, 79.0], [0.0, 0.0, 0.0, 0.88]);
+            let lines = self.profiler.overlay.lines();
+            ui.rows(lines, [x + 3.0, 3.0], 9.0, 0.72, WHITE);
+        }
+    }
+
+    fn draw_screen(&self, ui: &mut Panel<'_>, atlas: &Atlas) {
+        let game = &self.game;
         match self.screen {
             Screen::Playing => {
-                let game = &self.game;
                 if game.state == RunState::Dead
-                    || (game.flags.contains("hub_moon")
-                        && game.data.get("timer").copied().unwrap_or(0.0) < 0.0)
+                    || (game.flags.contains("hub_moon") && game.value("timer") < 0.0)
                 {
                     let hint = source_game_over_hint_for_input(game, self.editor_play, &self.input);
                     scene::game_over_overlay(ui.quads, atlas, game, &hint);
@@ -2073,151 +1880,96 @@ impl App {
                     });
                 }
                 if let Some(donation) = &self.donation {
-                    let game = &self.game;
-                    ui.label(
-                        &format!("SHORTCUT TO LEVEL {}", donation.destination),
-                        [91., 75.],
-                        WHITE,
-                    );
-                    ui.scaled(
-                        &format!("STILL NEEDED: ${}", donation.remaining(game)),
-                        [91., 94.],
-                        0.9,
-                        WHITE,
-                    );
-                    ui.scaled(
-                        &format!("YOUR GOLD: ${}", game.player.money),
-                        [91., 111.],
-                        0.9,
-                        WHITE,
-                    );
+                    let shortcut = format!("SHORTCUT TO LEVEL {}", donation.destination);
+                    let needed = format!("STILL NEEDED: ${}", donation.remaining(game));
+                    let gold = format!("YOUR GOLD: ${}", game.player.money);
+                    ui.label(&shortcut, [91., 75.], WHITE);
+                    ui.caption(&needed, [91., 94.], 0.9);
+                    ui.caption(&gold, [91., 111.], 0.9);
                     if donation.complete(game) {
                         ui.label("THE SHORTCUT IS OPEN!", [60., 141.], GOLD);
                     } else {
-                        ui.scaled(
-                            &format!("DONATE: ${}", donation.amount),
-                            [83., 141.],
-                            1.4,
-                            GOLD,
-                        );
+                        let amount = donation.amount;
+                        ui.scaled(&format!("DONATE: ${amount}"), [83., 141.], 1.4, GOLD);
                     }
                 }
-                ui.scaled(
-                    "UP/DOWN SELECT (HOLD TO SPEED UP)",
-                    [35., 173.],
-                    0.85,
-                    WHITE,
-                );
-                ui.scaled("ATTACK / PAY / A: DONATE", [56., 188.], 0.85, WHITE);
-                ui.scaled("ENTER / ESC / B: CONTINUE", [54., 201.], 0.85, WHITE);
+                ui.caption("UP/DOWN SELECT (HOLD TO SPEED UP)", [35., 173.], 0.85);
+                ui.caption("ATTACK / PAY / A: DONATE", [56., 188.], 0.85);
+                ui.caption("ENTER / ESC / B: CONTINUE", [54., 201.], 0.85);
             }
             Screen::Editor => self.editor.draw(atlas, ui.quads),
             Screen::Settings(_) => {
                 #[cfg(target_arch = "wasm32")]
-                let fullscreen_active = browser_fullscreen_active();
+                let fullscreen = browser_fullscreen_active();
                 #[cfg(not(target_arch = "wasm32"))]
-                let fullscreen_active = self
+                let fullscreen = self
                     .window
                     .as_ref()
                     .is_some_and(|window| window.fullscreen().is_some());
-                self.settings_ui.draw(
-                    atlas,
-                    ui.quads,
-                    &self.store.data.settings,
-                    SettingsRuntime {
-                        fullscreen: fullscreen_active,
-                        controller_enabled: self.input.controller_enabled(),
-                        controller_connected: self.input.primary_gamepad_connected(),
-                    },
-                );
+                let runtime = SettingsRuntime {
+                    fullscreen,
+                    controller_enabled: self.input.controller_enabled(),
+                    controller_connected: self.input.primary_gamepad_connected(),
+                };
+                let settings = &self.store.data.settings;
+                self.settings_ui.draw(atlas, ui.quads, settings, runtime);
             }
             Screen::Title => {
                 ui.scaled("SPELUNKY", [64., 18.], 2.8, GOLD);
                 ui.label("CLASSIC / RUST", [88., 45.], WHITE);
-                self.draw_menu(&mut ui, [72., 60.], 14.);
-                ui.scaled("ARROWS + ENTER / CONTROLLER", [54., 213.], 0.8, WHITE);
-                ui.scaled(
-                    "F2 EDITOR  F3 LEVELS  F4 FULLSCREEN",
-                    [65., 224.],
-                    0.8,
-                    WHITE,
-                );
-                ui.scaled(
+                self.draw_menu(ui, [72., 60.], 14.);
+                ui.caption("ARROWS + ENTER / CONTROLLER", [54., 213.], 0.8);
+                ui.caption("F2 EDITOR  F3 LEVELS  F4 FULLSCREEN", [65., 224.], 0.8);
+                ui.caption(
                     "UNOFFICIAL MOD - (C) 2008,2009 DEREK YU/MOSSMOUTH",
                     [12., 234.],
                     0.55,
-                    WHITE,
                 );
             }
             Screen::Cheats(_) => self.cheat_ui.draw(atlas, ui.quads),
             Screen::Pause => {
                 ui.rect([40., 35., 240., 165.], [0.025, 0.015, 0.015, 0.95]);
                 ui.scaled("PAUSED", [123., 53.], 1.5, GOLD);
-                let controls_index = self.pause_summary.len().saturating_sub(1);
-                for (index, line) in self.pause_summary.iter().enumerate() {
-                    let is_controls = index == controls_index;
-                    let y = if is_controls {
-                        178.
-                    } else {
-                        70. + index as f32 * 11.
-                    };
-                    ui.scaled(line, [48., y], 0.68, WHITE);
+                if let Some((controls, summary)) = self.pause_summary.split_last() {
+                    ui.rows(summary, [48., 70.], 11., 0.68, WHITE);
+                    ui.caption(controls, [48., 178.], 0.68);
                 }
-                self.draw_menu(&mut ui, [155., 76.], 21.);
+                self.draw_menu(ui, [155., 76.], 21.);
             }
             Screen::Shortcuts => {
                 ui.scaled("TUNNEL SHORTCUTS", [68., 20.], 1.5, GOLD);
-                self.draw_menu(&mut ui, [73., 103.], 23.);
+                self.draw_menu(ui, [73., 103.], 23.);
             }
-            Screen::Custom => self.draw_custom_levels(ui.quads, atlas),
+            Screen::Custom => self.draw_custom_levels(ui),
             Screen::Records => {
                 ui.scaled("RUN RECORDS", [88., 14.], 1.5, GOLD);
                 let mut records: Vec<_> = self.store.data.records.iter().collect();
                 records.sort_by_key(|r| std::cmp::Reverse(r.score));
-                for (index, record) in records.iter().take(11).enumerate() {
-                    ui.scaled(
-                        &format!(
-                            "${:<7} L{:02} {:>5.1}S K{:03} R{:02} {} {}",
-                            record.score,
-                            record.level,
-                            record.elapsed_seconds() as f64,
-                            record.kills,
-                            record.rescues,
-                            if record.rules == spelunky_core::RulesPreset::Classic {
-                                "CLASSIC"
-                            } else {
-                                "ASSIST"
-                            },
-                            if record.won { "WIN" } else { "" }
-                        ),
-                        [10., 49. + index as f32 * 14.],
-                        0.9,
-                        WHITE,
-                    );
-                }
                 if records.is_empty() {
                     ui.label("YOUR ADVENTURES WILL APPEAR HERE", [24., 90.], WHITE);
+                } else {
+                    let lines = records.into_iter().take(11).map(record_line);
+                    ui.rows(lines, [10., 49.], 14., 0.9, WHITE);
                 }
-                ui.scaled("ESC / ENTER BACK TO STATS", [77., 220.], 0.8, WHITE);
+                ui.caption("ESC / ENTER BACK TO STATS", [77., 220.], 0.8);
             }
             Screen::Stats => {
                 let stats = &self.store.data.lifetime_stats;
                 ui.scaled("EXTENDED LIFETIME STATS", [57., 12.], 1.35, GOLD);
-                for (index, line) in lifetime_stats_summary_lines(stats).iter().enumerate() {
-                    ui.scaled(line, [8., 30. + index as f32 * 8.5], 0.66, WHITE);
-                }
-                self.draw_menu(&mut ui, [63., 137.], 17.);
+                let lines = lifetime_stats_summary_lines(stats);
+                ui.rows(lines, [8., 30.], 8.5, 0.66, WHITE);
+                self.draw_menu(ui, [63., 137.], 17.);
                 let io_help = if cfg!(target_arch = "wasm32") {
                     "BROWSER: IMPORT WITH PICKER / EXPORT DOWNLOADS"
                 } else {
                     "NATIVE: DROP stats.txt TO IMPORT / WRITES ON EXIT"
                 };
-                ui.scaled(io_help, [17., 211.], 0.62, WHITE);
-                ui.scaled("ESC BACK", [132., 223.], 0.75, WHITE);
+                ui.caption(io_help, [17., 211.], 0.62);
+                ui.caption("ESC BACK", [132., 223.], 0.75);
             }
             Screen::About => {
                 ui.scaled("SPELUNKY CLASSIC", [50., 20.], 1.6, GOLD);
-                for (index, line) in [
+                let lines = [
                     "(C) 2008,2009 DEREK YU / MOSSMOUTH",
                     "UNOFFICIAL MODIFIED RUST PORT",
                     "CLASSIC 1.1 REFERENCE",
@@ -2231,23 +1983,18 @@ impl App {
                     "ARROWS MOVE, Z JUMP, X ATTACK",
                     ABOUT_CONTROL_HINT,
                     "SHIFT RUN, UP EXIT, P PAY",
-                ]
-                .iter()
-                .enumerate()
-                {
-                    ui.scaled(line, [13., 53. + index as f32 * 11.], 0.85, WHITE);
-                }
-                ui.scaled("ESC / ENTER BACK", [98., 220.], 0.8, WHITE);
+                ];
+                ui.rows(lines, [13., 53.], 11., 0.85, WHITE);
+                ui.caption("ESC / ENTER BACK", [98., 220.], 0.8);
             }
         }
+    }
+
+    fn draw_notifications(&self, ui: &mut Panel<'_>, atlas: &Atlas) {
         if self.store.warning().is_some() {
             ui.rect([0., 0., 320., 10.], [0.4, 0.08, 0.03, 0.95]);
-            ui.scaled(
-                "SAVE UNAVAILABLE - SESSION DATA IS IN MEMORY",
-                [4., 1.],
-                0.7,
-                WHITE,
-            );
+            let warning = "SAVE UNAVAILABLE - SESSION DATA IS IN MEMORY";
+            ui.caption(warning, [4., 1.], 0.7);
         }
         if matches!(self.screen, Screen::Playing | Screen::Pause)
             && let Some(message) = &self.messages.drawn_dialogue
@@ -2265,22 +2012,12 @@ impl App {
             let height = lines.len() as f32 * 9. + 8.;
             let top = 240. - height;
             ui.rect([0., top, 320., height], [0., 0., 0., 0.92]);
-            for (index, line) in lines.iter().enumerate() {
-                ui.scaled(line, [5., top + 4. + index as f32 * 9.], 0.85, GOLD);
-            }
+            ui.rows(lines, [5., top + 4.], 9., 0.85, GOLD);
         }
         #[cfg(target_arch = "wasm32")]
         if self.audio_activation_prompt && !self.audio.is_unlocked() {
             ui.rect([47., 210., 226., 18.], [0., 0., 0., 0.9]);
             ui.scaled("CLICK OR PRESS A KEY FOR SOUND", [77., 216.], 0.7, GOLD);
-        }
-        scene::translate_quads(&mut ui.quads[ui_start..], viewport.ui_origin());
-        if self.profiler.enabled {
-            let x = (viewport.width - 298.0).max(0.0);
-            ui.rect([x, 0.0, 298.0, 79.0], [0.0, 0.0, 0.0, 0.88]);
-            for (row, line) in self.profiler.overlay.lines().enumerate() {
-                ui.scaled(line, [x + 3.0, 3.0 + row as f32 * 9.0], 0.72, WHITE);
-            }
         }
     }
     fn viewport(&self) -> Viewport {
@@ -2304,7 +2041,9 @@ impl App {
                 (" ", WHITE)
             };
             let line = match action {
-                MenuAction::Shortcut(level) => format!("{prefix} {label} {level}"),
+                MenuAction::Start(CampaignEntry::Shortcut(level)) => {
+                    format!("{prefix} {label} {level}")
+                }
                 MenuAction::ImportStats if self.store.data.classic_stats_imported => {
                     format!("{prefix} CLASSIC STATS ALREADY IMPORTED")
                 }
@@ -2316,64 +2055,28 @@ impl App {
     fn pointer(&mut self) {
         match self.screen {
             Screen::Editor => {
-                let command = self.editor.stage_pointer(
-                    self.cursor[0],
-                    self.cursor[1],
-                    self.mouse_left,
-                    self.mouse_right,
-                );
+                let [x, y] = self.cursor;
+                let command = self
+                    .editor
+                    .stage_pointer(x, y, self.mouse_left, self.mouse_right);
                 self.editor_command(command);
                 self.apply_source_cursor_visibility();
             }
-            Screen::Settings(_) => {
-                let command = self.settings_ui.pointer_move(
-                    self.cursor[0],
-                    self.cursor[1],
-                    self.mouse_left,
-                    &mut self.store.data.settings,
-                );
-                self.apply_settings_command(command);
-                self.apply_settings_audio_action(self.screen.settings_origin());
-            }
+            Screen::Settings(_) => self.settings_input(SettingsInput::PointerMove),
             Screen::Custom => self
                 .level_selector
                 .move_pointer(self.mouse_left, self.cursor),
             _ => {}
         }
     }
-    fn pointer_press(&mut self) {
-        match self.screen {
-            Screen::Custom => self.level_selector.press_load(self.cursor),
-            Screen::Settings(_) => {
-                let command = self.settings_ui.pointer_press_with_runtime_controller(
-                    self.cursor[0],
-                    self.cursor[1],
-                    &mut self.store.data.settings,
-                    self.input.controller_enabled(),
-                );
-                self.apply_settings_command(command);
-                self.apply_settings_audio_action(self.screen.settings_origin());
-            }
+    fn left_button(&mut self, state: ElementState) {
+        use ElementState::*;
+        let load = state == Released && self.level_selector.release_load(self.cursor);
+        match (self.screen, state) {
+            (Screen::Settings(_), _) => self.settings_input(SettingsInput::LeftButton(state)),
+            (Screen::Custom, Pressed) => self.level_selector.press_load(self.cursor),
+            (Screen::Custom, Released) => self.custom_level_pointer_release(load),
             _ => {}
-        }
-    }
-    fn pointer_release(&mut self) {
-        let load_button_pressed = self.level_selector.release_load(self.cursor);
-        if self.screen.settings_origin().is_some() {
-            let was_awaiting_controller_binding = self.settings_ui.awaiting_controller_binding();
-            let command = self.settings_ui.pointer_release(
-                self.cursor[0],
-                self.cursor[1],
-                &mut self.store.data.settings,
-            );
-            if !was_awaiting_controller_binding && self.settings_ui.awaiting_controller_binding() {
-                self.input.arm_source_controller_capture();
-            }
-            self.apply_settings_command(command);
-            self.apply_settings_audio_action(self.screen.settings_origin());
-        }
-        if self.screen == Screen::Custom {
-            self.custom_level_pointer_release(load_button_pressed);
         }
     }
 }
@@ -2395,21 +2098,15 @@ fn source_host_control(screen: Screen, game: &Game, key: KeyCode) -> Option<Sour
     // The application title screen has no Classic room equivalent. Retain F3
     // there as a convenient custom-level shortcut. In the live rTitle hub,
     // Classic's F3 event opens rLoadLevel as well.
-    if screen == Screen::Pause {
-        return match key {
-            KeyCode::F1 if can_source_suicide(game) => Some(SourceHostControl::Suicide),
-            KeyCode::F10 => Some(SourceHostControl::Quit),
-            _ => None,
-        };
-    }
-    if screen == Screen::Title || (screen == Screen::Playing && game.world.name == "rTitle") {
-        return match key {
-            KeyCode::F2 => Some(SourceHostControl::Editor),
-            KeyCode::F3 => Some(SourceHostControl::CustomLevels),
-            _ => None,
-        };
-    }
-    None
+    let title =
+        screen == Screen::Title || (screen == Screen::Playing && game.world.name == "rTitle");
+    Some(match (screen, key) {
+        (Screen::Pause, KeyCode::F1) if can_source_suicide(game) => SourceHostControl::Suicide,
+        (Screen::Pause, KeyCode::F10) => SourceHostControl::Quit,
+        (_, KeyCode::F2) if title => SourceHostControl::Editor,
+        (_, KeyCode::F3) if title => SourceHostControl::CustomLevels,
+        _ => return None,
+    })
 }
 // Focus return must not discard a fresh ModifiersChanged event. Winit's web
 // focus callback does not resend modifiers; blur clears them separately.
@@ -2419,12 +2116,17 @@ fn clear_control_on_focus_loss(control: &mut bool, focused: bool) {
     }
 }
 
+fn completed_ending(game: &Game) -> Option<EndingKind> {
+    let ending = game.ending.as_ref()?;
+    (ending.stage == EndingStage::Complete).then_some(ending.kind)
+}
+
 // oScreen Begin Step permits Start to pause a living, active Player even
 // while its exit sprite is animating. Only Animation End removes that Player
 // and enters the later cinematic room; active=false is its gameplay variable.
 fn ending_uses_cinematic_controls(game: &Game) -> bool {
     let living_exit = game.ending.as_ref().is_some_and(|ending| {
-        ending.stage == spelunky_core::ending::EndingStage::Exit
+        ending.stage == EndingStage::Exit
             && game.player.engine_active
             && game.player.state != spelunky_core::PlayerState::Dead
             && game.player.is_exiting()
@@ -2432,47 +2134,58 @@ fn ending_uses_cinematic_controls(game: &Game) -> bool {
     game.state == RunState::Ending && !living_exit
 }
 
-enum SourceStartContext {
-    Intro,
-    Ending,
-    GameOver,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CinematicControls {
+    EscapeOnly,
+    EnterOrEscape,
+    Credits,
 }
 
-fn source_start_context(game: &Game) -> Option<SourceStartContext> {
+impl CinematicControls {
+    fn accepts_start(self, key: KeyCode) -> bool {
+        key == KeyCode::Escape || (key == KeyCode::Enter && self != Self::EscapeOnly)
+    }
+}
+
+fn cinematic_controls(game: &Game) -> Option<CinematicControls> {
     if game
         .opening
         .as_ref()
         .is_some_and(|opening| !opening.can_pause)
     {
-        Some(SourceStartContext::Intro)
+        Some(CinematicControls::EnterOrEscape)
     } else if ending_uses_cinematic_controls(game) {
-        Some(SourceStartContext::Ending)
-    } else if game.state == RunState::Dead {
-        Some(SourceStartContext::GameOver)
+        Some(match game.ending.as_ref().map(|ending| ending.stage) {
+            Some(EndingStage::Transition) => CinematicControls::EscapeOnly,
+            Some(EndingStage::Credits) => CinematicControls::Credits,
+            _ => CinematicControls::EnterOrEscape,
+        })
     } else {
-        None
+        (game.state == RunState::Dead).then_some(CinematicControls::EscapeOnly)
     }
 }
 
 fn configured_gameplay_binding(
     input: &InputState,
-    bindings: &std::collections::BTreeMap<String, String>,
+    bindings: &BTreeMap<String, String>,
     key: KeyCode,
 ) -> bool {
-    [
-        "left", "right", "up", "down", "run", "jump", "attack", "bomb", "rope", "flare", "cycle",
-        "pay",
-    ]
-    .into_iter()
-    .any(|action| input.action_key(action, key))
+    crate::input::CLASSIC_KEY_ORDER
+        .into_iter()
+        .any(|action| input.action_key(action, key))
         || configured_pause_key(bindings, key)
 }
 
-fn source_confirm_key(screen: Screen, input: &InputState, key: KeyCode) -> KeyCode {
-    if source_menu_attack_binding(screen, input, key) {
-        KeyCode::Enter
-    } else {
-        key
+fn menu_navigation_key(screen: Screen, input: &InputState, key: KeyCode) -> KeyCode {
+    match key {
+        // The physical Escape route outranks even a rebound Attack.
+        KeyCode::Escape => KeyCode::Escape,
+        _ if source_menu_attack_binding(screen, input, key) => KeyCode::Enter,
+        // The source menus use Attack or Start, mapped before confirmation.
+        KeyCode::Space | KeyCode::KeyZ if !matches!(screen, Screen::Title | Screen::Pause) => {
+            KeyCode::Enter
+        }
+        _ => key,
     }
 }
 
@@ -2482,13 +2195,6 @@ fn source_menu_attack_binding(screen: Screen, input: &InputState, key: KeyCode) 
     screen == Screen::Title && input.action_key("attack", key)
 }
 
-fn menu_confirm_requested(screen: Screen, key: KeyCode) -> bool {
-    match screen {
-        // The source menus use Attack or Start, mapped before confirmation.
-        Screen::Title | Screen::Pause => key == KeyCode::Enter,
-        _ => matches!(key, KeyCode::Enter | KeyCode::Space | KeyCode::KeyZ),
-    }
-}
 fn source_music_input_active(screen: Screen, game: &Game) -> bool {
     matches!(
         screen,
@@ -2532,76 +2238,42 @@ fn prepare_source_selector_return(game: &mut Game) -> bool {
     if !game.flags.remove("source_load_level_menu") {
         return false;
     }
-    game.flags.retain(|flag| !flag.starts_with("title_start:"));
-    game.flags.insert("title_start:2".into());
+    prepare_editor_return(game);
     resume_room_music(game);
     true
 }
-fn hydrate_run(game: &mut Game, data: &crate::storage::SaveData) {
+fn hydrate_run(game: &mut Game, data: &SaveData) {
     game.lifetime_stats = data.lifetime_stats.clone();
     donation_ui::hydrate(game, &data.tunnel_remaining);
-    game.flags.extend(
-        data.unlocks
-            .iter()
-            .filter(|flag| persistent_flag(flag))
-            .cloned(),
-    );
+    game.flags.extend(persistent_flags(&data.unlocks).cloned());
     if data.first_time {
         game.flags.insert("first_time".into());
     }
     let character = spelunky_core::characters::selected(game);
     spelunky_core::characters::apply(game, character);
 }
-#[derive(Default)]
-struct TunnelSessionState {
-    progress: std::collections::BTreeMap<String, u32>,
-    shortcuts: std::collections::BTreeSet<String>,
-}
-fn tunnel_session_state(game: &Game) -> TunnelSessionState {
-    TunnelSessionState {
-        progress: donation_ui::profile_progress(game),
-        shortcuts: game
-            .flags
-            .iter()
-            .filter(|flag| flag.starts_with("shortcut_"))
-            .cloned()
-            .collect(),
+
+fn hydrate_run_with_session(game: &mut Game, save: &SaveData, previous: &Game) {
+    hydrate_run(game, save);
+    for (key, balance) in donation_ui::profile_progress(previous) {
+        game.data.insert(key, f64::from(balance));
     }
+    game.flags.extend(unlocked_shortcuts(previous));
 }
-fn carry_tunnel_session_state(session: TunnelSessionState, next: &mut Game) {
-    for (key, value) in session.progress {
-        next.data.insert(key, f64::from(value));
-    }
-    next.flags.extend(session.shortcuts);
-}
-fn hydrate_run_with_session(
-    game: &mut Game,
-    data: &crate::storage::SaveData,
-    session: Option<TunnelSessionState>,
-) {
-    hydrate_run(game, data);
-    if let Some(session) = session {
-        carry_tunnel_session_state(session, game);
-    }
-}
-fn new_shortcut_game(
-    seed: u32,
-    rules: spelunky_core::RulesPreset,
-    music: SourceMusicState,
-    graphics_high: bool,
-    save: &crate::storage::SaveData,
-    session: Option<TunnelSessionState>,
-    level: u32,
-) -> Game {
-    // The title shortcut menu stands in for the authored xSHORTCUT exits.
-    // Enter the selected destination from a clean source shell so level 1
-    // cannot consume generation RNG or publish run history first.
-    let mut game = Game::shell_with_music(seed, rules, music);
-    game.set_graphics_high(graphics_high);
-    hydrate_run_with_session(&mut game, save, session);
-    game.start_from_title_shortcut(level);
+
+/// Shortcuts and custom levels enter their destination directly. Generating
+/// level one first would consume RNG and enqueue music for the wrong room.
+fn direct_level_shell(seed: u32, save: &SaveData, previous: &Game) -> Game {
+    let mut game = Game::shell_with_music(
+        seed,
+        save.settings.rules,
+        previous.source_music.session_state(),
+    );
+    game.set_graphics_high(save.settings.graphics_high);
+    hydrate_run_with_session(&mut game, save, previous);
     game
 }
+
 fn editor_preview_context(game: &Game) -> spelunky_core::editor::preview::PreviewContext {
     spelunky_core::editor::preview::PreviewContext {
         city_of_gold: game.has_city_of_gold_flag(),
@@ -2613,16 +2285,12 @@ fn fresh_editor_for_game(game: &Game) -> EditorUi {
     EditorUi::with_source_rng(editor_preview_context(game), game.rng.clone())
 }
 
-fn shortcut_unlocked(
-    unlocks: &std::collections::BTreeSet<String>,
-    game: &Game,
-    flag: &str,
-) -> bool {
+fn shortcut_unlocked(unlocks: &BTreeSet<String>, game: &Game, flag: &str) -> bool {
     unlocks.contains(flag) || game.flags.contains(flag)
 }
 
 fn editor_palette_progress_for_game(
-    unlocks: &std::collections::BTreeSet<String>,
+    unlocks: &BTreeSet<String>,
     game: &Game,
 ) -> spelunky_core::editor::EditorPaletteProgress {
     let [five, nine, thirteen] =
@@ -2630,75 +2298,65 @@ fn editor_palette_progress_for_game(
     spelunky_core::editor::EditorPaletteProgress::from_shortcuts(five, nine, thirteen)
 }
 
-fn complete_editor_save(
-    editor: &mut EditorUi,
-    name: &str,
-    result: Result<(), String>,
-) -> EditorCommand {
-    match result {
-        Ok(()) => {
-            editor.message(format!("SAVED {name}"));
-            editor.saved()
+enum EditorSave {
+    ProfileOnly,
+    NativeFileWritten,
+}
+
+impl EditorSave {
+    fn complete(
+        self,
+        editor: &mut EditorUi,
+        name: &str,
+        profile: Result<(), String>,
+    ) -> EditorCommand {
+        match (self, profile) {
+            (_, Ok(())) => editor.message(format!("SAVED {name}")),
+            // Classic proceeds with EXIT/NEW after closing the native .lvl file.
+            // The profile is auxiliary there, but the only copy on the web.
+            (Self::NativeFileWritten, Err(error)) => {
+                editor.message(format!("SAVED {name}; PROFILE SAVE FAILED: {error}"));
+            }
+            (Self::ProfileOnly, Err(error)) => {
+                editor.message(error);
+                return EditorCommand::None;
+            }
         }
-        Err(error) => {
-            editor.message(error);
-            EditorCommand::None
-        }
+        editor.saved()
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn complete_native_editor_save(
+fn open_editor_level_name(
     editor: &mut EditorUi,
     name: &str,
-    profile_result: Result<(), String>,
-) -> EditorCommand {
-    match profile_result {
-        Ok(()) => complete_editor_save(editor, name, Ok(())),
-        Err(error) => {
-            // The native `.lvl` file was already written successfully. Classic
-            // proceeds with EXIT/NEW after closing that file; profile storage
-            // is auxiliary on native and must not strand the editor draft.
-            editor.message(format!("SAVED {name}; PROFILE SAVE FAILED: {error}"));
-            editor.saved()
-        }
-    }
-}
-
-fn open_editor_level_name<'a>(
-    editor: &mut EditorUi,
-    catalog: impl Into<CustomLevelSources<'a>>,
-    name: &str,
-) {
-    // Classic lowercases the entered level name, then appends `.lvl`. Keeping
-    // an entered `.lvl` in the key is significant: it refers to `name.lvl.lvl`.
+    saved: &BTreeMap<String, String>,
+    #[cfg(not(target_arch = "wasm32"))] native: &mut BTreeMap<String, NativeLevel>,
+) -> Result<(), &'static str> {
+    // An entered suffix is part of the stem, so "room.lvl" opens "room.lvl.lvl".
     let key = crate::editor_io::canonical_level_target_key(name);
-    if let Some(source) = catalog.into().get(&key) {
-        open_editor_level_contents(editor, name, source);
-        return;
-    }
-
-    // The Classic editor keeps its initial blank 40x32 grid when no matching
-    // file opens, then enters EDIT under the requested filename.
+    let source = read_custom_level_contents(
+        &key,
+        saved,
+        #[cfg(not(target_arch = "wasm32"))]
+        native,
+    )?;
     let name = name.to_ascii_lowercase();
     let filename = format!("{name}.lvl");
-    let blank = spelunky_core::level::Level::default().to_text();
-    match editor.load(&filename, &blank) {
-        Ok(()) => editor.message(format!("NEW {}", editor.level_name())),
+    let loaded = match source {
+        Some(text) => editor
+            .load(&filename, text)
+            .map_err(|error| format!("INVALID LEVEL: {error}")),
+        None => editor.load(&filename, &spelunky_core::level::Level::default().to_text()),
+    };
+    match loaded {
+        Ok(()) if source.is_none() => editor.message(format!("NEW {}", editor.level_name())),
+        Ok(()) => {}
         Err(error) => {
             editor.message(error);
             editor.begin_open_level_name(name);
         }
     }
-}
-
-fn open_editor_level_contents(editor: &mut EditorUi, name: &str, source: &str) {
-    let name = name.to_ascii_lowercase();
-    let filename = format!("{name}.lvl");
-    if let Err(error) = editor.load(&filename, source) {
-        editor.message(format!("INVALID LEVEL: {error}"));
-        editor.begin_open_level_name(name);
-    }
+    Ok(())
 }
 
 fn prepare_editor_return(game: &mut Game) {
@@ -2716,7 +2374,7 @@ fn apply_editor_water_check(game: &mut Game, pending: bool) {
     }
 }
 
-fn capture_lifetime_stats(game: &Game, data: &mut crate::storage::SaveData) -> bool {
+fn capture_lifetime_stats(game: &Game, data: &mut SaveData) -> bool {
     if data.lifetime_stats == game.lifetime_stats {
         return false;
     }
@@ -2724,7 +2382,7 @@ fn capture_lifetime_stats(game: &Game, data: &mut crate::storage::SaveData) -> b
     true
 }
 fn apply_classic_stats_import(
-    data: &mut crate::storage::SaveData,
+    data: &mut SaveData,
     game: &mut Game,
     report: &str,
 ) -> Result<(), String> {
@@ -2732,7 +2390,7 @@ fn apply_classic_stats_import(
     game.lifetime_stats = data.lifetime_stats.clone();
     Ok(())
 }
-fn consume_highscores_reset(game: &mut Game, data: &mut crate::storage::SaveData) -> bool {
+fn consume_highscores_reset(game: &mut Game, data: &mut SaveData) -> bool {
     if !game.flags.remove("highscores_clear_requested") {
         return false;
     }
@@ -2763,9 +2421,7 @@ impl ProfileScores {
             wins: 0,
         };
         for record in records {
-            scores
-                .highscores
-                .include(record.score, record.kills, record.rescues);
+            scores.highscores.include(record.stats());
             if record.won {
                 scores.wins += 1;
                 if record.fastest_eligible {
@@ -2776,6 +2432,16 @@ impl ProfileScores {
             }
         }
         scores
+    }
+
+    fn publish_highscores(&self, game: &mut Game) {
+        for (key, value) in [
+            ("best_money", self.highscores.money),
+            ("best_kills", self.highscores.kills),
+            ("best_saves", self.highscores.saves),
+        ] {
+            game.data.insert(key.into(), f64::from(value));
+        }
     }
 
     fn capture_unlocks(&self, unlocks: &mut BTreeSet<String>) -> bool {
@@ -2791,7 +2457,7 @@ impl ProfileScores {
 }
 
 fn highscore_improvements(
-    current: SourceHighscores,
+    current: RunStats,
     previous: SourceHighscores,
 ) -> impl Iterator<Item = String> {
     [
@@ -2804,9 +2470,8 @@ fn highscore_improvements(
     .map(|(flag, _, _)| flag.to_owned())
 }
 
-fn commit_campaign_source_highscores(data: &mut crate::storage::SaveData, record: &Record) {
-    data.source_highscores
-        .include(record.score, record.kills, record.rescues);
+fn commit_campaign_source_highscores(data: &mut SaveData, record: &Record) {
+    data.source_highscores.include(record.stats());
 }
 fn record_improvements(
     record: &Record,
@@ -2814,12 +2479,8 @@ fn record_improvements(
     source_highscores: SourceHighscores,
 ) -> BTreeSet<String> {
     let previous = ProfileScores::calculate(source_highscores, records);
-    let current = SourceHighscores {
-        money: record.score,
-        kills: record.kills,
-        saves: record.rescues,
-    };
-    let mut flags: BTreeSet<_> = highscore_improvements(current, previous.highscores).collect();
+    let mut flags: BTreeSet<_> =
+        highscore_improvements(record.stats(), previous.highscores).collect();
     let best_time = previous.fastest_win.unwrap_or(0);
     if record.won
         && record.fastest_eligible
@@ -2829,7 +2490,7 @@ fn record_improvements(
     }
     flags
 }
-fn consume_onboarding(game: &mut Game, data: &mut crate::storage::SaveData) {
+fn consume_onboarding(game: &mut Game, data: &mut SaveData) {
     if game.flags.remove("onboarding_consumed") {
         data.first_time = false;
     }
@@ -2851,70 +2512,40 @@ fn controller_menu_key(screen: Screen, button: UiButton, capturing: bool) -> Opt
     })
 }
 
-fn source_editor_key(
-    input: &InputState,
-    editor: &EditorUi,
+#[derive(Clone, Copy)]
+struct EditorKey {
     key: KeyCode,
-    _control: bool,
-    cursor: [f32; 2],
-) -> KeyCode {
-    if source_editor_attack_key(input, editor, key, cursor) {
-        // Classic's editor Step checks the configured Attack edge.
-        KeyCode::F5
-    } else {
-        key
+    attack: bool,
+}
+
+impl EditorKey {
+    fn new(input: &InputState, key: KeyCode, cursor: [f32; 2]) -> Self {
+        Self {
+            key,
+            attack: source_editor_pointer_in_view(cursor) && input.action_key("attack", key),
+        }
     }
-}
 
-fn source_editor_attack_key(
-    input: &InputState,
-    editor: &EditorUi,
-    key: KeyCode,
-    cursor: [f32; 2],
-) -> bool {
-    editor.can_playtest_action()
-        && source_editor_pointer_in_view(cursor)
-        && input.action_key("attack", key)
-}
-
-fn source_editor_key_event(
-    editor: &mut EditorUi,
-    key: KeyCode,
-    text_value: Option<&str>,
-) -> EditorCommand {
-    match key {
-        // These Classic key events have direct editor effects. Other keys
-        // reach the configured Attack check without invoking a port shortcut.
-        KeyCode::KeyA
-        | KeyCode::KeyE
-        | KeyCode::KeyN
-        | KeyCode::KeyS
-        | KeyCode::KeyY
-        | KeyCode::Digit1
-        | KeyCode::Digit2
-        | KeyCode::Digit3
-        | KeyCode::Digit4
-        | KeyCode::Escape => editor.key(key, text_value, false),
-        _ => EditorCommand::None,
+    fn requests_playtest(self, editor: &EditorUi) -> bool {
+        self.attack && editor.can_playtest_action()
     }
-}
 
-fn source_editor_key_before_port_shortcut(
-    input: &InputState,
-    editor: &EditorUi,
-    key: KeyCode,
-    control: bool,
-    cursor: [f32; 2],
-) -> KeyCode {
-    if matches!(key, KeyCode::KeyN | KeyCode::KeyM | KeyCode::KeyL)
-        && !control
-        && source_editor_attack_key(input, editor, key, cursor)
-    {
-        // These port-only shortcuts correspond to no-op Classic editor key
-        // events in EDIT, so the configured Attack check wins before them.
-        KeyCode::F5
-    } else {
-        key
+    fn dispatch(self, editor: &mut EditorUi, text: Option<&str>, control: bool) -> EditorCommand {
+        use KeyCode::*;
+        if !self.requests_playtest(editor) {
+            return editor.key(self.key, text, control);
+        }
+        match (control, self.key) {
+            // Attack takes priority over port shortcuts, but Classic's own
+            // key events still run before the Step tests the level.
+            (false, KeyN | KeyM | KeyL) => editor.key(F5, None, false),
+            (false, _)
+            | (
+                true,
+                KeyA | KeyE | KeyN | KeyS | KeyY | Digit1 | Digit2 | Digit3 | Digit4 | Escape,
+            ) => editor.key(self.key, text, false),
+            _ => EditorCommand::None,
+        }
     }
 }
 
@@ -2972,20 +2603,8 @@ fn apply_cinematic_start(input: &mut spelunky_core::InputFrame, pending: &mut bo
 fn apply_credits_keyboard_skip(input: &mut spelunky_core::InputFrame, pending: &mut bool) {
     input.credits_keyboard_skip_pressed |= std::mem::take(pending);
 }
-fn source_start_key(key: KeyCode, allow_enter: bool) -> bool {
-    key == KeyCode::Escape || (allow_enter && key == KeyCode::Enter)
-}
-fn source_ending_start_key(key: KeyCode, game: &Game) -> bool {
-    let allow_enter = !game
-        .ending
-        .as_ref()
-        .is_some_and(|ending| ending.stage == spelunky_core::ending::EndingStage::Transition);
-    source_start_key(key, allow_enter)
-}
-fn source_credits_skip_key(key: KeyCode) -> bool {
-    matches!(key, KeyCode::Enter | KeyCode::Escape)
-}
-fn source_game_over_hint(game: &Game, editor_play: bool, attack: &str) -> String {
+fn source_game_over_hint_for_input(game: &Game, editor_play: bool, input: &InputState) -> String {
+    let attack = input.source_action_label("attack");
     let destination = if editor_play || game.flags.contains("editor_test") {
         "TO EDIT LEVEL."
     } else if game.flags.contains("custom") {
@@ -2996,40 +2615,30 @@ fn source_game_over_hint(game: &Game, editor_play: bool, attack: &str) -> String
     format!("PRESS {attack} {destination}")
 }
 
-fn source_game_over_hint_for_input(game: &Game, editor_play: bool, input: &InputState) -> String {
-    source_game_over_hint(game, editor_play, &input.source_action_label("attack"))
+fn scores_enabled(game: &Game) -> bool {
+    !game.flags.contains("scores_disabled") && !game.flags.contains("cheats_used")
 }
 
 fn campaign_record(game: &Game) -> Option<Record> {
-    if ["custom", "hub", "cheats_used", "scores_disabled"]
-        .iter()
-        .any(|flag| game.flags.contains(*flag))
-    {
+    if !scores_enabled(game) || game.flags.contains("custom") || game.flags.contains("hub") {
         return None;
     }
-    let won = game.ending.as_ref().is_some_and(|ending| {
-        ending.kind == spelunky_core::ending::EndingKind::Campaign && ending.record_ready
-    });
+    let won = game
+        .ending
+        .as_ref()
+        .is_some_and(|ending| ending.kind == EndingKind::Campaign && ending.record_ready);
     if game.state != RunState::Dead && !won {
         return None;
     }
-    let source_stats = game.death_stats_snapshot;
-    let (score, kills, rescues) = source_stats.map_or_else(
-        || {
-            (
-                game.player.money,
-                game.data.get("kills").copied().unwrap_or(0.).max(0.) as u32,
-                game.data.get("damsels").copied().unwrap_or(0.).max(0.) as u32,
-            )
-        },
-        |snapshot| (snapshot.money, snapshot.kills, snapshot.saves),
-    );
+    let stats = game
+        .death_stats_snapshot
+        .unwrap_or_else(|| RunStats::capture(game));
     Some(Record {
         seed: game.seed,
         rng_algorithm: game.rng.algorithm(),
         simulation_version: game.simulation_version(),
         rules: game.rules,
-        score,
+        score: stats.money,
         level: game
             .ending
             .as_ref()
@@ -3043,23 +2652,11 @@ fn campaign_record(game: &Game) -> Option<Record> {
             .map(|ending| ending.shortcut_used)
             .unwrap_or_else(|| game.flags.contains("used_shortcut")),
         won,
-        kills,
-        rescues,
+        kills: stats.kills,
+        rescues: stats.saves,
     })
 }
 
-/// Start custom play from a clean engine state; Classic loads the authored
-/// room directly and never generates a campaign room first.
-fn new_custom_game(
-    seed: u32,
-    rules: spelunky_core::RulesPreset,
-    session: &SourceMusicState,
-    graphics_high: bool,
-) -> Game {
-    let mut game = Game::shell_with_music(seed, rules, session.session_state());
-    game.set_graphics_high(graphics_high);
-    game
-}
 #[cfg(test)]
 fn load_custom(game: &mut Game, level: &spelunky_core::level::Level, name: &str, previous: &str) {
     let name = runtime_level_name(name);
@@ -3104,7 +2701,7 @@ fn refresh_native_custom_target(
             let contents = crate::editor_io::read_native_level_contents(&path)
                 .map(NativeLevelContents::Cached)
                 .unwrap_or(NativeLevelContents::Unreadable(None));
-            native.insert(key, NativeLevel::Indexed { path, contents });
+            native.insert(key, NativeLevel::Indexed(path, contents));
         }
         Ok(None) => {
             if let Some(level) = native.get_mut(&key) {
@@ -3114,7 +2711,7 @@ fn refresh_native_custom_target(
         Err(error) => {
             // Never continue with stale native room contents when the index
             // cannot establish whether the previously indexed file exists.
-            if let Some(NativeLevel::Indexed { contents, .. }) = native.get_mut(&key) {
+            if let Some(NativeLevel::Indexed(_, contents)) = native.get_mut(&key) {
                 *contents = NativeLevelContents::Unreadable(None);
             }
             return Err(error);
@@ -3169,7 +2766,7 @@ fn custom_exit<'a>(
         .or_else(|| {
             game.ending
                 .as_ref()
-                .filter(|ending| ending.kind == spelunky_core::ending::EndingKind::Transition)
+                .filter(|ending| ending.kind == EndingKind::Transition)
                 .map(|ending| ending.completed_name.clone())
         })
         .unwrap_or_else(|| game.world.name.clone());
@@ -3178,102 +2775,74 @@ fn custom_exit<'a>(
     game.set_custom_previous_level(&target);
     CustomExit::Continued
 }
-fn capture_challenge_records(
-    game: &Game,
-    records: &mut std::collections::BTreeMap<String, u32>,
-) -> bool {
-    let mut changed = false;
-    if game.flags.contains("hub")
-        && game.flags.contains("hub_challenge_finished")
-        && !game.flags.contains("scores_disabled")
-        && !game.flags.contains("cheats_used")
+fn capture_challenge_records(game: &Game, records: &mut BTreeMap<String, u32>) -> bool {
+    if !game.flags.contains("hub")
+        || !game.flags.contains("hub_challenge_finished")
+        || !scores_enabled(game)
     {
-        for key in ["mini1", "mini2", "mini3"] {
-            if let Some(value) = game.data.get(key).filter(|value| value.is_finite()) {
-                let score = value.clamp(0., 99.) as u32;
-                match records.get_mut(key) {
-                    Some(best) if score > *best => {
-                        *best = score;
-                        changed = true;
-                    }
-                    Some(_) => {}
-                    None => {
-                        records.insert(key.into(), score);
-                        changed = true;
-                    }
-                }
-            }
+        return false;
+    }
+    let mut changed = false;
+    for key in ["mini1", "mini2", "mini3"] {
+        let Some(value) = game.data.get(key).filter(|value| value.is_finite()) else {
+            continue;
+        };
+        let score = value.clamp(0., 99.) as u32;
+        if records.get(key).is_none_or(|&best| score > best) {
+            records.insert(key.into(), score);
+            changed = true;
         }
     }
     changed
 }
-fn commit_source_highscore_update(game: &mut Game, data: &mut crate::storage::SaveData) -> bool {
-    if !game.flags.remove("source_highscore_update_pending")
-        || game.flags.contains("scores_disabled")
-        || game.flags.contains("cheats_used")
-    {
+fn commit_source_highscore_update(game: &mut Game, data: &mut SaveData) -> bool {
+    if !game.flags.remove("source_highscore_update_pending") || !scores_enabled(game) {
         return false;
     }
 
     let mut scores = ProfileScores::calculate(data.source_highscores, &data.records);
-    let lethal_stats = (game.state == RunState::Dead)
-        .then_some(game.death_stats_snapshot)
-        .flatten();
-    let (money, kills, saves) = lethal_stats.map_or_else(
-        || {
-            (
-                game.player.money,
-                game.data.get("kills").copied().unwrap_or(0.).max(0.) as u32,
-                game.data.get("damsels").copied().unwrap_or(0.).max(0.) as u32,
-            )
-        },
-        |snapshot| (snapshot.money, snapshot.kills, snapshot.saves),
-    );
-    let current = SourceHighscores {
-        money,
-        kills,
-        saves,
-    };
+    let current = game
+        .death_stats_snapshot
+        .filter(|_| game.state == RunState::Dead)
+        .unwrap_or_else(|| RunStats::capture(game));
     game.flags
         .extend(highscore_improvements(current, scores.highscores));
 
     let old_highscores = data.source_highscores;
-    data.source_highscores.include(money, kills, saves);
-    scores.highscores.include(money, kills, saves);
+    data.source_highscores.include(current);
+    scores.highscores.include(current);
     let mut changed = data.source_highscores != old_highscores;
     changed |= capture_challenge_records(game, &mut data.challenge_records);
     changed |= scores.capture_unlocks(&mut data.unlocks);
 
-    let old_tunnels = data.tunnel_remaining.clone();
-    data.tunnel_remaining
-        .extend(donation_ui::profile_progress(game));
-    changed |= data.tunnel_remaining != old_tunnels;
+    for (key, balance) in donation_ui::profile_progress(game) {
+        changed |= data.tunnel_remaining.insert(key, balance) != Some(balance);
+    }
 
     let old_unlock_count = data.unlocks.len();
-    data.unlocks.extend(
-        game.flags
-            .iter()
-            .filter(|flag| flag.starts_with("shortcut_"))
-            .cloned(),
-    );
+    data.unlocks.extend(unlocked_shortcuts(game));
     changed |= data.unlocks.len() != old_unlock_count;
 
-    for (key, value) in [
-        ("best_money", scores.highscores.money),
-        ("best_kills", scores.highscores.kills),
-        ("best_saves", scores.highscores.saves),
-    ] {
-        game.data.insert(key.into(), f64::from(value));
-    }
+    scores.publish_highscores(game);
     changed
 }
-fn persistent_flag(value: &str) -> bool {
-    value.starts_with("shortcut_")
-        || value.starts_with("unlock_")
-        || value.starts_with("character_")
-        || value.starts_with("trophy_")
+fn unlocked_shortcuts(game: &Game) -> impl Iterator<Item = String> {
+    game.flags
+        .iter()
+        .filter(|flag| flag.starts_with("shortcut_"))
+        .cloned()
 }
-fn capture_live_persistent_unlocks(game: &Game, data: &mut crate::storage::SaveData) -> bool {
+
+fn persistent_flags(flags: &BTreeSet<String>) -> impl Iterator<Item = &String> {
+    flags.iter().filter(|flag| {
+        flag.starts_with("shortcut_")
+            || flag.starts_with("unlock_")
+            || flag.starts_with("character_")
+            || flag.starts_with("trophy_")
+    })
+}
+
+fn capture_live_persistent_unlocks(game: &Game, data: &mut SaveData) -> bool {
     let cheated = game.flags.contains("cheats_used");
     let previous_count = data.unlocks.len();
     if game.flags.contains("hub") {
@@ -3283,11 +2852,8 @@ fn capture_live_persistent_unlocks(game: &Game, data: &mut crate::storage::SaveD
     }
     let mut changed = data.unlocks.len() != previous_count;
     if !cheated {
-        for flag in &game.flags {
-            if persistent_flag(flag)
-                && !flag.starts_with("shortcut_")
-                && !data.unlocks.contains(flag)
-            {
+        for flag in persistent_flags(&game.flags) {
+            if !flag.starts_with("shortcut_") && !data.unlocks.contains(flag) {
                 data.unlocks.insert(flag.clone());
                 changed = true;
             }
@@ -3331,14 +2897,15 @@ fn editor_level_key(value: &str) -> Result<String, String> {
     let filename = crate::editor_io::relative_level_filename(value)?;
     Ok(crate::editor_io::canonical_level_path_key(&filename))
 }
+#[cfg(any(test, target_arch = "wasm32"))]
 fn canonical_imported_level_sources(
     files: Vec<(String, String)>,
-) -> Result<std::collections::BTreeMap<String, String>, String> {
-    let mut levels = std::collections::BTreeMap::new();
+) -> Result<BTreeMap<String, String>, String> {
+    let mut levels = BTreeMap::new();
     for (path, contents) in files {
         let key = crate::editor_io::imported_level_key(&path)
             .map_err(|error| format!("INVALID LEVEL PATH {path}: {error}"))?;
-        crate::editor_ui::EditorUi::validate_source(&contents)
+        spelunky_core::level::Level::parse_for_editor(&contents)
             .map_err(|error| format!("INVALID LEVEL {path}: {error}"))?;
         if levels.insert(key.clone(), contents).is_some() {
             return Err(format!("DUPLICATE LEVEL PATH: {key}"));
@@ -3384,10 +2951,8 @@ fn custom_level_source<'a>(
 /// This is a portable host policy, not the original runner's QPC randomize.
 /// External deterministic seeds use the core's checked constructors instead.
 fn fold_seed_entropy(entropy: u128) -> u32 {
-    let bytes = entropy.to_le_bytes();
-    bytes.chunks_exact(4).fold(0, |seed, word| {
-        seed ^ u32::from_le_bytes(word.try_into().unwrap())
-    })
+    let folded = entropy ^ (entropy >> 64);
+    (folded ^ (folded >> 32)) as u32
 }
 
 fn wall_seed() -> u32 {

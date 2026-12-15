@@ -3,28 +3,17 @@
 use std::collections::HashMap;
 
 use super::{
-    ControllerButton, ControllerButtons, ControllerDirections, ControllerSample, InputState,
-    controller,
-    trigger::{
-        analog_trigger_button_values, classic_trigger_axis_values_with_buttons,
-        classic_trigger_routes,
-    },
+    ControllerButton, ControllerButtons, ControllerSample, InputState, controller,
+    standard_directions,
+    trigger::{analog_trigger_button_values, classic_trigger_axis_values, classic_trigger_routes},
 };
 
+#[derive(better_default::Default)]
 pub(super) struct NativeController {
+    #[default(gilrs::Gilrs::new().ok())]
     gilrs: Option<gilrs::Gilrs>,
     pub(super) discard_queued_events: bool,
     extra_codes: HashMap<gilrs::GamepadId, [Option<gilrs::ev::Code>; 3]>,
-}
-
-impl Default for NativeController {
-    fn default() -> Self {
-        Self {
-            gilrs: gilrs::Gilrs::new().ok(),
-            discard_queued_events: false,
-            extra_codes: HashMap::new(),
-        }
-    }
 }
 
 impl InputState {
@@ -35,60 +24,48 @@ impl InputState {
             self.accept_controller_poll(None);
             return;
         };
-        // Sampling after every queued event preserves a press/release pair that
-        // arrives between two presentation frames. After suspension, Classic
-        // has not polled during the frozen interval, so consume the backend's
-        // backlog and compare only its final state with the last active sample.
-        let discard_queued_events = self.native_controller.discard_queued_events;
-        let mut event_samples = Vec::new();
         while gilrs.next_event().is_some() {
-            if !discard_queued_events {
-                event_samples.push(self.native_controller.sample(&gilrs));
-            }
+            self.on_native_gamepad_event(|controller| controller.sample(&gilrs));
         }
-        let final_sample = self.native_controller.sample(&gilrs);
-        self.gamepad_available = final_sample.is_some();
-        self.primary_gamepad_connected = self.gamepad_available;
-        self.accept_native_gamepad_samples(event_samples, final_sample);
+        let current = self.native_controller.sample(&gilrs);
+        self.finish_native_gamepad_poll(current);
         self.native_controller.gilrs = Some(gilrs);
     }
 
-    pub(super) fn accept_native_gamepad_samples(
+    // Preserve short taps between frames. After a suspension, drain the
+    // backlog without sampling it and compare only the current state.
+    pub(super) fn on_native_gamepad_event(
         &mut self,
-        queued_samples: impl IntoIterator<Item = Option<ControllerSample>>,
-        final_sample: Option<ControllerSample>,
+        sample: impl FnOnce(&mut NativeController) -> Option<ControllerSample>,
     ) {
-        let discard_queued_events =
-            std::mem::take(&mut self.native_controller.discard_queued_events);
-        if !discard_queued_events {
-            for sample in queued_samples {
-                self.accept_controller_poll(sample);
-            }
+        if !self.native_controller.discard_queued_events {
+            let state = sample(&mut self.native_controller);
+            self.accept_controller_poll(state);
         }
-        self.accept_controller_poll(final_sample);
+    }
+
+    pub(super) fn finish_native_gamepad_poll(&mut self, current: Option<ControllerSample>) {
+        self.native_controller.discard_queued_events = false;
+        self.gamepad_available = current.is_some();
+        self.primary_gamepad_connected = self.gamepad_available;
+        self.accept_controller_poll(current);
     }
 }
 
 impl NativeController {
     fn sample(&mut self, gilrs: &gilrs::Gilrs) -> Option<ControllerSample> {
-        use gilrs::{Axis, Button};
+        use gilrs::Axis;
         // The first connected device occupies Classic's primary slot even
         // when hotplugging leaves gaps in Gilrs' stable device IDs.
         let (_, pad) = gilrs.gamepads().next()?;
         let extra_codes = self.extra_button_codes(&pad);
-        let x = pad.value(Axis::LeftStickX);
-        let y = pad.value(Axis::LeftStickY);
-        let directions = ControllerDirections {
-            left: pad.is_pressed(Button::DPadLeft),
-            right: pad.is_pressed(Button::DPadRight),
-            up: pad.is_pressed(Button::DPadUp),
-            down: pad.is_pressed(Button::DPadDown),
-        }
-        .with_stick(x, y);
-        let left_z_mapped = pad.axis_code(Axis::LeftZ).is_some();
-        let right_z_mapped = pad.axis_code(Axis::RightZ).is_some();
-        let left_z = pad.axis_data(Axis::LeftZ).map(|axis| axis.value());
-        let right_z = pad.axis_data(Axis::RightZ).map(|axis| axis.value());
+        let pressed =
+            |button: ControllerButton| button.native().is_some_and(|native| pad.is_pressed(native));
+        let directions = standard_directions(
+            pressed,
+            pad.value(Axis::LeftStickX),
+            pad.value(Axis::LeftStickY),
+        );
         // Gilrs may map one or more physical codes to the same logical trigger
         // button. Inspect every sample so an axis-backed value is not hidden
         // by a digital code selected by button_code()'s reverse lookup.
@@ -100,46 +77,29 @@ impl NativeController {
                 let trigger = native_trigger_axis(button)?;
                 Some((trigger, pad.deadzone(code).is_some(), data.value()))
             }));
-        let [left_trigger_axis, right_trigger_axis] = classic_trigger_axis_values_with_buttons(
-            left_z_mapped,
-            right_z_mapped,
-            left_z,
-            right_z,
+        let z_axes = [Axis::LeftZ, Axis::RightZ];
+        let trigger_values = classic_trigger_axis_values(
+            z_axes.map(|axis| pad.axis_code(axis).is_some()),
+            z_axes.map(|axis| pad.axis_data(axis).map(|sample| sample.value())),
             trigger_button_axes,
         );
-        let trigger_routes = [
-            classic_trigger_routes(pad.is_pressed(Button::LeftTrigger2), left_trigger_axis),
-            classic_trigger_routes(pad.is_pressed(Button::RightTrigger2), right_trigger_axis),
-        ];
-        let trigger_axes = [trigger_routes[0][1], trigger_routes[1][1]];
-        let mut physical = 0;
-        for button in controller::ALL {
-            let pressed = match button {
-                ControllerButton::LeftTrigger => trigger_routes[0][0],
-                ControllerButton::RightTrigger => trigger_routes[1][0],
-                _ => {
-                    // Use mapped button data, since is_pressed also checks a
-                    // fallback native code when the mapping is absent.
-                    button
-                        .native()
-                        .and_then(|native| pad.button_data(native))
-                        .or_else(|| {
-                            native_extra_slot(button)
-                                .and_then(|slot| extra_codes[slot])
-                                .and_then(|code| pad.state().button_data(code))
-                        })
-                        .is_some_and(|data| data.is_pressed())
-                }
-            };
-            if pressed {
-                physical |= button.mask();
-            }
-        }
-        Some(ControllerSample {
-            buttons: ControllerButtons {
-                physical,
-                trigger_axes,
+        let buttons = ControllerButtons::sample(
+            |button| {
+                // is_pressed also checks a fallback native code when the mapping is absent.
+                button
+                    .native()
+                    .and_then(|native| pad.button_data(native))
+                    .or_else(|| {
+                        native_extra_slot(button)
+                            .and_then(|slot| extra_codes[slot])
+                            .and_then(|code| pad.state().button_data(code))
+                    })
+                    .is_some_and(|data| data.is_pressed())
             },
+            |axis| classic_trigger_routes(pressed(axis.button()), trigger_values[axis as usize]),
+        );
+        Some(ControllerSample {
+            buttons,
             directions,
         })
     }

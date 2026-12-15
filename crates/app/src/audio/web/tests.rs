@@ -1,5 +1,4 @@
 use super::*;
-use crate::audio::mix::resource_volume;
 
 fn pending_audio() -> Audio {
     Audio {
@@ -81,24 +80,8 @@ fn source_stop_all_cancels_pending_music_in_both_lanes_and_keeps_settings() {
     assert_eq!(queued_routes(&audio), vec![("flame", 0.0)]);
     assert_eq!(audio.requested_music, None);
     assert_eq!(audio.mix.music_frequencies["title"], 34_100);
-    assert_eq!(
-        resource_volume(
-            asset("title").unwrap().kind,
-            audio.mix.music_volume,
-            audio.mix.effects_volume,
-            audio.mix.music_muted
-        ),
-        0.2
-    );
-    assert_eq!(
-        resource_volume(
-            asset("flame").unwrap().kind,
-            audio.mix.music_volume,
-            audio.mix.effects_volume,
-            audio.mix.music_muted
-        ),
-        0.8
-    );
+    assert_eq!(audio.mix.resource_volume(asset("title").unwrap()), 0.2);
+    assert_eq!(audio.mix.resource_volume(asset("flame").unwrap()), 0.8);
     // Decode completion caches only; explicit later bypass rearms Title.
     audio.source_music("global.musTitle", false, false);
     assert_eq!(
@@ -110,15 +93,7 @@ fn source_stop_all_cancels_pending_music_in_both_lanes_and_keeps_settings() {
     );
     assert_eq!(audio.requested_music, None);
     audio.set_volumes(0.8, 0.2);
-    assert_eq!(
-        resource_volume(
-            asset("title").unwrap().kind,
-            audio.mix.music_volume,
-            audio.mix.effects_volume,
-            audio.mix.music_muted
-        ),
-        0.8
-    );
+    assert_eq!(audio.mix.resource_volume(asset("title").unwrap()), 0.8);
     assert_eq!(audio.mix.music_frequencies["title"], 34_100);
 }
 #[test]

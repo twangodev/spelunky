@@ -1,49 +1,41 @@
 #[cfg(target_arch = "wasm32")]
 use super::browser::{browser_window_attributes, set_browser_start_status};
 use super::{
-    App, Graphics, Screen, UserEvent, clock::simulation_clock_running, source_cursor_visible,
-    source_music_input_active,
+    App, Graphics, Screen, UserEvent, clock::simulation_clock_running, source_music_input_active,
 };
 
 use crate::{
     atlas::Atlas,
     input::classic_keyboard_key,
-    performance::{FrameSample, Stamp},
+    performance::{FrameSample, start_timer},
     renderer::Renderer,
     viewport::Viewport,
 };
 use std::sync::Arc;
 use winit::{
     application::ApplicationHandler,
-    event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
+    event::{MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow},
     keyboard::PhysicalKey,
     window::{Fullscreen, Window, WindowId},
 };
 
+#[cfg(target_arch = "wasm32")]
+pub(super) use crate::timing::PresentationCadence as PresentationSchedule;
+
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
 pub(super) struct PresentationSchedule {
-    #[cfg(target_arch = "wasm32")]
-    cadence: crate::timing::PresentationCadence,
-    #[cfg(not(target_arch = "wasm32"))]
     deadline: f64,
-    #[cfg(not(target_arch = "wasm32"))]
     previous_cap: Option<u32>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl PresentationSchedule {
-    fn ready(&mut self, now: f64, _cap: Option<u32>) -> bool {
-        #[cfg(target_arch = "wasm32")]
-        {
-            self.cadence.ready(now, _cap)
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            crate::timing::presentation_deadline_reached(now, self.deadline)
-        }
+    fn ready(&self, now: f64, _cap: Option<u32>) -> bool {
+        crate::timing::presentation_deadline_reached(now, self.deadline)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn presented(&mut self, frame_started: f64, cap: Option<u32>) {
         self.deadline = crate::timing::next_native_presentation_deadline(
             frame_started,
@@ -54,7 +46,6 @@ impl PresentationSchedule {
         self.previous_cap = cap;
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn seconds_until_ready(&self, now: f64) -> f64 {
         (self.deadline - now).max(0.)
     }
@@ -83,24 +74,15 @@ pub(super) fn startup_fullscreen_attribute(
     browser_requires_gesture: bool,
     saved_preference: bool,
 ) -> Option<Fullscreen> {
-    if browser_requires_gesture {
-        None
-    } else {
-        fullscreen_attribute(saved_preference)
-    }
+    fullscreen_attribute(saved_preference && !browser_requires_gesture)
 }
 
 pub(super) fn fullscreen_attribute(saved_preference: bool) -> Option<Fullscreen> {
     saved_preference.then_some(Fullscreen::Borderless(None))
 }
 
-impl ApplicationHandler<UserEvent> for App {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() {
-            #[cfg(target_arch = "wasm32")]
-            self.resume_browser_lifecycle();
-            return;
-        }
+impl App {
+    fn initialize_window(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
         let attributes = Window::default_attributes()
             .with_title("Spelunky Classic - Rust")
             .with_fullscreen(startup_fullscreen_attribute(
@@ -111,38 +93,20 @@ impl ApplicationHandler<UserEvent> for App {
         let attributes = attributes.with_inner_size(winit::dpi::LogicalSize::new(960., 720.));
         #[cfg(target_arch = "wasm32")]
         let attributes = browser_window_attributes(attributes);
-        let window = match event_loop.create_window(attributes) {
-            Ok(window) => Arc::new(window),
-            Err(error) => {
-                let error = error.to_string();
-                #[cfg(target_arch = "wasm32")]
-                set_browser_start_status(Some(&error));
-                self.toast(error);
-                event_loop.exit();
-                return;
-            }
-        };
-        // Classic hides the system pointer during startup and outside the
-        // level editor's edit mode (`scrInit` and `oLevelEditor.Step`).
-        self.system_cursor_visible = source_cursor_visible(self.screen, &self.editor);
-        window.set_cursor_visible(self.system_cursor_visible);
-        #[cfg(target_arch = "wasm32")]
-        self.install_browser_shortcuts(&window);
+        let window = event_loop
+            .create_window(attributes)
+            .map_err(|error| error.to_string())?;
+        let window = Arc::new(window);
         self.window = Some(window.clone());
+        self.apply_source_cursor_visibility();
         #[cfg(target_arch = "wasm32")]
-        self.install_browser_listeners();
+        {
+            self.install_browser_shortcuts(&window);
+            self.install_browser_listeners();
+        }
         self.timing.reset(self.now());
         self.settings_changed();
-        let atlas = match Atlas::load() {
-            Ok(atlas) => atlas,
-            Err(error) => {
-                #[cfg(target_arch = "wasm32")]
-                set_browser_start_status(Some(&error));
-                self.toast(error);
-                event_loop.exit();
-                return;
-            }
-        };
+        let atlas = Atlas::load()?;
         if let Some(proxy) = self.proxy.clone() {
             let task = async move {
                 let result = Renderer::new(window, &atlas)
@@ -154,6 +118,21 @@ impl ApplicationHandler<UserEvent> for App {
             pollster::block_on(task);
             #[cfg(target_arch = "wasm32")]
             wasm_bindgen_futures::spawn_local(task);
+        }
+        Ok(())
+    }
+}
+
+impl ApplicationHandler<UserEvent> for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            #[cfg(target_arch = "wasm32")]
+            self.resume_browser_lifecycle();
+        } else if let Err(error) = self.initialize_window(event_loop) {
+            #[cfg(target_arch = "wasm32")]
+            set_browser_start_status(Some(&error));
+            self.toast(error);
+            event_loop.exit();
         }
     }
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
@@ -189,18 +168,17 @@ impl ApplicationHandler<UserEvent> for App {
             #[cfg(target_arch = "wasm32")]
             UserEvent::BrowserWindowFocusChanged(focused) => self.set_focused(focused),
             #[cfg(target_arch = "wasm32")]
-            UserEvent::Import(picker, result) => {
+            UserEvent::Import(result) => {
                 use crate::editor_io::{Import, Picker};
                 match result {
                     Ok(Import::Level(name, text)) => self.import_level(name, text),
-                    Ok(Import::Folder(files)) => self.import_level_directory(files),
                     Ok(Import::Stats(report)) => self.import_classic_stats(&report),
-                    Err(error) => {
-                        if !matches!(picker, Picker::Stats) {
-                            self.editor.message(error.clone());
-                        }
-                        self.toast(error);
-                    }
+                    Ok(Import::Folder(files)) => match self.import_level_directory(files) {
+                        Ok(count) => self.toast(format!("IMPORTED {count} LEVELS")),
+                        Err(error) => self.editor_error(error),
+                    },
+                    Err((Picker::Stats, error)) => self.toast(error),
+                    Err((_, error)) => self.editor_error(error),
                 }
             }
         }
@@ -246,79 +224,62 @@ impl ApplicationHandler<UserEvent> for App {
             }
             WindowEvent::Focused(focused) => self.set_focused(focused),
             WindowEvent::Occluded(occluded) => {
-                let occlusion_changed = self.occluded != occluded;
-                self.occluded = occluded;
-                if occlusion_changed {
-                    self.reset_timing_for_suspension();
-                    #[cfg(target_arch = "wasm32")]
-                    self.publish_lifecycle_diagnostics();
-                }
-                self.apply_audio_policy();
+                let was_occluded = std::mem::replace(&mut self.occluded, occluded);
+                self.update_suspension(was_occluded != occluded);
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.control = modifiers.state().control_key()
             }
+            // Winit restores held keys on focus gain. Ignore synthetic presses so a
+            // previous Escape cannot resume play, but always process releases.
             WindowEvent::KeyboardInput {
                 event,
                 is_synthetic,
                 ..
-            } => {
-                if let PhysicalKey::Code(physical_key) = event.physical_key {
-                    let key = classic_keyboard_key(&event.logical_key, physical_key);
-                    let pressed = event.state == ElementState::Pressed;
-                    // Winit can recreate held key-downs on focus gain. The
-                    // matching focus loss already cleared input and reset timing;
-                    // restoring an old Escape/Confirm must not resume play.
-                    if is_synthetic && pressed {
-                        return;
-                    }
-                    if pressed {
-                        self.audio.unlock();
-                    }
-                    self.input.music_key(
-                        key,
-                        pressed,
-                        event.repeat,
-                        is_synthetic,
-                        source_music_input_active(self.screen, &self.game),
-                    );
-                    if matches!(
-                        self.screen,
-                        Screen::Playing | Screen::Donation | Screen::Pause
-                    ) {
-                        self.input.key(key, pressed, event.repeat);
-                    }
-                    if pressed && !event.repeat {
-                        #[cfg(target_arch = "wasm32")]
-                        let shortcut_control = self.browser_hooks.shortcut_control(physical_key);
-                        #[cfg(not(target_arch = "wasm32"))]
-                        let shortcut_control = None;
-                        self.key(key, event.text.as_deref(), shortcut_control);
-                        if self.exit_requested {
-                            self.shutdown(event_loop);
-                            return;
-                        }
+            } if let PhysicalKey::Code(physical_key) = event.physical_key
+                && !(is_synthetic && event.state.is_pressed()) =>
+            {
+                let key = classic_keyboard_key(&event.logical_key, physical_key);
+                let pressed = event.state.is_pressed();
+                if pressed {
+                    self.audio.unlock();
+                }
+                self.input.music_key(
+                    key,
+                    pressed,
+                    event.repeat,
+                    is_synthetic,
+                    source_music_input_active(self.screen, &self.game),
+                );
+                if matches!(
+                    self.screen,
+                    Screen::Playing | Screen::Donation | Screen::Pause
+                ) {
+                    self.input.key(key, pressed, event.repeat);
+                }
+                if pressed && !event.repeat {
+                    #[cfg(target_arch = "wasm32")]
+                    let shortcut_control = self.browser_hooks.shortcut_control(physical_key);
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let shortcut_control = None;
+                    self.key(key, event.text.as_deref(), shortcut_control);
+                    if self.exit_requested {
+                        self.shutdown(event_loop);
                     }
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor_physical = Some([position.x, position.y]);
                 if let Some(window) = &self.window {
-                    self.cursor = logical_pointer(
-                        position.x,
-                        position.y,
-                        window.inner_size().width,
-                        window.inner_size().height,
-                    );
+                    let size = window.inner_size();
+                    self.cursor = logical_pointer(position.x, position.y, size.width, size.height);
                     self.pointer();
                 }
             }
-            WindowEvent::CursorLeft { .. } => {
-                self.window_cursor_left();
-            }
+            WindowEvent::CursorLeft { .. } => self.window_cursor_left(),
             WindowEvent::MouseInput { state, button, .. } => {
-                let pressed = state == ElementState::Pressed;
-                let was_left_pressed = self.mouse_left;
+                let pressed = state.is_pressed();
+                let left_changed = button == MouseButton::Left && self.mouse_left != pressed;
                 if pressed {
                     self.audio.unlock();
                 }
@@ -328,12 +289,8 @@ impl ApplicationHandler<UserEvent> for App {
                     _ => {}
                 }
                 self.pointer();
-                if button == MouseButton::Left {
-                    if pressed && !was_left_pressed {
-                        self.pointer_press();
-                    } else if !pressed && was_left_pressed {
-                        self.pointer_release();
-                    }
+                if left_changed {
+                    self.left_button(state);
                 }
             }
             WindowEvent::MouseWheel { delta, .. } if self.screen == Screen::Editor => {
@@ -348,8 +305,7 @@ impl ApplicationHandler<UserEvent> for App {
                 if self.screen == Screen::Stats {
                     match std::fs::read(&path) {
                         Ok(bytes) => {
-                            let text = spelunky_core::level::decode_classic_text_bytes(&bytes)
-                                .into_owned();
+                            let text = spelunky_core::level::decode_classic_text_bytes(&bytes);
                             self.import_classic_stats(&text);
                         }
                         Err(error) => self.toast(format!("IMPORT FAILED: {error}")),
@@ -380,18 +336,17 @@ impl ApplicationHandler<UserEvent> for App {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let presentable = self.window.as_ref().is_some_and(|window| {
+            let Some(window) = self.window.as_ref().filter(|window| {
                 let size = window.inner_size();
                 native_window_is_presentable(self.focused, self.occluded, size.width, size.height)
-            });
-            if !presentable {
+            }) else {
                 // Classic freezes on focus loss. Do not keep requesting redraws
                 // or rebuilding scenes when the native surface cannot be seen.
                 // Focus/occlusion/resize events wake the loop and schedule the
                 // next frame when the window becomes presentable again.
                 event_loop.set_control_flow(ControlFlow::Wait);
                 return;
-            }
+            };
             let delay = self.presentation_schedule.seconds_until_ready(self.now());
             if delay > 0. {
                 event_loop.set_control_flow(ControlFlow::WaitUntil(
@@ -399,9 +354,7 @@ impl ApplicationHandler<UserEvent> for App {
                 ));
             } else {
                 event_loop.set_control_flow(ControlFlow::Poll);
-                if let Some(window) = &self.window {
-                    window.request_redraw();
-                }
+                window.request_redraw();
             }
         }
     }
@@ -427,15 +380,14 @@ impl App {
             // Sample browser controllers at display cadence. InputState keeps
             // their edges until the next presented frame updates the game.
             #[cfg(target_arch = "wasm32")]
-            if self.focused && !self.occluded {
-                self.input.update_gamepad();
-            }
+            self.input.update_gamepad();
             return;
         }
         let profile = self.profiler.enabled;
-        let timer = Stamp::start(profile);
+        let mut sample = FrameSample::default();
+        let elapsed_ms = start_timer(profile);
         self.update();
-        let update_ms = Stamp::elapsed_ms(&timer);
+        sample.update_ms = elapsed_ms();
         if self.exit_requested {
             self.shutdown(event_loop);
             return;
@@ -450,48 +402,37 @@ impl App {
                 self.audio.sfx_preload_ready(),
             ),
         );
-        let timer = Stamp::start(profile);
+        let elapsed_ms = start_timer(profile);
         let mut buffers = std::mem::take(&mut self.scene_buffers);
         self.draw(alpha, &mut buffers);
-        let scene_ms = Stamp::elapsed_ms(&timer);
-        let quad_count = buffers.quads.len();
+        sample.scene_ms = elapsed_ms();
+        sample.quads = buffers.quads.len();
         #[cfg(target_arch = "wasm32")]
         self.publish_frame_diagnostics(alpha);
         if let Some(window) = &self.window {
             window.pre_present_notify();
         }
-        let result = self.graphics.as_mut().map(|graphics| {
-            graphics
-                .renderer
-                .render(&buffers.quads, [0.0, 0.0, 0.0, 1.0], profile)
-        });
+        let result = match &mut self.graphics {
+            Some(graphics) => {
+                graphics
+                    .renderer
+                    .render(&buffers.quads, [0.0, 0.0, 0.0, 1.0], profile)
+            }
+            None => Ok(Default::default()),
+        };
         self.scene_buffers = buffers;
-        let render_sample = result
-            .as_ref()
-            .and_then(|result| result.as_ref().ok())
-            .copied()
-            .unwrap_or_default();
         if profile {
-            self.profiler.record(
-                frame_started,
-                FrameSample {
-                    update_ms,
-                    scene_ms,
-                    quads: quad_count,
-                    render: render_sample,
-                    ..FrameSample::default()
-                },
-            );
+            sample.render = result.as_ref().copied().unwrap_or_default();
+            self.profiler.record(frame_started, sample);
         }
         match result {
-            Some(Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated)) => {
+            Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
                 if let (Some(graphics), Some(window)) = (&mut self.graphics, &self.window) {
                     let size = window.inner_size();
                     graphics.renderer.resize(size.width, size.height)
                 }
             }
-            Some(Err(wgpu::SurfaceError::OutOfMemory)) => event_loop.exit(),
-            Some(Err(_)) => {}
+            Err(wgpu::SurfaceError::OutOfMemory) => event_loop.exit(),
             _ => {}
         }
         #[cfg(not(target_arch = "wasm32"))]

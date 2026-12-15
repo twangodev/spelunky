@@ -4,6 +4,7 @@ use crate::{
     storage::Store,
 };
 use spelunky_core::level::Level;
+use winit::event::ElementState::{Pressed, Released};
 
 const LOAD_BUTTON: [f32; 2] = [270.0, 33.0];
 
@@ -73,7 +74,7 @@ fn custom_load_button_press_is_disarmed_when_leaving_and_reentering_selector() {
     let mut app = App::new_for_test(Store::fresh_for_test());
     app.screen(Screen::Custom);
     app.cursor = LOAD_BUTTON;
-    app.pointer_press();
+    app.left_button(Pressed);
     assert!(app.level_selector.load_pressed);
     app.screen(Screen::Title);
     app.screen(Screen::Custom);
@@ -91,12 +92,12 @@ fn custom_selector_unmapped_key_clears_row_highlight_without_changing_text() {
         (KeyCode::PageDown, None),
     ] {
         app.level_selector.highlighted_row = Some(0);
-        app.menu_key(key, text, false);
+        app.key(key, text, Some(false));
         assert_eq!(app.level_selector.highlighted_row, None);
         assert_eq!(app.level_selector.filename, "LEVEL");
     }
     app.level_selector.highlighted_row = Some(0);
-    app.menu_key(KeyCode::NumpadEnter, None, false);
+    app.key(KeyCode::NumpadEnter, None, Some(false));
     assert_eq!(app.level_selector.highlighted_row, Some(0));
 }
 
@@ -156,16 +157,16 @@ fn custom_selector_mouse_page_then_enter_loads_the_clicked_source_record() {
     app.screen = Screen::Custom;
 
     app.cursor = [CUSTOM_PAGE_NEXT_LEFT + 1.0, CUSTOM_PAGE_CONTROL_TOP + 1.0];
-    app.pointer_release();
+    app.left_button(Released);
     assert_eq!(app.level_selector.page, 1);
     assert!(app.level_selector.highlighted_row.is_none());
 
     app.cursor = row_position(0);
-    app.pointer_release();
+    app.left_button(Released);
     assert_eq!(app.level_selector.filename, "level10.lvl");
     assert_eq!(app.level_selector.highlighted_row, Some(10));
 
-    app.menu_key(KeyCode::Enter, None, false);
+    app.key(KeyCode::Enter, None, Some(false));
     assert_eq!(app.screen, Screen::Playing);
     assert!(
         app.game
@@ -197,7 +198,7 @@ fn custom_selector_uses_arrow_keys_for_pages_and_never_for_row_selection() {
     ] {
         app.level_selector.page = page;
         app.level_selector.highlighted_row = Some(7);
-        app.menu_key(key, None, false);
+        app.key(key, None, Some(false));
         assert_eq!(app.level_selector.page, next);
         assert!(app.level_selector.highlighted_row.is_none());
     }
@@ -226,21 +227,21 @@ fn custom_selector_return_keeps_the_name_but_restarts_at_source_page_one() {
     assert_eq!(app.level_selector.highlighted_row, None);
     assert_eq!(app.level_selector.filename, first);
 
-    app.menu_key(KeyCode::ArrowDown, None, false);
+    app.key(KeyCode::ArrowDown, None, Some(false));
     assert_eq!(app.level_selector.page, 0);
     assert_eq!(app.level_selector.highlighted_row, None);
     assert_eq!(app.level_selector.filename, first);
 
     app.cursor = row_position(second_index);
-    app.pointer_press();
-    app.pointer_release();
+    app.left_button(Pressed);
+    app.left_button(Released);
     assert_eq!(app.level_selector.highlighted_row, Some(second_index));
     assert_eq!(app.level_selector.filename, second);
 
-    app.menu_key(KeyCode::ArrowDown, None, false);
+    app.key(KeyCode::ArrowDown, None, Some(false));
     assert_eq!(app.level_selector.highlighted_row, None);
     assert_eq!(app.level_selector.filename, second);
-    app.menu_key(KeyCode::Enter, None, false);
+    app.key(KeyCode::Enter, None, Some(false));
     assert_eq!(app.screen, Screen::Playing);
     assert_eq!(app.game.world.name, runtime_custom_level_name(second));
 }
@@ -260,8 +261,8 @@ fn custom_selector_load_button_uses_name_field_while_import_or_back_is_highlight
         app.level_selector.highlighted_row = Some(selection);
         app.cursor = LOAD_BUTTON;
 
-        app.pointer_press();
-        app.pointer_release();
+        app.left_button(Pressed);
+        app.left_button(Released);
         assert_eq!(app.screen, Screen::Custom);
         assert_eq!(
             app.messages.visible_notice(app.now()),
@@ -269,8 +270,8 @@ fn custom_selector_load_button_uses_name_field_while_import_or_back_is_highlight
         );
 
         app.level_selector.filename = name.into();
-        app.pointer_press();
-        app.pointer_release();
+        app.left_button(Pressed);
+        app.left_button(Released);
         assert_eq!(app.screen, Screen::Playing);
         assert_eq!(app.game.world.name, runtime_custom_level_name(name));
     }
@@ -284,7 +285,7 @@ fn enter_after_selector_reset_uses_empty_filename_and_keeps_the_selector_open() 
     app.screen(Screen::Custom);
     assert_eq!(app.level_selector.page, 0);
     assert_eq!(app.level_selector.highlighted_row, None);
-    app.menu_key(KeyCode::Enter, None, false);
+    app.key(KeyCode::Enter, None, Some(false));
     assert_eq!(app.screen, Screen::Custom);
     assert_eq!(
         app.messages.visible_notice(app.now()),

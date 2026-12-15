@@ -13,37 +13,39 @@ use crate::{
     scene,
     storage::{Settings, classic_volume},
 };
+use BindingTarget::{GamepadButtons, Key};
 
+const BROWSER: bool = cfg!(target_arch = "wasm32");
 const ROWS: &[SettingsRow] = &[
     SettingsRow::Rules,
     SettingsRow::PixelSnap,
     SettingsRow::Volume(VolumeSlider::Music),
     SettingsRow::Volume(VolumeSlider::Effects),
-    #[cfg(target_arch = "wasm32")]
-    SettingsRow::BrowserPresentation,
-    #[cfg(not(target_arch = "wasm32"))]
-    SettingsRow::Vsync,
+    SettingsRow::Presentation,
     SettingsRow::FrameCap,
     SettingsRow::Fullscreen,
     SettingsRow::DownToRun,
     SettingsRow::ControllerInput,
     SettingsRow::GraphicsDetail,
-    SettingsRow::KeyBinding("left", "MOVE LEFT"),
-    SettingsRow::KeyBinding("right", "MOVE RIGHT"),
-    SettingsRow::KeyBinding("up", "CLIMB UP"),
-    SettingsRow::KeyBinding("down", "CLIMB DOWN"),
-    SettingsRow::KeyBinding("jump", "JUMP"),
-    SettingsRow::KeyBinding("attack", "ATTACK / THROW"),
-    SettingsRow::KeyBinding("cycle", "CYCLE ITEM"),
-    SettingsRow::KeyBinding("bomb", "BOMB"),
-    SettingsRow::KeyBinding("rope", "ROPE"),
-    SettingsRow::KeyBinding("flare", "FLARE"),
-    SettingsRow::KeyBinding("pay", "PAY"),
-    SettingsRow::KeyBinding("run", "RUN"),
-    SettingsRow::KeyBinding("pause", "PAUSE"),
-    SettingsRow::ConfigureController,
+    SettingsRow::Bind(Key("left"), "MOVE LEFT"),
+    SettingsRow::Bind(Key("right"), "MOVE RIGHT"),
+    SettingsRow::Bind(Key("up"), "CLIMB UP"),
+    SettingsRow::Bind(Key("down"), "CLIMB DOWN"),
+    SettingsRow::Bind(Key("jump"), "JUMP"),
+    SettingsRow::Bind(Key("attack"), "ATTACK / THROW"),
+    SettingsRow::Bind(Key("cycle"), "CYCLE ITEM"),
+    SettingsRow::Bind(Key("bomb"), "BOMB"),
+    SettingsRow::Bind(Key("rope"), "ROPE"),
+    SettingsRow::Bind(Key("flare"), "FLARE"),
+    SettingsRow::Bind(Key("pay"), "PAY"),
+    SettingsRow::Bind(Key("run"), "RUN"),
+    SettingsRow::Bind(Key("pause"), "PAUSE"),
+    SettingsRow::Bind(GamepadButtons, "CONFIGURE CONTROLLER"),
     #[cfg(target_arch = "wasm32")]
-    SettingsRow::CalibrateDirections,
+    SettingsRow::Bind(
+        BindingTarget::BrowserDirections,
+        "CALIBRATE GAMEPAD DIRECTIONS",
+    ),
     SettingsRow::RestoreDefaults,
     SettingsRow::Back,
 ];
@@ -87,34 +89,32 @@ enum SettingsRow {
     Rules,
     PixelSnap,
     Volume(VolumeSlider),
-    #[cfg(target_arch = "wasm32")]
-    BrowserPresentation,
-    #[cfg(not(target_arch = "wasm32"))]
-    Vsync,
+    Presentation,
     FrameCap,
     Fullscreen,
     DownToRun,
     ControllerInput,
     GraphicsDetail,
-    KeyBinding(&'static str, &'static str),
-    ConfigureController,
-    #[cfg(target_arch = "wasm32")]
-    CalibrateDirections,
+    Bind(BindingTarget, &'static str),
     RestoreDefaults,
     Back,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BindingTarget {
+    Key(&'static str),
+    GamepadButtons,
+    #[cfg(target_arch = "wasm32")]
+    BrowserDirections,
+}
+
 impl SettingsRow {
     fn activates_on_release(self) -> bool {
-        match self {
-            Self::KeyBinding(..)
-            | Self::ConfigureController
-            | Self::RestoreDefaults
-            | Self::Back => true,
-            #[cfg(target_arch = "wasm32")]
-            Self::CalibrateDirections => true,
-            _ => false,
-        }
+        matches!(self, Self::Bind(..) | Self::RestoreDefaults | Self::Back)
+    }
+
+    fn adjustable_with_arrows(self) -> bool {
+        self != Self::Fullscreen && !self.activates_on_release()
     }
 
     fn hint(self) -> &'static str {
@@ -122,19 +122,19 @@ impl SettingsRow {
             Self::Rules => "RULES APPLY WHEN STARTING A NEW RUN.",
             Self::PixelSnap => "OFF: SMOOTH MOTION. ON: PIXEL SNAPPING.",
             Self::Volume(_) => "CLICK / DRAG TRACK OR USE LEFT / RIGHT.",
-            #[cfg(target_arch = "wasm32")]
-            Self::BrowserPresentation => "BROWSER PRESENTATION CONTROLS FRAME PACING.",
-            #[cfg(not(target_arch = "wasm32"))]
-            Self::Vsync => "SYNC TO DISPLAY REFRESH WHEN AVAILABLE.",
+            Self::Presentation if BROWSER => "BROWSER PRESENTATION CONTROLS FRAME PACING.",
+            Self::Presentation => "SYNC TO DISPLAY REFRESH WHEN AVAILABLE.",
             Self::FrameCap => "BROWSER FRAME TIMING FOLLOWS THE DISPLAY.",
             Self::Fullscreen => "ENTER: TOGGLE FULLSCREEN.",
             Self::DownToRun => "HOLD DOWN WHILE MOVING TO RUN.",
             Self::ControllerInput => "ENABLES CONTROLLER GAMEPLAY AND MENU INPUT.",
             Self::GraphicsDetail => "LOW REDUCES SOURCE-GATED DECORATION AND EFFECTS.",
-            Self::KeyBinding(..) => "ENTER: REPLACE KEYS FOR THIS ACTION.",
-            Self::ConfigureController => "ENTER: CONFIGURE CONTROLLER BUTTONS.",
+            Self::Bind(Key(_), _) => "ENTER: REPLACE KEYS FOR THIS ACTION.",
+            Self::Bind(GamepadButtons, _) => "ENTER: CONFIGURE CONTROLLER BUTTONS.",
             #[cfg(target_arch = "wasm32")]
-            Self::CalibrateDirections => "UNMAPPED WEB PADS ONLY. STANDARD PADS KEEP DEFAULTS.",
+            Self::Bind(BindingTarget::BrowserDirections, _) => {
+                "UNMAPPED WEB PADS ONLY. STANDARD PADS KEEP DEFAULTS."
+            }
             Self::RestoreDefaults => "RESTORES SETTINGS. RECORDS ARE PRESERVED.",
             Self::Back => "RETURN TO THE PREVIOUS MENU.",
         }
@@ -145,18 +145,20 @@ impl SettingsRow {
         settings: &Settings,
         runtime: SettingsRuntime,
     ) -> (&'static str, Cow<'_, str>) {
-        let on = |value| if value { "ON" } else { "OFF" }.into();
+        let choice = |value, yes, no| Cow::Borrowed(if value { yes } else { no });
+        let on = |value| choice(value, "ON", "OFF");
         match self {
-            Self::Rules => ("RULES", format!("{:?}", settings.rules).into()),
+            Self::Rules => {
+                let classic = settings.rules == RulesPreset::Classic;
+                ("RULES", choice(classic, "Classic", "Assisted"))
+            }
             Self::PixelSnap => ("PIXEL SNAP", on(settings.pixel_snap)),
-            Self::Volume(slider) => (
-                slider.label(),
-                format!("{}%", classic_volume_percent(slider.volume(settings))).into(),
-            ),
-            #[cfg(target_arch = "wasm32")]
-            Self::BrowserPresentation => ("PRESENTATION", "BROWSER".into()),
-            #[cfg(not(target_arch = "wasm32"))]
-            Self::Vsync => ("VSYNC", on(settings.vsync)),
+            Self::Volume(slider) => {
+                let (label, volume) = slider.readout(settings);
+                (label, format!("{}%", classic_volume_percent(volume)).into())
+            }
+            Self::Presentation if BROWSER => ("PRESENTATION", "BROWSER".into()),
+            Self::Presentation => ("VSYNC", on(settings.vsync)),
             Self::FrameCap => (
                 "FRAME CAP",
                 settings
@@ -168,14 +170,9 @@ impl SettingsRow {
             Self::ControllerInput => ("GAMEPAD INPUT", on(runtime.controller_enabled)),
             Self::GraphicsDetail => (
                 "GRAPHICS DETAIL",
-                if settings.graphics_high {
-                    "HIGH"
-                } else {
-                    "LOW"
-                }
-                .into(),
+                choice(settings.graphics_high, "HIGH", "LOW"),
             ),
-            Self::KeyBinding(action, label) => {
+            Self::Bind(Key(action), label) => {
                 let value = settings
                     .bindings
                     .get(action)
@@ -183,9 +180,7 @@ impl SettingsRow {
                     .map_or("UNBOUND", |value| saved_keyboard_binding_label(value));
                 (label, value.into())
             }
-            Self::ConfigureController => ("CONFIGURE CONTROLLER", "ENTER".into()),
-            #[cfg(target_arch = "wasm32")]
-            Self::CalibrateDirections => ("CALIBRATE GAMEPAD DIRECTIONS", "ENTER".into()),
+            Self::Bind(_, label) => (label, "ENTER".into()),
             Self::RestoreDefaults => ("RESTORE DEFAULTS", "ENTER".into()),
             Self::Back => ("BACK", "ENTER".into()),
         }
@@ -199,17 +194,10 @@ enum VolumeSlider {
 }
 
 impl VolumeSlider {
-    fn label(self) -> &'static str {
+    fn readout(self, settings: &Settings) -> (&'static str, f32) {
         match self {
-            Self::Music => "MUSIC",
-            Self::Effects => "EFFECTS",
-        }
-    }
-
-    fn volume(self, settings: &Settings) -> f32 {
-        match self {
-            Self::Music => settings.music_volume,
-            Self::Effects => settings.effects_volume,
+            Self::Music => ("MUSIC", settings.music_volume),
+            Self::Effects => ("EFFECTS", settings.effects_volume),
         }
     }
 
@@ -238,32 +226,27 @@ impl VolumeSlider {
 enum BindingCapture {
     #[default]
     Inactive,
-    Keyboard {
-        action: &'static str,
-        unsupported_key: bool,
-    },
+    Keyboard(&'static str),
+    RetryKey(&'static str),
     Controller(usize),
     BrowserDirection(usize),
 }
 
 impl BindingCapture {
-    fn keyboard(action: &'static str) -> Self {
-        Self::Keyboard {
-            action,
-            unsupported_key: false,
-        }
-    }
-
-    fn next_gamepad_control(self) -> Self {
+    fn next_control(self) -> Self {
         match self {
+            // Classic's capture order differs from the visible rows and excludes Pause.
+            Self::Keyboard(action) | Self::RetryKey(action) => CLASSIC_KEY_ORDER
+                .array_windows()
+                .find_map(|&[current, next]| (current == action).then_some(Self::Keyboard(next)))
+                .unwrap_or_default(),
             Self::Controller(index) if index + 1 < controller::ACTIONS.len() => {
                 Self::Controller(index + 1)
             }
             Self::BrowserDirection(index) if index + 1 < BROWSER_DIRECTIONS.len() => {
                 Self::BrowserDirection(index + 1)
             }
-            Self::Controller(_) | Self::BrowserDirection(_) => Self::Inactive,
-            _ => self,
+            _ => Self::Inactive,
         }
     }
 }
@@ -271,9 +254,7 @@ impl BindingCapture {
 struct GamepadCapturePrompt {
     title: &'static str,
     control: &'static str,
-    current: Cow<'static, str>,
-    step: usize,
-    total_steps: usize,
+    progress: String,
     input_hint: &'static str,
     release_hint: &'static str,
 }
@@ -396,7 +377,7 @@ impl SettingsUi {
             }
             return slider.set_from_pointer(x, settings);
         }
-        self.adjust(settings, controller_enabled, 1, true)
+        self.adjust(settings, controller_enabled, 1)
     }
 
     /// Update a source-style volume slider while the left mouse button is held.
@@ -412,12 +393,9 @@ impl SettingsUi {
             self.volume_drag = None;
             return SettingsCommand::None;
         }
-        if self
+        self.pointer_activation = self
             .pointer_activation
-            .is_some_and(|index| settings_row_at(self.selected, x, y) != Some(index))
-        {
-            self.pointer_activation = None;
-        }
+            .filter(|&index| settings_row_at(self.selected, x, y) == Some(index));
         self.volume_drag.map_or(SettingsCommand::None, |slider| {
             slider.set_from_pointer(x, settings)
         })
@@ -426,14 +404,13 @@ impl SettingsUi {
     /// Finish source-style setup and OK button clicks on an inside release.
     /// Moving outside the row or leaving the window first cancels activation.
     pub fn pointer_release(&mut self, x: f32, y: f32, settings: &mut Settings) -> SettingsCommand {
-        let Some(index) = self.pointer_activation.take() else {
-            return SettingsCommand::None;
-        };
-        if settings_row_at(self.selected, x, y) != Some(index) {
-            return SettingsCommand::None;
+        if let Some(index) = self.pointer_activation.take()
+            && settings_row_at(self.selected, x, y) == Some(index)
+        {
+            self.selected = index;
+            return self.adjust(settings, settings.controller_enabled, 1);
         }
-        self.selected = index;
-        self.adjust(settings, settings.controller_enabled, 1, true)
+        SettingsCommand::None
     }
 
     /// Match the source Mouse Leave handlers for setup and OK buttons.
@@ -493,7 +470,7 @@ impl SettingsUi {
         settings
             .controller_bindings
             .insert(action.into(), binding.name().into());
-        self.capture = self.capture.next_gamepad_control();
+        self.capture = self.capture.next_control();
         SettingsCommand::Changed
     }
 
@@ -506,11 +483,11 @@ impl SettingsUi {
             return SettingsCommand::None;
         };
         settings.browser_direction_bindings.set(index, control);
-        self.capture = self.capture.next_gamepad_control();
+        self.capture = self.capture.next_control();
         SettingsCommand::Changed
     }
 
-    #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+    #[cfg(any(test, target_arch = "wasm32"))]
     pub fn begin_browser_direction_calibration(&mut self) {
         self.start_capture(BindingCapture::BrowserDirection(0));
     }
@@ -526,70 +503,46 @@ impl SettingsUi {
         settings: &mut Settings,
         controller_enabled: bool,
     ) -> SettingsCommand {
-        match self.capture {
-            BindingCapture::Inactive => {}
-            BindingCapture::Keyboard { action, .. } => {
-                return self.capture_keyboard_binding(action, key, settings);
-            }
-            BindingCapture::Controller(_) | BindingCapture::BrowserDirection(_) => {
-                if key == KeyCode::Escape {
-                    let was_controller = self.awaiting_controller_binding();
-                    self.capture = self.capture.next_gamepad_control();
-                    if was_controller && !self.awaiting_binding() {
-                        // Classic consumes menu edges on the same Step that Escape
-                        // skips the final controller slot. The host polls after
-                        // the key event, so suppress its upcoming Start/Confirm.
-                        self.suppress_controller_menu_edges = true;
-                    }
-                }
-                return SettingsCommand::None;
-            }
+        if self.awaiting_binding() {
+            return self.capture_key(key, settings);
         }
+        use KeyCode::*;
         match key {
-            KeyCode::Escape => SettingsCommand::Back,
-            KeyCode::ArrowUp => {
-                self.selected = (self.selected + ROWS.len() - 1) % ROWS.len();
-                SettingsCommand::None
+            Escape => return SettingsCommand::Back,
+            ArrowUp => self.selected = (self.selected + ROWS.len() - 1) % ROWS.len(),
+            ArrowDown => self.selected = (self.selected + 1) % ROWS.len(),
+            ArrowLeft | ArrowRight if !self.selected_row().adjustable_with_arrows() => {}
+            ArrowLeft => return self.adjust(settings, controller_enabled, -1),
+            ArrowRight | Enter | NumpadEnter | Space => {
+                return self.adjust(settings, controller_enabled, 1);
             }
-            KeyCode::ArrowDown => {
-                self.selected = (self.selected + 1) % ROWS.len();
-                SettingsCommand::None
-            }
-            KeyCode::ArrowLeft => self.adjust(settings, controller_enabled, -1, false),
-            KeyCode::ArrowRight => self.adjust(settings, controller_enabled, 1, false),
-            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space => {
-                self.adjust(settings, controller_enabled, 1, true)
-            }
-            _ => SettingsCommand::None,
+            _ => {}
         }
+        SettingsCommand::None
     }
 
-    fn capture_keyboard_binding(
-        &mut self,
-        action: &'static str,
-        key: KeyCode,
-        settings: &mut Settings,
-    ) -> SettingsCommand {
+    fn capture_key(&mut self, key: KeyCode, settings: &mut Settings) -> SettingsCommand {
         if key == KeyCode::Escape {
-            self.capture = BindingCapture::Inactive;
-            // Skipping follows Classic's capture order, which differs from the
-            // visible row order. The port's Pause row has no Classic slot.
-            let next_action = CLASSIC_KEY_ORDER
-                .iter()
-                .position(|key| *key == action)
-                .and_then(|index| CLASSIC_KEY_ORDER.get(index + 1));
-            if let Some(&next_action) = next_action {
-                self.selected = key_binding_row(next_action);
-                self.capture = BindingCapture::keyboard(next_action);
+            let was_controller = self.awaiting_controller_binding();
+            self.capture = self.capture.next_control();
+            if let BindingCapture::Keyboard(action) = self.capture {
+                self.selected = key_binding_row(action);
+            }
+            if was_controller && !self.awaiting_binding() {
+                // Classic consumes menu edges on the same Step that Escape skips the
+                // final controller slot. The host polls after the key event.
+                self.suppress_controller_menu_edges = true;
             }
             return SettingsCommand::None;
         }
+
+        let (BindingCapture::Keyboard(action) | BindingCapture::RetryKey(action)) = self.capture
+        else {
+            return SettingsCommand::None;
+        };
         // Backspace and Delete are valid Classic bindings.
         if !crate::input::supported_key(key) {
-            self.capture = BindingCapture::Keyboard {
-                action,
-                unsupported_key: true,
-            };
+            self.capture = BindingCapture::RetryKey(action);
             return SettingsCommand::None;
         }
         let value = crate::input::classic_key_binding_value(key);
@@ -603,14 +556,8 @@ impl SettingsUi {
         settings: &mut Settings,
         runtime_controller_enabled: bool,
         direction: i32,
-        confirm: bool,
     ) -> SettingsCommand {
-        let row = self.selected_row();
-        // Fullscreen needs keyboard confirmation and activates on mouse-down.
-        if !confirm && (row == SettingsRow::Fullscreen || row.activates_on_release()) {
-            return SettingsCommand::None;
-        }
-        match row {
+        match self.selected_row() {
             SettingsRow::Rules => {
                 settings.rules = match settings.rules {
                     RulesPreset::Classic => RulesPreset::Assisted,
@@ -622,10 +569,8 @@ impl SettingsUi {
                 let value = slider.volume_mut(settings);
                 *value = volume_step(*value, direction);
             }
-            #[cfg(target_arch = "wasm32")]
-            SettingsRow::BrowserPresentation => return SettingsCommand::None,
-            #[cfg(not(target_arch = "wasm32"))]
-            SettingsRow::Vsync => settings.vsync = !settings.vsync,
+            SettingsRow::Presentation if BROWSER => return SettingsCommand::None,
+            SettingsRow::Presentation => settings.vsync = !settings.vsync,
             SettingsRow::FrameCap => {
                 let index = CAPS.iter().position(|cap| *cap == settings.frame_cap);
                 let next = index.map_or(0, |index| {
@@ -639,17 +584,13 @@ impl SettingsUi {
                 settings.controller_enabled = !runtime_controller_enabled
             }
             SettingsRow::GraphicsDetail => settings.graphics_high = !settings.graphics_high,
-            SettingsRow::KeyBinding(action, _) => {
-                self.start_capture(BindingCapture::keyboard(action));
-                return SettingsCommand::None;
-            }
-            SettingsRow::ConfigureController => {
-                self.start_capture(BindingCapture::Controller(0));
-                return SettingsCommand::None;
-            }
-            #[cfg(target_arch = "wasm32")]
-            SettingsRow::CalibrateDirections => {
-                self.begin_browser_direction_calibration();
+            SettingsRow::Bind(target, _) => {
+                match target {
+                    Key(action) => self.start_capture(BindingCapture::Keyboard(action)),
+                    GamepadButtons => self.start_capture(BindingCapture::Controller(0)),
+                    #[cfg(target_arch = "wasm32")]
+                    BindingTarget::BrowserDirections => self.begin_browser_direction_calibration(),
+                }
                 return SettingsCommand::None;
             }
             SettingsRow::RestoreDefaults => *settings = Settings::default(),
@@ -675,6 +616,11 @@ impl SettingsUi {
             0.75,
             MUTED,
         );
+        let key_prompt = match self.capture {
+            BindingCapture::Keyboard(_) => Some("PRESS A KEY. ESC: KEEP SAME."),
+            BindingCapture::RetryKey(_) => Some("UNSUPPORTED KEY. TRY ANOTHER."),
+            _ => None,
+        };
         let start = visible_start(self.selected);
         for (slot, &row) in ROWS[start..start + VISIBLE].iter().enumerate() {
             let top = row_top(slot);
@@ -684,99 +630,81 @@ impl SettingsUi {
                 ui.rect([ROW_X, top, ROW_WIDTH, ROW_HEIGHT], [0.2, 0.22, 0.29, 1.0]);
             }
             let (label, value) = row.display(settings, runtime);
-            let value = if selected && matches!(self.capture, BindingCapture::Keyboard { .. }) {
-                "PRESS A KEY...".into()
+            let value = if selected && key_prompt.is_some() {
+                Cow::Borrowed("PRESS A KEY...")
             } else {
-                value
+                short(&value, 25)
             };
             let color = if selected { GOLD } else { WHITE };
             ui.scaled(label, [20.0, y], 0.75, color);
-            ui.scaled(&short(&value, 25), [150.0, y], 0.75, color);
+            ui.scaled(&value, [150.0, y], 0.75, color);
             if let SettingsRow::Volume(slider) = row {
                 let mut track = volume_track(slot);
                 ui.rect(track, [0.20, 0.24, 0.31, 1.0]);
-                track[2] *= classic_volume_progress(slider.volume(settings));
+                let (_, volume) = slider.readout(settings);
+                track[2] *= classic_volume_progress(volume);
                 ui.rect(track, if selected { GOLD } else { MUTED });
             }
         }
-        ui.scaled(self.selected_row().hint(), [18.0, 199.0], 0.75, MUTED);
-        let (primary_hint, secondary_hint, primary_color) = match self.capture {
-            BindingCapture::Keyboard {
-                unsupported_key, ..
-            } => (
-                if unsupported_key {
-                    "UNSUPPORTED KEY. TRY ANOTHER."
-                } else {
-                    "PRESS A KEY. ESC: KEEP SAME."
-                },
+        let mut hint = |text: &str, y, color| ui.scaled(text, [18.0, y], 0.75, color);
+        hint(self.selected_row().hint(), 199.0, MUTED);
+        if let Some(prompt) = key_prompt {
+            hint(prompt, 211.0, GOLD);
+            hint(
                 "ESC KEEPS THIS KEY AND SKIPS TO THE NEXT SLOT.",
-                GOLD,
-            ),
-            _ => (
-                "UP / DOWN: SELECT. LEFT / RIGHT: CHANGE.",
-                "CLICK: ACTIVATE. ENTER: CHOOSE. ESC: BACK.",
+                223.0,
                 MUTED,
-            ),
-        };
-        ui.scaled(primary_hint, [18.0, 211.0], 0.75, primary_color);
-        ui.scaled(secondary_hint, [18.0, 223.0], 0.75, MUTED);
+            );
+        } else {
+            hint("UP / DOWN: SELECT. LEFT / RIGHT: CHANGE.", 211.0, MUTED);
+            hint("CLICK: ACTIVATE. ENTER: CHOOSE. ESC: BACK.", 223.0, MUTED);
+        }
 
+        let progress = |index: usize, total: usize, current: &str| {
+            format!("{} / {total}   CURRENT: {current}", index + 1)
+        };
         let prompt = match self.capture {
             BindingCapture::Controller(index) => {
                 let (action, control, default) = controller::ACTIONS[index];
-                let current = settings
-                    .controller_bindings
-                    .get(action)
-                    .and_then(|value| controller::parse_binding(value))
-                    .unwrap_or(controller::Binding::Button(default));
+                let current =
+                    controller::resolve_binding(&settings.controller_bindings, action, default);
                 GamepadCapturePrompt {
                     title: "PRESS BUTTON FOR",
                     control,
-                    current: current.label().into(),
-                    step: index + 1,
-                    total_steps: controller::ACTIONS.len(),
+                    progress: progress(index, controller::ACTIONS.len(), current.label()),
                     input_hint: "ESC TO KEEP SAME",
                     release_hint: "RELEASE ALL CONTROLS BEFORE NEXT BUTTON.",
                 }
             }
-            BindingCapture::BrowserDirection(index) => GamepadCapturePrompt {
-                title: "MOVE INPUT FOR",
-                control: BROWSER_DIRECTIONS[index],
-                current: settings
+            BindingCapture::BrowserDirection(index) => {
+                let current = settings
                     .browser_direction_bindings
                     .get(index)
-                    .map_or(Cow::Borrowed("UNBOUND"), |control| {
-                        Cow::Owned(control.label())
-                    }),
-                step: index + 1,
-                total_steps: BROWSER_DIRECTIONS.len(),
-                input_hint: "MOVE ONE DIRECTION. ESC TO KEEP.",
-                release_hint: "RELEASE ALL CONTROLS BEFORE NEXT DIRECTION.",
-            },
+                    .map(|control| control.label());
+                GamepadCapturePrompt {
+                    title: "MOVE INPUT FOR",
+                    control: BROWSER_DIRECTIONS[index],
+                    progress: progress(
+                        index,
+                        BROWSER_DIRECTIONS.len(),
+                        current.as_deref().unwrap_or("UNBOUND"),
+                    ),
+                    input_hint: "MOVE ONE DIRECTION. ESC TO KEEP.",
+                    release_hint: "RELEASE ALL CONTROLS BEFORE NEXT DIRECTION.",
+                }
+            }
             _ => return,
         };
         ui.rect([20.0, 66.0, 280.0, 112.0], [0.02, 0.03, 0.06, 1.0]);
         ui.label(prompt.title, [32.0, 78.0], GOLD);
         ui.label(prompt.control, [32.0, 96.0], WHITE);
-        ui.scaled(
-            &format!(
-                "{} / {}   CURRENT: {}",
-                prompt.step, prompt.total_steps, prompt.current
-            ),
-            [32.0, 116.0],
-            0.75,
-            MUTED,
-        );
-        ui.scaled(prompt.input_hint, [32.0, 138.0], 0.75, WHITE);
-        ui.scaled(prompt.release_hint, [32.0, 158.0], 0.75, MUTED);
+        let mut line = |text: &str, y, color| ui.scaled(text, [32.0, y], 0.75, color);
+        line(&prompt.progress, 116.0, MUTED);
+        line(prompt.input_hint, 138.0, WHITE);
+        line(prompt.release_hint, 158.0, MUTED);
         if !runtime.controller_connected {
             // Classic oJoyConfig checks joystick_exists(1) for this warning.
-            ui.scaled(
-                "NO GAMEPAD FOUND!",
-                [32.0, 171.0],
-                0.75,
-                [1.0, 0.0, 0.0, 1.0],
-            );
+            line("NO GAMEPAD FOUND!", 171.0, [1.0, 0.0, 0.0, 1.0]);
         }
     }
 }
@@ -808,9 +736,7 @@ fn settings_row_at(selected: usize, x: f32, y: f32) -> Option<usize> {
 
 fn key_binding_row(action: &str) -> usize {
     ROWS.iter()
-        .position(
-            |row| matches!(row, SettingsRow::KeyBinding(candidate, _) if *candidate == action),
-        )
+        .position(|row| matches!(row, SettingsRow::Bind(Key(candidate), _) if *candidate == action))
         .expect("keyboard actions have visible settings rows")
 }
 
@@ -823,11 +749,7 @@ fn volume_step(value: f32, direction: i32) -> f32 {
 }
 
 fn classic_volume_level(value: f32) -> i32 {
-    if value <= 0.0 {
-        return 0;
-    }
-    (classic_volume::level_from_value(value.clamp(classic_volume::FLOOR, 1.0)).round() as i32)
-        .clamp(0, classic_volume::MAX_LEVEL)
+    (classic_volume::level_from_value(value).round() as i32).clamp(0, classic_volume::MAX_LEVEL)
 }
 
 fn classic_volume_progress(value: f32) -> f32 {
@@ -851,7 +773,7 @@ fn short(value: &str, length: usize) -> Cow<'_, str> {
 // production API or skipping ordinary menu key handling.
 #[cfg(test)]
 pub(crate) mod test_rows {
-    use super::{ROWS, SettingsRow};
+    use super::{GamepadButtons, Key, ROWS, SettingsRow};
 
     macro_rules! row_index {
         ($pattern:pat) => {{
@@ -863,8 +785,8 @@ pub(crate) mod test_rows {
         }};
     }
 
-    pub(crate) const FIRST_BINDING: usize = row_index!(SettingsRow::KeyBinding(..));
-    pub(crate) const CONFIGURE_CONTROLLER: usize = row_index!(SettingsRow::ConfigureController);
+    pub(crate) const FIRST_BINDING: usize = row_index!(SettingsRow::Bind(Key(_), _));
+    pub(crate) const CONFIGURE_CONTROLLER: usize = row_index!(SettingsRow::Bind(GamepadButtons, _));
 }
 
 #[cfg(test)]
@@ -1199,7 +1121,7 @@ mod tests {
         );
         assert_eq!(settings.controller_bindings, saved);
         assert_eq!(
-            row(SettingsRow::ConfigureController, &settings).0,
+            row(ROWS[CONFIGURE_CONTROLLER], &settings).0,
             "CONFIGURE CONTROLLER"
         );
         assert_eq!(
@@ -1216,7 +1138,7 @@ mod tests {
         let mut menu = SettingsUi::new();
         let mut settings = Settings::default();
         for (index, &row) in ROWS.iter().enumerate() {
-            let SettingsRow::KeyBinding(action, _) = row else {
+            let SettingsRow::Bind(Key(action), _) = row else {
                 continue;
             };
             menu.selected = index;
@@ -1267,7 +1189,7 @@ mod tests {
         save.settings = settings;
         let reopened = crate::storage::SaveData::from_json(&save.to_json().unwrap()).unwrap();
         for &row in ROWS {
-            if let SettingsRow::KeyBinding(action, _) = row {
+            if let SettingsRow::Bind(Key(action), _) = row {
                 assert_eq!(reopened.settings.bindings[action], "Delete");
             }
         }
@@ -1298,11 +1220,37 @@ mod tests {
             assert_eq!(settings.bindings[*action], old);
             if let Some(&next_action) = CLASSIC_KEY_ORDER.get(index + 1) {
                 assert_eq!(menu.selected, key_binding_row(next_action));
-                assert_eq!(menu.capture, BindingCapture::keyboard(next_action));
+                assert_eq!(menu.capture, BindingCapture::Keyboard(next_action));
             } else {
                 assert!(!menu.awaiting_binding());
             }
         }
+    }
+
+    #[test]
+    fn retrying_a_key_keeps_the_action_until_accept_or_skip() {
+        let mut menu = SettingsUi {
+            selected: key_binding_row("up"),
+            capture: BindingCapture::RetryKey("up"),
+            ..SettingsUi::new()
+        };
+        let mut settings = Settings::default();
+        let original = settings.bindings["up"].clone();
+        assert_eq!(
+            menu.key(KeyCode::Escape, &mut settings),
+            SettingsCommand::None
+        );
+        assert_eq!(settings.bindings["up"], original);
+        assert_eq!(menu.capture, BindingCapture::Keyboard("down"));
+        assert_eq!(menu.selected, key_binding_row("down"));
+
+        menu.capture = BindingCapture::RetryKey("down");
+        assert_eq!(
+            menu.key(KeyCode::KeyP, &mut settings),
+            SettingsCommand::Changed
+        );
+        assert_eq!(settings.bindings["down"], "KeyP");
+        assert!(!menu.awaiting_binding());
     }
 
     #[test]

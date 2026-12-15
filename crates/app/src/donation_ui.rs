@@ -38,44 +38,33 @@ impl TransitionDonation {
         };
         // oTransition handles fresh press edges independently from oTunnelMan's
         // held-repeat counters, including presses from a second device.
-        let up_pressed = input.up_pressed;
-        let down_pressed = input.down_pressed;
-        if up_pressed {
+        if input.up_pressed {
             self.amount = self.amount.saturating_add(100);
-        } else if down_pressed {
+        } else if input.down_pressed {
             self.amount = self.amount.saturating_sub(100);
         }
         // Source oTransition clamps its fresh selection before the later
         // oTunnelMan held-repeat Step, including an opposing short tap.
-        self.amount = self.amount.min(game.player.money).min(offer.remaining);
-        if input.up {
-            self.up_held = self.up_held.saturating_add(1);
-            self.down_held = 0;
-            if self.up_held > 20 {
-                self.amount =
-                    self.amount
-                        .saturating_add(if self.up_held > 100 { 1_000 } else { 100 });
-            }
-        } else if input.down {
-            self.down_held = self.down_held.saturating_add(1);
-            self.up_held = 0;
-            if self.down_held > 20 {
-                self.amount =
-                    self.amount
-                        .saturating_sub(if self.down_held > 100 { 1_000 } else { 100 });
-            }
-        } else {
-            self.up_held = 0;
-            self.down_held = 0;
-        }
-        self.amount = self.amount.min(game.player.money).min(offer.remaining);
+        let limit = game.player.money.min(offer.remaining);
+        self.amount = self.amount.min(limit);
+        let up = repeat_amount(&mut self.up_held, input.up);
+        let down = repeat_amount(&mut self.down_held, input.down && !input.up);
+        self.amount = self.amount.saturating_add_signed(up - down).min(limit);
+
         if (input.attack_pressed || input.pay_pressed) && self.amount > 0 {
-            let paid = progression::donate_to_tunnel(game, self.amount);
-            self.amount = 0;
-            paid
+            progression::donate_to_tunnel(game, std::mem::take(&mut self.amount))
         } else {
             0
         }
+    }
+}
+
+fn repeat_amount(ticks: &mut u32, held: bool) -> i32 {
+    *ticks = if held { ticks.saturating_add(1) } else { 0 };
+    match *ticks {
+        0..=20 => 0,
+        21..=100 => 100,
+        _ => 1_000,
     }
 }
 

@@ -1,12 +1,20 @@
 //! User-selected text import/export for native and browser hosts.
 
 use std::collections::BTreeMap;
+#[cfg(not(target_arch = "wasm32"))]
+use std::{
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
 // Folder selection is a port convenience that reads many files at once. Keep
 // its aggregate memory guard separate from single-level parsing, which follows
 // Classic's unbounded line and declared-record reads.
+#[cfg(any(test, target_arch = "wasm32"))]
 const MAX_FOLDER_LEVEL_IMPORT_BATCH_BYTES: usize = 4 * 1024 * 1024;
 
+#[cfg(any(test, target_arch = "wasm32"))]
 fn add_folder_import_text_size(
     total: usize,
     text: &str,
@@ -31,12 +39,12 @@ pub fn export(name: &str, text: &str) -> Result<(), String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         use std::io::Write;
-        let mut file = std::fs::OpenOptions::new()
+        let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&filename)
             .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::AlreadyExists {
+                if error.kind() == ErrorKind::AlreadyExists {
                     format!("{filename} already exists; use N to choose another name")
                 } else {
                     format!("Cannot export {filename}: {error}")
@@ -53,23 +61,17 @@ pub fn export(name: &str, text: &str) -> Result<(), String> {
 /// create-only action in the working directory.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn save_native_level(name: &str, text: &str) -> Result<(), String> {
-    save_native_level_to(std::path::Path::new("levels"), name, text)
+    save_native_level_to(Path::new("levels"), name, text)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn save_native_level_to(directory: &std::path::Path, name: &str, text: &str) -> Result<(), String> {
+fn save_native_level_to(directory: &Path, name: &str, text: &str) -> Result<(), String> {
     // Classic writes `string_lower(levelName) + ".lvl"` on every platform.
     let filename = relative_level_filename(&name.to_lowercase())?;
     let bytes = spelunky_core::level::encode_classic_level_bytes(text)?;
-    std::fs::create_dir_all(directory).map_err(|error| {
-        format!(
-            "Cannot create custom level directory {}: {error}",
-            directory.display()
-        )
-    })?;
-    let path = directory.join(&filename);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| {
+    let path = directory.join(filename);
+    for parent in std::iter::once(directory).chain(path.parent()) {
+        fs::create_dir_all(parent).map_err(|error| {
             format!(
                 "Cannot create custom level directory {}: {error}",
                 parent.display()
@@ -80,33 +82,26 @@ fn save_native_level_to(directory: &std::path::Path, name: &str, text: &str) -> 
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn save_native_level_at_path(path: &std::path::Path, text: &str) -> Result<(), String> {
+pub(crate) fn save_native_level_at_path(path: &Path, text: &str) -> Result<(), String> {
     let bytes = spelunky_core::level::encode_classic_level_bytes(text)?;
     write_native_level_path(path, &bytes)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn write_native_level_path(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
-    std::fs::write(path, bytes).map_err(|error| format!("Cannot save {}: {error}", path.display()))
+fn write_native_level_path(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    fs::write(path, bytes).map_err(|error| format!("Cannot save {}: {error}", path.display()))
 }
 
-/// Write the Classic stats report to the source-compatible `stats.txt` path.
-/// Native shutdown uses this directly; the Web build exports only by gesture.
+/// Native shutdown and the Extended Stats screen both write Classic's stats.txt.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn write_classic_stats_file(text: &str) -> Result<(), String> {
-    std::fs::write("stats.txt", text).map_err(|error| format!("Cannot write stats.txt: {error}"))
+pub fn export_classic_stats_report(text: &str) -> Result<(), String> {
+    fs::write("stats.txt", text).map_err(|error| format!("Cannot write stats.txt: {error}"))
 }
 
-/// Explicit report export shared by the Extended Stats screen on both hosts.
+/// Browser downloads require a user gesture on the Extended Stats screen.
+#[cfg(target_arch = "wasm32")]
 pub fn export_classic_stats_report(text: &str) -> Result<(), String> {
-    #[cfg(target_arch = "wasm32")]
-    {
-        download("stats.txt", text)
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        write_classic_stats_file(text)
-    }
+    download_bytes("stats.txt", text.as_bytes(), "text/plain;charset=utf-8")
 }
 
 /// Classic opens level paths with `string_lower(levelName) + ".lvl"`. Keep the
@@ -116,7 +111,7 @@ pub(crate) fn canonical_level_key(value: &str) -> String {
     level_stem(name).unwrap_or(name).to_ascii_lowercase()
 }
 
-fn level_stem(name: &str) -> Option<&str> {
+pub(crate) fn level_stem(name: &str) -> Option<&str> {
     let (stem, suffix) = name.split_at_checked(name.len().checked_sub(4)?)?;
     suffix.eq_ignore_ascii_case(".lvl").then_some(stem)
 }
@@ -131,12 +126,12 @@ pub(crate) fn canonical_level_path_key(value: &str) -> String {
 /// Validate an editor/import path as a portable path below the levels root.
 /// A filename without an extension receives `.lvl`, matching the editor.
 pub(crate) fn relative_level_filename(value: &str) -> Result<String, String> {
-    let path = safe_relative_path(value)?;
-    let path = match level_stem(path.rsplit('/').next().unwrap_or_default()) {
+    let mut path = safe_relative_path(value)?;
+    match level_stem(path.rsplit('/').next().unwrap_or_default()) {
         Some("") => return Err("Enter a valid level filename".into()),
-        Some(_) => path,
-        None => format!("{path}.lvl"),
-    };
+        Some(_) => {}
+        None => path.push_str(".lvl"),
+    }
     checked_level_filename(path)
 }
 
@@ -156,6 +151,7 @@ fn checked_level_filename(path: String) -> Result<String, String> {
 
 /// Convert a directory-picker path to a safe catalog key. The picker returns
 /// file paths relative to the selected levels directory, with `.lvl` included.
+#[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) fn imported_level_key(value: &str) -> Result<String, String> {
     let path = safe_relative_path(value)?;
     let stem = level_stem(&path).ok_or("Only .lvl files can be imported")?;
@@ -168,12 +164,19 @@ pub(crate) fn imported_level_key(value: &str) -> Result<String, String> {
 
 /// Remove the selected-directory prefix from `File.webkitRelativePath`.
 /// Browsers include that directory's name as the first path component.
+#[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) fn strip_selected_directory(value: &str) -> Result<&str, String> {
     value
         .split_once('/')
         .map(|(_, relative)| relative)
         .filter(|relative| !relative.is_empty())
         .ok_or_else(|| "Browser folder paths do not include the selected directory".into())
+}
+
+fn level_components(value: &str) -> impl Iterator<Item = &str> {
+    value
+        .split(['/', '\\'])
+        .filter(|part| !matches!(*part, "" | "."))
 }
 
 fn safe_relative_path(value: &str) -> Result<String, String> {
@@ -185,20 +188,15 @@ fn safe_relative_path(value: &str) -> Result<String, String> {
     }
 
     let mut components = Vec::new();
-    for component in value.split(['/', '\\']) {
-        match component {
-            "" | "." => {}
-            ".." => {
-                if components.pop().is_none() {
-                    return Err("Level paths cannot escape the levels folder".into());
-                }
-            }
-            name => {
-                if name.len() > 255 || !name.chars().all(portable_level_character) {
-                    return Err("Use portable level path components".into());
-                }
-                components.push(name);
-            }
+    for component in level_components(value) {
+        if component == ".." {
+            components
+                .pop()
+                .ok_or("Level paths cannot escape the levels folder")?;
+        } else if portable_level_component(component, 255) {
+            components.push(component);
+        } else {
+            return Err("Use portable level path components".into());
         }
     }
     if components.is_empty() {
@@ -207,22 +205,21 @@ fn safe_relative_path(value: &str) -> Result<String, String> {
     Ok(components.join("/"))
 }
 
-fn portable_level_character(c: char) -> bool {
-    c.is_ascii_alphanumeric()
-        || matches!(
-            c,
-            ' ' | '!' | '@' | '$' | '%' | '&' | '(' | ')' | '+' | '.' | '-' | '_'
-        )
+fn shared_level_character(c: char) -> bool {
+    c.is_ascii_alphanumeric() || " !@$%&().".contains(c)
+}
+
+fn portable_level_component(name: &str, limit: usize) -> bool {
+    !matches!(name, "" | "." | "..")
+        && name.len() <= limit
+        && name
+            .chars()
+            .all(|c| shared_level_character(c) || matches!(c, '+' | '-' | '_'))
 }
 
 pub(crate) fn classic_level_text_character(character: char) -> Option<char> {
     let character = character.to_ascii_uppercase();
-    (character.is_ascii_alphanumeric()
-        || matches!(
-            character,
-            ' ' | '!' | '@' | '$' | '%' | '&' | '(' | ')' | '.' | '?'
-        ))
-    .then_some(character)
+    (shared_level_character(character) || character == '?').then_some(character)
 }
 
 /// Normalize an authored link exactly as `string_lower(levelName)` does before
@@ -230,20 +227,16 @@ pub(crate) fn classic_level_text_character(character: char) -> Option<char> {
 /// target because `room.lvl` opens `room.lvl.lvl`.
 pub(crate) fn canonical_level_target_key(value: &str) -> String {
     let mut components = Vec::new();
-    for component in value.split(['/', '\\']) {
-        match component {
-            "" | "." => {}
-            ".." => {
-                if components.last().is_some_and(|part| part != "..") {
-                    components.pop();
-                } else {
-                    components.push("..".to_owned());
-                }
-            }
-            name => components.push(name.to_ascii_lowercase()),
+    for part in level_components(value) {
+        if part == ".." && components.last().is_some_and(|&last| last != "..") {
+            components.pop();
+        } else {
+            components.push(part);
         }
     }
-    components.join("/")
+    let mut key = components.join("/");
+    key.make_ascii_lowercase();
+    key
 }
 
 pub(crate) fn valid_level_target_path(value: &str) -> bool {
@@ -251,9 +244,8 @@ pub(crate) fn valid_level_target_path(value: &str) -> bool {
         return false;
     }
     let mut depth = 0usize;
-    for part in value.split(['/', '\\']) {
+    for part in level_components(value) {
         match part {
-            "" | "." => {}
             ".." if depth == 0 => return false,
             ".." => depth -= 1,
             _ => depth += 1,
@@ -266,49 +258,43 @@ pub(crate) fn valid_level_target_path(value: &str) -> bool {
 pub(crate) enum SavedLevelKeys {
     LegacyBasenames,
     RelativePaths,
+    #[cfg(not(target_arch = "wasm32"))]
+    NativeFilenames,
 }
 
-pub(crate) fn canonical_level_sources(
-    levels: BTreeMap<String, String>,
+/// Prefer an exactly spelled key, otherwise keep the first alias in name order.
+pub(crate) fn canonical_level_sources<T>(
+    levels: BTreeMap<String, T>,
     keys: SavedLevelKeys,
-) -> BTreeMap<String, String> {
+) -> BTreeMap<String, T> {
+    use SavedLevelKeys::*;
     let mut canonical = BTreeMap::new();
-    for (name, contents) in levels {
-        // A catalog key can name `room.lvl.lvl`. Only legacy path aliases
-        // are treated as imported filenames, then collapsed to their stem.
-        let key = if name.contains(['/', '\\']) {
-            match keys {
-                SavedLevelKeys::LegacyBasenames => canonical_level_key(&name),
-                SavedLevelKeys::RelativePaths => {
-                    let Ok(path) = safe_relative_path(&name) else {
-                        continue;
-                    };
-                    path.to_ascii_lowercase()
-                }
+    for (name, source) in levels {
+        // A saved key can name room.lvl.lvl. Only native files and legacy
+        // imported paths still include the extension that should be stripped.
+        let (key, spelling) = match keys {
+            #[cfg(not(target_arch = "wasm32"))]
+            NativeFilenames => (canonical_level_path_key(&name), name.strip_suffix(".lvl")),
+            _ if !name.contains(['/', '\\']) => (name.to_ascii_lowercase(), Some(name.as_str())),
+            LegacyBasenames => (canonical_level_key(&name), None),
+            RelativePaths => {
+                let Ok(mut path) = safe_relative_path(&name) else {
+                    continue;
+                };
+                path.make_ascii_lowercase();
+                (path, Some(name.as_str()))
             }
-        } else {
-            name.to_ascii_lowercase()
         };
-        if key.is_empty() || (matches!(keys, SavedLevelKeys::LegacyBasenames) && key == ".lvl") {
+        if key.is_empty() || (matches!(keys, LegacyBasenames) && key == ".lvl") {
             continue;
         }
-        let exact_name = name == key;
-        insert_catalog_entry(&mut canonical, key, exact_name, contents);
+        if spelling == Some(&key) {
+            canonical.insert(key, source);
+        } else {
+            canonical.entry(key).or_insert(source);
+        }
     }
     canonical
-}
-
-fn insert_catalog_entry<T>(
-    catalog: &mut BTreeMap<String, T>,
-    key: String,
-    exact_name: bool,
-    source: T,
-) {
-    if exact_name {
-        catalog.insert(key, source);
-    } else {
-        catalog.entry(key).or_insert(source);
-    }
 }
 
 /// Read the Classic native `levels/**/*.lvl` catalog. Keep `!`-prefixed files:
@@ -316,37 +302,23 @@ fn insert_catalog_entry<T>(
 /// them as authored linked destinations. Web levels continue to come from
 /// explicit user imports stored in the save data.
 #[cfg(not(target_arch = "wasm32"))]
-#[derive(Debug, Default)]
-pub(crate) struct NativeLevelPathCatalog {
-    pub paths: std::collections::BTreeMap<String, std::path::PathBuf>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn index_native_level_directory(
-    directory: &std::path::Path,
-) -> Result<NativeLevelPathCatalog, String> {
+    directory: &Path,
+) -> Result<BTreeMap<String, PathBuf>, String> {
     let mut files = BTreeMap::new();
-    visit_native_level_files(directory, directory, &mut |name, path| {
-        files.insert(name, path);
-    })?;
-    let mut catalog = NativeLevelPathCatalog::default();
-    for (name, path) in files {
-        let key = canonical_level_path_key(&name);
-        if key.is_empty() {
-            continue;
-        }
-        let exact_name = name.strip_suffix(".lvl") == Some(key.as_str());
-        insert_catalog_entry(&mut catalog.paths, key, exact_name, path);
-    }
-    Ok(catalog)
+    collect_native_level_files(directory, directory, &mut files)?;
+    Ok(canonical_level_sources(
+        files,
+        SavedLevelKeys::NativeFilenames,
+    ))
 }
 
 /// Find one authored destination without walking unrelated directories.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn resolve_native_level_target(
-    root: &std::path::Path,
+    root: &Path,
     target: &str,
-) -> Result<Option<std::path::PathBuf>, String> {
+) -> Result<Option<PathBuf>, String> {
     if !valid_level_target_path(target) {
         return Err("Level paths must be relative to the levels folder".into());
     }
@@ -354,21 +326,17 @@ pub(crate) fn resolve_native_level_target(
     if key.is_empty() {
         return Ok(None);
     }
-    let (parents, basename) = key.rsplit_once('/').unwrap_or(("", &key));
-    let filename = format!("{basename}.lvl");
-    let components = parents
-        .split('/')
-        .filter(|part| !part.is_empty())
-        .map(|part| (part, false))
-        .chain(std::iter::once((filename.as_str(), true)));
-    let mut directories = vec![root.to_path_buf()];
+    let filename = format!("{key}.lvl");
+    let mut components = filename.split('/').peekable();
+    let mut candidates = vec![root.to_path_buf()];
     let mut deferred_error = None;
-    for (part, is_file) in components {
+    while let Some(part) = components.next() {
+        let is_file = components.peek().is_none();
         let mut matches = Vec::new();
-        for directory in &directories {
-            let entries = match std::fs::read_dir(directory) {
+        for directory in &candidates {
+            let entries = match fs::read_dir(directory) {
                 Ok(entries) => entries,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) if error.kind() == ErrorKind::NotFound => continue,
                 Err(error) => {
                     deferred_error.get_or_insert_with(|| {
                         format!("Cannot list {}: {error}", directory.display())
@@ -386,100 +354,77 @@ pub(crate) fn resolve_native_level_target(
                 {
                     continue;
                 }
-                let kind = entry.file_type().map_err(|error| {
-                    format!("Cannot inspect {}: {error}", entry.path().display())
-                })?;
+                let kind = level_entry_type(&entry)?;
                 if (is_file && kind.is_file()) || (!is_file && kind.is_dir()) {
                     matches.push(entry.path());
                 }
             }
         }
-        directories = matches;
+        candidates = matches;
     }
-    directories.sort();
-    let exact = root.join(format!("{key}.lvl"));
-    if let Some(path) = directories.iter().find(|path| **path == exact) {
-        return Ok(Some(path.clone()));
+    let exact = root.join(filename);
+    if let Some(index) = candidates.iter().position(|path| *path == exact) {
+        return Ok(Some(candidates.swap_remove(index)));
     }
     if let Some(error) = deferred_error {
         return Err(error);
     }
-    Ok(directories.into_iter().next())
+    Ok(candidates.into_iter().min())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn visit_native_level_files(
-    root: &std::path::Path,
-    directory: &std::path::Path,
-    visit: &mut impl FnMut(String, std::path::PathBuf),
+fn level_entry_type(entry: &fs::DirEntry) -> Result<fs::FileType, String> {
+    entry
+        .file_type()
+        .map_err(|error| format!("Cannot inspect {}: {error}", entry.path().display()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn collect_native_level_files(
+    root: &Path,
+    directory: &Path,
+    files: &mut BTreeMap<String, PathBuf>,
 ) -> Result<(), String> {
-    let entries = match std::fs::read_dir(directory) {
-        Ok(entries) => entries,
-        Err(error) if directory == root && error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(());
-        }
-        Err(error) => {
-            return Err(format!(
-                "Cannot list custom levels in {}: {error}",
-                directory.display()
-            ));
-        }
+    let list_error = |error| {
+        format!(
+            "Cannot list custom levels in {}: {error}",
+            directory.display()
+        )
     };
-    let mut entries = entries
-        .map(|entry| {
-            entry.map_err(|error| {
-                format!(
-                    "Cannot list custom levels in {}: {error}",
-                    directory.display()
-                )
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    entries.sort_by_key(std::fs::DirEntry::file_name);
+    let mut entries = match fs::read_dir(directory) {
+        Ok(entries) => entries.collect::<Result<Vec<_>, _>>().map_err(list_error)?,
+        Err(error) if directory == root && error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(list_error(error)),
+    };
+    entries.sort_by_key(fs::DirEntry::file_name);
     for entry in entries {
         let path = entry.path();
-        let file_type = entry
-            .file_type()
-            .map_err(|error| format!("Cannot inspect {}: {error}", path.display()))?;
-        if file_type.is_dir() {
-            visit_native_level_files(root, &path, visit)?;
-            continue;
-        }
-        if !file_type.is_file()
-            || !path
+        let kind = level_entry_type(&entry)?;
+        if kind.is_dir() {
+            collect_native_level_files(root, &path, files)?;
+        } else if kind.is_file()
+            && path
                 .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("lvl"))
+                .is_some_and(|ext| ext.eq_ignore_ascii_case(std::ffi::OsStr::new("lvl")))
+            && let Some(name) = path.strip_prefix(root).ok().and_then(Path::to_str)
         {
-            continue;
+            files.insert(name.to_owned(), path);
         }
-        let Some(name) = path
-            .strip_prefix(root)
-            .ok()
-            .and_then(std::path::Path::to_str)
-        else {
-            continue;
-        };
-        visit(name.to_owned(), path);
     }
     Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn read_native_level_contents(path: &std::path::Path) -> Result<String, String> {
+pub(crate) fn read_native_level_contents(path: &Path) -> Result<String, String> {
     let bytes =
-        std::fs::read(path).map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+        fs::read(path).map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
     Ok(spelunky_core::level::decode_classic_level_file_bytes(&bytes).into_owned())
 }
 
 fn export_name(name: &str) -> Result<String, String> {
     let basename = name.rsplit(['/', '\\']).next().unwrap_or("");
     let stem = level_stem(basename).unwrap_or(basename);
-    if stem.is_empty()
-        || matches!(stem, "." | "..")
-        || stem.len() > 100
-        || !stem.chars().all(portable_level_character)
-    {
+    if !portable_level_component(stem, 100) {
         return Err(
             "Use a portable level name with letters, numbers, spaces, ! @ $ % & ( ) + . - or _"
                 .into(),
@@ -517,7 +462,7 @@ mod tests {
         let target = resolve_native_level_target(root, "SUB/NEXT")
             .unwrap()
             .unwrap();
-        assert_eq!(target, catalog.paths["sub/next"]);
+        assert_eq!(target, catalog["sub/next"]);
         assert_eq!(target, root.join("sub/next.lvl"));
         assert_eq!(
             resolve_native_level_target(root, "sub/next.lvl").unwrap(),
@@ -623,16 +568,15 @@ mod tests {
             ("second", "second.lvl", "second"),
             ("sub/room", "sub/Room.LVL", "nested room"),
         ];
-        assert_eq!(catalog.paths.len(), expected.len());
+        assert_eq!(catalog.len(), expected.len());
         for (key, filename, text) in expected {
-            let path = &catalog.paths[key];
+            let path = &catalog[key];
             assert_eq!(*path, directory.join(filename));
             assert_eq!(read_native_level_contents(path).unwrap(), text);
         }
         assert!(
             index_native_level_directory(&root.join("missing"))
                 .unwrap()
-                .paths
                 .is_empty()
         );
         temp.close().unwrap();
@@ -651,14 +595,13 @@ mod tests {
         let catalog = index_native_level_directory(root).unwrap();
         assert_eq!(
             catalog
-                .paths
                 .keys()
                 .cloned()
                 .collect::<std::collections::BTreeSet<_>>(),
             std::collections::BTreeSet::from(["nested/next.lvl".into(), "room".into()])
         );
         assert_eq!(
-            read_native_level_contents(catalog.paths.get("room").unwrap()).unwrap(),
+            read_native_level_contents(catalog.get("room").unwrap()).unwrap(),
             "ÿþ"
         );
         temp.close().unwrap();
@@ -736,7 +679,7 @@ mod tests {
 
         let catalog = index_native_level_directory(root).unwrap();
         assert_eq!(
-            catalog.paths.keys().map(String::as_str).collect::<Vec<_>>(),
+            catalog.keys().map(String::as_str).collect::<Vec<_>>(),
             ["cafe", "large", "legacy", "unavailable", "valid"]
         );
         let authored_text = authored.to_text();
@@ -746,13 +689,10 @@ mod tests {
             ("large", large_level.as_str()),
             ("valid", "readable level"),
         ] {
-            assert_eq!(
-                read_native_level_contents(&catalog.paths[key]).unwrap(),
-                text
-            );
+            assert_eq!(read_native_level_contents(&catalog[key]).unwrap(), text);
         }
 
-        let selected = &catalog.paths["unavailable"];
+        let selected = &catalog["unavailable"];
         assert_eq!(*selected, unavailable);
         let error = match read_native_level_contents(selected) {
             Err(error) => error,
@@ -809,7 +749,7 @@ mod tests {
         assert!(directory.join("level+bonus.lvl").is_file());
 
         let catalog = index_native_level_directory(&directory).unwrap();
-        assert_eq!(catalog.paths["mixed"], directory.join("mixed.lvl"));
+        assert_eq!(catalog["mixed"], directory.join("mixed.lvl"));
         let expected = [
             ("ambiguous", ambiguous_text.as_str()),
             ("bonus.lvl", "double extension"),
@@ -819,12 +759,9 @@ mod tests {
             ("room", "edited room"),
             ("sub/room", "nested room"),
         ];
-        assert_eq!(catalog.paths.len(), expected.len());
+        assert_eq!(catalog.len(), expected.len());
         for (key, text) in expected {
-            assert_eq!(
-                read_native_level_contents(&catalog.paths[key]).unwrap(),
-                text
-            );
+            assert_eq!(read_native_level_contents(&catalog[key]).unwrap(), text);
         }
         temp.close().unwrap();
     }
@@ -839,19 +776,19 @@ mod tests {
 
         let catalog = index_native_level_directory(root).unwrap();
         let key = canonical_level_path_key("RoomA.LVL");
-        let selected = catalog.paths.get(&key).unwrap();
+        let selected = catalog.get(&key).unwrap();
         save_native_level_at_path(selected, "edited room").unwrap();
 
         assert_eq!(std::fs::read_to_string(&original).unwrap(), "edited room");
         let catalog = index_native_level_directory(root).unwrap();
-        assert_eq!(catalog.paths.len(), 1);
-        assert_eq!(catalog.paths[&key], original);
+        assert_eq!(catalog.len(), 1);
+        assert_eq!(catalog[&key], original);
         temp.close().unwrap();
     }
 
     #[test]
     fn prior_custom_level_aliases_collapse_to_the_classic_filename_key() {
-        let levels = std::collections::BTreeMap::from([
+        let levels = BTreeMap::<String, String>::from([
             ("Rooms/Example.LVL".into(), "path variant".into()),
             ("EXAMPLE".into(), "case variant".into()),
             ("example".into(), "canonical file".into()),
@@ -895,7 +832,7 @@ mod tests {
 
     #[test]
     fn v2_level_source_normalization_preserves_safe_nested_paths() {
-        let levels = std::collections::BTreeMap::from([
+        let levels = BTreeMap::<String, String>::from([
             ("Sub\\Room".into(), "nested".into()),
             ("ROOM".into(), "root".into()),
             (".lvl".into(), "double extension root".into()),
@@ -951,7 +888,6 @@ extern "C" {
     fn download_file(name: &str, bytes: &[u8], mime_type: &str) -> Result<(), JsValue>;
 }
 
-#[cfg(target_arch = "wasm32")]
 #[derive(Clone, Copy)]
 pub(crate) enum Picker {
     Level,
@@ -1027,11 +963,6 @@ async fn read_browser_text_file(file: web_sys::File) -> Result<String, String> {
         .map_err(|error| format!("Cannot read {}: {error:?}", file.name()))?;
     let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
     Ok(spelunky_core::level::decode_classic_level_file_bytes(&bytes).into_owned())
-}
-
-#[cfg(target_arch = "wasm32")]
-pub fn download(name: &str, text: &str) -> Result<(), String> {
-    download_bytes(name, text.as_bytes(), "text/plain;charset=utf-8")
 }
 
 #[cfg(target_arch = "wasm32")]

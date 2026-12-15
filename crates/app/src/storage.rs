@@ -1,7 +1,7 @@
 //! Versioned settings and run history, shared by the native and web hosts.
 use serde::{Deserialize, Serialize};
 use spelunky_core::{
-    RngAlgorithm, RulesPreset,
+    RngAlgorithm, RulesPreset, RunStats,
     progression::{CAMPAIGN_TUNNELS, reset_tunnel_profile},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,6 +21,7 @@ use native as backend;
 pub const SAVE_VERSION: u32 = 2;
 
 pub(crate) mod classic_volume {
+    pub(crate) const DEFAULT: f32 = value_from_level(15.0);
     pub(crate) const MAX_LEVEL: i32 = 18;
     pub(crate) const FLOOR: f32 = 0.2;
     const RANGE: f32 = 1.0 - FLOOR;
@@ -35,22 +36,29 @@ pub(crate) mod classic_volume {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, better_default::Default)]
 #[serde(default)]
 pub struct Settings {
     pub rules: RulesPreset,
     pub pixel_snap: bool,
     /// Classic `global.graphicsHigh`: adds source-gated decorations and effects.
+    #[default(true)]
     pub graphics_high: bool,
     /// Source settings default: hold Down while moving to run.
+    #[default(true)]
     pub down_to_run: bool,
+    #[default(classic_volume::DEFAULT)]
     pub music_volume: f32,
+    #[default(classic_volume::DEFAULT)]
     pub effects_volume: f32,
+    /// Classic starts with useVsync disabled.
     pub vsync: bool,
     pub frame_cap: Option<u32>,
     /// Action names map to winit physical-key names, separated by commas.
+    #[default(crate::input::default_bindings())]
     pub bindings: BTreeMap<String, String>,
     /// Classic controller actions map to portable physical button names.
+    #[default(crate::controller::default_bindings())]
     pub controller_bindings: BTreeMap<String, String>,
     /// Raw controls calibrated for directions on browser gamepads whose
     /// layout the browser does not recognize. Standard pads ignore these.
@@ -58,30 +66,8 @@ pub struct Settings {
     /// Classic `global.gamepadOn`: controller input is opt-in and saved.
     pub controller_enabled: bool,
     /// Classic starts fullscreen and saves the user's display preference.
+    #[default(true)]
     pub fullscreen: bool,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        let default_volume = classic_volume::value_from_level(15.0);
-        Self {
-            rules: RulesPreset::Classic,
-            pixel_snap: false,
-            graphics_high: true,
-            down_to_run: true,
-            music_volume: default_volume,
-            effects_volume: default_volume,
-            // Classic's Global Game Settings.xml sets useVsync=false. Keep the
-            // uncapped presentation default available on supported surfaces.
-            vsync: false,
-            frame_cap: None,
-            bindings: crate::input::default_bindings(),
-            controller_bindings: crate::controller::default_bindings(),
-            browser_direction_bindings: crate::controller::BrowserDirectionBindings::default(),
-            controller_enabled: false,
-            fullscreen: true,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -126,10 +112,10 @@ pub struct SourceHighscores {
 }
 
 impl SourceHighscores {
-    pub fn include(&mut self, money: u32, kills: u32, saves: u32) {
-        self.money = self.money.max(money);
-        self.kills = self.kills.max(kills);
-        self.saves = self.saves.max(saves);
+    pub fn include(&mut self, stats: RunStats) {
+        self.money = self.money.max(stats.money);
+        self.kills = self.kills.max(stats.kills);
+        self.saves = self.saves.max(stats.saves);
     }
 }
 
@@ -142,6 +128,14 @@ fn legacy_record_algorithm() -> RngAlgorithm {
 }
 
 impl Record {
+    pub fn stats(&self) -> RunStats {
+        RunStats {
+            money: self.score,
+            kills: self.kills,
+            saves: self.rescues,
+        }
+    }
+
     pub fn elapsed_ms(&self) -> u64 {
         self.elapsed_ms
             // Earlier Rust saves stored simulation ticks and treated them as
@@ -157,14 +151,16 @@ impl Record {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, better_default::Default)]
 #[serde(default)]
 pub struct SaveData {
+    #[default(SAVE_VERSION)]
     pub version: u32,
     /// Current-process projection of Classic's `global.firstTime` value.
     /// Classic recomputes it from highscore sentinels at startup; after the
     /// first process resets those sentinels, every later process starts false.
     #[serde(default, serialize_with = "serialize_first_time")]
+    #[default(true)]
     pub first_time: bool,
     pub settings: Settings,
     pub records: Vec<Record>,
@@ -185,24 +181,6 @@ pub struct SaveData {
     pub unlocks: BTreeSet<String>,
     /// Original .lvl text, keyed by the user-visible level name.
     pub custom_levels: BTreeMap<String, String>,
-}
-
-impl Default for SaveData {
-    fn default() -> Self {
-        Self {
-            version: SAVE_VERSION,
-            first_time: true,
-            settings: Settings::default(),
-            records: Vec::new(),
-            lifetime_stats: Default::default(),
-            classic_stats_imported: false,
-            challenge_records: BTreeMap::new(),
-            source_highscores: SourceHighscores::default(),
-            tunnel_remaining: BTreeMap::new(),
-            unlocks: BTreeSet::new(),
-            custom_levels: BTreeMap::new(),
-        }
-    }
 }
 
 struct DecodedSave {
@@ -436,7 +414,7 @@ impl Store {
     /// fresh placeholder rather than the user's lifetime counters.
     #[cfg(any(test, not(target_arch = "wasm32")))]
     pub fn may_write_classic_stats_report(&self) -> bool {
-        self.read_failure().is_none()
+        self.ensure_overwrite_allowed().is_ok()
     }
 
     pub fn save(&mut self) -> Result<(), String> {
@@ -451,17 +429,10 @@ impl Store {
         result
     }
 
-    fn read_failure(&self) -> Option<&String> {
+    fn ensure_overwrite_allowed(&self) -> Result<(), &str> {
         match &self.issue {
-            Some(SaveIssue::ReadFailed(error)) => Some(error),
-            _ => None,
-        }
-    }
-
-    fn ensure_overwrite_allowed(&self) -> Result<(), String> {
-        match self.read_failure() {
-            Some(error) => Err(error.clone()),
-            None => Ok(()),
+            Some(SaveIssue::ReadFailed(error)) => Err(error),
+            _ => Ok(()),
         }
     }
 
@@ -481,7 +452,7 @@ impl Store {
                 (key, replaced)
             })
             .collect();
-        if let Err(error) = self.save() {
+        self.save().inspect_err(|_| {
             for (key, replaced) in previous.into_iter().rev() {
                 if let Some(replaced) = replaced {
                     self.data.custom_levels.insert(key, replaced);
@@ -489,9 +460,7 @@ impl Store {
                     self.data.custom_levels.remove(&key);
                 }
             }
-            return Err(error);
-        }
-        Ok(())
+        })
     }
 
     /// Adds a completed run without mixing Classic and Assisted rule identities.
@@ -507,7 +476,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     use super::classic_config::{apply_classic_settings_files, read_classic_settings_from_dirs};
     #[cfg(not(target_arch = "wasm32"))]
-    use super::native::{NativePlatform, native_data_directory, read_native_save};
+    use super::native::{ProfileLayout, read_native_save};
     use super::*;
 
     #[test]
@@ -583,7 +552,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn native_save_directory_uses_each_platforms_user_data_location() {
-        use NativePlatform::{MacOs, Unix, Windows};
+        use ProfileLayout::{Legacy, MacOs, Unix, Windows};
         use std::path::PathBuf;
 
         let root = std::env::current_dir().unwrap();
@@ -594,8 +563,8 @@ mod tests {
             ("LOCALAPPDATA", root.join("local")),
             ("USERPROFILE", root.join("profile")),
         ]);
-        let directory = |platform, vars: &BTreeMap<&str, PathBuf>| {
-            native_data_directory(platform, |name| vars.get(name).cloned())
+        let directory = |layout: ProfileLayout, vars: &BTreeMap<&str, PathBuf>| {
+            layout.data_directory(|name| vars.get(name).cloned())
         };
         assert_eq!(directory(Unix, &env).unwrap(), root.join("game-data"));
         assert_eq!(
@@ -619,6 +588,23 @@ mod tests {
                 root.join("home/.local/share")
             );
         }
+
+        env.insert("HOME", "legacy-home".into());
+        assert_eq!(
+            directory(Legacy, &env).unwrap(),
+            PathBuf::from("legacy-home/.local/share")
+        );
+        assert_eq!(
+            directory(Unix, &env).unwrap_err(),
+            "HOME must be an absolute path"
+        );
+        env.insert("XDG_CONFIG_HOME", root.join("config"));
+        assert_eq!(directory(Legacy, &env).unwrap(), root.join("config"));
+        env.insert("XDG_CONFIG_HOME", "relative-config".into());
+        assert_eq!(
+            directory(Legacy, &env).unwrap_err(),
+            "XDG_CONFIG_HOME must be an absolute path"
+        );
 
         env.insert("XDG_DATA_HOME", "relative-data".into());
         assert_eq!(
@@ -694,7 +680,7 @@ mod tests {
         ] {
             let store = Store::from_read(result);
             assert!(!store.data.first_time);
-            assert!(store.read_failure().is_some());
+            assert!(store.ensure_overwrite_allowed().is_err());
             assert!(store.warning().is_some());
         }
     }
@@ -1369,7 +1355,7 @@ mod tests {
                 .warning()
                 .unwrap_or_else(|| panic!("{json}"))
                 .to_owned();
-            assert!(store.read_failure().is_some());
+            assert!(store.ensure_overwrite_allowed().is_err());
             // The guard returns before any filesystem or browser write.
             assert_eq!(store.save(), Err(warning));
         }

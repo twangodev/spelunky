@@ -73,7 +73,13 @@ fn natural_door_exit_allows_pause_and_resume_before_animation_end() {
         let settings = crate::storage::Settings::default();
         assert!(configured_pause_key(&settings.bindings, KeyCode::Escape));
         assert_eq!(
-            source_paused_control(&game, &InputFrame::default(), true),
+            source_paused_control(
+                &game,
+                SourceScreenActionEdges {
+                    start_pressed: true,
+                    ..Default::default()
+                }
+            ),
             Some(SourcePausedControl::Resume)
         );
         let before = game.state_hash();
@@ -124,7 +130,10 @@ fn natural_paused_exit_preserves_bomb_rope_start_priority() {
                 input.key(key, true, false);
             }
             assert_eq!(
-                source_paused_control(&game, &input.take_tick(), true),
+                source_paused_control(
+                    &game,
+                    screen_controls(input.take_tick().into(), Default::default(), true)
+                ),
                 Some(expected)
             );
         }

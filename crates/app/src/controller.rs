@@ -57,12 +57,12 @@ buttons! {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TriggerAxis {
-    Left,
-    Right,
+    Left = 0,
+    Right = 1,
 }
 
 impl TriggerAxis {
-    fn button(self) -> Button {
+    pub(crate) fn button(self) -> Button {
         match self {
             Self::Left => Button::LeftTrigger,
             Self::Right => Button::RightTrigger,
@@ -212,37 +212,13 @@ pub fn default_bindings() -> BTreeMap<String, String> {
     validated_bindings(&BTreeMap::new())
 }
 
-/// Classic's `oGlobals` chooses joystick 1, using joystick 2 only when
-/// joystick 1 is absent. Higher-index devices are never selected.
+/// Classic can play on joystick 2 but still warns when joystick 1 is absent.
 #[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) fn classic_gamepad_slot(
+pub(crate) fn classic_gamepad_selection(
     connected_slots: impl IntoIterator<Item = usize>,
-) -> Option<usize> {
-    let mut primary_connected = false;
-    let mut secondary_connected = false;
-    for slot in connected_slots {
-        match slot {
-            0 => primary_connected = true,
-            1 => secondary_connected = true,
-            _ => {}
-        }
-    }
-    if primary_connected {
-        Some(0)
-    } else if secondary_connected {
-        Some(1)
-    } else {
-        None
-    }
-}
-
-/// Classic warns when joystick 1 is absent even if gameplay can fall back to
-/// joystick 2.
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) fn classic_primary_gamepad_connected(
-    connected_slots: impl IntoIterator<Item = usize>,
-) -> bool {
-    connected_slots.into_iter().any(|slot| slot == 0)
+) -> (Option<usize>, bool) {
+    let selected = connected_slots.into_iter().filter(|&slot| slot < 2).min();
+    (selected, selected == Some(0))
 }
 
 /// Missing or unsupported values keep the defaults. The source wizard has no
@@ -256,13 +232,20 @@ pub fn validated_bindings(bindings: &BTreeMap<String, String>) -> BTreeMap<Strin
 pub(crate) fn resolved_bindings(
     overrides: &BTreeMap<String, String>,
 ) -> impl Iterator<Item = (&'static str, Binding)> + '_ {
-    ACTIONS.into_iter().map(|(action, _, default)| {
-        let binding = overrides
-            .get(action)
-            .and_then(|name| parse_binding(name))
-            .unwrap_or(Binding::Button(default));
-        (action, binding)
-    })
+    ACTIONS
+        .into_iter()
+        .map(|(action, _, default)| (action, resolve_binding(overrides, action, default)))
+}
+
+pub(crate) fn resolve_binding(
+    overrides: &BTreeMap<String, String>,
+    action: &str,
+    default: Button,
+) -> Binding {
+    overrides
+        .get(action)
+        .and_then(|name| parse_binding(name))
+        .unwrap_or(Binding::Button(default))
 }
 
 #[cfg(test)]
@@ -336,17 +319,19 @@ mod tests {
 
     #[test]
     fn classic_gamepad_selection_prefers_pad_one_and_uses_pad_two_only_as_fallback() {
-        assert_eq!(classic_gamepad_slot([0, 1]), Some(0));
-        assert_eq!(classic_gamepad_slot([1, 0]), Some(0));
-        assert_eq!(classic_gamepad_slot([1]), Some(1));
-        assert_eq!(classic_gamepad_slot([2]), None);
-        assert_eq!(classic_gamepad_slot([1, 2]), Some(1));
+        assert_eq!(classic_gamepad_selection([0, 1]), (Some(0), true));
+        assert_eq!(classic_gamepad_selection([1, 0]), (Some(0), true));
+        assert_eq!(classic_gamepad_selection([1]), (Some(1), false));
+        assert_eq!(classic_gamepad_selection([2]), (None, false));
+        assert_eq!(classic_gamepad_selection([1, 2]), (Some(1), false));
     }
 
     #[test]
     fn classic_warning_checks_pad_one_even_when_gameplay_falls_back_to_pad_two() {
-        assert!(!classic_primary_gamepad_connected([1]));
-        assert_eq!(classic_gamepad_slot([1]), Some(1));
-        assert!(classic_primary_gamepad_connected([0, 1]));
+        let (selected, primary_connected) = classic_gamepad_selection([1]);
+        assert_eq!(selected, Some(1));
+        assert!(!primary_connected);
+        let (_, primary_connected) = classic_gamepad_selection([0, 1]);
+        assert!(primary_connected);
     }
 }

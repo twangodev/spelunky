@@ -1,5 +1,5 @@
 use super::*;
-use crate::audio::mix::{music_gain, source_volume_gain};
+use crate::audio::mix::source_volume_gain;
 use spelunky_core::SourceMusicCommand;
 
 #[test]
@@ -25,28 +25,28 @@ fn headless_audio() -> Audio {
     }
 }
 
-fn infinite_effect(mixer: &rodio::mixer::Mixer, name: &'static str) -> Effect {
+fn infinite_effect(mixer: &rodio::mixer::Mixer, name: &'static str) -> Playback {
     let sink = Sink::connect_new(mixer);
     let pan = PanGains::new(0.0);
     sink.append(PanSource::new(
         rodio::buffer::SamplesBuffer::new(2, 44_100, vec![0.25; 1024]).repeat_infinite(),
         pan.clone(),
     ));
-    Effect {
+    Playback {
         asset: asset(name).unwrap(),
         sink,
         pan,
     }
 }
 
-fn finite_effect(mixer: &rodio::mixer::Mixer, name: &'static str) -> Effect {
+fn finite_effect(mixer: &rodio::mixer::Mixer, name: &'static str) -> Playback {
     let sink = Sink::connect_new(mixer);
     let pan = PanGains::new(0.0);
     sink.append(PanSource::new(
         rodio::buffer::SamplesBuffer::new(2, 44_100, vec![0.25; 4096]),
         pan.clone(),
     ));
-    Effect {
+    Playback {
         asset: asset(name).unwrap(),
         sink,
         pan,
@@ -140,13 +140,13 @@ fn music_mute_keeps_playback_and_effects_running_and_full_pause_is_separate() {
     audio.set_volumes(0.2, 0.8);
     audio.start_music_source(
         &music_mixer,
-        "cave",
+        asset("cave").unwrap(),
         rodio::buffer::SamplesBuffer::new(1, 44_100, vec![0.25; 2048]),
     );
     audio.effects.push(finite_effect(&effects_mixer, "cave"));
     audio.effects.push(infinite_effect(&effects_mixer, "flame"));
     audio.set_volumes(0.2, 0.8);
-    assert_eq!(audio.tracks[0].sink.volume(), music_gain(0.2, false));
+    assert_eq!(audio.tracks[0].sink.volume(), source_volume_gain(0.2));
     assert_eq!(audio.effects[0].sink.volume(), source_volume_gain(0.2));
     assert_eq!(audio.effects[1].sink.volume(), source_volume_gain(0.8));
 
@@ -182,7 +182,7 @@ fn music_mute_keeps_playback_and_effects_running_and_full_pause_is_separate() {
     assert_eq!(audio.effects[0].sink.volume(), 0.0);
     assert_eq!(audio.effects[1].sink.volume(), source_volume_gain(0.3));
     audio.set_music_muted(false);
-    assert_eq!(audio.tracks[0].sink.volume(), music_gain(0.6, false));
+    assert_eq!(audio.tracks[0].sink.volume(), source_volume_gain(0.6));
     assert_eq!(audio.effects[0].sink.volume(), source_volume_gain(0.6));
     assert_eq!(audio.effects[1].sink.volume(), source_volume_gain(0.3));
 }
@@ -260,7 +260,7 @@ fn source_music_starts_at_configured_gain_and_keeps_other_tracks_playing() {
 
     assert_eq!(audio.tracks.len(), 2);
     for track in &audio.tracks {
-        assert_eq!(track.sink.volume(), music_gain(0.4, false));
+        assert_eq!(track.sink.volume(), source_volume_gain(0.4));
     }
 }
 
@@ -273,7 +273,7 @@ fn stopping_title_music_before_a_room_track_leaves_only_the_room_track() {
         audio
             .tracks
             .iter()
-            .map(|track| track.name)
+            .map(|track| track.asset.name)
             .collect::<Vec<_>>(),
         ["title"]
     );
@@ -287,7 +287,7 @@ fn stopping_title_music_before_a_room_track_leaves_only_the_room_track() {
         audio
             .tracks
             .iter()
-            .map(|track| track.name)
+            .map(|track| track.asset.name)
             .collect::<Vec<_>>(),
         ["lush"],
         "the outgoing title loop cannot overlap destination music"
@@ -342,7 +342,7 @@ fn named_stop_cancels_all_matching_effects_and_preserves_other_lanes() {
         audio.effects.push(infinite_effect(&other, "flame"));
         audio.start_music_source(
             &music,
-            "title",
+            asset("title").unwrap(),
             rodio::buffer::SamplesBuffer::new(1, 44_100, vec![0.25; 1024]).repeat_infinite(),
         );
         assert!(selected_output.by_ref().take(2048).any(|v| v > 0.0));
@@ -353,7 +353,7 @@ fn named_stop_cancels_all_matching_effects_and_preserves_other_lanes() {
         assert_eq!(audio.effects.len(), 1);
         assert_eq!(audio.effects[0].asset.name, "flame");
         assert_eq!(audio.tracks.len(), 1);
-        assert_eq!(audio.tracks[0].name, "title");
+        assert_eq!(audio.tracks[0].asset.name, "title");
         assert_eq!(audio.paused, paused);
         assert_eq!(
             (audio.mix.music_volume, audio.mix.effects_volume),
@@ -436,7 +436,7 @@ fn explicit_stop_ends_mixer_tracks_immediately_and_preserves_effects() {
         for name in ["title", "cave"] {
             audio.start_music_source(
                 &mixer,
-                name,
+                asset(name).unwrap(),
                 rodio::buffer::SamplesBuffer::new(1, 44_100, vec![0.25; 1024]).repeat_infinite(),
             );
         }

@@ -17,6 +17,7 @@ pub struct FixedClock {
 }
 
 impl FixedClock {
+    #[cfg(test)]
     pub fn new() -> Self {
         Self::default()
     }

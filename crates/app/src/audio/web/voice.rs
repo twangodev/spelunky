@@ -37,10 +37,3 @@ extern "C" {
     #[wasm_bindgen(method)]
     pub(super) fn stop(this: &Voice);
 }
-
-impl Voice {
-    pub(super) fn mute_and_stop(&self) {
-        self.set_gain(0.0);
-        self.stop();
-    }
-}

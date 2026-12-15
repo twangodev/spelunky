@@ -3,35 +3,26 @@ use std::ops::Range;
 use winit::keyboard::KeyCode;
 
 use super::{
-    App, GOLD, MISSING_CUSTOM_LEVEL, Screen, WHITE, editor_preview_context,
-    hydrate_run_with_session, load_custom_catalog, mark_source_custom_level_entry, new_custom_game,
-    prepare_source_selector_return, read_custom_level_contents, truncate, tunnel_session_state,
-    wall_seed,
+    App, GOLD, MISSING_CUSTOM_LEVEL, Screen, WHITE, editor_preview_context, load_custom_catalog,
+    mark_source_custom_level_entry, prepare_source_selector_return, read_custom_level_contents,
 };
-use crate::{atlas::Atlas, renderer::DrawQuad, scene::Panel};
+use crate::{editor_io::Picker, scene::Panel};
 
-const CUSTOM_ROW_X: f32 = 14.0;
-const CUSTOM_ROW_WIDTH: f32 = 292.0;
-const CUSTOM_ROW_TOP: f32 = 40.0;
-const CUSTOM_ROW_HEIGHT: f32 = 14.0;
-const CUSTOM_ROW_STEP: f32 = 15.0;
 const CUSTOM_LEVELS_PER_PAGE: usize = 10;
-const CUSTOM_PAGE_CONTROL_Y: f32 = 14.0;
+const CUSTOM_ROW_TOP: f32 = 40.0;
+const CUSTOM_ROW_STEP: f32 = 15.0;
+const ROW_HEIGHT: f32 = 14.0;
+const ROW_X: Range<f32> = 14.0..306.0;
+
 const CUSTOM_PAGE_CONTROL_TOP: f32 = 10.0;
-const CUSTOM_PAGE_CONTROL_BOTTOM: f32 = 27.0;
 const CUSTOM_PAGE_PREV_LEFT: f32 = 230.0;
-const CUSTOM_PAGE_PREV_RIGHT: f32 = 248.0;
-const CUSTOM_PAGE_PREV_TEXT_X: f32 = 234.0;
 const CUSTOM_PAGE_NEXT_LEFT: f32 = 302.0;
-const CUSTOM_PAGE_NEXT_RIGHT: f32 = 320.0;
-const CUSTOM_PAGE_NEXT_TEXT_X: f32 = 306.0;
-const CUSTOM_PAGE_LABEL_MAX_WIDTH: f32 = CUSTOM_PAGE_NEXT_LEFT - CUSTOM_PAGE_PREV_RIGHT;
-const CUSTOM_LOAD_BUTTON_LEFT: f32 = 252.0;
-const CUSTOM_LOAD_BUTTON_RIGHT: f32 = 302.0;
-const CUSTOM_LOAD_BUTTON_TOP: f32 = 28.0;
-const CUSTOM_LOAD_BUTTON_BOTTOM: f32 = 40.0;
-const CUSTOM_LOAD_BUTTON_TEXT_X: f32 = 266.0;
-const CUSTOM_LOAD_BUTTON_TEXT_Y: f32 = 29.0;
+const PAGE_Y: Range<f32> = CUSTOM_PAGE_CONTROL_TOP..27.0;
+const PREV_X: Range<f32> = CUSTOM_PAGE_PREV_LEFT..248.0;
+const NEXT_X: Range<f32> = CUSTOM_PAGE_NEXT_LEFT..320.0;
+const LOAD_X: Range<f32> = 252.0..NEXT_X.start;
+const LOAD_Y: Range<f32> = 28.0..CUSTOM_ROW_TOP;
+const LOAD_LABEL: [f32; 2] = [LOAD_X.start + 14.0, LOAD_Y.start + 1.0];
 
 pub(super) fn visible_custom_level_names<'a>(
     names: impl Iterator<Item = &'a String>,
@@ -64,6 +55,12 @@ fn source_custom_level_text(input: &mut String, key: KeyCode, text: Option<&str>
         }
         (_, Some(text)) => input.extend(text.chars().filter_map(classic_level_text_character)),
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LevelAction {
+    Edit,
+    Play,
 }
 
 #[derive(Default)]
@@ -100,36 +97,10 @@ impl LevelSelector {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum LevelRow<Level = usize> {
-    Level(Level),
+enum LevelRow {
+    Level(usize),
     Import,
     Back,
-}
-
-impl LevelRow {
-    fn from_index(index: usize, level_count: usize) -> Self {
-        match index.cmp(&level_count) {
-            std::cmp::Ordering::Less => Self::Level(index),
-            std::cmp::Ordering::Equal => Self::Import,
-            std::cmp::Ordering::Greater => Self::Back,
-        }
-    }
-
-    fn index(self, level_count: usize) -> usize {
-        match self {
-            Self::Level(index) => index,
-            Self::Import => level_count,
-            Self::Back => level_count + 1,
-        }
-    }
-
-    fn select(self, names: &[&str]) -> LevelRow<String> {
-        match self {
-            Self::Level(index) => LevelRow::Level(names[index].to_owned()),
-            Self::Import => LevelRow::Import,
-            Self::Back => LevelRow::Back,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -165,12 +136,9 @@ impl LevelPage {
 
     fn rows(&self) -> impl Iterator<Item = LevelRow> + '_ {
         // Keep Import and Back on the final page, including an empty catalog.
-        self.levels.clone().map(LevelRow::Level).chain(
-            (self.index == self.last)
-                .then_some([LevelRow::Import, LevelRow::Back])
-                .into_iter()
-                .flatten(),
-        )
+        let levels = self.levels.clone().map(LevelRow::Level);
+        let footer = (self.index == self.last).then_some([LevelRow::Import, LevelRow::Back]);
+        levels.chain(footer.into_iter().flatten())
     }
 
     fn turn(&self, direction: PageDirection) -> Option<usize> {
@@ -181,23 +149,19 @@ impl LevelPage {
     }
 
     fn pointer_action(&self, [x, y]: [f32; 2]) -> Option<SelectorPointerAction> {
-        if (CUSTOM_PAGE_CONTROL_TOP..CUSTOM_PAGE_CONTROL_BOTTOM).contains(&y) {
-            let direction = if (CUSTOM_PAGE_PREV_LEFT..CUSTOM_PAGE_PREV_RIGHT).contains(&x) {
-                Some(PageDirection::Previous)
-            } else if (CUSTOM_PAGE_NEXT_LEFT..CUSTOM_PAGE_NEXT_RIGHT).contains(&x) {
-                Some(PageDirection::Next)
-            } else {
-                None
-            };
-            return direction
-                .and_then(|direction| self.turn(direction))
-                .map(SelectorPointerAction::Page);
+        use PageDirection::{Next, Previous};
+        if PAGE_Y.contains(&y) {
+            let controls = [(PREV_X, Previous), (NEXT_X, Next)];
+            let (_, direction) = controls
+                .into_iter()
+                .find(|(bounds, _)| bounds.contains(&x))?;
+            return self.turn(direction).map(SelectorPointerAction::Page);
         }
-        if !(CUSTOM_ROW_X..CUSTOM_ROW_X + CUSTOM_ROW_WIDTH).contains(&x) || y < CUSTOM_ROW_TOP {
+        if !ROW_X.contains(&x) || y < CUSTOM_ROW_TOP {
             return None;
         }
         let slot = ((y - CUSTOM_ROW_TOP) / CUSTOM_ROW_STEP) as usize;
-        if y >= CUSTOM_ROW_TOP + slot as f32 * CUSTOM_ROW_STEP + CUSTOM_ROW_HEIGHT {
+        if y >= CUSTOM_ROW_TOP + slot as f32 * CUSTOM_ROW_STEP + ROW_HEIGHT {
             return None;
         }
         self.rows().nth(slot).map(SelectorPointerAction::Row)
@@ -205,8 +169,7 @@ impl LevelPage {
 }
 
 fn load_button_contains([x, y]: [f32; 2]) -> bool {
-    (CUSTOM_LOAD_BUTTON_LEFT..CUSTOM_LOAD_BUTTON_RIGHT).contains(&x)
-        && (CUSTOM_LOAD_BUTTON_TOP..CUSTOM_LOAD_BUTTON_BOTTOM).contains(&y)
+    LOAD_X.contains(&x) && LOAD_Y.contains(&y)
 }
 
 impl App {
@@ -233,136 +196,57 @@ impl App {
     ) {
         #[cfg(target_arch = "wasm32")]
         if _control && key == KeyCode::KeyF {
-            self.import_level_directory_dialog();
+            self.open_picker(Picker::Folder);
             return;
         }
 
-        match key {
-            KeyCode::Escape => self.return_from_custom_selector(),
-            KeyCode::F2 => self.edit_selected_custom_level(),
-            KeyCode::Enter | KeyCode::NumpadEnter
-                if self.level_selector.highlighted_row.is_none() =>
-            {
-                self.load_custom_filename();
-            }
-            KeyCode::Enter => {
-                let names = self.selectable_level_names();
-                if let Some(index) = self.level_selector.highlighted_row {
-                    let row = LevelRow::from_index(index, names.len()).select(&names);
-                    self.activate_custom_row(row);
-                }
-            }
-            KeyCode::NumpadEnter => {}
-            KeyCode::ArrowUp | KeyCode::ArrowDown => {
-                let direction = if key == KeyCode::ArrowUp {
-                    PageDirection::Previous
-                } else {
-                    PageDirection::Next
-                };
-                let page = LevelPage::new(
-                    self.level_selector.page,
-                    self.selectable_level_names().len(),
-                );
+        use KeyCode::{ArrowDown, ArrowUp, Enter, Escape, F2, NumpadEnter};
+        use PageDirection::{Next, Previous};
+        match (key, self.level_selector.highlighted_row) {
+            (Escape, _) => return self.return_from_custom_selector(),
+            (Enter, row) => return self.open_custom_level(row, LevelAction::Play),
+            (NumpadEnter, None) => return self.open_custom_level(None, LevelAction::Play),
+            (F2, row @ Some(_)) => return self.open_custom_level(row, LevelAction::Edit),
+            (F2 | NumpadEnter, _) => return,
+            (ArrowUp | ArrowDown, _) => {
+                let direction = if key == ArrowUp { Previous } else { Next };
+                let count = self.selectable_level_names().len();
+                let page = LevelPage::new(self.level_selector.page, count);
                 self.level_selector.page = page.turn(direction).unwrap_or(page.index);
-                // Classic's Key Any event clears the highlight even at a page boundary.
-                self.level_selector.highlighted_row = None;
             }
-            _ => {
-                source_custom_level_text(&mut self.level_selector.filename, key, text_value);
-                self.level_selector.highlighted_row = None;
-            }
+            _ => source_custom_level_text(&mut self.level_selector.filename, key, text_value),
         }
+        // Classic's Key Any event clears the highlight even at a page boundary.
+        self.level_selector.highlighted_row = None;
     }
 
     pub(super) fn custom_level_pointer_release(&mut self, load_pressed: bool) {
         if load_pressed {
-            self.load_custom_filename();
-            return;
+            return self.open_custom_level(None, LevelAction::Play);
         }
 
+        use SelectorPointerAction::{Page, Row};
         let names = self.selectable_level_names();
         let page = LevelPage::new(self.level_selector.page, names.len());
         match page.pointer_action(self.cursor) {
-            Some(SelectorPointerAction::Page(index)) => {
-                self.level_selector.page = index;
-                self.level_selector.highlighted_row = None;
-            }
-            Some(SelectorPointerAction::Row(LevelRow::Level(index))) => {
+            Some(Row(LevelRow::Level(index))) => {
                 self.level_selector.filename = names[index].to_owned();
                 self.level_selector.highlighted_row = Some(index);
             }
-            Some(SelectorPointerAction::Row(row)) => {
-                let row = row.select(&names);
+            Some(Page(index)) => {
+                self.level_selector.page = index;
                 self.level_selector.highlighted_row = None;
-                self.activate_custom_row(row);
+            }
+            Some(Row(LevelRow::Import)) => {
+                self.level_selector.highlighted_row = None;
+                self.open_picker(Picker::Level);
+            }
+            Some(Row(LevelRow::Back)) => {
+                self.level_selector.highlighted_row = None;
+                self.return_from_custom_selector();
             }
             None => {}
         }
-    }
-
-    fn activate_custom_row(&mut self, row: LevelRow<String>) {
-        match row {
-            LevelRow::Level(name) => self.play_custom(&name),
-            LevelRow::Import => self.import_dialog(),
-            LevelRow::Back => self.return_from_custom_selector(),
-        }
-    }
-
-    fn allow_selector_read(&mut self, _name: &str) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        if self
-            .native_levels
-            .get(_name)
-            .is_some_and(|level| level.blocks_selector_read())
-        {
-            self.toast(MISSING_CUSTOM_LEVEL);
-            return false;
-        }
-        true
-    }
-
-    fn edit_selected_custom_level(&mut self) {
-        let names = self.selectable_level_names();
-        let Some(name) = self
-            .level_selector
-            .highlighted_row
-            .and_then(|index| names.get(index))
-            .map(|name| (*name).to_owned())
-        else {
-            return;
-        };
-        if !self.allow_selector_read(&name) {
-            return;
-        }
-        let contents = match read_custom_level_contents(
-            &name,
-            &self.store.data.custom_levels,
-            #[cfg(not(target_arch = "wasm32"))]
-            &mut self.native_levels,
-        ) {
-            Ok(contents) => contents,
-            Err(error) => {
-                self.toast(error);
-                return;
-            }
-        };
-        self.editor.set_source_rng(self.game.rng.clone());
-        self.editor
-            .set_source_context(editor_preview_context(&self.game));
-        let result = self.editor.load_catalog_key(&name, contents);
-        self.game.rng = self.editor.source_rng().clone();
-        match result {
-            Ok(()) => self.screen(Screen::Editor),
-            Err(error) => self.toast(error),
-        }
-    }
-
-    fn load_custom_filename(&mut self) {
-        let Some(name) = source_custom_level_path_key(&self.level_selector.filename) else {
-            self.toast(MISSING_CUSTOM_LEVEL);
-            return;
-        };
-        self.play_custom(&name);
     }
 
     fn return_from_custom_selector(&mut self) {
@@ -373,96 +257,101 @@ impl App {
         }
     }
 
-    fn play_custom(&mut self, name: &str) {
-        // Save firstCustomLevel before loading, so both failures and completed
-        // runs keep the same filename for retries.
-        self.level_selector.filename = name.to_owned();
-        if !self.allow_selector_read(name) {
-            return;
+    fn open_custom_level(&mut self, row: Option<usize>, action: LevelAction) {
+        let name = if let Some(index) = row {
+            let names = self.selectable_level_names();
+            match names.get(index) {
+                Some(&name) => name.to_owned(),
+                None if action == LevelAction::Edit => return,
+                None if index == names.len() => return self.open_picker(Picker::Level),
+                None => return self.return_from_custom_selector(),
+            }
+        } else if let Some(name) = source_custom_level_path_key(&self.level_selector.filename) {
+            name
+        } else {
+            return self.toast(MISSING_CUSTOM_LEVEL);
+        };
+        if let Err(error) = self.try_open_custom_level(&name, action) {
+            self.toast(error);
         }
-        self.flush_source_music();
-        self.snapshot_lifetime_stats();
-        self.messages.clear_dialogue();
-        let contents = match read_custom_level_contents(
+    }
+
+    fn try_open_custom_level(&mut self, name: &str, action: LevelAction) -> Result<(), String> {
+        if action == LevelAction::Play {
+            // Save firstCustomLevel before loading, so failed runs can be retried.
+            self.level_selector.filename = name.to_owned();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self
+            .native_levels
+            .get(name)
+            .is_some_and(super::NativeLevel::blocks_selector_read)
+        {
+            return Err(MISSING_CUSTOM_LEVEL.into());
+        }
+        if action == LevelAction::Play {
+            self.flush_source_music();
+            self.prepare_new_run();
+        }
+        let contents = read_custom_level_contents(
             name,
             &self.store.data.custom_levels,
             #[cfg(not(target_arch = "wasm32"))]
             &mut self.native_levels,
-        ) {
-            Ok(contents) => contents,
-            Err(error) => {
-                self.toast(error);
-                return;
+        )?
+        .ok_or(MISSING_CUSTOM_LEVEL)?;
+        match action {
+            LevelAction::Edit => {
+                self.editor.set_source_rng(self.game.rng.clone());
+                self.editor
+                    .set_source_context(editor_preview_context(&self.game));
+                let result = self.editor.load_catalog_key(name, contents);
+                self.game.rng = self.editor.source_rng().clone();
+                result?;
+                self.screen(Screen::Editor);
             }
-        };
-        match spelunky_core::level::Level::parse(contents) {
-            Ok(level) => {
-                let tunnel_session = Some(tunnel_session_state(&self.game));
-                let mut game = new_custom_game(
-                    wall_seed(),
-                    self.store.data.settings.rules,
-                    &self.game.source_music,
-                    self.store.data.settings.graphics_high,
-                );
-                hydrate_run_with_session(&mut game, &self.store.data, tunnel_session);
+            LevelAction::Play => {
+                let level = spelunky_core::level::Level::parse(contents)?;
+                let mut game = self.new_custom_run();
                 load_custom_catalog(&mut game, &level, name, "");
                 self.game = game;
                 self.show_new_run();
             }
-            Err(error) => self.toast(error),
         }
+        Ok(())
     }
 
-    pub(super) fn draw_custom_levels(&self, quads: &mut Vec<DrawQuad>, atlas: &Atlas) {
-        let mut ui = Panel::new(quads, atlas);
+    pub(super) fn draw_custom_levels(&self, ui: &mut Panel<'_>) {
         ui.scaled("CUSTOM LEVELS", [74., 12.], 1.5, GOLD);
         let names = self.selectable_level_names();
         let page = LevelPage::new(self.level_selector.page, names.len());
         let label = format!("PAGE {}/{}", page.index + 1, page.last + 1);
         let label_width = label.len() as f32 * 8.0;
-        let label_scale = (CUSTOM_PAGE_LABEL_MAX_WIDTH / (label_width * 0.65)).min(0.65);
-        let label_x =
-            (CUSTOM_PAGE_PREV_RIGHT + CUSTOM_PAGE_NEXT_LEFT - label_width * label_scale) / 2.0;
+        let gap = PREV_X.end..NEXT_X.start;
+        let label_scale = ((gap.end - gap.start) / (label_width * 0.65)).min(0.65);
+        let label_x = (gap.start + gap.end - label_width * label_scale) / 2.0;
+        let y = PAGE_Y.start + 4.0;
         if page.turn(PageDirection::Previous).is_some() {
-            ui.scaled(
-                "<",
-                [CUSTOM_PAGE_PREV_TEXT_X, CUSTOM_PAGE_CONTROL_Y],
-                0.7,
-                GOLD,
-            );
+            ui.scaled("<", [PREV_X.start + 4.0, y], 0.7, GOLD);
         }
-        ui.scaled(&label, [label_x, CUSTOM_PAGE_CONTROL_Y], label_scale, WHITE);
-        ui.scaled(
-            "LOAD",
-            [CUSTOM_LOAD_BUTTON_TEXT_X, CUSTOM_LOAD_BUTTON_TEXT_Y],
-            0.65,
-            GOLD,
-        );
+        ui.scaled(&label, [label_x, y], label_scale, WHITE);
+        ui.scaled("LOAD", LOAD_LABEL, 0.65, GOLD);
         if page.turn(PageDirection::Next).is_some() {
-            ui.scaled(
-                ">",
-                [CUSTOM_PAGE_NEXT_TEXT_X, CUSTOM_PAGE_CONTROL_Y],
-                0.7,
-                GOLD,
-            );
+            ui.scaled(">", [NEXT_X.start + 4.0, y], 0.7, GOLD);
         }
         for (slot, row) in page.rows().enumerate() {
-            let selected = self.level_selector.highlighted_row == Some(row.index(names.len()));
+            let selected = self.level_selector.highlighted_row == Some(page.levels.start + slot);
             let name = match row {
-                LevelRow::Level(index) => truncate(&names[index].to_ascii_uppercase(), 32),
-                LevelRow::Import => "IMPORT .LVL".to_owned(),
-                LevelRow::Back => "BACK".to_owned(),
+                LevelRow::Level(index) => names[index],
+                LevelRow::Import => "IMPORT .LVL",
+                LevelRow::Back => "BACK",
             };
-            let marker = if selected { ">" } else { " " };
-            let color = if selected { GOLD } else { WHITE };
-            ui.label(
-                &format!("{marker} {name}"),
-                [30., 43. + slot as f32 * CUSTOM_ROW_STEP],
-                color,
-            );
+            let (marker, color) = if selected { (">", GOLD) } else { (" ", WHITE) };
+            let y = CUSTOM_ROW_TOP + slot as f32 * CUSTOM_ROW_STEP + 3.0;
+            ui.label(&format!("{marker} {name:.32}"), [30., y], color);
         }
-        let filename = truncate(&self.level_selector.filename, 34).to_ascii_uppercase();
-        ui.scaled(&format!("LOAD LEVEL: {filename}"), [14., 201.], 0.65, WHITE);
+        let filename = format!("LOAD LEVEL: {:.34}", self.level_selector.filename);
+        ui.scaled(&filename, [14., 201.], 0.65, WHITE);
         #[cfg(target_arch = "wasm32")]
         let help = "TYPE / CLICK SELECT / ARROWS PAGE / ENTER LOAD / F2 EDIT / CTRL-F";
         #[cfg(not(target_arch = "wasm32"))]

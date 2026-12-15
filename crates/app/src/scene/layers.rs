@@ -5,54 +5,18 @@ use spelunky_core::{Entity, Game, Tile, dispatcher::Instance};
 
 use crate::renderer::DrawQuad;
 
-#[derive(Default)]
-pub(super) struct InstanceDrawOrder {
-    ranks: FxHashMap<Instance, u64>,
-    pub(super) player: u64,
-    unregistered_start: u64,
-}
-
-impl InstanceDrawOrder {
-    pub(super) fn read_dispatcher(&mut self, game: &Game) {
-        self.ranks.clear();
-        self.player = 0;
-        let dispatcher = &game.dispatcher;
-        let mut rank = 0_u64;
-        for &instance in dispatcher
-            .active_order
-            .iter()
-            .chain(&dispatcher.inactive_order)
-        {
-            if instance == Instance::Player {
-                self.player = rank;
-            } else {
-                self.ranks.entry(instance).or_insert(rank);
-            }
-            rank = rank.saturating_add(1);
-        }
-        self.unregistered_start = rank.saturating_add(1);
-    }
-
-    fn order(&self, instance: Instance, serial: u64) -> u64 {
-        self.ranks
-            .get(&instance)
-            .copied()
-            .unwrap_or_else(|| self.unregistered_start.saturating_add(serial))
-    }
-
-    pub(super) fn entity(&self, entity: &Entity) -> u64 {
-        self.order(Instance::Entity(entity.id), entity.creation_serial)
-    }
-
-    pub(super) fn terrain(&self, index: usize, tile: &Tile) -> u64 {
-        self.order(Instance::Terrain(index), tile.creation_serial)
-    }
+pub(super) enum LayerSource<'a> {
+    Terrain(usize, &'a Tile),
+    Entity(&'a Entity),
+    Player,
+    Parachute,
+    GeneratedGraphic,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum LayerOrder {
     Instance(u64),
-    GeneratedGraphic(usize),
+    GeneratedGraphic,
 }
 
 struct Layer {
@@ -65,32 +29,58 @@ struct Layer {
 pub(super) struct SceneLayers {
     pub(super) sprites: Vec<DrawQuad>,
     layers: Vec<Layer>,
+    ranks: FxHashMap<Instance, u64>,
+    player: u64,
+    unregistered_start: u64,
 }
 
 impl SceneLayers {
-    pub(super) fn clear(&mut self) {
+    pub(super) fn begin(&mut self, game: &Game) {
         self.sprites.clear();
         self.layers.clear();
+        self.ranks.clear();
+        self.player = 0;
+        let active = &game.dispatcher.active_order;
+        let inactive = &game.dispatcher.inactive_order;
+        for (rank, &instance) in active.iter().chain(inactive).enumerate() {
+            if instance == Instance::Player {
+                self.player = rank as u64;
+            } else {
+                self.ranks.entry(instance).or_insert(rank as u64);
+            }
+        }
+        self.unregistered_start = (active.len() + inactive.len()) as u64 + 1;
     }
 
-    pub(super) fn finish_instance(&mut self, start: usize, depth: i32, order: u64) {
-        if start == self.sprites.len() {
+    pub(super) fn finish(&mut self, depth: impl Into<f64>, source: LayerSource<'_>) {
+        let start = self.layers.last().map_or(0, |layer| layer.quads.end);
+        let quads = start..self.sprites.len();
+        if quads.is_empty() {
             return;
         }
+        let instance_order = |instance, serial| {
+            let rank = self
+                .ranks
+                .get(&instance)
+                .copied()
+                .unwrap_or_else(|| self.unregistered_start.saturating_add(serial));
+            LayerOrder::Instance(rank)
+        };
+        let order = match source {
+            LayerSource::Terrain(index, tile) => {
+                instance_order(Instance::Terrain(index), tile.creation_serial)
+            }
+            LayerSource::Entity(entity) => {
+                instance_order(Instance::Entity(entity.id), entity.creation_serial)
+            }
+            LayerSource::Player => LayerOrder::Instance(self.player),
+            LayerSource::Parachute => LayerOrder::Instance(u64::MAX - 2),
+            LayerSource::GeneratedGraphic => LayerOrder::GeneratedGraphic,
+        };
         self.layers.push(Layer {
-            depth: f64::from(depth),
-            order: LayerOrder::Instance(order),
-            quads: start..self.sprites.len(),
-        });
-    }
-
-    pub(super) fn push_generated_graphic(&mut self, quad: DrawQuad, depth: f64, index: usize) {
-        let start = self.sprites.len();
-        self.sprites.push(quad);
-        self.layers.push(Layer {
-            depth,
-            order: LayerOrder::GeneratedGraphic(index),
-            quads: start..self.sprites.len(),
+            depth: depth.into(),
+            order,
+            quads,
         });
     }
 
