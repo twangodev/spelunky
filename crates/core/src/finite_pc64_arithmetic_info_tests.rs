@@ -1,11 +1,6 @@
 //! Fixed dyadic/rational controls for arithmetic metadata, not status emulation.
 use super::*;
-const MODES: [Ext80Rounding; 4] = [
-    Ext80Rounding::NearestEven,
-    Ext80Rounding::Down,
-    Ext80Rounding::Up,
-    Ext80Rounding::ToZero,
-];
+
 fn dyadic(negative: bool, sig: u128, exponent: i32) -> F128 {
     from_scaled_u128(negative, sig, exponent).unwrap()
 }
@@ -58,7 +53,7 @@ fn arithmetic_signed_carry_and_ties_report_magnitude_increment_for_all_modes() {
         for negative in [false, true] {
             let below_two = dyadic(negative, (1u128 << p) - 1, 1 - p as i32);
             let three_quarters_ulp = dyadic(negative, 3, -(p as i32) - 1);
-            for mode in MODES {
+            for mode in ROUNDING_MODES {
                 let incremented = directed_increment(mode, negative, true);
                 let expected = if incremented {
                     dyadic(negative, 1, 1)
@@ -108,7 +103,7 @@ fn arithmetic_division_retains_actual_remainder_and_increment_for_each_precision
             0xaaaaaaaaaaaaaaaa
         };
         for negative in [false, true] {
-            for mode in MODES {
+            for mode in ROUNDING_MODES {
                 let incremented = directed_increment(mode, negative, p == 64);
                 let expected = dyadic(
                     negative,
@@ -135,7 +130,7 @@ fn arithmetic_division_retains_actual_remainder_and_increment_for_each_precision
 #[test]
 fn arithmetic_subtraction_and_zero_signs_follow_explicit_rounding_without_false_inexact() {
     for (pc, p) in precisions() {
-        for mode in MODES {
+        for mode in ROUNDING_MODES {
             let one = dyadic(false, 1, 0);
             check(
                 ext80_sub_info(one, one, pc, mode).unwrap(),
@@ -189,7 +184,7 @@ fn arithmetic_multiply_reports_its_own_low_product_tail_and_directed_sign() {
     for (pc, p) in precisions() {
         let significand = (1u128 << (p - 1)) + 1;
         for negative in [false, true] {
-            for mode in MODES {
+            for mode in ROUNDING_MODES {
                 // (1+u)^2 =1+2u+u²; 0<u²<half an ulp at both precisions.
                 let incremented = directed_increment(mode, negative, false);
                 let expected = dyadic(
@@ -223,7 +218,7 @@ fn arithmetic_multiply_reports_its_own_low_product_tail_and_directed_sign() {
 #[test]
 fn arithmetic_extended_exponents_are_retained_and_unsupported_domains_return_no_result_record() {
     for (pc, p) in precisions() {
-        for mode in MODES {
+        for mode in ROUNDING_MODES {
             let low = dyadic(false, 1, -8190);
             let high = dyadic(false, 1, 8190);
             check(
@@ -299,8 +294,6 @@ fn arithmetic_extended_exponents_are_retained_and_unsupported_domains_return_no_
     }
 }
 
-// Root alone generates these fixed tables with the independently authored
-// Fraction oracle, then freezes/pins them before compiling this test module.
 include!("finite_pc64_arithmetic_info_fraction_cases.rs");
 include!("finite_pc64_arithmetic_info_fraction_errors.rs");
 
@@ -315,83 +308,23 @@ const fn rounded(hi: u64, lo: u64, inexact: bool, magnitude_rounded_up: bool) ->
     }
 }
 
-fn oracle_call(
-    op: &str,
-    pc: u32,
-    rc: &str,
-    a: F128,
-    b: F128,
-) -> Result<Rounded<F128>, ArithmeticError> {
-    let precision = match pc {
-        53 => Ext80Precision::Pc53,
-        64 => Ext80Precision::Pc64,
-        _ => panic!("unadmitted independent precision"),
-    };
-    let mode = match rc {
-        "nearest" => Ext80Rounding::NearestEven,
-        "down" => Ext80Rounding::Down,
-        "up" => Ext80Rounding::Up,
-        "zero" => Ext80Rounding::ToZero,
-        _ => panic!("unadmitted independent rounding"),
-    };
-    match op {
-        "add" => ext80_add_info(a, b, precision, mode),
-        "sub" => ext80_sub_info(a, b, precision, mode),
-        "mul" => ext80_mul_info(a, b, precision, mode),
-        "div" => ext80_div_info(a, b, precision, mode),
-        _ => panic!("unadmitted independent operation"),
-    }
-}
 #[test]
 fn independent_fraction_matrix_pins_all_arithmetic_values_and_operation_metadata() {
-    assert_eq!(PC53_CASES.len() * ROUNDING_MODES.len(), 1184);
-    assert_eq!(ARITHMETIC_INFO_CASES.len(), 1184);
-    assert_eq!(ARITHMETIC_INFO_ERROR_CASES.len(), 192);
-    for &(name, op, pc, a, b, expected) in PC53_CASES {
+    assert_eq!(ARITHMETIC_INFO_CASES.len() * ROUNDING_MODES.len(), 2368);
+    assert_eq!(
+        ARITHMETIC_INFO_ERROR_CASES.len() * ROUNDING_MODES.len() * precisions().len(),
+        192
+    );
+    for &(name, op, pc, a, b, expected) in ARITHMETIC_INFO_CASES {
         for (rc, result) in ROUNDING_MODES.into_iter().zip(expected) {
             assert_eq!(op(a, b, pc, rc), Ok(result), "{name} {pc:?} {rc:?}");
         }
     }
-    for (index, &(op, pc, rc, ahi, alo, bhi, blo, rhi, rlo, inexact, incremented)) in
-        ARITHMETIC_INFO_CASES.iter().enumerate()
-    {
-        assert_eq!(
-            oracle_call(
-                op,
-                pc,
-                rc,
-                F128 { hi: ahi, lo: alo },
-                F128 { hi: bhi, lo: blo }
-            ),
-            Ok(Rounded {
-                value: F128 { hi: rhi, lo: rlo },
-                inexact,
-                magnitude_rounded_up: incremented
-            }),
-            "independentFraction success row{index} {op} PC{pc} RC{rc}"
-        );
-    }
-    for (index, &(op, pc, rc, ahi, alo, bhi, blo, error)) in
-        ARITHMETIC_INFO_ERROR_CASES.iter().enumerate()
-    {
-        let expected = match error {
-            "NonFinite" => ArithmeticError::NonFinite,
-            "UnsupportedEncoding" => ArithmeticError::UnsupportedEncoding,
-            "DivisionByZero" => ArithmeticError::DivisionByZero,
-            "Overflow" => ArithmeticError::Overflow,
-            "ExponentDomain" => ArithmeticError::ExponentDomain,
-            _ => panic!("unadmitted independent error"),
-        };
-        assert_eq!(
-            oracle_call(
-                op,
-                pc,
-                rc,
-                F128 { hi: ahi, lo: alo },
-                F128 { hi: bhi, lo: blo }
-            ),
-            Err(expected),
-            "independentFraction error row{index} {op} PC{pc} RC{rc}"
-        );
+    for &(name, op, a, b, error) in ARITHMETIC_INFO_ERROR_CASES {
+        for (pc, _) in precisions() {
+            for rc in ROUNDING_MODES {
+                assert_eq!(op(a, b, pc, rc), Err(error), "{name} {pc:?} {rc:?}");
+            }
+        }
     }
 }
