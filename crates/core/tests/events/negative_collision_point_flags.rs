@@ -50,16 +50,16 @@ fn snake_caveman_alien_and_vampire_patrols_use_bbox_corner_queries() {
     ] {
         let source = match object {
             "oSnake" => include_str!(
-                "../../../references/classic-1.1/Objects/Enemies/oSnake.events/Step.xml"
+                "../../../../references/classic-1.1/Objects/Enemies/oSnake.events/Step.xml"
             ),
             "oCaveman" => include_str!(
-                "../../../references/classic-1.1/Objects/Enemies/oCaveman.events/Step.xml"
+                "../../../../references/classic-1.1/Objects/Enemies/oCaveman.events/Step.xml"
             ),
             "oAlien" => include_str!(
-                "../../../references/classic-1.1/Objects/Enemies/oAlien.events/Step.xml"
+                "../../../../references/classic-1.1/Objects/Enemies/oAlien.events/Step.xml"
             ),
             "oVampire" => include_str!(
-                "../../../references/classic-1.1/Objects/Enemies/oVampire.events/Step.xml"
+                "../../../../references/classic-1.1/Objects/Enemies/oVampire.events/Step.xml"
             ),
             _ => unreachable!(),
         };
@@ -82,8 +82,9 @@ fn snake_caveman_alien_and_vampire_patrols_use_bbox_corner_queries() {
 
 #[test]
 fn skeleton_walk_keeps_its_active_collision_line_logic() {
-    let source =
-        include_str!("../../../references/classic-1.1/Objects/Enemies/oSkeleton.events/Step.xml");
+    let source = include_str!(
+        "../../../../references/classic-1.1/Objects/Enemies/oSkeleton.events/Step.xml"
+    );
     let active_walk = source
         .split("else if (status == WALK)")
         .nth(1)

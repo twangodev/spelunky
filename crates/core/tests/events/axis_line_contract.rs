@@ -4,7 +4,7 @@ use spelunky_core::{Area, CollisionPrecision, Vec2, catalog};
 #[test]
 fn actual_push_block_axis_lines_match_forty_two_original_engine_controls() {
     let cases: serde_json::Value =
-        serde_json::from_str(include_str!("fixtures/axis_line_native_cases.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/axis_line_native_cases.json")).unwrap();
     let cases = cases.as_array().unwrap();
     assert_eq!(cases.len(), 42);
     for case in cases {

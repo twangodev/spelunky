@@ -282,8 +282,9 @@ fn exact_compound_offsets_and_object_overrides() {
 #[test]
 fn all_source_tile_creations_match_catalog_in_order() {
     // Read the actual reference fixture: detects omitted objects, compounds and offsets.
-    let source =
-        include_str!("../../../references/classic-1.1/Scripts/Level Editor/scrCreateTileObj.gml");
+    let source = include_str!(
+        "../../../../references/classic-1.1/Scripts/Level Editor/scrCreateTileObj.gml"
+    );
     let mut checked = 0;
     for block in source.split("if (argument0 == \"").skip(1) {
         let (symbol, body) = block.split_once("\")").unwrap();
@@ -364,9 +365,10 @@ fn all_source_tile_creations_match_catalog_in_order() {
 #[test]
 fn all_editor_preview_symbols_match_classic_objects_sprites_and_cursor_sprites() {
     let create_source =
-        include_str!("../../../references/classic-1.1/Scripts/Level Editor/scrCreateTile.gml");
-    let cursor_source =
-        include_str!("../../../references/classic-1.1/Scripts/Level Editor/scrSetCursorTile.gml");
+        include_str!("../../../../references/classic-1.1/Scripts/Level Editor/scrCreateTile.gml");
+    let cursor_source = include_str!(
+        "../../../../references/classic-1.1/Scripts/Level Editor/scrSetCursorTile.gml"
+    );
 
     let mut source_cursors = std::collections::BTreeMap::new();
     for line in cursor_source.lines() {
@@ -737,7 +739,7 @@ fn compound_pool_preserves_hard_border_and_instances_beyond_it() {
 #[test]
 fn custom_border_matches_every_authored_source_room_instance() {
     use std::collections::BTreeSet;
-    let source = include_str!("../../../references/classic-1.1/Rooms/rLoadLevel.xml");
+    let source = include_str!("../../../../references/classic-1.1/Rooms/rLoadLevel.xml");
     let expected: BTreeSet<_> = source
         .split("<instance id=")
         .skip(1)

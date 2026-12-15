@@ -1,8 +1,9 @@
 //! The generated Black Market entrance is found, exposed, and entered through
 //! ordinary gameplay. Every route action uses public `Game::step` input.
-mod common;
 
-use common::{approach_market_cover, complete_source_exit, generated_market_with_lush_cover};
+use crate::common::{
+    approach_market_cover, complete_source_exit, generated_market_with_lush_cover,
+};
 use spelunky_core::{InputFrame, RunState};
 
 #[test]

@@ -8,17 +8,15 @@ fn flags(names: &[&str]) -> BTreeSet<String> {
     names.iter().map(|name| (*name).into()).collect()
 }
 
-// Synchronous source Create callbacks consume RNG during generation. Select a
-// real generated forest by geometry, so unrelated corrected Create draws do
-// not turn the pre-Step tree/canopy assertions into empty fixtures.
+fn layout_seeds(known_seed: u32) -> impl Iterator<Item = u32> {
+    std::iter::once(known_seed).chain((0..64).filter(move |&seed| seed != known_seed))
+}
+
+// Create callbacks can shift RNG draws, so select fixtures by generated geometry.
 fn generated_forest_with_trunk_and_canopy(selected: &BTreeSet<String>) -> World {
     let cemetery = selected.contains("cemetery");
-    let known_seed = if cemetery { 0 } else { 1 };
-    for seed in std::iter::once(known_seed).chain((0..64).filter(|seed| *seed != known_seed)) {
+    for seed in layout_seeds(4) {
         let world = generation::generate(&mut Rng::new(seed), 5, selected);
-        // scrInitLevel can naturally select Cemetery even without an explicit
-        // cemetery flag. Seed 0 currently does so; the source then correctly
-        // uses dead canopy sprites. Select the actual source level kind.
         if world.name != if cemetery { "Cemetery" } else { "Jungle" } {
             continue;
         }
@@ -71,7 +69,7 @@ fn generated_temple_with_layout(
     description: &str,
     has_layout: impl Fn(&World) -> bool,
 ) -> World {
-    for seed in std::iter::once(known_seed).chain((0..64).filter(|seed| *seed != known_seed)) {
+    for seed in layout_seeds(known_seed) {
         let world = generation::generate(&mut Rng::new(seed), 13, selected);
         if has_layout(&world) {
             return world;
@@ -81,11 +79,7 @@ fn generated_temple_with_layout(
 }
 
 fn natural_offscreen_casino() -> Game {
-    // Corrected synchronous Create draws can change which seed has a casino.
-    // Select by generated geometry, never by whether the behavior under test passes.
-    // Try the currently suitable seed first to avoid regenerating 52 worlds
-    // in every debug run; the bounded fallback keeps the layout precondition explicit.
-    for seed in std::iter::once(51).chain((0..64).filter(|seed| *seed != 51)) {
+    for seed in layout_seeds(12) {
         let mut game = Game::new(seed, RulesPreset::Classic);
         game.next_level();
         let dice: Vec<_> = game
@@ -224,6 +218,11 @@ fn generated_city_of_gold_mural_retains_each_source_crop_and_block_origin() {
 
 #[test]
 fn generated_shop_wanted_posters_use_source_gate_and_character_crops() {
+    let shop_with_sign = |selected: &BTreeSet<String>| {
+        generated_temple_with_layout(selected, 10, "shop", |world| {
+            world.entities.iter().any(|entity| entity.object == "oSign")
+        })
+    };
     for (character, source_x) in [
         (None, 0.0),
         (Some("character_damsel"), 32.0),
@@ -234,11 +233,7 @@ fn generated_shop_wanted_posters_use_source_gate_and_character_crops() {
             if let Some(character) = character {
                 selected.insert(character.into());
             }
-            // scrRoomGen4:156–187: all six shop templates contain W and k.
-            // Select the natural shop sign, independently of poster behavior.
-            let world = generated_temple_with_layout(&selected, 3, "shop", |world| {
-                world.entities.iter().any(|entity| entity.object == "oSign")
-            });
+            let world = shop_with_sign(&selected);
             let signs: Vec<_> = world
                 .entities
                 .iter()
@@ -273,9 +268,7 @@ fn generated_shop_wanted_posters_use_source_gate_and_character_crops() {
             }
         }
     }
-    let clean = generated_temple_with_layout(&flags(&["city_of_gold"]), 3, "shop", |world| {
-        world.entities.iter().any(|entity| entity.object == "oSign")
-    });
+    let clean = shop_with_sign(&flags(&["city_of_gold"]));
     assert!(!clean.entities.iter().any(|e| e.sprite == "bgWanted"));
 }
 
@@ -329,8 +322,7 @@ fn generated_ice_underside_reaches_real_drip_alarm_behavior() {
 #[test]
 fn generated_fake_temple_doors_receive_setup_sprites_without_solidifying() {
     // scrRoomGen4:416–420 creates exactly two panels for every D door.
-    // The old seed no longer chooses this room after synchronous Create RNG.
-    let world = generated_temple_with_layout(&flags(&[]), 5, "two-door room", |world| {
+    let world = generated_temple_with_layout(&flags(&[]), 6, "two-door room", |world| {
         world
             .entities
             .iter()
