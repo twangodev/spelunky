@@ -4,7 +4,7 @@
 //! protected oversized previews can hide an existing solid from paint's first
 //! point query, allowing a newly painted DarkFall to overlap that solid.
 
-use super::{PreviewInstance, PreviewRoom};
+use super::{PreviewInstance, PreviewRoom, border_masks};
 use crate::{Entity, Vec2, catalog};
 use std::collections::BTreeMap;
 
@@ -45,101 +45,93 @@ pub(super) fn outside_room(room: &mut PreviewRoom) {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Participant {
-    Preview(u64),
-    Border(Vec2),
-}
-
-fn snapshot(room: &PreviewRoom, participant: Participant) -> Option<PreviewInstance> {
-    match participant {
-        Participant::Preview(id) => room.instance(id).cloned(),
-        Participant::Border(pos) => Some(PreviewInstance {
-            id: 0,
-            tile: '0',
-            object: "oHardBlock",
-            sprite: "sBrick",
-            pos,
-            depth: 100,
-            text: String::new(),
-            alive: true,
-            body: None,
-        }),
-    }
-}
-
-/// Automatic Collision follows Normal Step and builtin motion. The canonical
-/// runner enumerates resource pairs ascending (539BB4), then each current
-/// resource array forward; 4AD1A0(CL=1) tests precise masks and destroyed guards.
+/// Automatic Collision visits resource pairs in ascending order, then each
+/// current resource array forward. Only pairs with a DarkFall have callbacks.
 pub(super) fn collisions(room: &mut PreviewRoom) {
-    let mut resources: BTreeMap<i32, Vec<Participant>> = BTreeMap::new();
-    let border = resources
-        .entry(catalog::object("oHardBlock").unwrap().id)
-        .or_default();
-    border.extend(super::border_positions().map(Participant::Border));
-    for solid in room.family("oSolid") {
-        resources
-            .entry(catalog::object(solid.object).unwrap().id)
-            .or_default()
-            .push(Participant::Preview(solid.id));
+    if !room
+        .instances
+        .values()
+        .any(|i| i.alive && i.object == "oDarkFall")
+    {
+        return;
     }
-    let dark_resource = catalog::object("oDarkFall").unwrap().id;
-    let keys: Vec<_> = resources.keys().copied().collect();
-    for (offset, &a_resource) in keys.iter().enumerate() {
-        for &b_resource in &keys[offset..] {
-            if a_resource != dark_resource && b_resource != dark_resource {
-                continue;
+    let border = catalog::class_resource_id("oHardBlock").unwrap();
+    let dark_fall = catalog::class_resource_id("oDarkFall").unwrap();
+    let mut resources: BTreeMap<i32, Vec<u64>> = BTreeMap::new();
+    resources.entry(border).or_default();
+    for solid in room.family("oSolid") {
+        let resource = catalog::class_resource_id(solid.object).unwrap();
+        resources.entry(resource).or_default().push(solid.id);
+    }
+    let Some(falls) = resources.get(&dark_fall) else {
+        return;
+    };
+    for (&resource, solids) in &resources {
+        if resource == border {
+            // The room border leads the HardBlock (388) list, before DarkFall (516).
+            for mask in border_masks() {
+                for &id in falls {
+                    if let Some(fall) = room.instance(id)
+                        && fall.object == "oDarkFall"
+                        && mask.intersects_mask(&fall.mask())
+                    {
+                        break_receiver(room, id, fall.pos);
+                    }
+                }
             }
-            for (ai, &a) in resources[&a_resource].iter().enumerate() {
-                for (bi, &b) in resources[&b_resource].iter().enumerate() {
-                    if a == b || (a_resource == b_resource && bi < ai) {
-                        continue;
-                    }
-                    let (Some(first), Some(second)) = (snapshot(room, a), snapshot(room, b)) else {
-                        continue;
-                    };
-                    if !first.mask().intersects_mask(&second.mask()) {
-                        continue;
-                    }
-                    // Both callbacks dispatch for an intersecting pair. Keep
-                    // the second receiver even when the first destroys itself.
-                    if first.object == "oDarkFall" {
-                        break_receiver(room, &first);
-                    }
-                    if second.object == "oDarkFall" {
-                        break_receiver(room, &second);
-                    }
+        }
+        let (outer, inner) = if resource < dark_fall {
+            (solids, falls)
+        } else {
+            (falls, solids)
+        };
+        for (i, &a) in outer.iter().enumerate() {
+            let start = if resource == dark_fall { i + 1 } else { 0 };
+            for &b in &inner[start..] {
+                if a != b {
+                    collide_previews(room, a, b);
                 }
             }
         }
     }
 }
 
-fn break_receiver(room: &mut PreviewRoom, receiver: &PreviewInstance) {
-    if room.instance(receiver.id).is_none() {
+fn collide_previews(room: &mut PreviewRoom, a: u64, b: u64) {
+    if let (Some(a), Some(b)) = (room.instance(a), room.instance(b))
+        && a.mask().intersects_mask(&b.mask())
+    {
+        // Capture both receivers before a Destroy callback can change the room.
+        for (id, object, pos) in [a, b].map(|i| (i.id, i.object, i.pos)) {
+            if object == "oDarkFall" {
+                break_receiver(room, id, pos);
+            }
+        }
+    }
+}
+
+fn break_receiver(room: &mut PreviewRoom, id: u64, origin: Vec2) {
+    if room.instance(id).is_none() {
         return;
     }
     room.sounds.push("sndBreak");
-    let mut smoke = Entity::new(0, "oSmokePuff", receiver.pos.offset(8.0, 8.0));
+    let mut smoke = Entity::new(0, "oSmokePuff", origin.offset(8.0, 8.0));
     smoke.vel.y = 0.1;
     smoke.set_image_speed(0.4);
     smoke.set_value("yAcc", 0.1);
     room.append_body(smoke);
     for _ in 0..3 {
         let pos = Vec2::new(
-            receiver.pos.x + 2.0 + room.rng.range(13) as f64,
-            receiver.pos.y + 2.0 + room.rng.range(13) as f64,
+            origin.x + 2.0 + room.rng.range(13) as f64,
+            origin.y + 2.0 + room.rng.range(13) as f64,
         );
         let mut rubble = Entity::new(0, "oRubbleDark", pos);
-        // Create initializes yVel=0,yAcc=.6; the collision caller then writes
-        // xVel=rand(1,3)-rand(1,3), yVel=-rand(0,3), exactly five rolls each.
-        rubble.vel.x = (1 + room.rng.range(3)) as f64 - (1 + room.rng.range(3)) as f64;
+        rubble.vel.x = room.rng.scatter_axis(0.0, 3);
         rubble.vel.y = -(room.rng.range(4) as f64);
         rubble.set_value("yAcc", 0.6);
         room.append_body(rubble);
     }
     // DarkFall inherits Solid/Destroy, including spike removal/checkWater.
-    room.destroy(receiver.id);
+    room.destroy(id);
 }
 
 /// Endframe follows Draw and includes effects born in this frame's collision

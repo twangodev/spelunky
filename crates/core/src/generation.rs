@@ -18,7 +18,7 @@ use selectors::Generator;
 mod selectors_tests;
 mod special;
 mod terrain;
-use terrain::Boundary;
+use terrain::{Boundary, RoomLayout};
 mod tiles;
 #[cfg(test)]
 #[path = "generation/traversal.rs"]
@@ -233,6 +233,15 @@ fn next_path_column(rng: &mut Rng, row: &[u8; 4], x: usize, source_classic: bool
     (row[opposite] == 0).then_some(opposite)
 }
 
+fn place_pit(rooms: &mut [[u8; 4]; 5], top: usize, col: usize) {
+    let bottom = if rooms[3][col] == 0 { 3 } else { 2 };
+    rooms[top][col] = 7;
+    for row in &mut rooms[top + 1..bottom] {
+        row[col] = 8;
+    }
+    rooms[bottom][col] = 9;
+}
+
 fn room_path_with_probabilities(
     rng: &mut Rng,
     area: Area,
@@ -245,29 +254,23 @@ fn room_path_with_probabilities(
     // scrLevelGen draws this candidate even outside Temple and before the
     // Black Market early return; a successful sacrifice pit reuses it.
     let mut pit = rng.range(4) as usize;
-    let mut path = Path {
-        rooms: [[0; 4]; 5],
-        start,
-        end: start,
-    };
     if has(flags, "black_market") && area == Area::Jungle {
-        path.start = 0;
-        path.end = 3;
-        path.rooms = [
-            // Store Classic's roomPath[x, y] assignments in row-major [y][x]
-            // order; keep this authored axis conversion explicit.
-            [2, 4, 4, 2],
-            [2, 4, 4, 2],
-            [2, 4, 5, 4],
-            [3, 1, 1, 3],
-            [0; 4],
-        ];
         flags.insert("black_market".into());
-        return path;
+        return Path {
+            start: 0,
+            end: 3,
+            // Store Classic's roomPath[x, y] assignments in row-major [y][x] order.
+            rooms: [
+                [2, 4, 4, 2],
+                [2, 4, 4, 2],
+                [2, 4, 5, 4],
+                [3, 1, 1, 3],
+                [0; 4],
+            ],
+        };
     }
-    let mut x = start;
-    let mut y = 0;
-    path.rooms[y][x] = 1;
+    let mut rooms = [[0; 4]; 5];
+    rooms[0][start] = 1;
     // The source creates a sacrifice shaft before constructing the main path.
     // The source condition is eager even outside Temple, but the Market
     // early return above never reaches it. HistoricalV1 retains its old tape.
@@ -279,27 +282,23 @@ fn room_path_with_probabilities(
         while pit == start {
             pit = rng.range(4) as usize;
         }
-        for (row, room) in path.rooms.iter_mut().zip([7, 8, 8, 9]) {
-            row[pit] = room;
-        }
+        place_pit(&mut rooms, 0, pit);
         flags.insert("sacrifice_pit".into());
     }
-    while y < 4 {
-        if let Some(next) = next_path_column(rng, &path.rooms[y], x, source_classic) {
+    let mut x = start;
+    for y in 0..4 {
+        while let Some(next) = next_path_column(rng, &rooms[y], x, source_classic) {
             x = next;
-            path.rooms[y][x] = 1;
-            continue;
+            rooms[y][x] = 1;
         }
         if y < 3 {
-            path.rooms[y][x] = 2;
-            path.rooms[y + 1][x] = 3;
-        } else {
-            path.end = x;
+            rooms[y][x] = 2;
+            rooms[y + 1][x] = 3;
         }
-        y += 1;
     }
+    let end = x;
     if has(flags, "city_of_gold") {
-        path.rooms[2][rng.range(4) as usize] = 6;
+        rooms[2][rng.range(4) as usize] = 6;
     }
     if area == Area::Mines {
         'pit: for row in 0..2 {
@@ -308,17 +307,10 @@ fn room_path_with_probabilities(
                 // cells whose occupied room guards prevent a pit.
                 let snake_roll =
                     source_classic.then(|| source_probability_roll(rng, probabilities.snake_pit));
-                if (row..row + 3).all(|r| path.rooms[r][col] == 0)
+                if (row..row + 3).all(|r| rooms[r][col] == 0)
                     && (has(flags, "snake_pit") || snake_roll.unwrap_or_else(|| rng.chance(1, 8)))
                 {
-                    path.rooms[row][col] = 7;
-                    path.rooms[row + 1][col] = 8;
-                    if row == 0 && path.rooms[3][col] == 0 {
-                        path.rooms[2][col] = 8;
-                        path.rooms[3][col] = 9;
-                    } else {
-                        path.rooms[row + 2][col] = 9;
-                    }
+                    place_pit(&mut rooms, row, col);
                     flags.insert("snake_pit".into());
                     break 'pit;
                 }
@@ -326,13 +318,13 @@ fn room_path_with_probabilities(
         }
     }
     if has(flags, "lake") && area == Area::Jungle {
-        path.rooms[3] = [8; 4];
-        path.rooms[4] = [7; 4];
+        rooms[3] = [8; 4];
+        rooms[4] = [7; 4];
         let mut jaws = rng.range(4) as usize;
-        while jaws == path.end {
+        while jaws == end {
             jaws = rng.range(4) as usize;
         }
-        path.rooms[4][jaws] = 9;
+        rooms[4][jaws] = 9;
     }
     let forced_other = has(flags, "alien_ship") || has(flags, "yeti_lair");
     let moai_eligible =
@@ -350,7 +342,7 @@ fn room_path_with_probabilities(
         if moai {
             let col = rng.range(4) as usize;
             let row = rand(rng, 1, 2) as usize;
-            path.rooms[row][col] = 6;
+            rooms[row][col] = 6;
             flags.insert("moai".into());
         }
     } else {
@@ -361,9 +353,9 @@ fn room_path_with_probabilities(
         {
             let col = rng.range(3) as usize;
             let row = rand(rng, 1, 2) as usize;
-            path.rooms[row][col] = 7;
-            path.rooms[row][col + 1..3].fill(8);
-            path.rooms[row][3] = 9;
+            rooms[row][col] = 7;
+            rooms[row][col + 1..3].fill(8);
+            rooms[row][3] = 9;
             flags.insert("alien_ship".into());
         } else {
             let yeti_roll =
@@ -379,21 +371,21 @@ fn room_path_with_probabilities(
     // canonical scrTutorialGen never calls the campaign rand(1, currLevel).
     if level != 0 && rand(rng, 1, level) <= 2 && level > 1 && !has(flags, "made_black_market") {
         let mut candidates = Vec::new();
-        for (row, rooms) in path.rooms[..4].iter().enumerate() {
-            for (col, &room) in rooms.iter().enumerate() {
+        for (row, cells) in rooms[..4].iter().enumerate() {
+            for (col, &room) in cells.iter().enumerate() {
                 // Only the rightmost column can attach a shop to its left.
                 let (neighbor, shop) = if col == 3 { (col - 1, 5) } else { (col + 1, 4) };
-                if room == 0 && matches!(rooms[neighbor], 1 | 2) {
+                if room == 0 && matches!(cells[neighbor], 1 | 2) {
                     candidates.push((col, row, shop));
                 }
             }
         }
         if !candidates.is_empty() {
             let (x, y, kind) = candidates[rng.range(candidates.len() as u32) as usize];
-            path.rooms[y][x] = kind;
+            rooms[y][x] = kind;
         }
     }
-    path
+    Path { start, end, rooms }
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
@@ -881,7 +873,7 @@ pub(crate) fn generate_campaign_result_for_route(
     population::populate_with_campaign(&mut world, rng, &selected, context, state, &path.rooms);
     #[cfg(test)]
     source_boundary_tests::observe_before_setup(&world, rng);
-    finish_generated_room(&mut world, rng, &selected, state.revision, context);
+    finish_level(&mut world, rng, &selected, state.revision, Some(context));
     GeneratedLevel {
         world,
         dark_roll_selected,
@@ -925,7 +917,7 @@ fn initialize_source_tutorial(
         state
             .probabilities
             .initialize_authored_layout(rng, 0, Area::Mines, &mut selected);
-    finish_generated_room(&mut world, rng, &selected, state.revision, context);
+    finish_level(&mut world, rng, &selected, state.revision, Some(context));
     world.fluid_dirty = false;
     GeneratedLevel {
         world,
@@ -935,39 +927,37 @@ fn initialize_source_tutorial(
     }
 }
 
-fn finish_generated_room(
+fn finish_level(
     world: &mut World,
     rng: &mut Rng,
     flags: &BTreeSet<String>,
     revision: crate::GenerationRevision,
-    context: GenerationContext,
+    generated: Option<GenerationContext>,
 ) {
     let graphics_high = !has(flags, "low_graphics");
     let source_classic = revision == crate::GenerationRevision::SourceClassicV2;
-    terrain::setup_generated_with_revision(
-        world,
-        rng,
-        graphics_high,
-        revision,
-        has(flags, "cemetery"),
-    );
+    let layout = match generated {
+        Some(_) => RoomLayout::Generated(revision),
+        None => RoomLayout::Custom,
+    };
+    layout.setup_walls(world, rng, graphics_high, has(flags, "cemetery"));
     if graphics_high {
         background_extras(world, rng, source_classic);
     }
     #[cfg(test)]
-    if !flags.contains("tutorial") {
+    if generated.is_some() && !flags.contains("tutorial") {
         terrain::observe_init_cleanup(world, false);
     }
     init_cleanup::cleanup(world, revision);
     #[cfg(test)]
-    if !flags.contains("tutorial") {
+    if generated.is_some() && !flags.contains("tutorial") {
         terrain::observe_init_cleanup(world, true);
     }
     terrain::finalize_generated(world, revision);
 
     // Generated entities bypass Game::spawn. Project inherited Create defaults
     // without replacing producer overrides such as a Moai Exit's type.
-    if source_classic {
+    if source_classic && let Some(context) = generated {
         for entity in &mut world.entities {
             crate::items::initialize_inherited_depth(entity, context.has_spectacles);
             crate::creation::initialize_source_exit_create(entity);
@@ -1013,13 +1003,7 @@ pub(crate) fn initialize_authored_setup_walls(
     let Some(bricks_id) = world.first_live("oBricks").map(|entity| entity.id) else {
         return false;
     };
-    terrain::setup_loaded_source_walls(
-        world,
-        rng,
-        terrain::LoadedSourceRoom::Authored { city_of_gold: city },
-        graphics_high,
-        cemetery,
-    );
+    RoomLayout::Authored { city_of_gold: city }.setup_walls(world, rng, graphics_high, cemetery);
     // oBricks.Create immediately calls instance_destroy() after SetupWalls.
     world.entity_mut(bricks_id).unwrap().alive = false;
     true
@@ -1215,19 +1199,13 @@ pub(crate) fn initialize_custom_source_setup(game: &mut crate::Game) {
 
     initialize_custom_source_predicates(game, probabilities);
 
-    let graphics_high = !has(&game.flags, "low_graphics");
-    terrain::setup_loaded_source_walls(
+    finish_level(
         &mut game.world,
         &mut game.rng,
-        terrain::LoadedSourceRoom::Custom,
-        graphics_high,
-        has(&game.flags, "cemetery"),
+        &game.flags,
+        game.generation_revision,
+        None,
     );
-    if graphics_high {
-        background_extras(&mut game.world, &mut game.rng, true);
-    }
-    init_cleanup::cleanup(&mut game.world, game.generation_revision);
-    terrain::finalize_generated(&mut game.world, game.generation_revision);
     game.world.fluid_dirty = false;
 }
 

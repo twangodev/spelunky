@@ -1,6 +1,6 @@
 //! Piranha and Jaws swimming, targeting, and animation callbacks.
-use super::super::{center, create_blood, destroyed, motion, move_body, record_death};
-use super::{collision_offset, countdown, water};
+use super::super::{center, create_blood, destroyed, motion, record_death};
+use super::{Edge, countdown, water};
 use crate::dispatcher::Instance;
 use crate::{Entity, Game, Vec2, World};
 
@@ -36,7 +36,7 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
             e.vel = Vec2::new(e.facing as f64, 0.0);
             let probe = Vec2::new(e.pos.x + if e.facing > 0 { 10.0 } else { -2.0 }, e.pos.y);
             if open_water(&game.world, probe) {
-                move_body(&game.world, e, 0.0);
+                motion::move_to(&game.world, e, Entity::bounds);
             } else {
                 e.facing *= -1;
                 e.vel = Vec2::default();
@@ -52,8 +52,7 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
             }
         }
         ATTACK if hunting_player => {
-            aim_piranha(game, e, game.player.pos);
-            swim_move(&game.world, e);
+            pursue_swimmer(game, e, game.player.pos);
         }
         ATTACK => pause_piranha(game, e),
         PAUSE => {
@@ -64,38 +63,8 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
                 e.facing = if game.rng.range(2) == 0 { 1 } else { -1 };
             }
         }
-        HUNT_NPC => {
-            // instance_nearest is evaluated afresh every tick in the source.
-            let target = nearest_swimmer(game, e.pos)
-                .and_then(|id| game.world.entity(id))
-                .map(|t| (t.id, t.pos.offset(8.0, 8.0)));
-            if let Some((id, pos)) = target {
-                e.set_value("fish_target", id as f64);
-                aim_piranha(game, e, pos);
-                if !swim_move(&game.world, e) {
-                    pause_piranha(game, e);
-                }
-                if center(e).distance(pos) < 4.0 {
-                    let bite = e.value("can_bite") != 0.0;
-                    if let Some(target) = game.world.entity_mut(id) {
-                        target.state = 2;
-                        if bite {
-                            target.health -= 1;
-                        }
-                    }
-                    if bite {
-                        e.set_value("can_bite", 0.0);
-                        e.alarms[0] = 10;
-                        create_blood(game, e, e.pos.offset(4.0, 4.0), 1);
-                    }
-                }
-            } else {
-                pause_piranha(game, e);
-            }
-        }
-        _ => {
-            e.state = IDLE;
-        }
+        HUNT_NPC => hunt_swimmer(game, e),
+        _ => e.state = IDLE,
     }
     e.set_sprite(if e.facing < 0 {
         "sPiranhaLeft"
@@ -111,31 +80,50 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
     e.vel = stored_velocity;
 }
 
+fn hunt_swimmer(game: &mut Game, e: &mut Entity) {
+    let Some(target) = nearest_swimmer(game, e.pos).and_then(|id| game.world.entity(id)) else {
+        return pause_piranha(game, e);
+    };
+    let (id, pos) = (target.id, target.pos.offset(8.0, 8.0));
+    e.set_value("fish_target", id as f64);
+    if !pursue_swimmer(game, e, pos) {
+        pause_piranha(game, e);
+    }
+    if center(e).distance(pos) < 4.0
+        && let Some(target) = game.world.entity_mut(id)
+    {
+        target.state = 2;
+        if e.value("can_bite") != 0.0 {
+            target.health -= 1;
+            e.set_value("can_bite", 0.0);
+            e.alarms[0] = 10;
+            create_blood(game, e, e.pos.offset(4.0, 4.0), 1);
+        }
+    }
+}
+
 fn pause_piranha(game: &mut Game, e: &mut Entity) {
     e.state = PAUSE;
     e.timer = 20 + game.rng.range(21);
 }
 
 pub(super) fn aim_piranha(game: &mut Game, e: &mut Entity, target: Vec2) {
-    // GameMaker angles increase toward the top of the screen. Keep the
-    // source's ordered jitter draws, then choose artwork from the final dir.
-    let direction = crate::world_events::psychic_direction(center(e), target)
-        + f64::from(game.rng.range(2))
-        - f64::from(game.rng.range(2));
+    let heading = crate::world_events::psychic_direction(center(e), target);
+    let direction = game.rng.scatter_axis(heading, 2);
     let (sin, cos) = direction.to_radians().sin_cos();
     e.vel = Vec2::new(cos, -sin);
-    e.facing = if direction > 90.0 && direction < 270.0 {
-        -1
-    } else {
-        1
-    };
+    e.facing = if faces_left(direction) { -1 } else { 1 };
+}
+
+fn faces_left(direction: f64) -> bool {
+    direction > 90.0 && direction < 270.0
 }
 
 pub(super) fn nearest_swimmer(game: &Game, pos: Vec2) -> Option<u64> {
-    // Classic checks each family in this order, rather than choosing globally.
-    for family in ["oCaveman", "oShopkeeper", "oHawkman", "oYeti"] {
+    let families = ["oCaveman", "oShopkeeper", "oHawkman", "oYeti"];
+    let registered = crate::dispatcher::descendant_families(game, families);
+    for (family, registered) in families.into_iter().zip(registered) {
         // Equal distances favor registered family order, then newborns in birth order.
-        let registered = crate::dispatcher::descendant_instances(game, family);
         let known: rustc_hash::FxHashSet<_> = registered.iter().copied().collect();
         let mut newborns: Vec<_> = game
             .world
@@ -158,12 +146,12 @@ pub(super) fn nearest_swimmer(game: &Game, pos: Vec2) -> Option<u64> {
     None
 }
 
-fn swim_move(world: &World, e: &mut Entity) -> bool {
-    let next = e.pos + e.vel;
-    if !water(world, next) {
+fn pursue_swimmer(game: &mut Game, e: &mut Entity, target: Vec2) -> bool {
+    aim_piranha(game, e, target);
+    if !water(&game.world, e.pos + e.vel) {
         return false;
     }
-    move_body(world, e, 0.0);
+    motion::move_to(&game.world, e, Entity::bounds);
     true
 }
 
@@ -188,7 +176,7 @@ pub(super) fn jaws(game: &mut Game, e: &mut Entity) {
             let probe = e.pos.offset(if moving_right { 18.0 } else { -2.0 }, 16.0);
             if open_water(&game.world, probe) {
                 e.vel = Vec2::new(if moving_right { 2.0 } else { -2.0 }, 0.0);
-                move_body(&game.world, e, 0.0);
+                motion::move_to(&game.world, e, Entity::bounds);
             } else {
                 let turn_x = if moving_right {
                     e.pos.x - 32.0
@@ -200,7 +188,7 @@ pub(super) fn jaws(game: &mut Game, e: &mut Entity) {
                     begin_jaws_turn(e, moving_right);
                 }
             }
-            if !collision_offset(&game.world, e, 0.0, 2.0) {
+            if !Edge::Bottom(2.0).blocked(&game.world, e) {
                 e.pos.y += 1.0;
             }
             // The source deliberately overwrites TURN here. Animation end is
@@ -213,27 +201,15 @@ pub(super) fn jaws(game: &mut Game, e: &mut Entity) {
         PAUSE if !motion::tick_delay(&mut e.timer) => {}
         ATTACK | PAUSE => {
             e.state = IDLE;
-            snap_jaws_direction(e);
+            let left = faces_left(e.value("dir"));
+            e.set_value("dir", if left { 180.0 } else { 0.0 });
         }
         TURN => {}
-        _ => {
-            e.state = IDLE;
-        }
+        _ => e.state = IDLE,
     }
     // Source uses temporary moveTo arguments without assigning custom velocities.
     e.vel = stored_velocity;
-    let turning = jaws_turning(e);
-    let sprite = match (turning, e.facing < 0) {
-        (true, true) => "sJawsTurnL",
-        (true, false) => "sJawsTurnR",
-        (false, true) => "sJawsLeft",
-        (false, false) => "sJawsRight",
-    };
-    e.set_sprite(sprite);
-    // Turning sprites retain the previous collision rectangle in GameMaker.
-    if !turning {
-        jaws_bounds(e);
-    }
+    set_jaws_pose(e, jaws_turning(e));
     bubbles(game, e);
 }
 
@@ -275,7 +251,7 @@ fn pursue_player(game: &Game, e: &mut Entity) {
     let probe = e.pos + direction;
     if open_water(&game.world, probe) {
         e.vel = Vec2::new(direction.x * 3.0, direction.y * 3.0);
-        move_body(&game.world, e, 0.0);
+        motion::move_to(&game.world, e, Entity::bounds);
     }
 }
 
@@ -285,41 +261,35 @@ fn begin_jaws_turn(e: &mut Entity, turn_left: bool) {
     e.set_value("dir", if turn_left { 180.0 } else { 0.0 });
     e.vel = Vec2::default();
     e.animation = 0.0;
-    e.set_sprite(if turn_left {
-        "sJawsTurnL"
-    } else {
-        "sJawsTurnR"
-    });
+    set_jaws_pose(e, true);
     if turn_left {
         e.pos.x -= 48.0;
         e.previous_pos = e.pos;
     }
 }
 
-fn snap_jaws_direction(e: &mut Entity) {
-    let dir = e.value("dir");
-    e.set_value(
-        "dir",
-        if dir > 90.0 && dir < 270.0 {
-            180.0
+fn set_jaws_pose(e: &mut Entity, turning: bool) {
+    let facing_left = e.facing < 0;
+    if turning {
+        // Turning sprites retain the previous collision rectangle in GameMaker.
+        return e.set_sprite(if facing_left {
+            "sJawsTurnL"
         } else {
-            0.0
-        },
-    );
-}
-
-fn jaws_bounds(e: &mut Entity) {
-    let [left, right] = if e.facing < 0 {
-        [0.0, 64.0]
+            "sJawsTurnR"
+        });
+    }
+    let (sprite, left, right) = if facing_left {
+        ("sJawsLeft", 0.0, 64.0)
     } else {
-        [-48.0, 16.0]
+        ("sJawsRight", -48.0, 16.0)
     };
+    e.set_sprite(sprite);
     e.set_movement_bounds([left, 0.0, right, 32.0]);
 }
 
 pub(super) fn bubbles(game: &mut Game, e: &mut Entity) {
-    if e.value("bubble_timer") > 0.0 {
-        return countdown(e, "bubble_timer");
+    if countdown(e, "bubble_timer") {
+        return;
     }
     let pos = if e.object == "oJaws" {
         Vec2::new(e.pos.x, e.pos.y + 16.0)
@@ -350,25 +320,23 @@ pub(super) fn jaws_animation_end(e: &mut Entity, sprite: &str) {
 }
 
 fn jaws_loot(game: &mut Game, e: &Entity) {
-    let blood = Vec2::new(
-        e.pos.x + 22.0 + f64::from(game.rng.range(5)),
-        e.pos.y + 14.0 + f64::from(game.rng.range(5)),
-    );
+    let origin = e.pos.offset(22.0, 14.0);
+    let scatter = |rng: &mut crate::Rng, height| {
+        origin.offset(f64::from(rng.range(5)), f64::from(rng.range(height)))
+    };
+    let blood = scatter(&mut game.rng, 5);
     create_blood(game, e, blood, 4);
     // Original Step executes all four Bone Create events before drawing
     // any crate launch velocity. Their random draws are synchronous.
     for _ in 0..4 {
-        let bone = Vec2::new(
-            e.pos.x + 22.0 + game.rng.range(5) as f64,
-            e.pos.y + 14.0 + game.rng.range(7) as f64,
-        );
+        let bone = scatter(&mut game.rng, 7);
         crate::world_events::spawn_detritus(game, "oBone", bone);
     }
     for _ in 0..4 {
         let id = game.spawn("oCrate", e.pos.offset(16.0, 16.0));
         let velocity = Vec2::new(
-            game.rng.range(4) as f64 - game.rng.range(4) as f64,
-            -(1.0 + game.rng.range(2) as f64),
+            game.rng.scatter_axis(0.0, 4),
+            -(1.0 + f64::from(game.rng.range(2))),
         );
         if let Some(item) = game.world.entity_mut(id) {
             item.vel = velocity;

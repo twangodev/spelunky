@@ -117,14 +117,14 @@ fn altars(game: &mut Game) {
         } else {
             Vec2::new(entity.pos.x + 8.0, entity.pos.y + 16.0)
         };
-        let altar = surfaces
+        let on_altar = surfaces
             .iter()
-            .find(|(_, pos)| Rect::new(pos.x, pos.y - 1.0, 16.0, 4.0).contains(feet));
+            .any(|(_, pos)| Rect::new(pos.x, pos.y - 1.0, 16.0, 4.0).contains(feet));
         if entity.held || entity.vel.x.abs() > 0.01 || entity.vel.y.abs() > 0.01 {
             entity.data.insert("sacrifice_count".into(), 20.0);
             continue;
         }
-        if let Some((_, pos)) = altar {
+        if on_altar {
             let count = entity.data.get("sacrifice_count").copied().unwrap_or(20.0);
             if count > 0.0 {
                 entity.data.insert("sacrifice_count".into(), count - 1.0);
@@ -140,11 +140,11 @@ fn altars(game: &mut Game) {
                 } else {
                     favor
                 };
-                offerings.push((entity.pos, *pos, amount));
+                offerings.push((entity.pos, amount));
             }
         }
     }
-    for (pos, altar, amount) in offerings {
+    for (pos, amount) in offerings {
         let favor = game.data.entry("favor".into()).or_default();
         let devoured = *favor <= -8.0;
         if !devoured {
@@ -158,7 +158,7 @@ fn altars(game: &mut Game) {
         } else {
             "KALI ACCEPTS THE SACRIFICE!".into()
         }));
-        reward(game, altar, pos.y);
+        reward(game, pos.y);
     }
 }
 
@@ -193,43 +193,21 @@ pub(crate) fn offering_entity(game: &mut Game, entity: &mut crate::Entity) {
     };
     let damsel = entity.object == "oDamsel";
     let status = entity.value_or("status", entity.state as f64);
-    if if damsel {
-        status != 2. && status != 99.
-    } else {
-        status < 98.
-    } {
+    if (damsel && !matches!(status, 2. | 99.)) || (!damsel && status < 98.) {
         return;
     }
-    if entity.held || entity.vel.x != 0. || entity.vel.y != 0. {
+    if entity.held || entity.vel != Vec2::default() {
         entity.set_value("sacrifice_count", 20.);
         return;
     }
-    let feet = if damsel {
-        Vec2::new(entity.pos.x, entity.pos.y + 8.)
+    let (feet, pos) = if damsel {
+        (Vec2::new(entity.pos.x, entity.pos.y + 8.), entity.pos)
     } else {
-        entity.pos.offset(8., 16.)
+        (entity.pos.offset(8., 16.), entity.pos.offset(8., 8.))
     };
-    let altar = game
-        .world
-        .entities
-        .iter()
-        .find(|e| {
-            e.alive
-                && crate::catalog::is_a(&e.object, "oSacAltarLeft")
-                && e.sprite_bounds().contains(feet)
-        })
-        .map(|e| e.pos)
-        .or_else(|| {
-            let x = (feet.x / 16.).floor() as i32;
-            let y = (feet.y / 16.).floor() as i32;
-            game.world
-                .tile(x, y)
-                .filter(|t| crate::catalog::is_a(&t.object, "oSacAltarLeft"))
-                .map(|_| Vec2::new(f64::from(x) * 16., f64::from(y) * 16.))
-        });
-    let Some(altar) = altar else {
+    if !on_altar(game, feet) {
         return;
-    };
+    }
     let count = entity.value_or("sacrifice_count", 20.);
     if count > 0. {
         entity.set_value("sacrifice_count", count - 1.);
@@ -240,11 +218,6 @@ pub(crate) fn offering_entity(game: &mut Game, entity: &mut crate::Entity) {
         favor
     } else {
         favor / 2.
-    };
-    let pos = if damsel {
-        entity.pos
-    } else {
-        entity.pos.offset(8., 8.)
     };
     // Both source offering callers create Flame, play the sound and create
     // capped Blood before scrGetFavorMsg's equipment roll.
@@ -265,7 +238,7 @@ pub(crate) fn offering_entity(game: &mut Game, entity: &mut crate::Entity) {
         (false, true) => "KALI DEVOURS THE SACRIFICE!",
         (false, false) => "KALI ACCEPTS THE SACRIFICE!",
     };
-    let RewardOutcome::Message(second) = reward(game, altar, entity.pos.y) else {
+    let RewardOutcome::Message(second) = reward(game, entity.pos.y) else {
         // The failed expression aborts the enclosing source code block before
         // messageTimer, shake and instance_destroy. Prior message writes stay.
         game.events.push(GameEvent::Dialogue(crate::SourceMessage {
@@ -279,6 +252,18 @@ pub(crate) fn offering_entity(game: &mut Game, entity: &mut crate::Entity) {
     crate::enemies::shop_dialogue::say(game, first, second, 200);
     game.set_value("shake", 10.);
     entity.alive = false;
+}
+
+fn on_altar(game: &Game, feet: Vec2) -> bool {
+    let altar = |name: &str| crate::catalog::is_a(name, "oSacAltarLeft");
+    game.world
+        .entities
+        .iter()
+        .any(|e| e.alive && altar(&e.object) && e.sprite_bounds().contains(feet))
+        || game
+            .world
+            .tile((feet.x / 16.).floor() as i32, (feet.y / 16.).floor() as i32)
+            .is_some_and(|tile| altar(&tile.object))
 }
 
 fn sacrifice_value(object: &str) -> Option<f64> {
@@ -299,13 +284,17 @@ fn sacrifice_value(object: &str) -> Option<f64> {
 
 /// Direct object-qualified reads select the first current active member,
 /// irrespective of whether it is represented as a tile or dynamic instance.
-fn right_altar_position(game: &mut Game) -> Option<Vec2> {
+fn gift_position(game: &mut Game, offering_y: f64) -> Option<Vec2> {
+    use crate::dispatcher::Instance;
+
     crate::dispatcher::register_instances(game);
-    super::active_instances(game, "oSacAltarRight").find_map(|instance| match instance {
-        crate::dispatcher::Instance::Entity(id) => game.world.entity(id).map(|altar| altar.pos),
-        crate::dispatcher::Instance::Terrain(_) => Some(instance.position(game)),
-        crate::dispatcher::Instance::Player => None,
-    })
+    let altar =
+        super::active_instances(game, "oSacAltarRight").find_map(|instance| match instance {
+            Instance::Entity(id) => game.world.entity(id).map(|altar| altar.pos),
+            Instance::Terrain(_) => Some(instance.position(game)),
+            Instance::Player => None,
+        })?;
+    Some(Vec2::new(altar.x, offering_y - 8.0))
 }
 
 const GIFT_MESSAGE: &str = "SHE BESTOWS A GIFT UPON YOU!";
@@ -315,7 +304,7 @@ enum RewardOutcome {
     MissingRightAltar,
 }
 
-fn reward(game: &mut Game, _altar: Vec2, offering_y: f64) -> RewardOutcome {
+fn reward(game: &mut Game, offering_y: f64) -> RewardOutcome {
     let favor = game.value("favor");
     let gift = game.value("kali_gift");
     let message = if favor <= -8.0 {
@@ -338,19 +327,18 @@ fn reward(game: &mut Game, _altar: Vec2, offering_y: f64) -> RewardOutcome {
         }
     } else if favor >= 16.0 && gift < 2.0 {
         game.set_value("kali_gift", 2.0);
-        let Some(right) = right_altar_position(game) else {
+        let Some(pos) = gift_position(game, offering_y) else {
             // The unguarded getter aborts the caller before instance_create.
             // The original modal Ignore/Abort choice remains unmodeled.
             return RewardOutcome::MissingRightAltar;
         };
-        spawn_gift(game, "oKapala", Vec2::new(right.x, offering_y - 8.0));
+        spawn_gift(game, "oKapala", pos);
         GIFT_MESSAGE
     } else if favor >= 16.0 {
         "SHE SEEMS VERY HAPPY WITH YOU!"
     } else if favor >= 8.0 && gift < 1.0 {
         game.set_value("kali_gift", 1.0);
-        if let Some(altar) = right_altar_position(game) {
-            let gift_pos = Vec2::new(altar.x, offering_y - 8.0);
+        if let Some(gift_pos) = gift_position(game, offering_y) {
             for x_velocity in [-1.0, 1.0] {
                 game.spawn_mut("oPoof", gift_pos).vel = Vec2::new(x_velocity, 0.0);
             }
@@ -467,26 +455,42 @@ fn spawn_ghost(game: &mut Game) {
     }
 }
 
-// Stock B producers store TrapBlock as live entities. Raw terrain TrapBlock
-// needs its own state/Step adapter and remains outside this callback adapter.
-fn idol_trap_receivers(game: &mut Game) -> Vec<u64> {
+fn trigger_trap_blocks(game: &mut Game) {
     crate::dispatcher::register_instances(game);
-    crate::dispatcher::active_descendant_entities(game, "oTrapBlock")
-        .map(|entity| entity.id)
-        .collect()
-}
-
-fn nearest_active_trap_entity(game: &Game, object: &str, point: Vec2) -> Option<u64> {
-    let mut nearest = None;
-    let mut nearest_distance = f64::INFINITY;
-    for entity in super::active_traps(game, object) {
-        let distance = entity.pos.distance(point);
-        if nearest.is_none() || distance < nearest_distance {
-            nearest = Some(entity.id);
-            nearest_distance = distance;
+    let blocks: Vec<_> = crate::dispatcher::active_descendant_entities(game, "oTrapBlock")
+        .map(|block| block.id)
+        .collect();
+    let jungle = game.world.area == Area::Jungle;
+    for id in blocks {
+        let distance = idol_trap_distance_to_character(game, id);
+        let Some(block) = game.world.entity_mut(id) else {
+            continue;
+        };
+        block.set_value("dist", distance);
+        if jungle {
+            if distance < 90.0 {
+                block.set_value("dying", 1.0);
+            }
+        } else {
+            let origin = block.pos;
+            if distance < 90.0 {
+                crate::items::explosives::destroy_solid_self(game, id);
+            }
+            game.sound("sndThump", origin);
+            crate::camera_shake::request(game, 10.0);
         }
     }
-    nearest
+}
+
+fn nearest_trap_mut<'a>(
+    game: &'a mut Game,
+    object: &str,
+    point: Vec2,
+) -> Option<&'a mut crate::Entity> {
+    let nearest = super::nearest_trap(super::active_traps(game, object), |trap| {
+        trap.pos.distance(point)
+    })?;
+    game.world.entity_mut(nearest.id)
 }
 
 fn idol_trap_distance_to_character(game: &mut Game, id: u64) -> f64 {
@@ -510,31 +514,29 @@ fn idol_trap_distance_to_character(game: &mut Game, id: u64) -> f64 {
         })
 }
 
+fn record_idol(game: &mut Game) {
+    *game.data.entry("idols_grabbed".into()).or_default() += 1.;
+    game.lifetime_stats
+        .increment(crate::statistics::LifetimeCounter::IdolsGrabbed);
+}
+
 /// oPlayer1 Step 1264-1323: invoked once by a successful pickup.
 /// Jungle and Ice deliberately retain their trigger, permitting another pickup.
 /// Returns true when a source runtime error aborts the Player Action block.
 pub(crate) fn idol_pickup(game: &mut Game, id: u64) -> bool {
-    let Some(entity) = game.world.entity(id) else {
-        return false;
-    };
-    if !crate::catalog::is_a(&entity.object, "oGoldIdol")
-        || entity.value_or("trigger", 1.) == 0.
-        || game.is_load_level()
-    {
+    let triggered = game.world.entity(id).is_some_and(|entity| {
+        crate::catalog::is_a(&entity.object, "oGoldIdol") && entity.value_or("trigger", 1.) != 0.
+    });
+    if !triggered || game.is_load_level() {
         return false;
     }
     crate::dispatcher::register_instances(game);
-    *game.data.entry("idols_grabbed".into()).or_default() += 1.;
-    game.lifetime_stats
-        .increment(crate::statistics::LifetimeCounter::IdolsGrabbed);
+    record_idol(game);
     match game.world.area {
         Area::Mines => {
-            if let Some(head) = nearest_active_trap_entity(
-                game,
-                "oGiantTikiHead",
-                Vec2::new(game.player.pos.x, game.player.pos.y - 64.0),
-            ) {
-                game.world.entity_mut(head).unwrap().alarms[0] = 100;
+            let above = Vec2::new(game.player.pos.x, game.player.pos.y - 64.0);
+            if let Some(head) = nearest_trap_mut(game, "oGiantTikiHead", above) {
+                head.alarms[0] = 100;
             }
             crate::camera_shake::request(game, 100.0);
         }
@@ -542,21 +544,15 @@ pub(crate) fn idol_pickup(game: &mut Game, id: u64) -> bool {
             if game.flags.contains("cemetery") || game.flags.contains("cemetary") {
                 spawn_ghost(game);
             }
-            for id in idol_trap_receivers(game) {
-                let dist = idol_trap_distance_to_character(game, id);
-                if let Some(entity) = game.world.entity_mut(id) {
-                    entity.set_value("dist", dist);
-                    if dist < 90.0 {
-                        entity.set_value("dying", 1.0);
-                    }
-                }
-            }
+            trigger_trap_blocks(game);
         }
         Area::Temple => {
             let ceilings: Vec<_> = super::active_traps(game, "oCeilingTrap")
                 .map(|trap| trap.id)
                 .collect();
-            if !ceilings.is_empty() {
+            if ceilings.is_empty() {
+                trigger_trap_blocks(game);
+            } else {
                 for id in ceilings {
                     if let Some(entity) = game.world.entity_mut(id) {
                         entity.state = 1;
@@ -568,7 +564,7 @@ pub(crate) fn idol_pickup(game: &mut Game, id: u64) -> bool {
                     game.player.pos.offset(-64.0, -64.0),
                     game.player.pos.offset(64.0, -64.0),
                 ] {
-                    let Some(door) = nearest_active_trap_entity(game, "oDoor", target) else {
+                    let Some(door) = nearest_trap_mut(game, "oDoor", target) else {
                         // The source directly reads trap.status after
                         // instance_nearest. A noone result aborts this Player
                         // Action after the ceiling trap writes and scrShake,
@@ -576,24 +572,8 @@ pub(crate) fn idol_pickup(game: &mut Game, id: u64) -> bool {
                         game.source_runtime_error("oPlayer1 Step: trap.status has no active oDoor instance; Action code block aborted.");
                         return true;
                     };
-                    if let Some(entity) = game.world.entity_mut(door) {
-                        entity.state = 1;
-                        entity.vel.y = 1.0;
-                    }
-                }
-            } else {
-                for id in idol_trap_receivers(game) {
-                    let dist = idol_trap_distance_to_character(game, id);
-                    let Some(entity) = game.world.entity_mut(id) else {
-                        continue;
-                    };
-                    let origin = entity.pos;
-                    entity.set_value("dist", dist);
-                    if dist < 90.0 {
-                        crate::items::explosives::destroy_solid_self(game, id);
-                    }
-                    game.sound("sndThump", origin);
-                    crate::camera_shake::request(game, 10.0);
+                    door.state = 1;
+                    door.vel.y = 1.0;
                 }
             }
         }
@@ -660,9 +640,7 @@ pub(crate) fn idol_step(game: &mut Game, id: u64) {
         .stored_entity_mut(id)
         .unwrap()
         .set_value("trigger", 0.);
-    *game.data.entry("idols_grabbed".into()).or_default() += 1.;
-    game.lifetime_stats
-        .increment(crate::statistics::LifetimeCounter::IdolsGrabbed);
+    record_idol(game);
 }
 
 #[cfg(test)]
@@ -1325,7 +1303,7 @@ mod tests {
                 }
                 game.data.insert("favor".into(), 8.);
                 let mut expected_rng = game.rng.clone();
-                reward(&mut game, Vec2::new(64., 64.), 56.);
+                reward(&mut game, 56.);
                 assert_eq!(game.data["kali_gift"], 1.);
                 assert!(
                     !game
@@ -1404,7 +1382,7 @@ mod tests {
                 game.data.insert("favor".into(), 8.);
                 let mut expected_rng = game.rng.clone();
                 let object = source_favor8_unowned_gift(expected_rng.range(8));
-                reward(&mut game, Vec2::new(64., 64.), 56.);
+                reward(&mut game, 56.);
                 let x = if tile_active { 80. } else { 224. };
                 let poofs: Vec<_> = game.world.stored_named("oPoof").collect();
                 assert_eq!(poofs.len(), 2);
@@ -1489,7 +1467,7 @@ mod tests {
                     game.data.insert("favor".into(), 8.);
                     let mut expected_rng = game.rng.clone();
                     expected_rng.range(8);
-                    reward(&mut game, Vec2::new(64., 64.), 56.);
+                    reward(&mut game, 56.);
                     let expected = if jetpack { "oBombBox" } else { "oJetpack" };
                     assert!(
                         game.world
@@ -1528,7 +1506,7 @@ mod tests {
                 } else {
                     0.0
                 };
-            reward(&mut game, Vec2::new(64., 64.), 56.);
+            reward(&mut game, 56.);
             assert_eq!(game.data["kali_gift"], expected_gift);
             assert_eq!(game.player.health, expected_health);
             assert_eq!(

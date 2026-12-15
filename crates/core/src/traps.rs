@@ -4,6 +4,7 @@ use crate::dispatcher::Instance;
 #[cfg(test)]
 use crate::model::{CollisionPrecision, PlayerState};
 use crate::model::{Entity, Game, GameEvent, Rect, Vec2};
+use crate::statistics::MiscDeath;
 
 pub(crate) mod altar;
 mod curses;
@@ -123,9 +124,12 @@ pub(crate) fn create(game: &mut Game, instance: Instance) {
         Instance::Player => return,
     }
     detectors::create(game, instance);
-    moving::create(game, instance);
-    curses::create_instance(game, instance);
     if let Instance::Entity(id) = instance {
+        let city = game.world.name == "City of Gold" || game.has_city_of_gold_flag();
+        if let Some(entity) = game.world.entity_mut(id) {
+            moving::create_local(&mut game.rng, entity, city);
+            curses::create_local(entity, &game.player);
+        }
         initialize_kali_head(&mut game.world, &mut game.rng, id);
     }
 }
@@ -162,46 +166,39 @@ pub(crate) fn animation_end(game: &mut Game, instance: Instance) {
 
 pub(crate) fn alarm(game: &mut Game, instance: Instance, index: u8) {
     let object = instance.object(game);
-    if matches!(object, "oGiantTikiHead" | "oKaliHead") && index == 0 {
-        let drop_boulder = object == "oGiantTikiHead";
-        let pos = instance.position(game);
-        match instance {
-            Instance::Entity(id) => {
-                if let Some(entity) = game.world.entity_mut(id) {
-                    entity.sprite = "sGTHHole".into();
-                }
-            }
-            Instance::Terrain(_index) => {
-                let center = pos.offset(8., 8.);
-                let id = game
-                    .world
-                    .terrain_metadata_at_center(center)
-                    .map(|e| e.id)
-                    .unwrap_or_else(|| game.spawn("oTerrainMetadata", center));
-                game.world
-                    .entity_mut(id)
-                    .unwrap()
-                    .text
-                    .insert("terrain_sprite".into(), "sGTHHole".into());
-            }
-            _ => {}
-        }
-        if drop_boulder {
-            game.spawn("oBoulder", pos);
-        } else {
-            for _ in 0..6 {
-                let id = game.spawn("oSpider", pos);
-                let velocity = Vec2::new(
-                    game.rng.scatter_axis(0.0, 4),
-                    -(1. + f64::from(game.rng.range(3))),
-                );
-                game.world.entity_mut(id).unwrap().vel = velocity;
-            }
-        }
-        game.sound("sndThump", pos);
-    } else {
+    if index != 0 || !matches!(object, "oGiantTikiHead" | "oKaliHead") {
         detectors::alarm(game, instance, index);
+        return;
     }
+    let drop_boulder = object == "oGiantTikiHead";
+    let pos = instance.position(game);
+    if let Some(head) = instance.live_entity_mut(&mut game.world) {
+        head.sprite = "sGTHHole".into();
+    } else if matches!(instance, Instance::Terrain(_)) {
+        let center = pos.offset(8., 8.);
+        let id = game
+            .world
+            .terrain_metadata_at_center(center)
+            .map(|e| e.id)
+            .unwrap_or_else(|| game.spawn("oTerrainMetadata", center));
+        let metadata = game.world.entity_mut(id).unwrap();
+        metadata
+            .text
+            .insert("terrain_sprite".into(), "sGTHHole".into());
+    }
+    if drop_boulder {
+        game.spawn("oBoulder", pos);
+    } else {
+        for _ in 0..6 {
+            let id = game.spawn("oSpider", pos);
+            let velocity = Vec2::new(
+                game.rng.scatter_axis(0.0, 4),
+                -(1. + f64::from(game.rng.range(3))),
+            );
+            game.world.entity_mut(id).unwrap().vel = velocity;
+        }
+    }
+    game.sound("sndThump", pos);
 }
 
 pub(crate) fn initialize_level(game: &mut Game) {
@@ -280,11 +277,7 @@ fn trap_block_step(game: &mut Game, instance: Instance) {
     if entity.value("dying") == 0. {
         return;
     }
-    let timer = entity
-        .data
-        .get("death_timer")
-        .copied()
-        .unwrap_or_else(|| entity.value("deathTimer"));
+    let timer = entity.value_or("death_timer", entity.value("deathTimer"));
     if timer > 0. {
         entity.set_value("deathTimer", timer - 1.);
         entity.data.remove("death_timer");
@@ -294,6 +287,7 @@ fn trap_block_step(game: &mut Game, instance: Instance) {
     }
 }
 
+#[cfg(test)]
 #[derive(Clone)]
 struct Hazard {
     id: Option<u64>,
@@ -349,6 +343,18 @@ fn active_traps<'a>(game: &'a Game, family: &str) -> impl Iterator<Item = &'a En
     active_instances(game, family).filter_map(move |instance| instance.live_entity(&game.world))
 }
 
+/// Keep the first candidate unless a strictly closer one appears.
+fn nearest_trap<'a>(
+    traps: impl IntoIterator<Item = &'a Entity>,
+    distance: impl Fn(&Entity) -> f64,
+) -> Option<&'a Entity> {
+    traps
+        .into_iter()
+        .map(|trap| (distance(trap), trap))
+        .reduce(|best, next| if next.0 < best.0 { next } else { best })
+        .map(|(_, trap)| trap)
+}
+
 #[cfg(test)]
 fn is_hazard(object: &str) -> bool {
     matches!(
@@ -377,9 +383,15 @@ fn current_rect(game: &Game, h: &Hazard) -> Rect {
         .unwrap_or_else(|| crate::catalog::bounds(&h.object, h.pos))
 }
 
-fn trap_hit(game: &mut Game, cause: crate::statistics::MiscDeath, amount: i32) {
-    if game.player.health > 0.0 && crate::statistics::is_real_level(game) {
+fn record_hazard_death(game: &mut Game, cause: MiscDeath) {
+    if crate::statistics::is_real_level(game) {
         game.lifetime_stats.misc_death(cause);
+    }
+}
+
+fn trap_hit(game: &mut Game, cause: MiscDeath, amount: i32) {
+    if game.player.health > 0.0 {
+        record_hazard_death(game, cause);
     }
     game.player.lose_health(amount);
     game.events.push(GameEvent::Damage { amount });
@@ -422,10 +434,7 @@ pub(crate) fn player_lava(game: &mut Game) {
     let in_lava = crate::collision_queries::first_registered_point(game, "oLava", foot).is_some();
     if in_lava {
         if game.state != crate::RunState::Dead {
-            if crate::statistics::is_real_level(game) {
-                game.lifetime_stats
-                    .misc_death(crate::statistics::MiscDeath::Lava);
-            }
+            record_hazard_death(game, MiscDeath::Lava);
             game.sound("sndFlame", pos);
         }
         lethal(game);
@@ -468,10 +477,7 @@ pub(crate) fn player_spikes(game: &mut Game) {
     let fall = game.player.value("fall_ticks");
     if game.player.vel.y > 0. && (fall > 4. || game.player.is_stunned()) {
         if game.state != crate::RunState::Dead {
-            if crate::statistics::is_real_level(game) {
-                game.lifetime_stats
-                    .misc_death(crate::statistics::MiscDeath::Spikes);
-            }
+            record_hazard_death(game, MiscDeath::Spikes);
             crate::player::script_player_blood(game, 3);
             lethal(game);
             game.player.vel = Vec2::default();

@@ -37,14 +37,13 @@ pub(crate) use particles::{
     spawn_effect,
 };
 pub(crate) use psychic::{
-    psychic_direction, qualified_olmec_target, spawn_psychic_create_2,
-    spawn_psychic_create_2_without_owner, spawn_psychic_create_p,
+    psychic_direction, qualified_olmec_target, spawn_psychic_create_2, spawn_psychic_create_p,
 };
 pub(crate) use source_create::{
     create_instance, create_local, init_entity, initialize_solid, initialize_source_ball_create,
     initialize_source_big_treasure_create, initialize_source_drawn_sprite_create,
     initialize_source_ending_silhouette_create, initialize_source_generated_create,
-    spawn_runtime_object,
+    reset_drawn_sprite, spawn_runtime_object,
 };
 pub(crate) use vegetation::{initialize_leaves, initialize_tree};
 

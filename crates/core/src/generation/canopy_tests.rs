@@ -235,9 +235,8 @@ fn explicit_revision_not_rng_algorithm_controls_setup_including_imported_canonic
         let branch = world.spawn("oTreeBranch", Vec2::new(96.0, 96.0));
         world.spawn("oLeaves", Vec2::new(96.0, 80.0));
         let mut rng = Rng::new_canonical(17);
-        super::super::terrain::setup_generated_with_revision(
-            &mut world, &mut rng, false, revision, false,
-        );
+        super::super::terrain::RoomLayout::Generated(revision)
+            .setup_walls(&mut world, &mut rng, false, false);
         if revision == GenerationRevision::HistoricalV1 {
             assert!(world.entity(branch).is_some());
             assert!(!world.has_stored("oTerrainMetadata"));

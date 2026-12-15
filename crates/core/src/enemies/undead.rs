@@ -2,8 +2,7 @@
 //! Source instance origins and the separate movement/collision masks are retained.
 //! Automatic animation and paired Collision events belong to the engine dispatcher.
 use super::contact;
-use super::motion::{self, StunPose, solid_above, solid_below};
-use super::move_body;
+use super::motion::{self, solid_above, solid_below};
 #[cfg(test)]
 use crate::PlayerState;
 use crate::{Entity, Game, Rect, Vec2, World};
@@ -173,13 +172,7 @@ fn skeleton(game: &mut Game, e: &mut Entity) {
                 && water.bounds().contains(e.pos.offset(8.0, 8.0))
         });
     motion::move_body_preserving_velocity(&game.world, e, if swimming { 0.2 } else { 0.6 });
-    if game.world.active_solid_at(e.pos.offset(8.0, 8.0)) {
-        e.health = 0;
-    }
-    if e.health < 1 {
-        debris(game, e);
-        super::record_death_and_destroy(game, e);
-    }
+    super::check_crush_and_death(game, e, 0, debris);
     if solid_below(&game.world, e) && e.state != 98 {
         e.vel.y = 0.0;
     }
@@ -216,14 +209,10 @@ fn rest_after_jump(game: &mut Game, e: &mut Entity) {
 
 fn zombie(game: &mut Game, e: &mut Entity) {
     motion::move_body_preserving_velocity(&game.world, e, 0.2);
-    if game.world.active_solid_at(e.pos.offset(8.0, 8.0)) {
-        e.health = -999;
-    }
-    if e.health < 1 {
+    super::check_crush_and_death(game, e, -999, |game, e| {
         create_blood(game, e);
         debris(game, e);
-        super::record_death_and_destroy(game, e);
-    }
+    });
     if side(&game.world, e, 1, 1.0) {
         e.vel.x = -1.0;
     }
@@ -288,9 +277,8 @@ fn vampire(game: &mut Game, e: &mut Entity) {
         my_grav
     };
     // Vampire uses its own myGrav, even when inherited_gravity differs.
-    let incoming_y = e.vel.y;
-    move_body(&game.world, e, 0.0);
-    e.vel.y = (incoming_y + gravity).min(10.0);
+    motion::move_to(&game.world, e, Entity::bounds);
+    e.vel.y = (e.vel.y + gravity).min(10.0);
     let grounded = solid_below(&game.world, e);
     let contacts = motion::BodyContacts {
         bottom: grounded,
@@ -389,16 +377,10 @@ fn vampire(game: &mut Game, e: &mut Entity) {
                 e.state = 4;
             }
         }
-        6 | 7 => vampire_bat(game, e, distance, contacts),
+        6 | 7 => motion::BatFlight::Vampire { distance, contacts }.step(game, e),
         98 => {
             if !grounded {
-                e.set_sprite(match motion::stun_pose(e, e.value("bounced") > 0.0) {
-                    StunPose::Stunned => "sVampireStunL",
-                    StunPose::Bounce => "sVampireBounceL",
-                    StunPose::Fall => "sVampireFallL",
-                    StunPose::HitMoving => "sVampireDieLL",
-                    StunPose::HitStill => "sVampireDieLR",
-                });
+                e.set_sprite(motion::stun_sprites(e, e.value("bounced") > 0.0).vampire);
             }
             motion::stun_landing(game, e, grounded);
             if motion::stun_expired(e, grounded) && e.health > 0 {
@@ -436,60 +418,7 @@ fn vampire(game: &mut Game, e: &mut Entity) {
         });
     }
     if e.held {
-        e.set_sprite(if e.health > 0 {
-            "sVampireHeldL"
-        } else {
-            "sVampireDHeldL"
-        });
-    }
-}
-
-fn vampire_bat(game: &mut Game, e: &mut Entity, distance: f64, contacts: motion::BodyContacts) {
-    e.vel = Vec2::default();
-    let target = game.player.pos;
-    let available = super::player_available(game);
-    let can_roost = || game.world.active_solid_at(e.pos.offset(8.0, -1.0));
-    if e.state == 6 {
-        if available && ((distance < 90.0 && target.y > e.pos.y + 16.0) || !can_roost()) {
-            e.state = 7;
-            game.sound("sndBat", e.pos);
-        }
-        return;
-    }
-    let at_ceiling = can_roost();
-    let origin = e.pos.offset(8.0, 8.0);
-    if available && distance < 160.0 {
-        let length = target.distance(origin);
-        if length > 0.0 {
-            e.vel = Vec2::new(
-                (target.x - origin.x) / length * 2.0,
-                (target.y - origin.y) / length * 2.0,
-            );
-        }
-        if (contacts.right && target.x > origin.x) || (contacts.left && target.x < origin.x) {
-            e.vel = Vec2::new(0.0, if target.y < origin.y { -2.0 } else { 2.0 });
-        }
-        if ((contacts.top && target.y < origin.y) || (contacts.bottom && target.y > origin.y))
-            && (target.x - e.pos.x).abs() > 8.0
-        {
-            e.vel = Vec2::new(if target.x < origin.x { -2.0 } else { 2.0 }, 0.0);
-        }
-        if water(&game.world, e.pos.offset(8.0, 16.0)) && e.vel.y > 0.0 {
-            e.vel = Vec2::new(0.0, -2.0);
-        }
-        if water(&game.world, Vec2::new(e.pos.x, e.pos.y + 12.0)) && target.y >= e.pos.y {
-            e.vel = Vec2::default();
-        }
-    } else if at_ceiling {
-        e.state = 6;
-    } else {
-        e.vel.y = if available { -2.0 } else { -1.0 };
-    }
-    if available {
-        e.facing = if target.x < origin.x { -1 } else { 1 };
-        if contacts.bottom || water(&game.world, e.pos) {
-            e.state = 0;
-        }
+        motion::set_held_pose(e, "sVampireHeldL", "sVampireDHeldL");
     }
 }
 
@@ -542,10 +471,7 @@ fn vampire_melee_collision(game: &mut Game, e: &mut Entity, hit: contact::MeleeH
     // scrCreateBlood, and neither event reads or decrements bloodLeft.
     super::create_blood(game, e, super::sprite_blood_center(e), 1);
     super::set_counts_as_kill(e, true);
-    e.state = 98;
-    e.timer = e.value("stun_time") as u32;
-    e.vel = Vec2::new(if hit.x < e.pos.x + 8.0 { 2.0 } else { -2.0 }, -3.0);
-    e.set_image_speed(0.5);
+    contact::stun_from_melee(e, hit.x < e.pos.x + 8.0);
     game.sound("sndHit", e.pos);
 }
 

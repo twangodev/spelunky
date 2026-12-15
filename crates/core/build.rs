@@ -279,32 +279,25 @@ struct Literal {
 fn compile_templates(original: TemplateSource) -> Archive {
     let mut archive = Archive::default();
     for (name, script) in original.scripts {
-        let mut program = Script::default();
+        let Script { rooms, obstacles } = archive.scripts.entry(name).or_default();
         for record in script.records {
             assert!(record.value.is_ascii());
             if record.variable == "strTemp" {
                 assert_eq!(record.value.len(), 80);
-                program
-                    .rooms
-                    .entry(record.kind)
-                    .or_default()
-                    .push(RoomTemplate {
-                        case: record.case,
-                        value: record.value,
-                        rightmost_shop: record.context.iter().any(|c| c.contains("x == 496")),
-                    });
+                let template = RoomTemplate {
+                    case: record.case,
+                    value: record.value,
+                    rightmost_shop: record.context.iter().any(|c| c.contains("x == 496")),
+                };
+                rooms.entry(record.kind).or_default().push(template);
                 continue;
             }
             if record.kind == "obstacle_default" {
                 continue;
             }
-            let marker: char = record
-                .kind
-                .strip_prefix("obstacle_")
-                .unwrap()
-                .parse()
-                .unwrap();
-            let obstacle = program.obstacles.entry(marker).or_insert_with(|| {
+            let marker = record.kind.strip_prefix("obstacle_").unwrap();
+            let marker: char = marker.parse().unwrap();
+            let obstacle = obstacles.entry(marker).or_insert_with(|| {
                 // Olmec's air switch includes two intentionally empty cases.
                 let bound = record
                     .context
@@ -330,16 +323,12 @@ fn compile_templates(original: TemplateSource) -> Archive {
             assert_eq!(record.variable, format!("strObs{}", rows.len() + 1));
             rows.push(record.value);
         }
-        for obstacle in program.obstacles.values() {
+        for obstacle in obstacles.values() {
             assert!((1..=5).contains(&obstacle.width));
-            assert!(
-                obstacle
-                    .rows
-                    .values()
-                    .all(|rows| rows.len() == obstacle.height)
-            );
+            for rows in obstacle.rows.values() {
+                assert_eq!(rows.len(), obstacle.height);
+            }
         }
-        archive.scripts.insert(name, program);
     }
     archive
 }

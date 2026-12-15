@@ -1,10 +1,10 @@
 //! Olmec and the actors his attacks create.
+use super::motion::Edge;
 use super::spawn;
 use crate::dispatcher::Instance;
-use crate::movement::displacement;
 use crate::{Entity, Game, GameEvent, Rect, Vec2, World};
 
-use super::super::{body_overlaps_solid, destroyed, record_death, solid_mask};
+use super::super::{body_overlaps_solid, destroyed, distance_to_player, record_death};
 
 // The source status codes are stored on the entity and used by replays.
 const START2: i32 = -2;
@@ -120,61 +120,14 @@ fn remove_slam_decoration(game: &mut Game, origin: Vec2) {
 pub(super) fn bounds(e: &Entity) -> Rect {
     Rect::new(e.pos.x + 2.0, e.pos.y, 60.0, 64.0)
 }
-#[derive(Clone, Copy)]
-enum Edge {
-    Top,
-    Left,
-    Right,
-    Bottom,
-}
 
 fn contacts_edge(world: &World, e: &Entity, edge: Edge) -> bool {
-    let left = e.pos.x + 2.0;
-    let top = e.pos.y;
-    let right = e.pos.x + 62.0;
-    let bottom = e.pos.y + 64.0;
-    let point = |x: f64, y: f64| Vec2::new(x.round_ties_even(), y.round_ties_even());
-    let horizontal = |y| world.solid_line_except(point(left, y), point(right - 1.0, y), e.id);
-    let vertical = |x| world.solid_line_except(point(x, top), point(x, bottom - 1.0), e.id);
-    // The one-pixel offset precedes the conversion to inclusive coordinates.
-    match edge {
-        Edge::Top => horizontal(top - 1.0),
-        Edge::Left => vertical(left - 1.0),
-        Edge::Right => vertical(right + 1.0 - 1.0),
-        Edge::Bottom => horizontal(bottom + 1.0 - 1.0),
-    }
+    let Vec2 { x, y } = e.pos;
+    edge.blocked_at(world, e.id, [x + 2.0, y, x + 62.0, y + 64.0])
 }
 
 pub(super) fn move_body(world: &World, e: &mut Entity) -> bool {
-    let tick = e.value("simulation_tick") as u64;
-    for (horizontal, speed) in [(true, e.vel.x), (false, e.vel.y)] {
-        let n = displacement(speed, tick);
-        for _ in 0..n.unsigned_abs() {
-            let b = bounds(e);
-            let edge = if horizontal {
-                Rect::new(
-                    if n < 0 { b.x - 1.0 } else { b.x + b.w },
-                    b.y + 5.0,
-                    1.0,
-                    b.h - 5.0,
-                )
-            } else {
-                Rect::new(b.x, if n < 0 { b.y - 1.0 } else { b.y + b.h }, b.w, 1.0)
-            };
-            if solid_mask(world, edge, e.id) {
-                if !horizontal {
-                    return speed < 0.0;
-                }
-                break;
-            }
-            if horizontal {
-                e.pos.x += f64::from(n.signum());
-            } else {
-                e.pos.y += f64::from(n.signum());
-            }
-        }
-    }
-    false
+    super::motion::move_to(world, e, bounds).hit_ceiling()
 }
 
 fn active_family_positions(game: &Game, family: &str) -> Vec<(u64, Vec2)> {
@@ -267,17 +220,18 @@ pub(super) fn intro_alarm(game: &mut Game, boss: &mut Entity, index: u8) {
     }
 }
 
+fn touches_player(game: &Game, first: Vec2, last: Vec2) -> bool {
+    game.player.engine_active
+        && game
+            .player
+            .collision_mask()
+            .intersects_rectangle_bbox(first, last)
+}
+
 pub(super) fn step(game: &mut Game, e: &mut Entity) {
-    // Olmec has an additional raw-velocity carry in its own Step, after the
-    // oGame moving-solid pass. This deliberately differs from moveTo's integer
-    // displacement, and includes the source's persistent carryPlayer flag.
-    if e.value("carryPlayer") != 0.0
-        || (game.player.engine_active
-            && game.player.collision_mask().intersects_rectangle_bbox(
-                Vec2::new(e.pos.x - 1.0, e.pos.y),
-                e.pos.offset(66.0, 62.0),
-            ))
-    {
+    // The extra carry uses raw velocity after the moving-solid pass.
+    let left = Vec2::new(e.pos.x - 1.0, e.pos.y);
+    if e.value("carryPlayer") != 0.0 || touches_player(game, left, e.pos.offset(66.0, 62.0)) {
         game.player.pos += e.vel;
     }
     move_body(&game.world, e);
@@ -301,24 +255,23 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
         e.pos.x -= 1.0;
         e.vel.x = 0.0;
     }
-    // Classic tests the left edge at the feet/head. Authored arenas store
-    // lava as water-family entities, while custom levels can also use tiles.
-    let lava = |world: &World, point: Vec2| world.point_family_active(point, "oLava");
-    // Source foot lava selects DROWNING before the independent head test.
-    if lava(&game.world, Vec2::new(e.pos.x, e.pos.y + 64.0)) {
+    let lava_at = |y| {
+        game.world
+            .point_family_active(Vec2::new(e.pos.x, y), "oLava")
+    };
+    if lava_at(e.pos.y + 64.0) {
         e.state = DROWNING;
     }
-    if lava(&game.world, Vec2::new(e.pos.x, e.pos.y - 2.0)) {
+    if lava_at(e.pos.y - 2.0) {
         record_death(game, e);
         e.alive = false;
         if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
             // Object-qualified assignment selects the first active controller.
             crate::dispatcher::register_instances(game);
-            let controller = crate::dispatcher::descendant_instances(game, "oFinalBoss")
+            if let Some(controller) = crate::dispatcher::descendant_instances(game, "oFinalBoss")
                 .into_iter()
-                .find(|instance| crate::dispatcher::is_active(game, *instance));
-            if let Some(Instance::Entity(id)) = controller
-                && let Some(controller) = game.world.entity_mut(id)
+                .find(|instance| crate::dispatcher::is_active(game, *instance))
+                .and_then(|instance| instance.live_entity_mut(&mut game.world))
             {
                 controller.set_value("olmecDead", 1.0);
             }
@@ -329,38 +282,19 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
         crate::items::explosives::destroy_detached_olmec(game, e);
         // instance_destroy does not abort the following state chain.
     }
-    // Physical level callbacks retain a live engine Player. Like the other
-    // enemy distance helpers, use inclusive cached sprite bounds, not smooth
-    // selected-frame or controller rectangles.
-    e.set_value(
-        "dist",
-        crate::world_events::mask_distance(
-            e.collision_mask().point_bounds(),
-            game.player.collision_mask().point_bounds(),
-        ) + 32.0,
-    );
-    e.set_value(
-        "carryPlayer",
-        f64::from(
-            game.player.engine_active
-                && game.player.collision_mask().intersects_rectangle_bbox(
-                    Vec2::new(e.pos.x, e.pos.y - 2.0),
-                    e.pos.offset(64.0, 64.0),
-                ),
-        ),
-    );
-    let grounded = contacts_edge(&game.world, e, Edge::Bottom);
+    e.set_value("dist", distance_to_player(game, e) + 32.0);
+    let top = Vec2::new(e.pos.x, e.pos.y - 2.0);
+    let carrying = touches_player(game, top, e.pos.offset(64.0, 64.0));
+    e.set_value("carryPlayer", f64::from(carrying));
+    let grounded = contacts_edge(&game.world, e, Edge::Bottom(1.0));
     if grounded && matches!(e.state, START1 | START2 | IDLE) {
         e.vel.y = 0.0;
     }
     match e.state {
+        START1 if game.camera.x < 176.0 => game.camera.x += 2.0,
         START1 => {
-            if game.camera.x < 176.0 {
-                game.camera.x += 2.0;
-            } else {
-                e.state = START2;
-                e.alarms[1] = 100;
-            }
+            e.state = START2;
+            e.alarms[1] = 100;
         }
         IDLE => {
             e.set_value("toggle", 1.0);
@@ -454,13 +388,8 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
         CREATE => {
             for _ in 0..6 {
                 let pos = game.rng.scatter(e.pos.offset(32.0, 14.0), 33);
-                if let Some(target) = crate::world_events::qualified_olmec_target(game, Some(e)) {
-                    crate::world_events::spawn_psychic_create_2(game, pos, target);
-                } else {
-                    // Under Ignore, the failed child Create still returns its
-                    // newborn ID, so Olmec's repeat and later emissions resume.
-                    crate::world_events::spawn_psychic_create_2_without_owner(game, pos);
-                }
+                let target = crate::world_events::qualified_olmec_target(game, Some(e));
+                crate::world_events::spawn_psychic_create_2(game, pos, target);
             }
             let mouth = e.pos.offset(32.0, 16.0);
             for _ in 0..3 {
@@ -484,9 +413,7 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
 
 pub(super) fn initialize_debris(rng: &mut crate::Rng, e: &mut Entity) {
     if e.value("started") == 0.0 {
-        // Inherited oDrawnSprite Create precedes the own random launch.
-        e.text.insert("type".into(), String::new());
-        e.set_value("blinkToggle", 0.0);
+        crate::world_events::reset_drawn_sprite(e);
         e.vel = Vec2::new(rng.unit() * 4.0 - rng.unit() * 4.0, -1.0 - rng.unit() * 2.0);
         e.set_value("started", 1.0);
         e.set_value("gravity", 0.6);
@@ -523,9 +450,7 @@ pub(super) fn step_debris(game: &mut Game, e: &mut Entity) {
 }
 pub(super) fn initialize_yellow_ball(rng: &mut crate::Rng, e: &mut Entity) {
     if e.value("launch") != 0.0 {
-        // Inherited DrawnSprite Create precedes the three launch draws.
-        e.text.insert("type".into(), String::new());
-        e.set_value("blinkToggle", 0.0);
+        crate::world_events::reset_drawn_sprite(e);
         // Source Create consumes yVel, xVel, then the sign draw, immediately
         // after its caller's preceding emissions have been created.
         let vy = -4.0 - rng.unit() * 3.0;
@@ -555,16 +480,10 @@ pub(super) fn step_yellow_ball(game: &mut Game, e: &mut Entity) {
     {
         e.pos.x -= e.vel.x;
         e.pos.y -= e.vel.y;
-        let n = if game.rng.chance(1, 2) {
-            game.rng.range(4)
-        } else {
-            game.rng.range(5)
-        };
-        spawn(
-            game,
-            ["oBat", "oSpider", "oSnake", "oFrog", "oFireFrog"][n as usize],
-            e.pos.offset(-8.0, -8.0),
-        );
+        let pool = if game.rng.chance(1, 2) { 4 } else { 5 };
+        let actor =
+            ["oBat", "oSpider", "oSnake", "oFrog", "oFireFrog"][game.rng.range(pool) as usize];
+        spawn(game, actor, e.pos.offset(-8.0, -8.0));
         e.alive = false;
         destroyed(game, e);
     }

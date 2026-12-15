@@ -42,11 +42,8 @@ pub fn init_entity(entity: &mut Entity) {
             entity.set_image_speed(0.8);
         }
         "oRope" | "oRopeTop" => {
-            // Both Create events assign the shared source type and narrow
-            // platform-engine movement bounds. oRope additionally initializes
-            // its burn timer; source_type() and rope callbacks use the same
-            // source variable name even though the generic sprite mask remains
-            // independent from these movement dimensions.
+            // oRope inherits oLadder. Its narrow climb bounds are independent
+            // of the sprite mask and cannot be replaced by full-tile ladders.
             entity.text.insert("type".into(), "Rope".into());
             entity.set_movement_bounds([-4.0, -4.0, 4.0, 4.0]);
             if entity.object == "oRope" {
@@ -195,12 +192,7 @@ impl RopeSource {
 
         rope.pos = anchor;
         // Top Create executes before the receiver's launch fields change.
-        match self {
-            Self::Supply => spawn_rope_part(game, "oRopeTop", anchor),
-            Self::Held(_) => {
-                game.spawn("oRopeTop", anchor);
-            }
-        }
+        game.spawn("oRopeTop", anchor);
         start_rope_fall(game.world.entity_mut(id).unwrap());
         Some(anchor)
     }
@@ -317,23 +309,16 @@ pub(super) fn create_instance(game: &mut Game, slot: usize) {
 
 /// Normal Step only. Alarms, automatic collisions and animation are dispatched separately.
 pub(crate) fn step_instance(game: &mut Game, id: u64) {
-    let Some(mut entity) = game.world.entity(id).cloned() else {
-        return;
-    };
-    init_entity(&mut entity);
-    entity.set_value("simulation_tick", game.engine_time() as f64);
-    match entity.object.as_str() {
-        "oBomb" | "oFireFrogBomb" => {
-            step_bomb_body(game, &mut entity);
-        }
-        "oRopeThrow" => tick_rope(game, entity.held, &mut entity),
-        "oRope" => tick_rope_burn(game, &mut entity),
-        "oRopeBurn" => tick_burning_flame(game, &mut entity),
-        // oExplosion has no Normal Step event.
-        _ => {}
+    let tick = game.engine_time() as f64;
+    if let Some(receiver) = game.world.stored_entity_mut(id)
+        && receiver.alive
+        && !handles(&receiver.object)
+    {
+        receiver.set_value("simulation_tick", tick);
+        destroy_bomb(game, id);
+    } else {
+        update_explosive(game, id, ExplosiveStep::Normal);
     }
-    game.world.replace_stored_entity(id, entity);
-    destroy_bomb(game, id);
 }
 
 pub(crate) fn alarm(game: &mut Game, id: u64, alarm: u8) {
@@ -577,11 +562,21 @@ pub(crate) fn end_instance(game: &mut Game, id: u64) {
     if target == 0 {
         return;
     }
-    let offset = Vec2::new(bomb.value("sticky_x"), bomb.value("sticky_y"));
-    let target_pos = game.world.entity(target).map(|entity| entity.pos);
-    let bomb = game.world.entity_mut(id).unwrap();
+    let offset = attachment_offset(bomb);
+    follow_attachment(&mut game.world, id, target, offset);
+}
+
+fn attachment_offset(bomb: &Entity) -> Vec2 {
+    Vec2::new(bomb.value("sticky_x"), bomb.value("sticky_y"))
+}
+
+fn follow_attachment(world: &mut World, id: u64, target: u64, offset: Vec2) {
+    let target_pos = world.entity(target).map(|entity| entity.pos);
+    let Some(bomb) = world.entity_mut(id) else {
+        return;
+    };
     if let Some(pos) = target_pos {
-        bomb.pos = Vec2::new(pos.x - offset.x, pos.y - offset.y);
+        bomb.pos = pos.offset(-offset.x, -offset.y);
     } else {
         bomb.set_value("attached_id", 0.0);
     }
@@ -595,80 +590,71 @@ pub fn tick(game: &mut Game) {
 
 /// Legacy family loop without the separately dispatched Player Step callback.
 pub(crate) fn tick_entities(game: &mut Game) {
-    let ids = game.world.snapshot_entity_ids(|entity| {
-        entity.alive
-            && matches!(
-                entity.object.as_str(),
-                "oBomb" | "oFireFrogBomb" | "oRopeThrow" | "oExplosion" | "oRope" | "oRopeBurn"
-            )
+    let ids = game.world.snapshot_entity_ids(|item| {
+        item.alive && handles(&item.object) && item.object != "oRopeTop"
     });
     for id in ids {
-        let Some(mut entity) = game.world.entity(id).cloned() else {
-            continue;
-        };
-        init_entity(&mut entity);
-        entity.set_value("simulation_tick", game.engine_time() as f64);
-        match entity.object.as_str() {
-            "oBomb" | "oFireFrogBomb" => {
-                let normal_step = tick_bomb(game, &mut entity);
-                warn_shopkeeper(game, &mut entity);
-                if normal_step && entity.object == "oFireFrogBomb" {
-                    fire_frog_bomb_tail(game, &mut entity);
-                }
-            }
-            "oRopeThrow" => tick_rope(game, entity.held, &mut entity),
-            "oExplosion" => {
-                announce_explosion(game, begin_explosion(&mut entity));
-                apply_explosion(game, &entity);
-                entity.timer = entity.timer.saturating_sub(1);
-                entity.animation += 0.8;
-                if entity.timer == 0 {
-                    entity.alive = false;
-                }
-            }
-            "oRope" => tick_rope_burn(game, &mut entity),
-            "oRopeBurn" => {
-                tick_burning_flame(game, &mut entity);
-                entity.animation += 0.8;
-            }
-            _ => unreachable!(),
-        }
-        game.world.replace_stored_entity(id, entity);
-        destroy_bomb(game, id);
+        update_explosive(game, id, ExplosiveStep::LegacyTick);
     }
+}
+
+#[derive(PartialEq, Eq)]
+enum ExplosiveStep {
+    Normal,
+    LegacyTick,
+}
+
+fn update_explosive(game: &mut Game, id: u64, step: ExplosiveStep) {
+    let Some(mut entity) = game.world.entity(id).cloned() else {
+        return;
+    };
+    init_entity(&mut entity);
+    entity.set_value("simulation_tick", game.engine_time() as f64);
+    match entity.object.as_str() {
+        "oBomb" | "oFireFrogBomb" if step == ExplosiveStep::Normal => {
+            step_bomb_body(game, &mut entity)
+        }
+        "oBomb" | "oFireFrogBomb" => tick_bomb(game, &mut entity),
+        "oRopeThrow" => tick_rope(game, entity.held, &mut entity),
+        "oExplosion" if step == ExplosiveStep::LegacyTick => {
+            announce_explosion(game, begin_explosion(&mut entity));
+            apply_explosion(game, &entity);
+            entity.timer = entity.timer.saturating_sub(1);
+            entity.animation += 0.8;
+            if entity.timer == 0 {
+                entity.alive = false;
+            }
+        }
+        "oRope" => tick_rope_burn(game, &mut entity),
+        "oRopeBurn" => {
+            tick_burning_flame(game, &mut entity);
+            if step == ExplosiveStep::LegacyTick {
+                entity.animation += 0.8;
+            }
+        }
+        _ if step == ExplosiveStep::Normal => {}
+        _ => unreachable!(),
+    }
+    game.world.replace_stored_entity(id, entity);
+    destroy_bomb(game, id);
 }
 
 /// oBomb End Step follows its enemy after ordinary enemy movement has finished.
 pub fn end_tick(game: &mut Game) {
     let bombs: Vec<_> = game
         .world
-        .entities
-        .iter()
-        .filter(|entity| {
-            entity.alive && entity.object == "oBomb" && entity.value("attached_id") != 0.0
-        })
-        .map(|entity| {
-            (
-                entity.id,
-                entity.value("attached_id") as u64,
-                entity.value("sticky_x"),
-                entity.value("sticky_y"),
-            )
+        .live_named("oBomb")
+        .filter_map(|bomb| {
+            let target = bomb.value("attached_id");
+            (target != 0.0).then(|| (bomb.id, target as u64, attachment_offset(bomb)))
         })
         .collect();
-    for (id, target, dx, dy) in bombs {
-        let target_pos = game.world.entity(target).map(|entity| entity.pos);
-        if let Some(bomb) = game.world.entity_mut(id) {
-            if let Some(pos) = target_pos {
-                bomb.pos = pos.offset(-dx, -dy);
-            } else {
-                bomb.set_value("attached_id", 0.0);
-            }
-        }
+    for (id, target, offset) in bombs {
+        follow_attachment(&mut game.world, id, target, offset);
     }
 }
 
-fn tick_bomb(game: &mut Game, bomb: &mut Entity) -> bool {
+fn tick_bomb(game: &mut Game, bomb: &mut Entity) {
     if bomb.object == "oFireFrogBomb" || bomb.value("armed") != 0.0 {
         bomb.timer = bomb.timer.saturating_sub(1);
         bomb.animation += if bomb.timer <= BOMB_FAST_FUSE {
@@ -683,11 +669,15 @@ fn tick_bomb(game: &mut Game, bomb: &mut Entity) -> bool {
             }
             game.player.detach_held_instance(bomb.id);
             explode(game, bomb.pos);
-            return false;
+            return warn_shopkeeper(game, bomb);
         }
     }
     step_bomb_body(game, bomb);
-    true
+    if bomb.object == "oFireFrogBomb" {
+        fire_frog_bomb_tail(game, bomb);
+    } else {
+        warn_shopkeeper(game, bomb);
+    }
 }
 
 fn step_bomb_body(game: &mut Game, bomb: &mut Entity) {
@@ -936,7 +926,7 @@ fn tick_rope(game: &mut Game, held_branch: bool, rope: &mut Entity) {
         };
         rope.pos.y = rope.pos.y.round_ties_even();
         start_rope_fall(rope);
-        spawn_rope_part(game, "oRopeTop", rope.pos);
+        game.spawn("oRopeTop", rope.pos);
     }
     if rope.value("falling") == 0.0 {
         return;
@@ -953,21 +943,15 @@ fn tick_rope(game: &mut Game, held_branch: bool, rope: &mut Entity) {
         rope.pos.y -= 8.0;
         rope.alive = false;
     } else {
-        spawn_rope_part(game, "oRope", Vec2::new(rope.pos.x - 8.0, rope.pos.y));
+        game.spawn("oRope", Vec2::new(rope.pos.x - 8.0, rope.pos.y));
     }
-}
-
-fn spawn_rope_part(game: &mut Game, kind: &str, pos: Vec2) {
-    init_entity(game.spawn_mut(kind, pos));
-    // oRope inherits oLadder and has a narrow, original per-instance climb mask.
-    // Synthetic full-tile ladders would permit climbing beside the actual rope.
 }
 
 fn tick_rope_burn(game: &mut Game, rope: &mut Entity) {
     let burn = rope.value("burn_timer");
     let in_lava = super::lava_at(game, Rect::new(rope.pos.x + 12.0, rope.pos.y, 1.0, 1.0));
     if burn == 0.0 && in_lava && rope.object == "oRope" {
-        spawn_rope_part(game, "oRopeBurn", Vec2::new(rope.pos.x + 8.0, rope.pos.y));
+        game.spawn("oRopeBurn", Vec2::new(rope.pos.x + 8.0, rope.pos.y));
     } else if burn > 1.0 {
         rope.set_value("burn_timer", burn - 1.0);
     } else if burn == 1.0 {
@@ -1189,14 +1173,10 @@ pub(crate) fn destroy_terrain_self(game: &mut Game, x: usize, y: usize) -> bool 
 /// oTree Step destroys itself on lost support, regardless of invincibility.
 /// The caller owns its source viewport, support point, and instance order.
 pub(crate) fn destroy_unsupported_tree_tile(game: &mut Game, x: usize, y: usize) -> bool {
-    if !game
-        .world
+    game.world
         .tile(x as i32, y as i32)
         .is_some_and(|tile| crate::catalog::is_a(&tile.object, "oTree"))
-    {
-        return false;
-    }
-    destroy_terrain_impl(game, x, y, false)
+        && destroy_terrain_self(game, x, y)
 }
 
 // Most stock Solid callbacks cannot recurse into their own receiver. Kali's
@@ -1314,7 +1294,13 @@ fn dispatch_solid_destroy(game: &mut Game, source: &Entity, metadata_id: Option<
             .unwrap()
             .set_value("frozen_caveman_release_pending", 1.0);
     }
-    solid_destroy_body(game, source, family, !stored_gold);
+    emit_solid_drops(game, source, family, !stored_gold);
+    // Defilement and the spear traps' water check follow rubble even on a clean death.
+    match family {
+        "oSacAltarLeft" => crate::traps::altar::destroyed(game, source),
+        "oSpearTrapTop" | "oSpearTrapBottom" => game.world.fluid_dirty = true,
+        _ => {}
+    }
 
     let Some(id) = metadata_id else {
         return;
@@ -1404,11 +1390,25 @@ fn solid_outputs_enabled(game: &Game, entity: &Entity, family: &str) -> bool {
             || (!game.flags.contains("cleanSolids") && game.value("cleanSolids") == 0.0))
 }
 
-fn solid_destroy_body(game: &mut Game, entity: &Entity, family: &str, release_gold: bool) {
+type Rubble = [(&'static str, &'static str); 3];
+
+const fn rubble(large: &'static str, small: &'static str) -> Rubble {
+    [
+        ("oRubble", large),
+        ("oRubbleSmall", small),
+        ("oRubbleSmall", small),
+    ]
+}
+
+const STONE_RUBBLE: Rubble = rubble("sRubble", "sRubbleSmall");
+const TAN_RUBBLE: Rubble = rubble("sRubbleTan", "sRubbleTanSmall");
+const LUSH_RUBBLE: Rubble = rubble("sRubbleLush", "sRubbleLushSmall");
+
+fn emit_solid_drops(game: &mut Game, entity: &Entity, family: &str, release_gold: bool) {
     // This proxy field is source instance state. Synchronous rubble Creates
     // may retire a cleared terrain registration and its bookkeeping map, so
     // preserve fired before the first nested callback.
-    let arrow_fired = matches!(family, "oArrowTrapLeft" | "oArrowTrapRight").then(|| {
+    let recover_arrow = matches!(family, "oArrowTrapLeft" | "oArrowTrapRight") && {
         let key = if entity.id == 0 {
             let x = (entity.pos.x / 16.0).floor() as usize;
             let y = (entity.pos.y / 16.0).floor() as usize;
@@ -1416,8 +1416,8 @@ fn solid_destroy_body(game: &mut Game, entity: &Entity, family: &str, release_go
         } else {
             format!("hazard_entity:{}:fired", entity.id)
         };
-        game.value_or(&key, entity.value("fired")) != 0.0
-    });
+        game.value_or(&key, entity.value("fired")) == 0.0
+    };
     if family == "oXocBlock" {
         // tile_layer_find(99,x,y) removes the individual foreground mural
         // fragment, independently from cleanDeath and the loot branch.
@@ -1437,46 +1437,27 @@ fn solid_destroy_body(game: &mut Game, entity: &Entity, family: &str, release_go
         return;
     }
     if !solid_outputs_enabled(game, entity, family) {
-        if family == "oSacAltarLeft" {
-            crate::traps::altar::destroyed(game, entity);
-        }
-        if matches!(family, "oSpearTrapTop" | "oSpearTrapBottom") {
-            // Their own non-inheriting Destroy writes this outside its clean
-            // output guard, unlike other trap/block Destroy overrides.
-            game.world.fluid_dirty = true;
-        }
         return;
     }
     let city = game.has_city_of_gold_flag();
     let center = entity.pos.offset(8.0, 8.0);
-    let rubble_style = match family {
-        "oBrick" | "oTree" => Some(("sRubble", "sRubbleSmall")),
+    let rubble: &[_] = match family {
+        "oBrick" | "oTree" => &STONE_RUBBLE,
         "oBrickSmooth" | "oGrave" | "oSign" | "oAltarLeft" | "oAltarRight" | "oSacAltarLeft"
         | "oArrowTrapLeft" | "oArrowTrapRight" | "oTrapBlock" | "oSpearTrapTop"
         | "oSpearTrapBottom" | "oSmashTrap" | "oSmashTrapLit" | "oCeilingTrap"
-        | "oArrowRepeaterL" | "oArrowRepeaterR" => Some(("sRubbleTan", "sRubbleTanSmall")),
-        "oLush" | "oTemple" => Some(("sRubbleLush", "sRubbleLushSmall")),
-        "oBlock" | "oPushBlock" | "oXocBlock" if !city => Some(("sRubbleLush", "sRubbleLushSmall")),
-        _ => None,
+        | "oArrowRepeaterL" | "oArrowRepeaterR" => &TAN_RUBBLE,
+        "oLush" | "oTemple" => &LUSH_RUBBLE,
+        "oBlock" | "oPushBlock" | "oXocBlock" if !city => &LUSH_RUBBLE,
+        _ => &[],
     };
-    if let Some((large, small)) = rubble_style {
-        for (object, sprite) in [
-            ("oRubble", large),
-            ("oRubbleSmall", small),
-            ("oRubbleSmall", small),
-        ] {
-            let pos = game.rng.scatter(center, 9);
-            game.spawn_mut(object, pos).sprite = sprite.into();
-        }
+    for &(object, sprite) in rubble {
+        let pos = game.rng.scatter(center, 9);
+        game.spawn_mut(object, pos).sprite = sprite.into();
     }
     if family == "oTrapBlock" && entity.value("dying") != 0.0 {
         game.sound("sndThump", entity.pos);
         crate::camera_shake::request(game, 10.0);
-    }
-    if family == "oSacAltarLeft" {
-        // Defilement follows rubble, outside the clean-death output guard.
-        crate::traps::altar::destroyed(game, entity);
-        return;
     }
     if matches!(family, "oIce" | "oIceBlock") {
         for _ in 0..3 {
@@ -1501,7 +1482,7 @@ fn solid_destroy_body(game: &mut Game, entity: &Entity, family: &str, release_go
             game.spawn(object, pos);
         }
     }
-    if arrow_fired == Some(false) {
+    if recover_arrow {
         game.spawn("oArrow", center);
     }
     if release_gold {
@@ -1517,36 +1498,22 @@ fn solid_destroy_body(game: &mut Game, entity: &Entity, family: &str, release_go
         };
         scatter_gold(game, center, chunks, nuggets);
     }
+    let Some(treasure) = entity.text.get("treasure") else {
+        return;
+    };
     if family == "oXocBlock" && city {
-        let treasure = entity
-            .text
-            .get("treasure")
-            .map(String::as_str)
-            .unwrap_or("");
-        let gem = match treasure {
-            "Diamond" | "oDiamond" => Some("oDiamond"),
-            "Ruby" | "oRubyBig" => Some("oRubyBig"),
-            "Sapphire" | "oSapphireBig" => Some("oSapphireBig"),
-            "Emerald" | "oEmeraldBig" => Some("oEmeraldBig"),
-            _ => None,
+        let gem = match treasure.as_str() {
+            "Diamond" | "oDiamond" => "oDiamond",
+            "Ruby" | "oRubyBig" => "oRubyBig",
+            "Sapphire" | "oSapphireBig" => "oSapphireBig",
+            "Emerald" | "oEmeraldBig" => "oEmeraldBig",
+            _ => return,
         };
-        if let Some(gem) = gem {
-            for _ in 0..2 {
-                game.spawn(gem, center);
-            }
+        for _ in 0..2 {
+            game.spawn(gem, center);
         }
-    }
-    if family == "oTemple"
-        && entity.id != 0
-        && entity
-            .text
-            .get("treasure")
-            .is_some_and(|treasure| treasure == "Big Ruby")
-    {
+    } else if family == "oTemple" && entity.id != 0 && treasure == "Big Ruby" {
         game.spawn("oRubyBig", center);
-    }
-    if matches!(family, "oSpearTrapTop" | "oSpearTrapBottom") {
-        game.world.fluid_dirty = true;
     }
 }
 
@@ -1622,7 +1589,7 @@ pub(crate) fn destroy_generated_block_literal(
         return;
     }
     if !city {
-        spawn_generated_rubble(world, rng, source.pos, "sRubbleLush", "sRubbleLushSmall");
+        spawn_generated_rubble(world, rng, source.pos, &LUSH_RUBBLE);
         return;
     }
     let center = source.pos.offset(8.0, 8.0);
@@ -1637,19 +1604,9 @@ pub(crate) fn destroy_generated_block_literal(
     }
 }
 
-fn spawn_generated_rubble(
-    world: &mut World,
-    rng: &mut Rng,
-    origin: Vec2,
-    large: &str,
-    small: &str,
-) {
+fn spawn_generated_rubble(world: &mut World, rng: &mut Rng, origin: Vec2, rubble: &Rubble) {
     let center = origin.offset(8.0, 8.0);
-    for (object, sprite) in [
-        ("oRubble", large),
-        ("oRubbleSmall", small),
-        ("oRubbleSmall", small),
-    ] {
+    for &(object, sprite) in rubble {
         let pos = rng.scatter(center, 9);
         let id = crate::creation::spawn_generated_entity(world, rng, object, pos);
         world.entity_mut(id).unwrap().set_sprite(sprite);
@@ -1807,55 +1764,70 @@ pub(crate) fn destroy_source_jungle_support_clean(
         source.object
     );
     if calls_parent {
-        let upper = source.pos.offset(8.0, -1.0);
-        for family in ["oSpikes", "oTikiTorch", "oGrave"] {
-            if let Some(id) = source_jungle_attachment(world, source, family, upper, upper) {
-                if family == "oGrave" {
-                    let origin = world.entity(id).unwrap().pos;
-                    source_jungle_grave_rubble(world, rng, origin);
-                }
-                world.entity_mut(id).unwrap().alive = false;
-            }
-        }
-        let gate = source.pos.offset(8.0, 18.0);
-        let translated = source.pos.offset(8.0, 16.0);
-        for (family, item) in [("oLampRed", "oLampRedItem"), ("oLamp", "oLampItem")] {
-            if let Some(id) = source_jungle_attachment(world, source, family, gate, translated) {
-                let lamp = world.entity(id).unwrap().pos;
-                // Child Create completes while the original Lamp remains live.
+        for attachment in solid_attachments(source.pos) {
+            let mut targets: Vec<_> = world
+                .active_family_entities(attachment.family, None)
+                .collect();
+            targets.sort_by_key(|entity| entity.creation_serial);
+            let Some(id) = gated_attachment(
+                source,
+                attachment.gate,
+                attachment.translated,
+                targets.iter().copied(),
+            ) else {
+                continue;
+            };
+            let origin = world.entity(id).unwrap().pos;
+            if attachment.family == "oGrave" {
+                spawn_generated_rubble(world, rng, origin, &TAN_RUBBLE);
+            } else if let Some(item) = attachment.item {
                 crate::creation::spawn_generated_jungle_child(
                     world,
                     rng,
                     item,
-                    lamp.offset(8.0, 12.0),
+                    origin.offset(8.0, 12.0),
                     spectacles,
                 );
-                world.entity_mut(id).unwrap().alive = false;
             }
+            world.entity_mut(id).unwrap().alive = false;
         }
         world.fluid_dirty = true;
     }
     if family == "oGrave" {
-        source_jungle_grave_rubble(world, rng, source.pos);
+        spawn_generated_rubble(world, rng, source.pos, &TAN_RUBBLE);
     }
     // Remaining own bodies are suppressed by cleanDeath. The live Lush/Temple
     // Create producer has already born contents; no deferred debt is released.
 }
 
-fn source_jungle_attachment(
-    world: &World,
-    source: &Entity,
-    family: &str,
+struct SolidAttachment {
+    family: &'static str,
     gate: Vec2,
-    translated_origin: Vec2,
-) -> Option<u64> {
-    let mut targets: Vec<_> = world.active_family_entities(family, None).collect();
-    targets.sort_by_key(|entity| entity.creation_serial);
-    gated_attachment(source, gate, translated_origin, targets.iter().copied())
+    translated: Vec2,
+    item: Option<&'static str>,
 }
 
-fn source_jungle_grave_rubble(world: &mut World, rng: &mut Rng, origin: Vec2) {
-    spawn_generated_rubble(world, rng, origin, "sRubbleTan", "sRubbleTanSmall");
+fn solid_attachments(origin: Vec2) -> [SolidAttachment; 5] {
+    let upper = origin.offset(8.0, -1.0);
+    let supported = |family| SolidAttachment {
+        family,
+        gate: upper,
+        translated: upper,
+        item: None,
+    };
+    let lamp = |family, item| SolidAttachment {
+        family,
+        gate: origin.offset(8.0, 18.0),
+        translated: origin.offset(8.0, 16.0),
+        item: Some(item),
+    };
+    [
+        supported("oSpikes"),
+        supported("oTikiTorch"),
+        supported("oGrave"),
+        lamp("oLampRed", "oLampRedItem"),
+        lamp("oLamp", "oLampItem"),
+    ]
 }
 
 fn solid_parent_destroy(game: &mut Game, source: &Entity) {
@@ -1868,22 +1840,17 @@ fn solid_parent_destroy(game: &mut Game, source: &Entity) {
             crate::economy::anger(game, pos, "DIE, YOU VANDAL!");
         }
     }
-    let upper = source.pos.offset(8.0, -1.0);
-    for family in ["oSpikes", "oTikiTorch", "oGrave"] {
-        if let Some(target) = solid_attachment(game, source, family, upper, upper) {
-            let serial = attachment_terrain_serial(game, target);
-            retire_solid_attachment(game, target, family, serial);
-        }
-    }
-    let gate = source.pos.offset(8.0, 18.0);
-    let origin = source.pos.offset(8.0, 16.0);
-    for (family, item) in [("oLampRed", "oLampRedItem"), ("oLamp", "oLampItem")] {
-        if let Some(target) = solid_attachment(game, source, family, gate, origin) {
-            let pos = target.position(game);
-            let serial = attachment_terrain_serial(game, target);
-            // The lamp remains live through its replacement Item's Create.
-            game.spawn(item, pos.offset(8.0, 12.0));
-            retire_solid_attachment(game, target, family, serial);
+    for attachment in solid_attachments(source.pos) {
+        crate::dispatcher::register_instances(game);
+        if let Some(target) = crate::collision_queries::gated_registered_overlap(
+            game,
+            attachment.family,
+            attachment.gate,
+            source,
+            attachment.translated,
+            Some(crate::dispatcher::Instance::Entity(source.id)),
+        ) {
+            retire_solid_attachment(game, target.instance, attachment);
         }
     }
     game.world.fluid_dirty = true;
@@ -1937,53 +1904,33 @@ pub(crate) fn destroy_detached_olmec(game: &mut Game, source: &mut Entity) {
     finish_solid_destroy(game, receiver);
 }
 
-fn solid_attachment(
-    game: &mut Game,
-    source: &Entity,
-    family: &str,
-    gate: Vec2,
-    translated_origin: Vec2,
-) -> Option<crate::dispatcher::Instance> {
-    use crate::dispatcher::Instance;
-    crate::dispatcher::register_instances(game);
-    crate::collision_queries::gated_registered_overlap(
-        game,
-        family,
-        gate,
-        source,
-        translated_origin,
-        Some(Instance::Entity(source.id)),
-    )
-    .map(|target| target.instance)
-}
-
-fn attachment_terrain_serial(game: &Game, target: crate::dispatcher::Instance) -> Option<u64> {
-    match target {
-        crate::dispatcher::Instance::Terrain(index) => {
-            Some(game.world.tiles[index].creation_serial)
-        }
-        _ => None,
-    }
-}
-
 fn retire_solid_attachment(
     game: &mut Game,
     target: crate::dispatcher::Instance,
-    family: &str,
-    terrain_serial: Option<u64>,
+    attachment: SolidAttachment,
 ) {
     use crate::dispatcher::Instance;
-    if family == "oGrave" {
+    if attachment.family == "oGrave" {
         return target.destroy_solid_self(game);
     }
+    // The selected lamp stays live through its item's Create. Terrain replacements
+    // at the same grid position keep their own creation serial.
+    let release_item = |game: &mut Game| {
+        if let Some(item) = attachment.item {
+            game.spawn(item, target.position(game).offset(8.0, 12.0));
+        }
+    };
     match target {
         Instance::Entity(id) => {
+            release_item(game);
             if let Some(target) = crate::dispatcher::stored_entity_mut(game, id) {
                 target.alive = false;
             }
         }
         Instance::Terrain(index) => {
-            crate::dispatcher::retire_solid_terrain(game, index, terrain_serial.unwrap());
+            let serial = game.world.tiles[index].creation_serial;
+            release_item(game);
+            crate::dispatcher::retire_solid_terrain(game, index, serial);
         }
         Instance::Player => {}
     }
@@ -2003,14 +1950,10 @@ pub(crate) fn destroy_solid_self(game: &mut Game, id: u64) -> bool {
 
 /// oTree's own lost-support destruction bypasses the attack immunity guard.
 pub(crate) fn destroy_unsupported_tree_instance(game: &mut Game, id: u64) -> bool {
-    if !game
-        .world
+    game.world
         .entity(id)
         .is_some_and(|entity| crate::catalog::is_a(&entity.object, "oTree"))
-    {
-        return false;
-    }
-    destroy_solid_instance_impl(game, id, false)
+        && destroy_solid_self(game, id)
 }
 
 fn destroy_solid_instance_impl(game: &mut Game, id: u64, respect_invincibility: bool) -> bool {

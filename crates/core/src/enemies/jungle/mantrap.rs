@@ -1,10 +1,9 @@
 //! ManTrap movement, eating, and its own collision callbacks.
 use super::super::{
-    BodyContacts, body_overlaps_solid, center, create_blood, finish_actor_destroy, init_entity,
-    move_body, record_death, set_counts_as_kill, settle_body,
+    BodyContacts, body_overlaps_solid, center, contact, create_blood, finish_actor_destroy,
+    init_entity, motion, npcs, record_death, set_counts_as_kill, settle_body,
 };
-use super::super::{contact, motion};
-use super::{collision_offset, ground};
+use super::Edge;
 use crate::dispatcher::Instance;
 use crate::{Entity, Game, Vec2, catalog};
 
@@ -65,21 +64,18 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
     if e.held {
         e.vel = Vec2::default();
     } else {
-        // A blocked move still retains the incoming yVel for stunned-body bounce.
         let gravity = if e.value("swimming") > 0.0 { 0.2 } else { 0.6 };
-        let impact_y = (e.vel.y + gravity).min(10.0);
-        move_body(&game.world, e, gravity);
-        e.vel.y = impact_y;
+        super::move_and_fall(&game.world, e, gravity);
     }
     if e.health <= 0 {
         // instance_destroy marks this receiver; the current GML event continues.
         die(game, e);
     }
     let contacts = BodyContacts {
-        left: collision_offset(&game.world, e, -1.0, 0.0),
-        right: collision_offset(&game.world, e, 1.0, 0.0),
-        top: collision_offset(&game.world, e, 0.0, -1.0),
-        bottom: ground(&game.world, e),
+        left: Edge::Left.blocked(&game.world, e),
+        right: Edge::Right.blocked(&game.world, e),
+        top: Edge::Top.blocked(&game.world, e),
+        bottom: Edge::Bottom(1.0).blocked(&game.world, e),
     };
     if contacts.bottom && e.state != STUNNED {
         e.vel.y = 0.0;
@@ -164,11 +160,7 @@ fn wake_up(game: &mut Game, e: &mut Entity) {
 fn whip_hit(game: &mut Game, e: &mut Entity, attack_x: f64, damage: i32) {
     e.health -= damage;
     set_counts_as_kill(e, true);
-    e.state = STUNNED;
-    e.timer = e.value("stun_time") as u32;
-    e.vel.y = -3.0;
-    e.vel.x = if attack_x < e.pos.x + 8.0 { 2.0 } else { -2.0 };
-    e.set_image_speed(0.5);
+    contact::stun_from_melee(e, attack_x < e.pos.x + 8.0);
     let pos = leaf_position(game, e);
     game.spawn("oLeaf", pos);
     game.sound("sndHit", e.pos);
@@ -185,18 +177,7 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
             crate::GenerationRevision::HistoricalV1 => game.player.stun != 0,
         };
         if (shoes || e.state == EATING) && !stunned && contact::jumping_on(game, e.pos.y + 5.0) {
-            let falls = game.player.value("fall_timer");
-            let damage = (falls / 16.0).floor() as i32 + 1;
-            game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-            game.player.set_value("fall_timer", 0.0);
-            e.health -= damage * if shoes { 3 } else { 1 };
-            if shoes && e.value("bloodless") == 0.0 {
-                crate::world_events::spawn_detritus(
-                    game,
-                    "oBlood",
-                    Vec2::new(game.player.pos.x, game.player.pos.y + 8.0),
-                );
-            }
+            contact::stomp(game, e, contact::Stomp::ManTrap);
             e.set_value("counts_as_kill", 1.0);
             e.set_value("environmental_death", 0.0);
             contact::stun_from_stomp(game, e);
@@ -271,19 +252,13 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
         if victim.health > 0 {
             e.set_value("ate_shopkeeper", 1.0);
         }
-        if victim.value_or("has_gun", 1.0) != 0.0 {
-            let pos = victim.pos;
-            let velocity_x = victim.vel.x;
-            let gun = game.spawn("oShotgun", pos.offset(8.0, 8.0));
-            let vertical = f64::from(4 + game.rng.range(3));
-            let horizontal =
-                f64::from(4 + game.rng.range(3)) * if velocity_x < 0.0 { -1.0 } else { 1.0 };
-            if let Some(gun) = game.world.entity_mut(gun) {
-                gun.vel = Vec2::new(horizontal, vertical);
-                crate::economy::clear_sale(gun);
-                gun.set_value("for_sale", 0.0);
-                gun.set_value("released_by_enemy_tick", game.tick as f64);
-            }
+        let tick = game.tick;
+        if victim.value_or("has_gun", 1.0) != 0.0
+            && let Some(gun) = npcs::spawn_keeper_gun(game, victim.pos, victim.vel.x)
+        {
+            crate::economy::clear_sale(gun);
+            gun.set_value("for_sale", 0.0);
+            gun.set_value("released_by_enemy_tick", tick as f64);
         }
     }
     if let Some(victim) = game.world.entity_mut(id) {

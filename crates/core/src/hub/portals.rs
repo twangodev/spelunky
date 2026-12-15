@@ -24,11 +24,7 @@ pub enum HubPortal {
 
 /// oPlayer1's start-door branch, before inventory actions and hurt queries.
 pub(crate) fn player_portal_actions(game: &mut Game) {
-    let source_up = game
-        .player
-        .data
-        .get("source_k_up")
-        .is_some_and(|value| *value >= 0.5);
+    let source_up = game.player.value("source_k_up") >= 0.5;
     if (game.flags.contains("hub") || game.flags.contains("tutorial")) && source_up {
         activate_portal(game);
     }
@@ -118,75 +114,63 @@ pub(super) fn activate_portal(game: &mut Game) {
     game.sound("sndSteps", game.player.pos);
 }
 
+fn change_character(game: &mut Game, flag: &str, target: characters::Character, facing: i8) {
+    let character = if game.flags.remove(flag) {
+        characters::selected(game)
+    } else {
+        target
+    };
+    // The Exit sprite has already wrapped this frame.
+    let image_index = game.player.animation;
+    characters::apply(game, character);
+    game.player.animation = image_index;
+    crate::player::assign_platform(game, PlayerState::Standing);
+    game.player.vel.x = 0.;
+    game.player.invincible = 0;
+    game.player.set_value("active", 1.);
+    game.player.set_value("depth", 50.);
+    game.player.facing = facing;
+    game.state = RunState::Playing;
+}
+
 /// Animation End commits the source pExit branch after common collect payout.
 pub fn complete_portal(game: &mut Game, portal: HubPortal) {
-    if matches!(portal, HubPortal::Change | HubPortal::Change2) {
-        let (flag, target) = if portal == HubPortal::Change {
-            ("character_damsel", characters::Character::Damsel)
-        } else {
-            ("character_tunnelman", characters::Character::TunnelMan)
-        };
-        let character = if game.flags.remove(flag) {
-            characters::selected(game)
-        } else {
-            target
-        };
-        let image_index = game.player.animation;
-        characters::apply(game, character);
-        // Source character switches mutate inventory, not image_index. Its
-        // automatic animation pass has already wrapped the Exit index.
-        game.player.animation = image_index;
-        crate::player::assign_platform(game, PlayerState::Standing);
-        game.player.vel.x = 0.;
-        game.player.invincible = 0;
-        game.player.set_value("active", 1.);
-        game.player.set_value("depth", 50.);
-        game.player.facing = if portal == HubPortal::Change { -1 } else { 1 };
-        game.state = RunState::Playing;
-        return;
-    }
+    use HubDestination::{Campaign, Hub, Tutorial};
+    use characters::Character::{Damsel, TunnelMan};
     let destination = match portal {
-        HubPortal::Scores => HubDestination::Hub(HubKind::Scores),
+        HubPortal::Change => return change_character(game, "character_damsel", Damsel, -1),
+        HubPortal::Change2 => return change_character(game, "character_tunnelman", TunnelMan, 1),
         HubPortal::End => unreachable!("xEND enters the campaign chamber in Animation End"),
-        HubPortal::Tutorial => HubDestination::Tutorial,
         HubPortal::Start if game.flags.remove("first_time") => {
             game.flags.insert("onboarding_consumed".into());
-            HubDestination::Tutorial
+            Tutorial
         }
-        HubPortal::Title => HubDestination::Hub(HubKind::Title),
-        HubPortal::Shortcut5 => HubDestination::Campaign(5),
-        HubPortal::Shortcut9 => HubDestination::Campaign(9),
-        HubPortal::Shortcut13 => HubDestination::Campaign(13),
-        HubPortal::Sun => HubDestination::Hub(HubKind::Sun),
-        HubPortal::Moon => HubDestination::Hub(HubKind::Moon),
-        HubPortal::Stars => HubDestination::Hub(HubKind::Stars),
-        _ => HubDestination::Campaign(1),
-    };
-    match destination {
-        HubDestination::Tutorial => {
-            // Both xSTART's first-use branch and xTUTORIAL use these inventory
-            // values. Only the former consumes the firstTime sentinel.
-            game.world.level = 0;
-            game.set_tutorial_supplies();
-        }
-        HubDestination::Hub(HubKind::Scores) => {
+        HubPortal::Start => Campaign(1),
+        HubPortal::Tutorial => Tutorial,
+        HubPortal::Scores => {
             let start = scores_start_from_challenge(&game.flags).unwrap_or(0);
-            game.flags.retain(|f| !f.starts_with("scores_start:"));
-            game.flags.insert(format!("scores_start:{start}"));
+            super::set_start_slot(game, "scores_start:", start);
+            Hub(HubKind::Scores)
         }
-        HubDestination::Hub(HubKind::Title)
-            if game.flags.contains("hub_scores") || game.flags.contains("tutorial") =>
-        {
-            let start = if game.flags.contains("tutorial") {
+        HubPortal::Title => {
+            if game.flags.contains("tutorial") {
                 game.flags.insert("reset_run_on_title".into());
-                3
-            } else {
-                1
-            };
-            game.flags.retain(|f| !f.starts_with("title_start:"));
-            game.flags.insert(format!("title_start:{start}"));
+                super::set_start_slot(game, "title_start:", 3);
+            } else if game.flags.contains("hub_scores") {
+                super::set_start_slot(game, "title_start:", 1);
+            }
+            Hub(HubKind::Title)
         }
-        _ => {}
+        HubPortal::Shortcut5 => Campaign(5),
+        HubPortal::Shortcut9 => Campaign(9),
+        HubPortal::Shortcut13 => Campaign(13),
+        HubPortal::Sun => Hub(HubKind::Sun),
+        HubPortal::Moon => Hub(HubKind::Moon),
+        HubPortal::Stars => Hub(HubKind::Stars),
+    };
+    if destination == Tutorial {
+        game.world.level = 0;
+        game.set_tutorial_supplies();
     }
     destination.queue(game);
     game.state = RunState::Transition;

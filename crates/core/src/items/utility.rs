@@ -13,20 +13,13 @@ pub fn init_entity(entity: &mut Entity) {
         return;
     }
     entity.set_value("utility_initialized", 1.0);
-    let bounds = match entity.object.as_str() {
+    match entity.object.as_str() {
         "oFlareCrate" => return entity.set_image_speed(0.2),
         "oFlareSpark" => {
             entity.set_image_speed(0.4);
             entity.vel.y = -0.1;
             return;
         }
-        "oDice" => [-6.0, 0.0, 6.0, 8.0],
-        "oBasketball" | "oLampItem" | "oLampRedItem" | "oTeleporter" => [-4.0, -4.0, 4.0, 4.0],
-        _ => return,
-    };
-    entity.set_image_speed(1.0);
-    entity.ensure_item_bounds(bounds);
-    match entity.object.as_str() {
         "oTeleporter" => {
             let cost = crate::economy::classic_pickup_price(&entity.object);
             entity.set_default("cost", cost);
@@ -34,33 +27,35 @@ pub fn init_entity(entity: &mut Entity) {
         "oBasketball" => {
             entity.set_value("bounceFactor", 0.7);
             entity.set_value("frictionFactor", 0.6);
-            entity.data.entry("bounces".into()).or_default();
-            entity.data.entry("wallBounce".into()).or_default();
-            entity.data.entry("goingIn".into()).or_default();
+            entity.set_default("bounces", 0.0);
+            entity.set_default("wallBounce", 0.0);
+            entity.set_default("goingIn", 0.0);
         }
         "oDice" => {
             entity.set_value("heavy", 1.0);
-            entity.data.entry("rolled".into()).or_default();
-            entity.data.entry("rolling".into()).or_default();
+            entity.set_default("rolled", 0.0);
+            entity.set_default("rolling", 0.0);
         }
         "oLampItem" | "oLampRedItem" => {
             entity.set_value("heavy", 1.0);
             entity.set_default("value", 1000.0);
             // oScreen Begin Step draws the white lamp circle at (x,y-4).
             // Red lamps tint nearby player light rather than emitting a circle.
-            let radius = if entity.object == "oLampItem" {
-                96.0
-            } else {
-                0.0
-            };
-            entity.set_value("light_radius", radius);
+            let red = entity.object == "oLampRedItem";
+            entity.set_value("light_radius", if red { 0.0 } else { 96.0 });
             entity.set_value("light_offset_y", -4.0);
-            if entity.object == "oLampRedItem" {
+            if red {
                 entity.set_value("red_light_range", 96.0);
             }
         }
-        _ => {}
+        _ => return,
     }
+    entity.set_image_speed(1.0);
+    entity.ensure_item_bounds(if entity.object == "oDice" {
+        [-6.0, 0.0, 6.0, 8.0]
+    } else {
+        [-4.0, -4.0, 4.0, 4.0]
+    });
 }
 
 /// Complete oDice Create while the caller still owns the creation RNG order.
@@ -75,12 +70,28 @@ pub(crate) fn initialize_dice(rng: &mut Rng, entity: &mut Entity) {
     entity.set_value("dice_create_initialized", 1.0);
 }
 
-/// A free Teleporter can reach scrUseItem's collision query before any shop
-/// room query has assigned the player's persistent `tx`/`ty`. Classic 1.1
-/// reports reads of uninitialized variables; its exact continuation is not
-/// reproduced here.
-fn teleporter_target_error(game: &mut Game, field: &str) {
-    game.source_runtime_error(format_args!("scrUseItem reads uninitialized {field}."));
+fn teleporter_target(game: &mut Game, up: bool) -> Result<Vec2, &'static str> {
+    let player = &game.player;
+    if !up && (super::player_is_ducking(player) || player.value("weapon_cooldown") != 0.0) {
+        // A priced item inherits the room query's target. A free Teleporter
+        // can reach this read before either field exists.
+        return Ok(Vec2::new(
+            *player.data.get("tx").ok_or("tx")?,
+            *player.data.get("ty").ok_or("ty")?,
+        ));
+    }
+    let mut target = player.pos;
+    let distance = 16.0 * f64::from(4 + game.rng.range(5));
+    if up {
+        target.y -= distance;
+        while target.y < 16.0 {
+            target.y += 16.0;
+        }
+    } else {
+        target.x = (target.x + f64::from(player.facing) * distance)
+            .clamp(8.0, game.world.width as f64 * 16.0 - 8.0);
+    }
+    Ok(target)
 }
 
 /// Returns whether the held object consumed this use. Down is handled by the
@@ -95,32 +106,12 @@ pub fn use_utility(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
         return false;
     }
     let origin = game.player.pos;
-    let firing = game.player.value("weapon_cooldown");
-    let mut target = if input.up {
-        // scrUseItem's Up target assignment has no duck/firing/whipping gate.
-        let mut target = Vec2::new(origin.x, origin.y - 16.0 * f64::from(4 + game.rng.range(5)));
-        while target.y < 16.0 {
-            target.y += 16.0;
+    let mut target = match teleporter_target(game, input.up) {
+        Ok(target) => target,
+        Err(field) => {
+            game.source_runtime_error(format_args!("scrUseItem reads uninitialized {field}."));
+            return true;
         }
-        target
-    } else if !super::player_is_ducking(&game.player) && firing == 0.0 {
-        Vec2::new(
-            (origin.x + f64::from(game.player.facing) * 16.0 * f64::from(4 + game.rng.range(5)))
-                .clamp(8.0, game.world.width as f64 * 16.0 - 8.0),
-            origin.y,
-        )
-    } else {
-        // Priced held items can inherit tx/ty from the earlier room query.
-        // A free Teleporter may reach this path before either field exists.
-        let Some(&x) = game.player.data.get("tx") else {
-            teleporter_target_error(game, "tx");
-            return true;
-        };
-        let Some(&y) = game.player.data.get("ty") else {
-            teleporter_target_error(game, "ty");
-            return true;
-        };
-        Vec2::new(x, y)
     };
     // Classic searches only three tiles upward, even if the result stays solid.
     for _ in 0..3 {
@@ -151,12 +142,9 @@ pub fn use_utility(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
     game.player.grounded = false;
     game.update_camera();
     game.previous_camera = game.camera;
-    // The common held-item attachment and punishment-chain updates run later
-    // in this tick. Present their final destination, including carry offsets,
-    // rather than interpolating from the source room or the temporary anchor.
+    // Later carry and chain updates set the final positions this tick.
+    // Interpolating from the old positions would sweep them through the room.
     game.flags.insert("render_discontinuity".into());
-    // Teleporting is a discontinuity, including carried items and punishment
-    // chains: interpolation must never sweep them through the intervening room.
     for entity in &mut game.world.entities {
         if entity.alive
             && (entity.id == held_id || matches!(entity.object.as_str(), "oBall" | "oChain"))
@@ -229,12 +217,11 @@ fn nearest_basketball_target(game: &Game, origin: Vec2, family: &str) -> Option<
     crate::collision_queries::source_instance_nearest(origin, active_targets(game, family))
 }
 
-// Stable port error record, not a claim about the native dialog's exact text.
-// The original interpreter aborts this code block while retaining prior writes.
-fn basketball_owner_error(game: &mut Game, field: &str) {
-    game.source_runtime_error(format_args!(
-        "oBasketball Step: {field}; code block aborted."
-    ));
+fn select_basketball_target(game: &Game, ball: &mut Entity, family: &str) -> Option<u64> {
+    let target = nearest_basketball_target(game, ball.pos, family);
+    // Classic writes noone (-4) before the next property access can fail.
+    ball.set_value("obj", target.map_or(-4.0, |id| id as f64));
+    target
 }
 
 pub(crate) fn deflect_from_rim(ball: &mut Entity, rim_x: f64) {
@@ -265,7 +252,7 @@ pub(crate) fn score_basket(game: &mut Game, ball: &Entity) {
     *game.data.entry("baskets".into()).or_default() += points;
 }
 
-fn basketball_step(game: &mut Game, ball: &mut Entity) {
+fn basketball_step(game: &mut Game, ball: &mut Entity) -> Result<(), &'static str> {
     if ball.value("colLeft") != 0.0 || ball.value("colRight") != 0.0 {
         ball.set_value("wallBounce", 1.0);
     } else if ball.value("colBot") != 0.0 {
@@ -280,52 +267,35 @@ fn basketball_step(game: &mut Game, ball: &mut Entity) {
         && ball.value("bounces") < 40.0
     {
         ball.vel.y = -ball.vel.y * 0.8;
-        let Some(id) = nearest_basketball_target(game, ball.pos, "oRimDeflect") else {
-            ball.set_value("obj", -4.0);
-            basketball_owner_error(game, "obj.x: instance_nearest(oRimDeflect) returned noone");
-            return;
-        };
-        ball.set_value("obj", id as f64);
+        let id = select_basketball_target(game, ball, "oRimDeflect")
+            .ok_or("obj.x: instance_nearest(oRimDeflect) returned noone")?;
         deflect_from_rim(ball, game.world.entity(id).unwrap().pos.x);
     }
     tick_rim_bounces(ball);
-    if source_point_bbox(game, ball.pos, "oRim") {
-        if ball.value("goingIn") == 0.0
-            && (ball.vel.y > 0.0 || ball.held && crate::player::source_falling(game))
-        {
-            // The represented stock Moon controller owns virtual alarm/data
-            // slots. Configured scoring scenes must contain that controller.
-            if crate::hub::challenge_alarm_resource(game) == Some(715) {
-                game.set_value("hub_alarm0", 20.0);
-            }
-            ball.vel = Vec2::default();
-            ball.set_value("goingIn", 1.0);
-            let Some(id) = nearest_basketball_target(game, ball.pos, "oBasket") else {
-                // Empty instance_nearest returns noone (-4). The following
-                // obj.sprite_index assignment fails before the held tail.
-                ball.set_value("obj", -4.0);
-                basketball_owner_error(game, "obj.sprite_index: oBasket has no active instance");
-                return;
-            };
-            ball.set_value("obj", id as f64);
-            let basket = game.world.entity_mut(id).unwrap();
-            basket.set_sprite("sBasketSwoosh");
-            basket.animation = 0.0;
-            if crate::hub::challenge_alarm_resource(game) != Some(715) {
-                // Unlike with's empty body, the compound field assignment
-                // first reads baskets and aborts on the missing controller.
-                basketball_owner_error(game, "oMoonRoom.baskets has no active instance");
-                return;
-            }
-            score_basket(game, ball);
-            if ball.held {
-                // Source writes baskets before clearing the Player backlink.
-                game.player.held = None;
-            }
-            ball.held = false;
-        }
-    } else {
+    if !source_point_bbox(game, ball.pos, "oRim") {
         ball.set_value("goingIn", 0.0);
+    } else if ball.value("goingIn") == 0.0
+        && (ball.vel.y > 0.0 || ball.held && crate::player::source_falling(game))
+    {
+        let moon_room = crate::hub::challenge_alarm_resource(game) == Some(715);
+        if moon_room {
+            game.set_value("hub_alarm0", 20.0);
+        }
+        ball.vel = Vec2::default();
+        ball.set_value("goingIn", 1.0);
+        let id = select_basketball_target(game, ball, "oBasket")
+            .ok_or("obj.sprite_index: oBasket has no active instance")?;
+        let basket = game.world.entity_mut(id).unwrap();
+        basket.set_sprite("sBasketSwoosh");
+        basket.animation = 0.0;
+        if !moon_room {
+            return Err("oMoonRoom.baskets has no active instance");
+        }
+        score_basket(game, ball);
+        if ball.held {
+            game.player.held = None;
+        }
+        ball.held = false;
     }
     let sprite = if ball.held
         && source_point_bbox(game, Vec2::new(ball.pos.x, ball.pos.y + 6.0), "oSolid")
@@ -335,6 +305,7 @@ fn basketball_step(game: &mut Game, ball: &mut Entity) {
         "sBasketball"
     };
     ball.set_sprite(sprite);
+    Ok(())
 }
 
 /// The trap subsystem owns the source idol pickup and Step producers.
@@ -400,6 +371,39 @@ pub(crate) fn dice_begin_step(game: &mut Game, entity: &mut Entity) -> bool {
     true
 }
 
+fn dice_finish_step(game: &mut Game, die: &mut Entity) {
+    if die.value("value") == 0.0 {
+        // Directly authored dice may lack a Create event.
+        initialize_dice(&mut game.rng, die);
+    }
+    if die.vel.x.abs() > 2.0 || die.vel.y.abs() > 2.0 {
+        die.set_sprite("sDiceRoll");
+        die.set_value("value", f64::from(1 + game.rng.range(6)));
+        if game.player.value("bet") > 0.0 {
+            die.set_value("rolling", 1.0);
+        }
+        return;
+    }
+    // Classic checks a single line below the die, excluding adjacent walls.
+    let y = (die.pos.y + die.value("bboxBottom")).round_ties_even();
+    let left = (die.pos.x + die.value("bboxLeft")).round_ties_even();
+    let right = (die.pos.x + die.value("bboxRight") - 1.0).round_ties_even();
+    if !game
+        .world
+        .solid_line_except(Vec2::new(left, y), Vec2::new(right, y), die.id)
+    {
+        return;
+    }
+    if die.value("rolling") != 0.0 && die.vel.y == 0.0 {
+        if die.value("rolled") != 0.0 {
+            crate::economy::anger(game, die.pos, "COME BACK HERE, THIEF!");
+        }
+        die.set_value("rolled", 1.0);
+        die.set_value("rolling", 0.0);
+    }
+    die.set_sprite(&format!("sDice{}", die.value("value") as u32));
+}
+
 pub(crate) fn step_instance(game: &mut Game, id: u64) {
     let Some(index) = game
         .world
@@ -433,46 +437,14 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
             game.spawn("oPoof", entity.pos);
             entity.alive = false;
         }
-        "oDice" => {
-            if entity.value("value") == 0.0 {
-                // Compatibility for directly authored/test instances;
-                // generated dice have already run Create synchronously.
-                initialize_dice(&mut game.rng, &mut entity);
-            }
-            if entity.vel.x.abs() > 2.0 || entity.vel.y.abs() > 2.0 {
-                entity.set_sprite("sDiceRoll");
-                entity.set_value("value", f64::from(1 + game.rng.range(6)));
-                if game.player.value("bet") > 0.0 {
-                    entity.set_value("rolling", 1.0);
-                }
-            } else {
-                // isCollisionBottom(1) is a single line at bb, not a
-                // translated body that can also hit an adjacent wall.
-                let y = (entity.pos.y + entity.value("bboxBottom")).round_ties_even();
-                if game.world.solid_line_except(
-                    Vec2::new(
-                        (entity.pos.x + entity.value("bboxLeft")).round_ties_even(),
-                        y,
-                    ),
-                    Vec2::new(
-                        (entity.pos.x + entity.value("bboxRight") - 1.0).round_ties_even(),
-                        y,
-                    ),
-                    entity.id,
-                ) {
-                    if entity.value("rolling") != 0.0 && entity.vel.y == 0.0 {
-                        if entity.value("rolled") != 0.0 {
-                            crate::economy::anger(game, entity.pos, "COME BACK HERE, THIEF!");
-                        }
-                        entity.set_value("rolled", 1.0);
-                        entity.set_value("rolling", 0.0);
-                    }
-                    let sprite = format!("sDice{}", entity.value("value") as u32);
-                    entity.set_sprite(&sprite);
-                }
+        "oDice" => dice_finish_step(game, &mut entity),
+        "oBasketball" => {
+            if let Err(field) = basketball_step(game, &mut entity) {
+                game.source_runtime_error(format_args!(
+                    "oBasketball Step: {field}; code block aborted."
+                ));
             }
         }
-        "oBasketball" => basketball_step(game, &mut entity),
         "oFlareSpark" => {
             entity.pos.y += entity.vel.y;
             // Animation End is dispatched by the shared endframe pass.

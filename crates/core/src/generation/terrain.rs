@@ -43,24 +43,21 @@ pub(crate) enum BuriedTreasure {
 
 impl BuriedTreasure {
     pub(crate) fn roll(rng: &mut Rng, terrain: &str) -> Option<Self> {
-        let denominators = match terrain {
+        let [sapphire, emerald, ruby] = match terrain {
             "oBrick" => [100, 120, 140],
             "oLush" => [80, 100, 120],
             "oDark" => [40, 60, 80],
             _ => [60, 80, 100],
         };
-        for (gem, denominator) in [Self::SapphireBig, Self::EmeraldBig, Self::RubyBig]
-            .into_iter()
-            .zip(denominators)
-        {
-            if rng.chance(1, denominator) {
-                return Some(gem);
-            }
-        }
-        if rng.chance(1, 1200) {
-            return Some(Self::Underground(rng.range(UNDERGROUND.len() as u32) as u8));
-        }
-        None
+        rng.first_successful_roll(&[
+            (Self::SapphireBig, sapphire),
+            (Self::EmeraldBig, emerald),
+            (Self::RubyBig, ruby),
+        ])
+        .or_else(|| {
+            rng.chance(1, 1200)
+                .then(|| Self::Underground(rng.range(UNDERGROUND.len() as u32) as u8))
+        })
     }
 
     fn spawn(
@@ -267,7 +264,6 @@ impl Boundary {
         if invincible && surface != GroundSurface::City {
             surface = GroundSurface::Plain;
         }
-        let entity = world.entity_mut(id).unwrap();
         entity.set_value("n", f64::from(roll));
         entity.set_value("terrain_initialized", 1.0);
         entity.set_value("source_boundary_birth", 1.0);
@@ -319,6 +315,10 @@ fn source_is_level(world: &World) -> bool {
     world.is_level_room() || world.name == "Tutorial Cave"
 }
 
+fn interior_cell(world: &World, x: usize, y: usize) -> bool {
+    x > 0 && y > 0 && x + 1 < world.width && y + 1 < world.height
+}
+
 pub(super) fn create_source_room_terrain(
     world: &mut World,
     rng: &mut Rng,
@@ -346,8 +346,9 @@ pub(crate) fn initialize_source_room_terrain(
             old.alive = false;
         }
     }
-    let id = metadata(world, x, y);
-    crate::world_events::initialize_solid(world.entity_mut(id).unwrap(), "None");
+    let parent = world.spawn_hidden_terrain_metadata(tile_center(x, y));
+    crate::world_events::initialize_solid(parent, "None");
+    let id = parent.id;
     let is_lush = object == "oLush";
     #[cfg(test)]
     let trace = if is_lush {
@@ -358,27 +359,9 @@ pub(crate) fn initialize_source_room_terrain(
     #[cfg(test)]
     let contents_trace = create_contents_tests::observe_before(world, rng, x, y, id);
     let city = world.name == "City of Gold" || context.has_city_of_gold;
-    let mut surface = GroundSurface::Plain;
-    let mut selected = None;
-    let mut frozen = false;
-    if object == "oIce" {
-        frozen = rng.range(80) == 0;
-    } else if object != "oBlock" {
-        let (n, rolled) = GroundSurface::roll(rng, object, city);
-        world.entity_mut(id).unwrap().set_value("n", f64::from(n));
-        if object != "oDark" || world.name != "rIntro" {
-            surface = rolled;
-            if !surface.has_gold()
-                && source_is_level(world)
-                && x > 0
-                && y > 0
-                && x + 1 < world.width
-                && y + 1 < world.height
-            {
-                selected = BuriedTreasure::roll(rng, object);
-            }
-        }
-    }
+    let intro_rock = object == "oDark" && world.name == "rIntro";
+    let can_bury = !intro_rock && source_is_level(world) && interior_cell(world, x, y);
+    let origin = Vec2::new(x as f64 * 16.0, y as f64 * 16.0);
     let parent = world.entity_mut(id).unwrap();
     parent.set_value("terrain_initialized", 1.);
     let created_flag = if is_lush {
@@ -387,20 +370,35 @@ pub(crate) fn initialize_source_room_terrain(
         "source_room_terrain_created"
     };
     parent.set_value(created_flag, 1.);
-    if object == "oBlock" && city {
-        parent
-            .text
-            .insert("terrain_sprite".into(), "sGoldBlock".into());
-    } else {
-        surface.apply(parent, object);
-    }
-    let origin = Vec2::new(x as f64 * 16.0, y as f64 * 16.0);
-    if let Some(treasure) = selected {
-        treasure.spawn(world, rng, origin, context.has_spectacles, None);
-    }
-    if frozen {
-        // Source Ice creates a live child without also storing a deferred caveman.
-        crate::creation::spawn_generated_entity(world, rng, "oFrozenCaveman", origin);
+    match object {
+        "oBlock" if city => {
+            parent
+                .text
+                .insert("terrain_sprite".into(), "sGoldBlock".into());
+        }
+        "oBlock" => GroundSurface::Plain.apply(parent, object),
+        "oIce" => {
+            GroundSurface::Plain.apply(parent, object);
+            if rng.chance(1, 80) {
+                crate::creation::spawn_generated_entity(world, rng, "oFrozenCaveman", origin);
+            }
+        }
+        _ => {
+            let (roll, surface) = GroundSurface::roll(rng, object, city);
+            parent.set_value("n", f64::from(roll));
+            let surface = if intro_rock {
+                GroundSurface::Plain
+            } else {
+                surface
+            };
+            surface.apply(parent, object);
+            if can_bury
+                && !surface.has_gold()
+                && let Some(treasure) = BuriedTreasure::roll(rng, object)
+            {
+                treasure.spawn(world, rng, origin, context.has_spectacles, None);
+            }
+        }
     }
     #[cfg(test)]
     create_contents_tests::observe_after(world, rng, contents_trace);
@@ -640,49 +638,44 @@ fn create_terrain_tile(
         return;
     };
     let id = metadata(world, x, y);
-    let parent = world.entity(id).unwrap();
-    if parent.value("terrain_initialized") != 0.0 {
+    if world.entity(id).unwrap().value("terrain_initialized") != 0.0 {
         return;
     }
     #[cfg(test)]
     let create_trace = create_contents_tests::observe_before(world, rng, x, y, id);
     let origin = world.tile_origin(y * world.width + x);
-    let mut explicit_sprite = parent.text.get("terrain_sprite").cloned();
-    let source_boundary = parent.value("source_boundary") != 0.0;
-    let mut surface = GroundSurface::Plain;
-    let mut treasure = None;
-    let mut frozen = false;
-    if source_boundary {
-        // SourceClassicV2 initializes generated boundaries synchronously in
-        // `Boundary::create`, including their Create RNG
-        // draws. This fallback is for legacy/preinitialized boundary metadata;
-        // preserve its historical sprite behavior without replaying Create.
-        if object == "oTemple" && city {
-            explicit_sprite.get_or_insert_with(|| "sGTemple".into());
-        }
-    } else if object == "oIce" {
-        frozen = rng.chance(1, 80);
-    } else {
-        (_, surface) = GroundSurface::roll(rng, object, city);
-        if !surface.has_gold() && x > 0 && y > 0 && x + 1 < world.width && y + 1 < world.height {
-            treasure = BuriedTreasure::roll(rng, object);
-        }
-    }
-    if explicit_sprite.is_some() && surface != GroundSurface::City {
-        surface = GroundSurface::Plain;
-    }
+    let interior = interior_cell(world, x, y);
     let parent = world.entity_mut(id).unwrap();
     parent.sprite.clear();
     parent.set_value("terrain_initialized", 1.0);
-    parent.text.insert(
-        "terrain_sprite".into(),
-        explicit_sprite.unwrap_or_else(|| surface.sprite(object)),
-    );
-    surface.record_gold(parent);
-    if frozen {
+
+    // Preinitialized boundaries keep their sprite without replaying Create.
+    let boundary = parent.value("source_boundary") != 0.0;
+    let rolls_surface = !boundary && object != "oIce";
+    let surface = if rolls_surface {
+        GroundSurface::roll(rng, object, city).1
+    } else {
+        GroundSurface::Plain
+    };
+    if boundary && object == "oTemple" && city {
+        parent
+            .text
+            .entry("terrain_sprite".into())
+            .or_insert_with(|| "sGTemple".into());
+    } else if !parent.text.contains_key("terrain_sprite") {
+        surface.apply(parent, object);
+    } else if surface == GroundSurface::City {
+        surface.record_gold(parent);
+    }
+
+    if !boundary && object == "oIce" && rng.chance(1, 80) {
         parent.set_value("frozen_caveman", 1.0);
         embed_treasure(parent, ("oCaveman", -8.0, -8.0), context.has_spectacles);
-    } else if let Some(treasure) = treasure {
+    } else if rolls_surface
+        && !surface.has_gold()
+        && interior
+        && let Some(treasure) = BuriedTreasure::roll(rng, object)
+    {
         if matches!(object, "oLush" | "oTemple") {
             treasure.spawn(world, rng, origin, context.has_spectacles, None);
         } else {
@@ -698,11 +691,10 @@ fn create_terrain_tile(
 /// terrain Create to avoid rerolling buried contents while setting up edges.
 #[cfg(test)]
 pub(super) fn setup_generated(world: &mut World, rng: &mut Rng, graphics_high: bool) {
-    setup_generated_with_revision(
+    RoomLayout::Generated(crate::GenerationRevision::HistoricalV1).setup_walls(
         world,
         rng,
         graphics_high,
-        crate::GenerationRevision::HistoricalV1,
         false,
     );
 }
@@ -848,60 +840,51 @@ fn wall_solid_point(world: &World, point: Vec2, revision: GenerationRevision) ->
     }
 }
 
-pub(super) fn setup_generated_with_revision(
-    world: &mut World,
-    rng: &mut Rng,
-    graphics_high: bool,
-    revision: GenerationRevision,
-    cemetery: bool,
-) {
-    let city = world.name == "City of Gold";
-    let bottom = if world.area == crate::model::Area::Boss {
-        864.
-    } else if world.name == "Lake" {
-        656.
-    } else {
-        528.
-    };
-    WallSetup {
-        revision,
-        city,
-        graphics_high,
-        bottom,
-    }
-    .run(world, rng, cemetery);
-}
-
-pub(super) enum LoadedSourceRoom {
+pub(super) enum RoomLayout {
+    Generated(GenerationRevision),
     Custom,
     Authored { city_of_gold: bool },
 }
 
-pub(super) fn setup_loaded_source_walls(
-    world: &mut World,
-    rng: &mut Rng,
-    room: LoadedSourceRoom,
-    graphics_high: bool,
-    cemetery: bool,
-) {
-    let (bottom, city) = match room {
-        LoadedSourceRoom::Custom => (528.0, false),
-        LoadedSourceRoom::Authored { city_of_gold } => (224.0, city_of_gold),
-    };
-    for receiver in receivers::collect(world, Selection::Exact("oLava"), Activity::All) {
-        let id = setup_state_id(world, receiver.instance);
-        create_lava(
-            world.entity_mut(id).expect("loaded Lava Create receiver"),
-            rng,
-        );
+impl RoomLayout {
+    pub(super) fn setup_walls(
+        self,
+        world: &mut World,
+        rng: &mut Rng,
+        graphics_high: bool,
+        cemetery: bool,
+    ) {
+        let (revision, bottom, city) = match self {
+            Self::Generated(revision) => {
+                let bottom = match world.area {
+                    crate::Area::Boss => 864.0,
+                    _ if world.name == "Lake" => 656.0,
+                    _ => 528.0,
+                };
+                (revision, bottom, world.name == "City of Gold")
+            }
+            Self::Custom => (GenerationRevision::SourceClassicV2, 528.0, false),
+            Self::Authored { city_of_gold } => {
+                (GenerationRevision::SourceClassicV2, 224.0, city_of_gold)
+            }
+        };
+        if !matches!(self, Self::Generated(_)) {
+            for receiver in receivers::collect(world, Selection::Exact("oLava"), Activity::All) {
+                let id = setup_state_id(world, receiver.instance);
+                create_lava(
+                    world.entity_mut(id).expect("loaded Lava Create receiver"),
+                    rng,
+                );
+            }
+        }
+        WallSetup {
+            revision,
+            city,
+            graphics_high,
+            bottom,
+        }
+        .run(world, rng, cemetery);
     }
-    WallSetup {
-        revision: GenerationRevision::SourceClassicV2,
-        city,
-        graphics_high,
-        bottom,
-    }
-    .run(world, rng, cemetery);
 }
 
 fn setup_lava_surfaces(world: &mut World, rng: &mut Rng, revision: GenerationRevision) {

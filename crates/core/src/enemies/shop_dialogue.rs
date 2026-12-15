@@ -3,7 +3,7 @@
 use crate::Vec2;
 use crate::{
     Entity, Game, GameEvent, SourceMessage,
-    economy::{held_priced_item, shop_room},
+    economy::{held_priced_item, shop_room, shop_style},
 };
 use std::borrow::Cow;
 
@@ -29,10 +29,7 @@ pub(crate) fn say(
 }
 
 pub(super) fn can_follow(game: &Game, keeper: &Entity) -> bool {
-    keeper
-        .text
-        .get("style")
-        .is_none_or(|style| style != "Craps")
+    shop_style(keeper) != "Craps"
         && shop_room(keeper.pos) == shop_room(game.player.pos)
         && held_priced_item(game).is_some()
 }
@@ -53,11 +50,7 @@ pub(super) fn tick(game: &mut Game, keeper: &mut Entity, peaceful: bool) {
     {
         return;
     }
-    let style = keeper
-        .text
-        .get("style")
-        .map(String::as_str)
-        .unwrap_or("General");
+    let style = shop_style(keeper);
     let first = if style == "Ankh" {
         "I HAVE SOMETHING SPECIAL...".into()
     } else {
@@ -100,10 +93,8 @@ pub(crate) fn pickup_buy_message(object: &str, cost: f64) -> String {
 }
 
 pub(crate) fn scaled_shop_description(item: &Entity) -> Cow<'_, str> {
-    if let Some(description) = item
-        .text
-        .get("shopDesc")
-        .filter(|description| !description.is_empty())
+    if let Some(description) = item.text.get("shopDesc")
+        && !description.is_empty()
     {
         return Cow::Borrowed(description);
     }
@@ -118,10 +109,8 @@ pub(crate) fn scaled_shop_description(item: &Entity) -> Cow<'_, str> {
     if let Some(description) = description {
         return Cow::Borrowed(description);
     }
-    if let Some(kind) = item
-        .text
-        .get("type")
-        .filter(|kind| !kind.is_empty() && kind.as_str() != "None")
+    if let Some(kind) = item.text.get("type")
+        && !matches!(kind.as_str(), "" | "None")
     {
         return Cow::Owned(format!("A {}", kind.to_uppercase()));
     }
@@ -133,31 +122,24 @@ fn purchase_description(game: &Game, item: &Entity) -> String {
         return description.clone();
     }
     let cost = item.value("cost").max(0.0) as u32;
-    if item.object == "oDamsel" {
-        let pronoun = if game.flags.contains("character_damsel") {
-            "HIM"
-        } else {
-            "HER"
-        };
-        return format!("I'LL LET YOU HAVE {pronoun} FOR ${cost}!");
-    }
-    if item.object == "oJordans" {
-        return "JORDANS FOR $50000!".into();
-    }
-    if matches!(
-        item.object.as_str(),
-        "oUdjatEye" | "oCrown" | "oSceptre" | "oKapala"
-    ) {
-        return "I SHOULDN'T BE SELLING THIS!".into();
-    }
-    // scrShopItemsGen rebuilds the description after level 2. This deliberately
-    // retains source wording such as A SPECTACLES and A ROPE PILE there.
-    let scaled_stock =
-        item.value("forSale") > 0.0 && game.world.level > 2 && item.object != "oAnkh";
-    let description = if scaled_stock {
-        scaled_shop_description(item)
-    } else {
-        Cow::Borrowed(pickup_description(&item.object))
+    let description = match item.object.as_str() {
+        "oDamsel" => {
+            let pronoun = if game.flags.contains("character_damsel") {
+                "HIM"
+            } else {
+                "HER"
+            };
+            return format!("I'LL LET YOU HAVE {pronoun} FOR ${cost}!");
+        }
+        "oJordans" => return "JORDANS FOR $50000!".into(),
+        "oUdjatEye" | "oCrown" | "oSceptre" | "oKapala" => {
+            return "I SHOULDN'T BE SELLING THIS!".into();
+        }
+        // scrShopItemsGen rebuilds the description after level 2.
+        object if object != "oAnkh" && item.value("forSale") > 0.0 && game.world.level > 2 => {
+            scaled_shop_description(item)
+        }
+        object => Cow::Borrowed(pickup_description(object)),
     };
     format!("{description} FOR ${cost}.")
 }

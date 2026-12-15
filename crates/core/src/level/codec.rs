@@ -2,7 +2,7 @@
 
 use super::{DEFAULT_STARTING_INVENTORY, EMPTY_SOURCE_CELL, LEVEL_HEIGHT, LEVEL_WIDTH, Level};
 use encoding_rs::WINDOWS_1252;
-use std::{borrow::Cow, ops::Range};
+use std::{borrow::Cow, fmt::Write, ops::Range};
 
 const INVENTORY_START: usize = LEVEL_HEIGHT + 2;
 const METADATA_END: usize = LEVEL_HEIGHT + 6;
@@ -17,16 +17,12 @@ fn decode_windows_1252(bytes: &[u8]) -> Cow<'_, str> {
 /// Decode a `.lvl` using Classic's Windows-1252 text format, accepting
 /// the port's UTF-8 BOM and legacy Windows-1252 marker.
 pub fn decode_classic_text_bytes(bytes: &[u8]) -> Cow<'_, str> {
-    if let Some(text) = decode_legacy_marked_level(bytes) {
-        return text;
-    }
-    if let Some(text) = bytes
-        .strip_prefix(b"\xef\xbb\xbf")
-        .and_then(|utf8| std::str::from_utf8(utf8).ok())
-    {
-        return Cow::Borrowed(text);
-    }
-    decode_windows_1252(bytes)
+    decode_legacy_marked_level(bytes)
+        .or_else(|| {
+            let utf8 = bytes.strip_prefix(b"\xef\xbb\xbf")?;
+            std::str::from_utf8(utf8).ok().map(Cow::Borrowed)
+        })
+        .unwrap_or_else(|| decode_windows_1252(bytes))
 }
 
 fn decode_legacy_marked_level(bytes: &[u8]) -> Option<Cow<'_, str>> {
@@ -62,27 +58,22 @@ pub fn classic_level_lines(text: &str) -> Vec<String> {
 }
 
 fn normalized_level_lines(text: &str) -> Vec<Cow<'_, str>> {
-    let mut lines: Vec<_> = text
-        .split('\n')
-        .map(|line| {
-            let line = line.trim_matches('\r');
-            if line.contains('\r') {
-                Cow::Owned(line.replace('\r', ""))
-            } else {
-                Cow::Borrowed(line)
-            }
-        })
-        .collect();
-    if lines.len() < METADATA_END {
-        lines.resize(METADATA_END, Cow::Borrowed(""));
-    }
+    let mut lines = Vec::with_capacity(METADATA_END + 2);
+    lines.extend(text.split('\n').map(|line| {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if line.contains('\r') {
+            Cow::Owned(line.replace('\r', ""))
+        } else {
+            Cow::Borrowed(line)
+        }
+    }));
+    lines.resize(lines.len().max(METADATA_END), Cow::Borrowed(""));
     lines
 }
 
 fn declared_records_end(lines: &[Cow<'_, str>]) -> Option<usize> {
     let (_, signs) = record_ranges(lines).ok()?;
-    let end = signs.end;
-    (end <= lines.len()).then_some(end)
+    (signs.end <= lines.len()).then_some(signs.end)
 }
 
 /// Encode `.lvl` text in Classic's Windows-1252 format. The source editor
@@ -169,29 +160,32 @@ impl Level {
 
     /// Serialize the editor's raw life, bomb and rope fields verbatim.
     pub fn to_editor_text(&self, inventory: &[String; 3]) -> String {
-        let mut lines: Vec<String> = (0..LEVEL_HEIGHT)
-            .map(|y| {
+        let mut text = String::with_capacity((LEVEL_WIDTH + 1) * LEVEL_HEIGHT);
+        for y in 0..LEVEL_HEIGHT {
+            text.extend(
                 self.row(y)
-                    .filter(|&c| !matches!(c, EMPTY_SOURCE_CELL | '\n' | '\r'))
-                    .collect()
-            })
-            .collect();
-        lines.extend([one_line(&self.author), one_line(&self.music)]);
-        lines.extend(inventory.iter().cloned());
-        lines.push(one_line(&self.next_level));
-        if self.exit_targets.is_empty() {
-            // Both Classic's Y-save and test.tmp writer omit the newline after
-            // a zero exit count. The following sign count is therefore parsed
-            // as part of the exit count when the level is loaded again.
-            lines.push(format!("0{}", self.signs.len()));
-        } else {
-            lines.push(self.exit_targets.len().to_string());
-            lines.extend(self.exit_targets.iter().map(|v| one_line(v)));
-            lines.push(self.signs.len().to_string());
+                    .filter(|&c| !matches!(c, EMPTY_SOURCE_CELL | '\n' | '\r')),
+            );
+            text.push('\n');
         }
-        lines.extend(self.signs.iter().map(|v| one_line(v)));
-        // No trailing newline: this preserves an empty final record unambiguously.
-        lines.join("\n")
+        let [author, music, next] =
+            [&self.author, &self.music, &self.next_level].map(|s| one_line(s));
+        let [life, bombs, ropes] = inventory;
+        writeln!(text, "{author}\n{music}\n{life}\n{bombs}\n{ropes}\n{next}").unwrap();
+        write_records(&mut text, &self.exit_targets);
+        // Classic concatenates the two counts when there are no exits.
+        if !self.exit_targets.is_empty() {
+            text.push('\n');
+        }
+        write_records(&mut text, &self.signs);
+        text
+    }
+}
+
+fn write_records(text: &mut String, records: &[String]) {
+    write!(text, "{}", records.len()).unwrap();
+    for record in records {
+        write!(text, "\n{}", one_line(record)).unwrap();
     }
 }
 
@@ -268,11 +262,7 @@ fn parse_count(text: &str, name: &str) -> Result<usize, String> {
 fn read_records(lines: &[Cow<'_, str>], range: Range<usize>) -> Vec<String> {
     // Classic fills declared records beyond EOF with empty strings.
     range
-        .map(|index| {
-            lines
-                .get(index)
-                .map_or_else(String::new, ToString::to_string)
-        })
+        .map(|index| lines.get(index).map_or("", Cow::as_ref).to_owned())
         .collect()
 }
 #[cfg(test)]

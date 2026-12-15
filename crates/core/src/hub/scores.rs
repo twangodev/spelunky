@@ -5,6 +5,7 @@ use crate::{
     progression::{TunnelStage, reset_tunnel_balances},
 };
 use std::collections::BTreeSet;
+use strum::{AsRefStr, VariantArray};
 
 struct TrophyGate {
     record: &'static str,
@@ -20,23 +21,14 @@ const SAVES: TrophyGate = TrophyGate::new("saves", "unlock_damsel", "oXChange", 
 
 const TROPHY_GATES: [TrophyGate; 4] = [MONEY, TIME, KILLS, SAVES];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, AsRefStr, VariantArray)]
 enum Medal {
+    #[strum(serialize = "sBronzeTrophy")]
     Bronze = 1,
+    #[strum(serialize = "sSilverTrophy")]
     Silver = 2,
+    #[strum(serialize = "sGoldTrophy")]
     Gold = 3,
-}
-
-impl Medal {
-    const ASCENDING: [Self; 3] = [Self::Bronze, Self::Silver, Self::Gold];
-
-    fn sprite(self) -> &'static str {
-        match self {
-            Self::Bronze => "sBronzeTrophy",
-            Self::Silver => "sSilverTrophy",
-            Self::Gold => "sGoldTrophy",
-        }
-    }
 }
 
 const NEW_RECORD_MARKERS: [(&str, &str, f64); 4] = [
@@ -70,16 +62,18 @@ impl TrophyGate {
         if flags.contains(self.unlock) {
             return Some(Medal::Gold);
         }
-        Medal::ASCENDING
-            .into_iter()
+        Medal::VARIANTS
+            .iter()
+            .copied()
             .rev()
             .find(|medal| flags.contains(&self.trophy_flag(*medal)))
     }
 }
 
 fn count_medal(count: u32, thresholds: [u32; 3]) -> Option<Medal> {
-    Medal::ASCENDING
-        .into_iter()
+    Medal::VARIANTS
+        .iter()
+        .copied()
         .zip(thresholds)
         .rev()
         .find_map(|(medal, minimum)| (count >= minimum).then_some(medal))
@@ -150,7 +144,7 @@ pub(super) fn add_record_displays(world: &mut World, flags: &BTreeSet<String>) {
         if let Some(medal) = gate.displayed_medal(flags) {
             let door = gate.door_position;
             let id = world.spawn("oTrophy", Vec2::new(door.x, door.y - 16.0));
-            world.entity_mut(id).unwrap().set_sprite(medal.sprite());
+            world.entity_mut(id).unwrap().set_sprite(medal.as_ref());
         }
         if flags.contains(gate.unlock) {
             world.spawn(gate.door, gate.door_position);

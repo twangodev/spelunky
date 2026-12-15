@@ -11,7 +11,7 @@ mod boss_with_order_tests;
 
 #[cfg(test)]
 use super::motion::idle_wall as hawk_idle_wall;
-use super::motion::{self, StunPose, solid_below};
+use super::motion::{self, solid_below};
 use super::{contact, damage_living_player, move_body, move_body_preserving_velocity};
 use crate::dispatcher::Instance;
 #[cfg(test)]
@@ -36,9 +36,7 @@ pub fn matches(object: &str) -> bool {
 
 pub fn init(e: &mut Entity) {
     if e.object == "oMagmaTrail" {
-        // Its inherited oDrawnSprite Create runs before the child's Create.
-        e.text.insert("type".into(), String::new());
-        e.set_value("blinkToggle", 0.0);
+        crate::world_events::reset_drawn_sprite(e);
     }
     e.set_image_speed(match e.object.as_str() {
         "oHawkman" | "oMagmaMan" => 0.5,
@@ -178,24 +176,11 @@ fn character_collision(game: &mut Game, e: &mut Entity) {
         && (!hawk || !game.player.is_stunned())
         && contact::airborne_above(game, e.pos.y + top);
     if stomp {
-        game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-        let fall = game.player.value("fall_timer");
-        let spiked = ["SpikeShoes", "spike_shoes", "Spike Shoes", "oSpikeShoes"]
-            .iter()
-            .any(|name| game.player.has(name));
-        e.health -= ((fall / 16.0).floor() as i32 + 1) * if spiked { 3 } else { 1 };
-        game.player.set_value("fall_timer", 0.0);
-        super::set_counts_as_kill(e, true);
         if hawk {
-            if spiked && e.value("bloodless") == 0.0 {
-                crate::world_events::spawn_detritus(
-                    game,
-                    "oBlood",
-                    Vec2::new(game.player.pos.x, game.player.pos.y + 8.0),
-                );
-            }
+            contact::stomp(game, e, contact::Stomp::Hawkman);
             contact::stun_from_stomp(game, e);
         } else {
+            contact::stomp(game, e, contact::Stomp::TombLord);
             crate::world_events::spawn_detritus(game, "oBone", Vec2::new(e.pos.x + 16.0, e.pos.y));
         }
         game.sound("sndHit", e.pos);
@@ -423,13 +408,7 @@ fn hawk(game: &mut Game, e: &mut Entity) {
             e.state = 98;
         }
     } else if e.state == 98 {
-        e.set_sprite(match motion::stun_pose(e, e.value("bounced") != 0.0) {
-            StunPose::Stunned => "sHawkStunL",
-            StunPose::Bounce => "sHawkBounceL",
-            StunPose::Fall => "sHawkFallL",
-            StunPose::HitMoving => "sHawkDieLL",
-            StunPose::HitStill => "sHawkDieLR",
-        });
+        e.set_sprite(motion::stun_sprites(e, e.value("bounced") != 0.0).hawk);
         motion::stun_landing(game, e, grounded);
         motion::wake_when_supported(game, e, grounded);
     }
@@ -439,17 +418,9 @@ fn hawk(game: &mut Game, e: &mut Entity) {
         }
         motion::apply_body_friction(e);
         if e.held {
-            e.set_sprite(if e.health > 0 {
-                "sHawkHeldL"
-            } else {
-                "sHawkDHeldL"
-            });
+            motion::set_held_pose(e, "sHawkHeldL", "sHawkDHeldL");
         } else if e.state < 98 {
-            e.set_sprite(if e.vel.x != 0.0 {
-                "sHawkRunLeft"
-            } else {
-                "sHawkLeft"
-            });
+            motion::set_walking_pose(e, "sHawkLeft", "sHawkRunLeft");
         }
         return;
     }
@@ -460,11 +431,7 @@ fn hawk(game: &mut Game, e: &mut Entity) {
         0 => motion::idle_walker(game, e, grounded, contacts.top),
         1 => temple_patrol(game, e, wall),
         2 => {
-            e.set_image_speed(1.0);
-            if wall {
-                e.facing = -e.facing;
-            }
-            e.vel.x = 3.0 * e.facing as f64;
+            motion::charge(e, wall);
             if grounded
                 && !game
                     .world

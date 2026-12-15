@@ -1,7 +1,7 @@
 //! Classic enemy body movement, contact probes, and stunned-body settlement.
 use super::{inherited, solid_mask};
 pub(crate) use crate::movement::BodyContacts;
-use crate::movement::{SolidLines, displacement};
+use crate::movement::{BlockedAxes, SolidLines, displacement};
 use crate::{Entity, Game, Rect, Vec2, World};
 
 pub(crate) fn center(e: &Entity) -> Vec2 {
@@ -29,39 +29,32 @@ pub(crate) struct BodyMotion {
     pub grounded: bool,
 }
 
-enum VerticalContact {
-    Stop,
-    KeepVelocity,
+/// Movement changes position only. Each actor applies its own gravity and landing rules.
+pub(super) struct MoveTo {
+    blocked: BlockedAxes,
+    dy: i32,
 }
 
-/// Classic moveTo resolves X first. Enemy bodies can neither push moveable
-/// solids nor land on platforms.
-pub(crate) fn move_body(world: &World, e: &mut Entity, gravity: f64) -> BodyMotion {
-    resolve_body_motion(world, e, gravity, VerticalContact::Stop)
+impl MoveTo {
+    pub(super) fn hit_ceiling(&self) -> bool {
+        self.blocked.y && self.dy < 0
+    }
+
+    fn contacts(&self, world: &World, e: &Entity) -> BodyMotion {
+        BodyMotion {
+            hit_wall: self.blocked.x,
+            grounded: solid_below(world, e),
+        }
+    }
 }
 
-/// Source moveTo resolves position before gravity, leaving velocity resets to callers.
-pub(crate) fn move_body_preserving_velocity(
-    world: &World,
-    e: &mut Entity,
-    gravity: f64,
-) -> BodyMotion {
-    resolve_body_motion(world, e, gravity, VerticalContact::KeepVelocity)
-}
-
-fn resolve_body_motion(
-    world: &World,
-    e: &mut Entity,
-    gravity: f64,
-    vertical_contact: VerticalContact,
-) -> BodyMotion {
+pub(super) fn move_to(world: &World, e: &mut Entity, bounds: impl Fn(&Entity) -> Rect) -> MoveTo {
     let time = e.value("simulation_tick") as u64;
     let dx = displacement(e.vel.x, time);
     let dy = displacement(e.vel.y, time);
-    let stop_on_contact = matches!(vertical_contact, VerticalContact::Stop);
-    let mut hit_wall = false;
+    let mut blocked = BlockedAxes::default();
     for _ in 0..dx.unsigned_abs() {
-        let b = e.bounds();
+        let b = bounds(e);
         let x = if dx < 0 { b.x - 1.0 } else { b.x + b.w };
         // The horizontal movement strip starts five pixels below the top;
         // full side contacts in body_contacts include those pixels.
@@ -70,49 +63,156 @@ fn resolve_body_motion(
             Rect::new(x, b.y + 5.0, 1.0, (b.h - 5.0).max(1.0)),
             e.id,
         ) {
-            hit_wall = true;
+            blocked.x = true;
             break;
         }
         e.pos.x += f64::from(dx.signum());
     }
-    let mut vertical_speed = e.vel.y;
     for _ in 0..dy.unsigned_abs() {
-        let b = e.bounds();
+        let b = bounds(e);
         let y = if dy < 0 { b.y - 1.0 } else { b.y + b.h };
         if solid_mask(world, Rect::new(b.x, y, b.w, 1.0), e.id) {
-            if stop_on_contact {
-                vertical_speed = 0.0;
-            }
+            blocked.y = true;
             break;
         }
         e.pos.y += f64::from(dy.signum());
     }
-    let grounded = solid_below(world, e);
-    e.vel.y = if stop_on_contact && grounded && dy >= 0 {
+    MoveTo { blocked, dy }
+}
+
+pub(crate) fn move_body(world: &World, e: &mut Entity, gravity: f64) -> BodyMotion {
+    let step = move_to(world, e, Entity::bounds);
+    let motion = step.contacts(world, e);
+    e.vel.y = if motion.grounded && step.dy >= 0 {
         0.0
     } else {
-        let gravity = if !stop_on_contact || gravity > 0.0 {
+        let velocity = if step.blocked.y { 0.0 } else { e.vel.y };
+        let gravity = if gravity > 0.0 {
             inherited::gravity(e, gravity)
         } else {
             gravity
         };
-        (vertical_speed + gravity).min(10.0)
+        (velocity + gravity).min(10.0)
     };
-    BodyMotion { hit_wall, grounded }
+    motion
 }
 
-pub(crate) fn steer_toward(e: &mut Entity, target: Vec2, speed: f64) {
-    let origin = center(e);
-    let distance = origin.distance(target);
-    if distance > 0.0 {
-        e.vel = Vec2::new(
-            (target.x - origin.x) / distance * speed,
-            (target.y - origin.y) / distance * speed,
-        );
-    } else {
-        e.vel = Vec2::default();
+pub(crate) fn move_body_preserving_velocity(
+    world: &World,
+    e: &mut Entity,
+    gravity: f64,
+) -> BodyMotion {
+    let step = move_to(world, e, Entity::bounds);
+    e.vel.y = (e.vel.y + inherited::gravity(e, gravity)).min(10.0);
+    step.contacts(world, e)
+}
+
+pub(super) enum BatFlight {
+    Cave,
+    Vampire {
+        distance: f64,
+        contacts: BodyContacts,
+    },
+}
+
+impl BatFlight {
+    pub(super) fn step(self, game: &mut Game, e: &mut Entity) {
+        let target = game.player.pos;
+        let origin = e.pos.offset(8.0, 8.0);
+        let (hang, attack, distance, speed) = match self {
+            Self::Cave => (0, 1, origin.distance(target), 1.0),
+            Self::Vampire { distance, .. } => {
+                e.vel = Vec2::default();
+                (6, 7, distance, 2.0)
+            }
+        };
+        let available = super::player_available(game);
+        let ceiling = game.world.active_solid_at(e.pos.offset(8.0, -1.0));
+        if e.state == hang {
+            if matches!(self, Self::Cave) {
+                e.set_sprite("sBatHang");
+            }
+            if available && ((distance < 90.0 && target.y > e.pos.y + 16.0) || !ceiling) {
+                e.state = attack;
+                game.sound("sndBat", e.pos);
+            }
+            return;
+        }
+        if available && distance < 160.0 {
+            e.vel = self.chase(&game.world, e, origin, target, speed);
+        } else if ceiling {
+            e.state = hang;
+        } else {
+            e.vel = Vec2::new(0.0, if available { -speed } else { -1.0 });
+        }
+        if available {
+            e.facing = if target.x < origin.x { -1 } else { 1 };
+            match self {
+                Self::Cave => e.set_sprite(if e.facing < 0 {
+                    "sBatLeft"
+                } else {
+                    "sBatRight"
+                }),
+                Self::Vampire { contacts, .. } => {
+                    if contacts.bottom || game.world.point_family_active(e.pos, "oWater") {
+                        e.state = 0;
+                    }
+                }
+            }
+        }
     }
-    e.facing = if target.x < origin.x { -1 } else { 1 };
+
+    fn chase(&self, world: &World, e: &Entity, origin: Vec2, target: Vec2, speed: f64) -> Vec2 {
+        if target.y >= e.pos.y && world.point_family_active(e.pos.offset(0.0, 12.0), "oWater") {
+            return e.vel;
+        }
+        let above = target.y < origin.y;
+        let below = target.y > origin.y;
+        let left = target.x < origin.x;
+        let right = target.x > origin.x;
+        let (wall, vertical, horizontal_speed) = match self {
+            Self::Cave => {
+                let side = i8::from(right) - i8::from(left);
+                (
+                    side != 0 && solid_side_strip(world, e, side),
+                    above && solid_above(world, e) || below && solid_below(world, e),
+                    f64::from(side),
+                )
+            }
+            Self::Vampire { contacts, .. } => (
+                left && contacts.left || right && contacts.right,
+                above && contacts.top || below && contacts.bottom,
+                if left { -speed } else { speed },
+            ),
+        };
+        if vertical && (target.x - e.pos.x).abs() > 8.0 {
+            return Vec2::new(horizontal_speed, 0.0);
+        }
+        let velocity = if wall {
+            Vec2::new(0.0, if above { -speed } else { speed })
+        } else {
+            // The cave bat steers from its movement bounds but detects coincidence from x+8/y+8.
+            let from = match self {
+                Self::Cave if target == origin => return Vec2::new(1.0, 0.0),
+                Self::Cave => center(e),
+                Self::Vampire { .. } => origin,
+            };
+            let distance = target.distance(from);
+            if distance > 0.0 {
+                Vec2::new(
+                    (target.x - from.x) / distance * speed,
+                    (target.y - from.y) / distance * speed,
+                )
+            } else {
+                Vec2::default()
+            }
+        };
+        if velocity.y > 0.0 && world.point_family_active(e.pos.offset(8.0, 16.0), "oWater") {
+            Vec2::new(0.0, -speed)
+        } else {
+            velocity
+        }
+    }
 }
 
 pub(super) fn solid_side_strip(world: &World, e: &Entity, direction: i8) -> bool {
@@ -135,6 +235,38 @@ pub(super) fn side_contact_at(world: &World, id: u64, bounds: Rect, x: f64) -> b
 /// change the receiver's bounds. Query active oSolid descendants, including held ones.
 pub(crate) fn body_contacts(world: &World, e: &Entity) -> BodyContacts {
     SolidLines::new(world, e.id).contacts(e.bounds())
+}
+
+pub(super) enum Edge {
+    Top,
+    Left,
+    Right,
+    Bottom(f64),
+}
+
+impl Edge {
+    pub(super) fn blocked(self, world: &World, e: &Entity) -> bool {
+        let b = e.bounds();
+        self.blocked_at(world, e.id, [b.x, b.y, b.x + b.w, b.y + b.h])
+    }
+
+    pub(super) fn blocked_at(
+        self,
+        world: &World,
+        id: u64,
+        [left, top, right, bottom]: [f64; 4],
+    ) -> bool {
+        let point = |x: f64, y: f64| Vec2::new(x.round_ties_even(), y.round_ties_even());
+        let horizontal = |y| world.solid_line_except(point(left, y), point(right - 1.0, y), id);
+        let vertical = |x| world.solid_line_except(point(x, top), point(x, bottom - 1.0), id);
+        // The script adds its offset before converting to inclusive coordinates.
+        match self {
+            Self::Top => horizontal(top - 1.0),
+            Self::Left => vertical(left - 1.0),
+            Self::Right => vertical(right + 1.0 - 1.0),
+            Self::Bottom(distance) => horizontal(bottom + distance - 1.0),
+        }
+    }
 }
 
 /// scrCheckCollisions consumes the flags captured before narrowing the body.
@@ -193,11 +325,9 @@ pub(super) fn move_walker(world: &World, e: &mut Entity, max_y: f64) -> (BodyMot
     } else {
         inherited::gravity(e, 0.6)
     };
-    let impact_y = (e.vel.y + gravity).min(max_y);
-    let motion = move_body(world, e, gravity);
-    let contacts = body_contacts(world, e);
-    e.vel.y = impact_y;
-    (motion, contacts)
+    let step = move_to(world, e, Entity::bounds);
+    e.vel.y = (e.vel.y + gravity).min(max_y);
+    (step.contacts(world, e), body_contacts(world, e))
 }
 
 pub(super) fn walker_crushed(world: &World, e: &Entity) -> bool {
@@ -365,16 +495,17 @@ pub(super) fn wall_ahead(world: &World, e: &Entity, direction: i8) -> bool {
 }
 
 pub(super) fn patrol_between_ledges(world: &World, e: &mut Entity) {
-    let left_wall = wall_ahead(world, e, -1);
-    let left_floor = floor_ahead(world, e, -1);
-    let right_wall = wall_ahead(world, e, 1);
-    let right_floor = floor_ahead(world, e, 1);
-    if e.facing < 0 && !left_wall && !left_floor {
-        e.facing = 1;
-    } else if e.facing > 0 && !right_wall && !right_floor {
-        e.facing = -1;
+    if e.facing != 0 && !floor_ahead(world, e, e.facing) && !wall_ahead(world, e, e.facing) {
+        e.facing = -e.facing.signum();
     }
-    if (left_wall || !left_floor) && (right_wall || !right_floor) {
+    walk_if_open(world, e);
+}
+
+pub(super) fn walk_if_open(world: &World, e: &mut Entity) {
+    let left_wall = wall_ahead(world, e, -1);
+    if (left_wall || !floor_ahead(world, e, -1))
+        && (wall_ahead(world, e, 1) || !floor_ahead(world, e, 1))
+    {
         e.facing = if left_wall { 1 } else { -1 };
         e.vel.x = 0.0;
     } else {
@@ -421,21 +552,47 @@ pub(super) fn idle_walker(game: &mut Game, e: &mut Entity, grounded: bool, ceili
     resume_patrol(game, e, grounded);
 }
 
-pub(super) enum StunPose {
-    Stunned,
-    Bounce,
-    Fall,
-    HitMoving,
-    HitStill,
+pub(super) fn charge(e: &mut Entity, hit_wall: bool) {
+    e.set_image_speed(1.0);
+    if hit_wall {
+        e.facing = -e.facing;
+    }
+    e.vel.x = f64::from(e.facing) * 3.0;
 }
 
-pub(super) fn stun_pose(e: &Entity, bounced: bool) -> StunPose {
-    match (e.vel.x == 0.0 && e.health > 0, bounced) {
-        (true, _) => StunPose::Stunned,
-        (_, true) if e.vel.y < 0.0 => StunPose::Bounce,
-        (_, true) => StunPose::Fall,
-        _ if e.vel.x.abs() > 0.0 => StunPose::HitMoving,
-        _ => StunPose::HitStill,
+pub(super) fn set_held_pose(e: &mut Entity, alive: &str, dead: &str) {
+    e.set_sprite(if e.health > 0 { alive } else { dead });
+}
+
+pub(super) fn set_walking_pose(e: &mut Entity, idle: &str, running: &str) {
+    e.set_sprite(if e.vel.x == 0.0 { idle } else { running });
+}
+
+pub(super) struct StunSprites {
+    pub caveman: &'static str,
+    pub yeti: &'static str,
+    pub vampire: &'static str,
+    pub hawk: &'static str,
+}
+
+pub(super) fn stun_sprites(e: &Entity, bounced: bool) -> StunSprites {
+    let (caveman, yeti, vampire, hawk) = match (e.vel.x == 0.0 && e.health > 0, bounced) {
+        (true, _) => ("sCavemanStunL", "sYetiStunL", "sVampireStunL", "sHawkStunL"),
+        (_, true) if e.vel.y < 0.0 => (
+            "sCavemanBounceL",
+            "sYetiBounceL",
+            "sVampireBounceL",
+            "sHawkBounceL",
+        ),
+        (_, true) => ("sCavemanFallL", "sYetiFallL", "sVampireFallL", "sHawkFallL"),
+        _ if e.vel.x.abs() > 0.0 => ("sCavemanDieLL", "sYetiDieLL", "sVampireDieLL", "sHawkDieLL"),
+        _ => ("sCavemanDieLR", "sYetiDieLR", "sVampireDieLR", "sHawkDieLR"),
+    };
+    StunSprites {
+        caveman,
+        yeti,
+        vampire,
+        hawk,
     }
 }
 

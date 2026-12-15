@@ -5,12 +5,7 @@ use crate::{CollisionPrecision, Entity, Rect, Vec2, World};
 // accumulate the remainder. For example, 0.3 moves every third tick.
 fn fractional_pixel_due(magnitude: f64, tick: u64) -> bool {
     let fraction = magnitude.fract();
-    if fraction > 0.0 {
-        let period = (1.0 / fraction).round_ties_even() as u64;
-        tick.is_multiple_of(period)
-    } else {
-        false
-    }
+    fraction > 0.0 && tick.is_multiple_of((1.0 / fraction).round_ties_even() as u64)
 }
 
 pub(crate) fn displacement(velocity: f64, tick: u64) -> i32 {
@@ -42,11 +37,7 @@ pub(crate) fn nudge_from_walls(pos: &mut Vec2, left: bool, right: bool) {
 // Moving solids keep the scheduled distance in f64, including signed zero.
 pub(crate) fn scheduled_delta(speed: f64, tick: u64) -> f64 {
     let magnitude = speed.abs();
-    let extra = if fractional_pixel_due(magnitude, tick) {
-        1.0
-    } else {
-        0.0
-    };
+    let extra = f64::from(fractional_pixel_due(magnitude, tick));
     (magnitude.floor() + extra) * speed.signum()
 }
 
@@ -80,13 +71,10 @@ impl<'a> SolidLines<'a> {
     }
 
     pub(crate) fn indexed(world: &'a World, excluded: u64) -> Self {
-        let solids = world
-            .active_family_entities("oSolid", Some(excluded))
-            .collect();
+        let solids = world.active_family_entities("oSolid", Some(excluded));
         Self {
-            world,
-            excluded,
-            active_solids: Some(solids),
+            active_solids: Some(solids.collect()),
+            ..Self::new(world, excluded)
         }
     }
 
@@ -113,7 +101,7 @@ impl<'a> SolidLines<'a> {
         )
     }
 
-    fn row(&self, bounds: Rect, y: f64) -> bool {
+    pub(crate) fn row(&self, bounds: Rect, y: f64) -> bool {
         let y = y.round_ties_even();
         self.line(
             Vec2::new(bounds.x.round_ties_even(), y),

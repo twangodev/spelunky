@@ -6,8 +6,7 @@
 //! Source contains no oAlienUFO object; this module does not invent that alias.
 
 use super::contact::{self, Stomp};
-use super::motion::StunPose;
-use super::{distance_to_player, motion, move_body};
+use super::{distance_to_player, motion};
 use crate::dispatcher::Instance;
 use crate::statistics::EnemyDeath;
 use crate::{CollisionPrecision, Entity, Game, Rect, Vec2};
@@ -261,13 +260,7 @@ fn yeti(game: &mut Game, e: &mut Entity) {
             e.state = 98;
         }
     } else if e.state == 98 {
-        e.set_sprite(match motion::stun_pose(e, e.value("bounced") != 0.0) {
-            StunPose::Stunned => "sYetiStunL",
-            StunPose::Bounce => "sYetiBounceL",
-            StunPose::Fall => "sYetiFallL",
-            StunPose::HitMoving => "sYetiDieLL",
-            StunPose::HitStill => "sYetiDieLR",
-        });
+        e.set_sprite(motion::stun_sprites(e, e.value("bounced") != 0.0).yeti);
         // Normal Step binds other to this receiver. The source uses a
         // bounding-box point query, then one roll before direct Blood Create.
         let on_spikes = game.world.point_family_active(e.pos, "oSpikes");
@@ -295,19 +288,11 @@ fn yeti(game: &mut Game, e: &mut Entity) {
     } else {
         motion::apply_walking_friction(e);
         if e.state != 3 {
-            e.set_sprite(if e.vel.x == 0.0 {
-                "sYetiLeft"
-            } else {
-                "sYetiRunLeft"
-            });
+            motion::set_walking_pose(e, "sYetiLeft", "sYetiRunLeft");
         }
     }
     if e.held {
-        e.set_sprite(if e.health > 0 {
-            "sYetiHeldL"
-        } else {
-            "sYetiDHeldL"
-        });
+        motion::set_held_pose(e, "sYetiHeldL", "sYetiDHeldL");
     }
 }
 
@@ -347,13 +332,7 @@ fn yeti_patrol(game: &mut Game, e: &mut Entity, contacts: super::BodyContacts) {
                 }
             }
         }
-        2 => {
-            e.set_image_speed(1.0);
-            if wall {
-                e.facing = -e.facing;
-            }
-            e.vel.x = f64::from(e.facing) * 3.0;
-        }
+        2 => motion::charge(e, wall),
         _ => {}
     }
     // Source Yeti sight rays alert cavemen and hawkmen via oEnemySight. The
@@ -372,18 +351,18 @@ fn yeti_patrol(game: &mut Game, e: &mut Entity, contacts: super::BodyContacts) {
 }
 
 fn alien(game: &mut Game, e: &mut Entity) {
-    let next_y = e.vel.y + 0.6;
-    let floor = move_body(&game.world, e, 0.6).grounded;
-    if game.world.active_solid_at(e.pos.offset(8.0, 8.0)) {
-        e.health = 0;
-    }
-    if e.health < 1 {
+    motion::move_to(&game.world, e, Entity::bounds);
+    let floor = motion::solid_below(&game.world, e);
+    super::check_crush_and_death(game, e, 0, |game, e| {
         super::create_blood(game, e, e.pos.offset(8.0, 8.0), 3);
-        super::record_death_and_destroy(game, e);
-    }
+    });
     // Alien Step does not apply the inherited yVelLimit and moveTo itself
     // does not clear velocity when it resolves a ceiling collision.
-    e.vel.y = if floor && e.state != 98 { 0.0 } else { next_y };
+    e.vel.y = if floor && e.state != 98 {
+        0.0
+    } else {
+        e.vel.y + 0.6
+    };
     // Classic oAlien Step has no STUNNED branch: counter is only consumed in
     // IDLE, so Fly's status=98/counter=20 remains STUNNED while alive.
     if e.state == 0 {
@@ -407,9 +386,9 @@ fn alien(game: &mut Game, e: &mut Entity) {
 }
 
 fn king(game: &mut Game, e: &mut Entity) {
-    let next_y = (e.vel.y + super::inherited::gravity(e, 0.6)).min(10.0);
-    let floor = move_body(&game.world, e, 0.6).grounded;
-    e.vel.y = if floor && e.state != 98 { 0.0 } else { next_y };
+    if super::move_body_preserving_velocity(&game.world, e, 0.6).grounded && e.state != 98 {
+        e.vel.y = 0.0;
+    }
     motion::check_boss_crush(&game.world, e);
     if e.health <= 0 {
         motion::scatter_boss_debris(game, e, 3, 14.0);
@@ -510,9 +489,7 @@ fn ufo(game: &mut Game, e: &mut Entity) {
     const DESTROY: i32 = 1;
     const BLAST: i32 = 2;
 
-    let previous_y = e.vel.y;
-    move_body(&game.world, e, 0.0);
-    e.vel.y = previous_y;
+    motion::move_to(&game.world, e, Entity::bounds);
     if e.health < 1 {
         game.spawn("oUFOCrash", e.pos);
         super::record_death_and_destroy(game, e);
@@ -593,7 +570,7 @@ fn ufo(game: &mut Game, e: &mut Entity) {
 
 fn boss(game: &mut Game, e: &mut Entity) {
     // Boss Step checks crushing before its moveTo, unlike the walkers.
-    if game.world.active_solid_at(e.pos.offset(8.0, 8.0)) {
+    if super::crushed(game, e, Vec2::new(8.0, 8.0)) {
         e.health = 0;
     }
     if e.health < 1 && e.state != 99 {
@@ -639,10 +616,8 @@ fn boss(game: &mut Game, e: &mut Entity) {
     // Source computes this scratch distance after movement, even while DEAD.
     let distance = distance_to_player(game, e);
     e.set_value("dist", distance);
-    let recovering = e.value("psychic_recover") > 0.0;
-    if recovering {
-        e.set_value("psychic_recover", e.value("psychic_recover") - 1.0);
-    } else if distance < 96.0
+    if !super::countdown(e, "psychic_recover")
+        && distance < 96.0
         && e.state != 99
         && contact::player_alive_and_unstunned(game)
         && game.player.invincible == 0
@@ -1006,8 +981,7 @@ fn alien_boss_player_collision(game: &mut Game, e: &mut Entity) {
 
 fn eject_player_collision(game: &mut Game, e: &mut Entity) {
     if contact::jumping_on(game, e.pos.y - 3.0) {
-        game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
-        game.player.set_value("fall_timer", 0.0);
+        contact::bounce_player(game);
         game.sound("sndHit", e.pos);
         for _ in 0..3 {
             game.spawn("oBlood", game.player.pos.offset(8.0, 8.0));

@@ -72,7 +72,7 @@ fn mixed(revision: GenerationRevision, source_order: bool) {
             temple(&mut state, &mut expected, Vec2::new(16., 16.));
             lush(&mut state, &mut expected, Vec2::new(80., 48.));
         }
-        setup_generated_with_revision(&mut world, &mut rng, true, revision, false);
+        RoomLayout::Generated(revision).setup_walls(&mut world, &mut rng, true, false);
         assert_eq!(emissions(&world, first), expected, "seed {seed}");
         assert_eq!(rng.state_bits(), u64::from(state), "seed {seed}");
     }
@@ -103,13 +103,8 @@ fn source_setup_uses_same_family_parent_birth_order_not_coordinates() {
             let offset = if rand(&mut state, 3) < 3 { 0. } else { 16. };
             top(&mut expected, "bgCaveTop", origin, offset);
         }
-        setup_generated_with_revision(
-            &mut world,
-            &mut rng,
-            true,
-            GenerationRevision::SourceClassicV2,
-            false,
-        );
+        RoomLayout::Generated(GenerationRevision::SourceClassicV2)
+            .setup_walls(&mut world, &mut rng, true, false);
         assert_eq!(emissions(&world, first), expected, "seed {seed}");
         assert_eq!(rng.state_bits(), u64::from(state), "seed {seed}");
     }
@@ -132,13 +127,8 @@ fn source_setup_ice_roll_and_actual_drip_birth_precede_temple_fringe() {
             expected.push(("oIceBottom".into(), Vec2::new(80., 64.), f64::from(alarm)));
         }
         temple(&mut state, &mut expected, Vec2::new(16., 16.));
-        setup_generated_with_revision(
-            &mut world,
-            &mut rng,
-            true,
-            GenerationRevision::SourceClassicV2,
-            false,
-        );
+        RoomLayout::Generated(GenerationRevision::SourceClassicV2)
+            .setup_walls(&mut world, &mut rng, true, false);
         if let Some(child) = world.first_stored("oIceBottom") {
             assert_eq!(child.text.get("type").map(String::as_str), Some(""));
             assert_eq!(child.value("blinkToggle"), 0.0);
@@ -168,13 +158,8 @@ fn source_setup_visits_actual_exterior_boundary_parent() {
     assert_eq!(world.entity(parent).unwrap().pos, Vec2::new(672., 0.));
     assert_eq!(world.entity(parent).unwrap().sprite, "sBrick");
     let before = rng.state_bits();
-    setup_generated_with_revision(
-        &mut world,
-        &mut rng,
-        true,
-        GenerationRevision::SourceClassicV2,
-        false,
-    );
+    RoomLayout::Generated(GenerationRevision::SourceClassicV2)
+        .setup_walls(&mut world, &mut rng, true, false);
     // Source: y==0 makes up true; no Brick/HardBlock below and y<528 makes
     // down false. No top fringe RNG executes. The same parent becomes Down.
     let actual = world.entity(parent).unwrap();
@@ -220,13 +205,8 @@ fn source_setup_merges_actual_overlapping_entities_and_tile_births() {
             let offset = if rand(&mut state, 3) < 3 { 0. } else { 16. };
             top(&mut expected, "bgCaveTop", origin, offset);
         }
-        setup_generated_with_revision(
-            &mut world,
-            &mut rng,
-            true,
-            GenerationRevision::SourceClassicV2,
-            false,
-        );
+        RoomLayout::Generated(GenerationRevision::SourceClassicV2)
+            .setup_walls(&mut world, &mut rng, true, false);
         assert_eq!(emissions(&world, first_child), expected, "seed {seed}");
         assert_eq!(rng.state_bits(), u64::from(state));
         for (id, serial, pos, previous, alarms) in identities {
@@ -269,13 +249,8 @@ fn source_setup_stored_parent_observes_concrete_family_neighbor_masks() {
     let mut rng = Rng::new(1);
     create_generated(&mut world, &mut rng);
     let stored = metadata(&mut world, 2, 2);
-    setup_generated_with_revision(
-        &mut world,
-        &mut rng,
-        false,
-        GenerationRevision::SourceClassicV2,
-        false,
-    );
+    RoomLayout::Generated(GenerationRevision::SourceClassicV2)
+        .setup_walls(&mut world, &mut rng, false, false);
     let actual = world.entity(stored).unwrap();
     assert_eq!(actual.value("up"), 1.);
     assert_eq!(actual.value("down"), 0.);
@@ -299,13 +274,8 @@ fn source_setup_receiver_specific_hard_boundaries_use_raw_coordinates() {
         let mut world = World::new(42, 34, Area::Mines, 1);
         let id = world.spawn(family, Vec2::new(672., y));
         let mut rng = Rng::new(42);
-        setup_generated_with_revision(
-            &mut world,
-            &mut rng,
-            false,
-            GenerationRevision::SourceClassicV2,
-            false,
-        );
+        RoomLayout::Generated(GenerationRevision::SourceClassicV2)
+            .setup_walls(&mut world, &mut rng, false, false);
         let actual = world.entity(id).unwrap();
         assert_eq!(actual.sprite, sprite, "{family}/{y}");
         assert_eq!(
@@ -318,11 +288,10 @@ fn source_setup_receiver_specific_hard_boundaries_use_raw_coordinates() {
     // y=-0.5 remains distinct from source y==0: no flooring to a tile cell.
     let mut world = World::new(42, 34, Area::Mines, 1);
     let id = world.spawn("oBrick", Vec2::new(672.25, -0.5));
-    setup_generated_with_revision(
+    RoomLayout::Generated(GenerationRevision::SourceClassicV2).setup_walls(
         &mut world,
         &mut Rng::new(42),
         false,
-        GenerationRevision::SourceClassicV2,
         false,
     );
     assert_eq!(world.entity(id).unwrap().sprite, "sCaveUp2");
@@ -335,11 +304,10 @@ fn source_setup_brick_hardblock_and_temple_fake_probe_are_family_specific() {
         let mut world = World::new(8, 8, Area::Mines, 1);
         let id = world.spawn(family, Vec2::new(32., 32.));
         world.spawn("oHardBlock", Vec2::new(32., 16.));
-        setup_generated_with_revision(
+        RoomLayout::Generated(GenerationRevision::SourceClassicV2).setup_walls(
             &mut world,
             &mut Rng::new(42),
             false,
-            GenerationRevision::SourceClassicV2,
             false,
         );
         assert_eq!(
@@ -352,13 +320,8 @@ fn source_setup_brick_hardblock_and_temple_fake_probe_are_family_specific() {
     world.spawn("oTempleFake", Vec2::new(32., 48.));
     let mut rng = Rng::new(42);
     let before = rng.state_bits();
-    setup_generated_with_revision(
-        &mut world,
-        &mut rng,
-        false,
-        GenerationRevision::SourceClassicV2,
-        false,
-    );
+    RoomLayout::Generated(GenerationRevision::SourceClassicV2)
+        .setup_walls(&mut world, &mut rng, false, false);
     let actual = world.entity(id).unwrap();
     assert_eq!((actual.value("up"), actual.value("down")), (1., 1.));
     assert_eq!(
@@ -374,11 +337,10 @@ fn source_setup_skips_inactive_concrete_parents_and_neighbor_queries() {
     let parent = world.spawn("oBrick", Vec2::new(32., 32.));
     let neighbor = world.spawn("oBrick", Vec2::new(32., 16.));
     world.entity_mut(neighbor).unwrap().engine_active = false;
-    setup_generated_with_revision(
+    RoomLayout::Generated(GenerationRevision::SourceClassicV2).setup_walls(
         &mut world,
         &mut Rng::new(42),
         false,
-        GenerationRevision::SourceClassicV2,
         false,
     );
     assert_eq!(world.entity(parent).unwrap().sprite, "sCaveUp2");

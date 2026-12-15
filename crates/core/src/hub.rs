@@ -259,13 +259,17 @@ fn reset_run_on_entry(game: &mut Game, kind: HubKind) {
         }
     }
     if reset_tutorial_run {
-        game.flags.retain(|flag| !flag.starts_with("title_start:"));
-        game.flags.insert("title_start:3".into());
+        set_start_slot(game, "title_start:", 3);
         game.set_value("message_timer", 0.0);
         for key in ["mini1", "mini2", "mini3"] {
             game.set_value(key, 0.0);
         }
     }
+}
+
+fn set_start_slot(game: &mut Game, prefix: &str, slot: u8) {
+    game.flags.retain(|flag| !flag.starts_with(prefix));
+    game.flags.insert(format!("{prefix}{slot}"));
 }
 
 pub(crate) fn scores_start_from_challenge(flags: &BTreeSet<String>) -> Option<u8> {
