@@ -16,10 +16,10 @@ pub(super) fn pre_tick(game: &mut Game) {
     // before the next instance is visited. A single solid can still carry on
     // every pixel in its own movement loop.
     let mut horizontal_carry_available = true;
-    for parent in ["oMovingSolid", "oMoveableSolid"] {
-        // Neither platform-pass body creates, destroys, or activates instances;
-        // this fixed-count snapshot therefore preserves its live source order.
-        let instances = crate::dispatcher::descendant_instances(game, parent);
+    // Neither platform-pass body creates, destroys, or activates instances.
+    let families = ["oMovingSolid", "oMoveableSolid"];
+    let instances = crate::dispatcher::descendant_families(game, families);
+    for (parent, instances) in families.into_iter().zip(instances) {
         for instance in instances {
             let Instance::Entity(id) = instance else {
                 continue;

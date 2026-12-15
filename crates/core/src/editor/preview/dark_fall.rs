@@ -99,7 +99,7 @@ pub(super) fn collisions(room: &mut PreviewRoom) {
             }
         }
     }
-    for &id in &room.family_order {
+    for &id in room.family_order.iter() {
         if let Some(i) = room
             .instance(id)
             .filter(|i| catalog::is_a(i.object, "oSolid"))
@@ -176,14 +176,15 @@ fn break_receiver(room: &mut PreviewRoom, receiver: &PreviewInstance) {
 /// Endframe follows Draw and includes effects born in this frame's collision
 /// pass. Smoke's Animation End destroys it; RubbleDark's one frame just wraps.
 pub(super) fn advance_animation(room: &mut PreviewRoom) {
-    let order = room.global_order.clone();
-    for id in order {
-        let Some(instance) = room.instance_mut(id) else {
+    let drawn = room.drawn_instances.clone();
+    for effect in drawn
+        .iter()
+        .filter(|i| matches!(i.object, "oSmokePuff" | "oRubbleDark"))
+    {
+        let id = effect.id;
+        let Some(instance) = room.edit_instance(id) else {
             continue;
         };
-        if !matches!(instance.object, "oSmokePuff" | "oRubbleDark") {
-            continue;
-        }
         let Some(body) = instance.body.as_mut() else {
             continue;
         };

@@ -22,7 +22,8 @@ pub struct ClassDef {
     pub parent: i32,
     pub persistent: bool,
 }
-include!("canonical_classes.rs");
+pub const CANONICAL_CLASSES: [Option<ClassDef>; 944] =
+    include!(concat!(env!("OUT_DIR"), "/canonical_classes.rs"));
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
     UnavailableHistory,
@@ -828,11 +829,7 @@ pub fn class_by_id(id: i32) -> Result<ClassId, Error> {
     }
 }
 pub fn class_by_name(name: &str) -> Option<ClassId> {
-    CANONICAL_CLASSES.iter().enumerate().find_map(|(i, c)| {
-        c.as_ref()
-            .filter(|c| c.name == name)
-            .map(|_| ClassId(i as i32))
-    })
+    crate::catalog::class_resource_id(name).map(ClassId)
 }
 fn ancestors(class: ClassId) -> Vec<i32> {
     let mut result = vec![];

@@ -18,7 +18,7 @@ pub(crate) fn live_entity_source_name(game: &Game, id: u64) -> Option<&str> {
 }
 
 pub(super) fn resource(game: &Game, instance: Instance) -> i32 {
-    catalog::object(source_name(game, instance)).map_or(i32::MAX, |o| o.id)
+    catalog::class_resource_id(source_name(game, instance)).unwrap_or(i32::MAX)
 }
 pub(super) fn metadata_index(game: &Game, e: &Entity) -> Option<usize> {
     if e.object != "oTerrainMetadata" {
@@ -52,7 +52,7 @@ pub(super) fn rebuild_resources(game: &mut Game) {
             } else {
                 &e.object
             };
-            (e.id, catalog::object(object).map_or(i32::MAX, |o| o.id))
+            (e.id, catalog::class_resource_id(object).unwrap_or(i32::MAX))
         })
         .collect();
     let mut map: BTreeMap<i32, Vec<Instance>> = BTreeMap::new();
@@ -232,10 +232,19 @@ struct StoredEntityMatches<'a> {
 }
 
 pub fn descendant_instances(game: &Game, parent: &str) -> Vec<Instance> {
+    let [matches] = descendant_families(game, [parent]);
+    matches
+}
+
+pub(crate) fn descendant_families<const N: usize>(
+    game: &Game,
+    parents: [&str; N],
+) -> [Vec<Instance>; N] {
     // The query has no callbacks: index this immutable storage once instead of
     // searching all actors for every registered identity. Retain both first
     // physical and first live matches, as the existing lookup APIs do.
-    let mut entities: HashMap<u64, StoredEntityMatches<'_>> = HashMap::new();
+    let mut entities =
+        HashMap::with_capacity(game.world.entities.len() + game.dispatcher.hidden_entities.len());
     for entity in &game.world.entities {
         let matches = entities.entry(entity.id).or_insert(StoredEntityMatches {
             first_stored: entity,
@@ -253,29 +262,42 @@ pub fn descendant_instances(game: &Game, parent: &str) -> Vec<Instance> {
             in_world: false,
         });
     }
-    game.dispatcher
-        .registration_order
-        .iter()
-        .copied()
-        .filter(|instance| {
-            let object = match instance {
-                Instance::Entity(id) => {
-                    let Some(matches) = entities.get(id) else {
-                        return catalog::is_a("", parent);
-                    };
-                    if matches.first_stored.object == "oTerrainMetadata" && matches.in_world {
-                        return false;
-                    }
-                    matches
-                        .first_live
-                        .and_then(|entity| entity_source_name(game, entity))
-                        .unwrap_or(matches.first_stored.object.as_str())
+    // Hidden tiles shadow visible replacements at the same cell; first overlay wins.
+    let mut hidden_tiles = HashMap::with_capacity(game.dispatcher.hidden_tiles.len());
+    for (index, tile) in &game.dispatcher.hidden_tiles {
+        hidden_tiles.entry(*index).or_insert(tile.object.as_str());
+    }
+    let mut families = std::array::from_fn(|_| Vec::new());
+    for &instance in &game.dispatcher.registration_order {
+        let object = match instance {
+            Instance::Entity(id) => {
+                let Some(matches) = entities.get(&id) else {
+                    continue;
+                };
+                if matches.in_world && matches.first_stored.object == "oTerrainMetadata" {
+                    continue;
                 }
-                _ => instance.object(game),
-            };
-            catalog::is_a(object, parent)
-        })
-        .collect()
+                matches
+                    .first_live
+                    .and_then(|entity| entity_source_name(game, entity))
+                    .unwrap_or(&matches.first_stored.object)
+            }
+            Instance::Terrain(index) => hidden_tiles
+                .get(&index)
+                .copied()
+                .or_else(|| game.world.tiles.get(index).map(|tile| tile.object.as_str()))
+                .unwrap_or(""),
+            Instance::Player => instance.object(game),
+        };
+        if let Some(ancestors) = catalog::object_ancestors(object) {
+            for (parent, members) in parents.iter().zip(&mut families) {
+                if ancestors.contains(parent) {
+                    members.push(instance);
+                }
+            }
+        }
+    }
+    families
 }
 #[cfg(test)]
 mod descendant_query_tests {
@@ -315,7 +337,13 @@ mod descendant_query_tests {
             Entity::new(5, "oTerrainMetadata", Vec2::default()),
             Entity::new(6, "oBomb", Vec2::default()),
         ];
+        game.dispatcher.hidden_tiles = vec![
+            (1000, crate::Tile::new("oTree")),
+            (50, crate::Tile::new("oRock")),
+            (50, crate::Tile::new("oLava")),
+        ];
         game.dispatcher.registration_order = vec![
+            Instance::Terrain(1000),
             Instance::Entity(6),
             Instance::Player,
             Instance::Entity(3),
@@ -331,7 +359,7 @@ mod descendant_query_tests {
             if reversed {
                 game.world.entities.reverse();
             }
-            for parent in [
+            let parents = [
                 "oItem",
                 "oEnemy",
                 "oSolid",
@@ -341,7 +369,9 @@ mod descendant_query_tests {
                 "oPlayer1",
                 "",
                 "unknown",
-            ] {
+            ];
+            for (parent, members) in parents.into_iter().zip(descendant_families(&game, parents)) {
+                assert_eq!(members, original(&game, parent));
                 assert_eq!(
                     descendant_instances(&game, parent),
                     original(&game, parent),

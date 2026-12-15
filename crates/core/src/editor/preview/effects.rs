@@ -6,6 +6,7 @@
 
 use super::{PreviewInstance, PreviewRoom, PreviewSourceError};
 use crate::{CollisionPrecision, Vec2, catalog};
+use std::sync::Arc;
 
 /// Palette objects whose resolved Destroy event calls oSolid's Destroy body.
 /// Canonical Objects/Basis/oSolid.events/Destroy.xml; the four explicit
@@ -91,8 +92,8 @@ pub(super) fn step(room: &mut PreviewRoom, camera: Vec2, treasure_vision: bool) 
             super::dark_fall::step_effect(room, &mut receiver);
         }
         let alive = receiver.alive;
-        if let Some(slot) = room.instance_mut(id) {
-            *slot = receiver;
+        if let Some(slot) = room.live_slot(id) {
+            Arc::make_mut(&mut room.instances)[slot] = Arc::new(receiver);
         }
         if !alive {
             room.destroyed_room_instance = true;

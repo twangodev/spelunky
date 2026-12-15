@@ -3,7 +3,12 @@
 //! Positions use the original instance origin. Sprite bounds are inclusive in
 //! the source; [`bounds`] converts them to the core's half-open rectangles.
 
+mod classes;
+mod objects;
 mod source_real;
+
+pub use objects::ObjectDef;
+use objects::object_lineage;
 
 use crate::{
     CollisionPrecision, Rect, Vec2,
@@ -12,20 +17,6 @@ use crate::{
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::OnceLock;
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct ObjectDef {
-    pub name: String,
-    pub id: i32,
-    pub sprite: String,
-    pub parent: String,
-    /// Original GameMaker property; this is not the gameplay collision group.
-    pub solid: bool,
-    pub visible: bool,
-    pub depth: i32,
-    pub persistent: bool,
-    pub mask: String,
-}
 
 impl ObjectDef {
     /// Default object sprite. An empty sprite is not inherited in GameMaker.
@@ -75,39 +66,11 @@ pub fn is_any_a(name: &str, parents: &[&str]) -> bool {
         .is_some_and(|ancestors| parents.iter().any(|parent| ancestors.contains(parent)))
 }
 
-fn object_ancestors(name: &str) -> Option<&'static [&'static str]> {
-    static ANCESTORS: OnceLock<HashMap<&'static str, Vec<&'static str>>> = OnceLock::new();
-    ANCESTORS
-        .get_or_init(|| ancestry(&catalog().objects))
-        .get(name)
-        .map(Vec::as_slice)
+pub(crate) fn object_ancestors(name: &str) -> Option<&'static [&'static str]> {
+    Some(classes::class(name)?.ancestors)
 }
 
-/// The source walk follows lookup keys and caps visits at the size of the catalog,
-/// even when a malformed parent chain cycles.
-fn object_lineage<'a>(
-    objects: &'a BTreeMap<String, ObjectDef>,
-    mut key: &'a str,
-) -> impl Iterator<Item = (&'a str, &'a ObjectDef)> {
-    (0..objects.len()).map_while(move |_| {
-        let def = objects.get(key)?;
-        let entry = (key, def);
-        key = &def.parent;
-        Some(entry)
-    })
-}
-
-fn ancestry(objects: &BTreeMap<String, ObjectDef>) -> HashMap<&str, Vec<&str>> {
-    objects
-        .keys()
-        .map(|name| {
-            let ancestors = object_lineage(objects, name)
-                .map(|(_, def)| def.name.as_str())
-                .collect();
-            (name.as_str(), ancestors)
-        })
-        .collect()
-}
+pub(crate) use classes::{class_resource_id, collision_pairs, selected_collision};
 
 /// Classic tests collisions against the oSolid family, including moving blocks.
 pub fn is_solid(name: &str) -> bool {
@@ -329,6 +292,147 @@ pub(crate) fn instance_mask_with_source_angle(
     }
 }
 
+fn is_unit_scale(scale: f64) -> bool {
+    scale == 1.0 || scale == -1.0
+}
+
+struct FramedEdges {
+    bounds: [i32; 4],
+    origin: [i32; 2],
+}
+
+fn framed_edges() -> &'static HashMap<&'static str, FramedEdges> {
+    static EDGES: OnceLock<HashMap<&'static str, FramedEdges>> = OnceLock::new();
+    EDGES.get_or_init(|| {
+        catalog()
+            .sprites
+            .iter()
+            .filter(|(name, _)| {
+                sprite_frames()
+                    .get(name.as_str())
+                    .is_some_and(|frames| !frames.frames.is_empty())
+            })
+            .map(|(name, sprite)| {
+                (
+                    name.as_str(),
+                    FramedEdges {
+                        bounds: sprite.bounds,
+                        origin: sprite.origin,
+                    },
+                )
+            })
+            .collect()
+    })
+}
+
+fn explicit_object_masks() -> &'static HashMap<&'static str, &'static str> {
+    static MASKS: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    MASKS.get_or_init(|| {
+        catalog()
+            .objects
+            .iter()
+            .filter(|(_, def)| !def.mask.is_empty())
+            .map(|(name, def)| (name.as_str(), def.mask.as_str()))
+            .collect()
+    })
+}
+
+fn resolved_mask_sprite<'a>(object: &str, current_sprite: &'a str) -> &'a str {
+    explicit_object_masks()
+        .get(object)
+        .copied()
+        .unwrap_or(current_sprite)
+}
+
+/// Point-query bbox of an unrotated ±1-scale mask, without rebuilding one.
+/// `None` means the caller must use [`instance_mask`]'s `point_bounds`.
+pub(crate) fn unit_unrotated_point_bounds(
+    object: &str,
+    current_sprite: &str,
+    pos: Vec2,
+    animation: f64,
+    scale: Vec2,
+) -> Option<Rect> {
+    if !animation.is_finite() || !is_unit_scale(scale.x) || !is_unit_scale(scale.y) {
+        return None;
+    }
+    let sprite = resolved_mask_sprite(object, current_sprite);
+    let Some(edges) = framed_edges().get(sprite) else {
+        return (animation == 0.0 && scale == Vec2::new(1.0, 1.0))
+            .then(|| sprite_bounds(sprite, pos));
+    };
+    // Inexact translations still carry bits only the software significand keeps.
+    unit_edges_geometry(edges.bounds, edges.origin, pos, scale).map(|(bounds, _)| bounds)
+}
+
+fn unit_edges_geometry(
+    bounds: [i32; 4],
+    origin: [i32; 2],
+    pos: Vec2,
+    scale: Vec2,
+) -> Option<(Rect, Vec2)> {
+    if !is_unit_scale(scale.x) || !is_unit_scale(scale.y) {
+        return None;
+    }
+    let [left, top, right, bottom] = bounds;
+    let x0 = round_binary64_to_low_i32(binary64_sum_exact(
+        pos.x,
+        f64::from(left.wrapping_sub(origin[0])) * scale.x,
+    )?)?;
+    let x1 = round_binary64_to_low_i32(binary64_sum_exact(
+        binary64_sum_exact(
+            pos.x,
+            f64::from(right.wrapping_sub(origin[0]).wrapping_add(1)) * scale.x,
+        )?,
+        -1.0,
+    )?)?;
+    let y0 = round_binary64_to_low_i32(binary64_sum_exact(
+        pos.y,
+        f64::from(top.wrapping_sub(origin[1])) * scale.y,
+    )?)?;
+    let y1 = round_binary64_to_low_i32(binary64_sum_exact(
+        binary64_sum_exact(
+            pos.y,
+            f64::from(bottom.wrapping_sub(origin[1]).wrapping_add(1)) * scale.y,
+        )?,
+        -1.0,
+    )?)?;
+    Some((
+        Rect::new(
+            f64::from(x0.min(x1)),
+            f64::from(y0.min(y1)),
+            f64::from(x0.max(x1)) - f64::from(x0.min(x1)) + 1.0,
+            f64::from(y0.max(y1)) - f64::from(y0.min(y1)) + 1.0,
+        ),
+        Vec2::new(
+            f64::from(round_binary64_to_low_i32(pos.x)?),
+            f64::from(round_binary64_to_low_i32(pos.y)?),
+        ),
+    ))
+}
+
+/// Knuth TwoSum. `Some` means `a + b` is the mathematical sum, so a wider
+/// significand cannot observe bits that binary64 dropped.
+fn binary64_sum_exact(a: f64, b: f64) -> Option<f64> {
+    let sum = a + b;
+    let other = sum - a;
+    let original = sum - other;
+    let error = (a - original) + (b - other);
+    (sum.is_finite() && error == 0.0).then_some(sum)
+}
+
+/// Nearest-even low word of a binary64 whose magnitude is below 2^52.
+/// Every halfway case in that range is itself a binary64, so this matches
+/// PC64 nearest-even followed by the FISTP low word. Larger magnitudes can
+/// carry bits only a 64-bit significand retains.
+fn round_binary64_to_low_i32(value: f64) -> Option<i32> {
+    const EXACT_HALFWAY_LIMIT: f64 = 4503599627370496.0;
+    if !value.is_finite() || value.abs() >= EXACT_HALFWAY_LIMIT {
+        return None;
+    }
+    Some((value.round_ties_even() as i64) as i32)
+}
+
 impl CollisionMask {
     pub fn bounds(&self) -> Rect {
         self.bounds
@@ -363,26 +467,14 @@ impl CollisionMask {
         self.angle == 0.0 && self.supports_source_query_pixels()
     }
 
-    // Original 4AA958 unrotated cache and 48A9F4/48AB50 inverse sampling
-    // use PC64 intermediates, independently rounded coordinates and both scales.
-    // Integer unit placements with bounded metadata retain the exact cheap
-    // path. Fractional/large placements use the original PC64 cache arithmetic.
+    // Unrotated ±1 scales use binary64 when every translation is exact.
+    // Anything wider stays on the PC64 cache below.
     fn source_query_geometry(&self) -> Option<(Rect, Vec2)> {
         if self.angle != 0.0 {
             return self.event_geometry();
         }
-        if self.scale.x.abs() == 1.0
-            && self.scale.y.abs() == 1.0
-            && self.pos.x.fract() == 0.0
-            && self.pos.y.fract() == 0.0
-            && self.pos.x.abs() <= 1073741824.0
-            && self.pos.y.abs() <= 1073741824.0
-            && self.origin.iter().all(|v| i64::from(*v).abs() <= 1048576)
-            && self
-                .event_bounds
-                .is_some_and(|bounds| bounds.iter().all(|v| i64::from(*v).abs() <= 1048576))
-        {
-            return self.unrotated_unit_event_geometry();
+        if let Some(geometry) = self.exact_unit_event_geometry() {
+            return Some(geometry);
         }
         let [left, top, right, bottom] = self.event_bounds?;
         let px = source_real::Real::from_f64(self.pos.x)?;
@@ -423,7 +515,7 @@ impl CollisionMask {
 
     fn source_query_round(value: f64) -> Option<i32> {
         // Original 403498 returns the LOW word of a signed64 FISTP result.
-        source_real::Real::from_f64(value)?.round_i32()
+        round_binary64_to_low_i32(value).or_else(|| source_real::Real::from_f64(value)?.round_i32())
     }
 
     fn source_query_exclusive_edges(&self, bounds: Rect) -> (f64, f64) {
@@ -828,23 +920,8 @@ impl CollisionMask {
         None
     }
 
-    fn unrotated_unit_event_geometry(&self) -> Option<(Rect, Vec2)> {
-        let [left, top, right, bottom] = self.event_bounds?;
-        // Canonical GM8 rounds each translated inclusive bbox edge before
-        // broad-phase rejection, and rounds the instance origin independently
-        // for pixel indexing. Rounding the origin alone differs at .5 ties.
-        let x0 = self.pos.x + f64::from(left - self.origin[0]) * self.scale.x;
-        let y0 = self.pos.y + f64::from(top - self.origin[1]) * self.scale.y;
-        let x1 = self.pos.x + f64::from(right - self.origin[0] + 1) * self.scale.x - 1.0;
-        let y1 = self.pos.y + f64::from(bottom - self.origin[1] + 1) * self.scale.y - 1.0;
-        let left = x0.min(x1).round_ties_even();
-        let top = y0.min(y1).round_ties_even();
-        let right = x0.max(x1).round_ties_even();
-        let bottom = y0.max(y1).round_ties_even();
-        Some((
-            Rect::new(left, top, right - left + 1.0, bottom - top + 1.0),
-            Vec2::new(self.pos.x.round_ties_even(), self.pos.y.round_ties_even()),
-        ))
+    fn exact_unit_event_geometry(&self) -> Option<(Rect, Vec2)> {
+        unit_edges_geometry(self.event_bounds?, self.origin, self.pos, self.scale)
     }
 
     /// Collision-event overlap of the two loaded source masks, including
@@ -1330,6 +1407,91 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
+    fn unit_unrotated_point_bounds_match_the_mask_or_refuse() {
+        let positions = [
+            Vec2::new(0.0, 0.0),
+            Vec2::new(16.0, 48.0),
+            Vec2::new(-32.0, 160.0),
+            Vec2::new(100.5, -7.25),
+            Vec2::new(2.0f64.powi(53), 1.0),
+        ];
+        let scales = [
+            Vec2::new(1.0, 1.0),
+            Vec2::new(-1.0, 1.0),
+            Vec2::new(1.0, -1.0),
+            Vec2::new(-1.0, -1.0),
+        ];
+        let animations = [0.0, 1.0, 2.5, 40.0];
+        let mut accepted = 0usize;
+        for object_name in object_names() {
+            let own_sprite = sprite(object_name).unwrap_or("");
+            for current_sprite in [own_sprite, "sBrick", "sExit"] {
+                for pos in positions {
+                    for scale in scales {
+                        assert!(
+                            unit_unrotated_point_bounds(
+                                object_name,
+                                current_sprite,
+                                pos,
+                                0.0,
+                                Vec2::new(2.0, 1.0),
+                            )
+                            .is_none(),
+                            "non-unit scale must stay on the mask path"
+                        );
+                        for animation in animations {
+                            let expected = instance_mask(
+                                object_name,
+                                current_sprite,
+                                pos,
+                                animation,
+                                scale,
+                                0.0,
+                            )
+                            .point_bounds();
+                            if let Some(got) = unit_unrotated_point_bounds(
+                                object_name,
+                                current_sprite,
+                                pos,
+                                animation,
+                                scale,
+                            ) {
+                                assert_eq!(
+                                    got, expected,
+                                    "object={object_name} sprite={current_sprite} pos={pos:?} scale={scale:?} animation={animation}"
+                                );
+                                accepted += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(accepted > 10_000, "accepted {accepted}");
+        assert!(
+            unit_unrotated_point_bounds(
+                "oBrick",
+                "sBrick",
+                Vec2::new(16.0, 32.0),
+                f64::NAN,
+                Vec2::new(1.0, 1.0)
+            )
+            .is_none()
+        );
+        assert!(
+            unit_unrotated_point_bounds(
+                "oBrick",
+                "sBrick",
+                Vec2::new(2.0f64.powi(53), 0.0),
+                0.0,
+                Vec2::new(1.0, 1.0),
+            )
+            .is_none(),
+            "2^53 is exact in PC64 and must stay on the software significand"
+        );
+    }
+
+    #[test]
     fn sprite_dimensions_match_canonical_png_canvases_and_animation_variants() {
         let cases: [(&str, (u32, u32), &[u8]); 6] = [
             (
@@ -1473,8 +1635,22 @@ mod tests {
     }
 
     #[test]
+    fn generated_class_families_match_every_source_parent_walk() {
+        let objects = &catalog().objects;
+        for name in object_names().chain(["", "unknown"]) {
+            for parent in object_names().chain(["", "unknown"]) {
+                assert_eq!(
+                    is_a(name, parent),
+                    original_is_a(objects, name, parent),
+                    "{name:?} -> {parent:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn cached_ancestry_preserves_cycles_dangling_parents_and_distinct_names() {
-        let mut objects = BTreeMap::new();
+        let mut objects: BTreeMap<String, ObjectDef> = BTreeMap::new();
         for (key, name, parent) in [
             ("a", "a", "b"),
             ("b", "b", "a"),
@@ -1487,7 +1663,10 @@ mod tests {
             def.parent = parent.into();
             objects.insert(key.into(), def);
         }
-        let cached = ancestry(&objects);
+        let cached: HashMap<_, _> = objects
+            .keys()
+            .map(|key| (key.as_str(), objects::ancestor_names(&objects, key)))
+            .collect();
         assert_eq!(cached.len(), objects.len());
         assert_eq!(cached["a"], ["a", "b", "a", "b", "a"]);
         assert_eq!(cached["self"].len(), objects.len());
@@ -1521,7 +1700,7 @@ mod tests {
                 );
             }
         }
-        assert!(ancestry(&BTreeMap::new()).is_empty());
+        assert!(objects::ancestor_names(&BTreeMap::new(), "").is_empty());
     }
 
     #[test]
@@ -3609,5 +3788,136 @@ mod tests {
             "NATIVE_EVENT_SIGNED_CACHED_RIGHT_SUCCESSOR"
         );
         assert!(!web.intersects_mask(&edge));
+    }
+
+    fn pc64_low_word(value: f64) -> Option<i32> {
+        source_real::Real::from_f64(value)?.round_i32()
+    }
+
+    fn pc64_unit_edges(pos: f64, scale: f64, near: i32, far: i32) -> Option<(i32, i32)> {
+        let px = source_real::Real::from_f64(pos)?;
+        let sx = source_real::Real::from_f64(scale)?;
+        let one = source_real::Real::from_i32(1);
+        let first = px
+            .add(source_real::Real::from_i32(near).mul(sx))
+            .round_i32()?;
+        let second = px
+            .add(source_real::Real::from_i32(far).mul(sx))
+            .sub(one)
+            .round_i32()?;
+        Some((first, second))
+    }
+
+    #[test]
+    fn power_of_two_translation_is_a_pc64_counterexample_to_naive_binary64() {
+        let pos = 2.0_f64.powi(53);
+        let naive = ((pos + 1.0).round_ties_even() as i64) as i32;
+        let pc64 = source_real::Real::from_f64(pos)
+            .unwrap()
+            .add(source_real::Real::from_i32(1))
+            .round_i32();
+        assert_eq!(naive, 0);
+        assert_eq!(pc64, Some(1));
+        assert!(binary64_sum_exact(pos, 1.0).is_none());
+        assert!(round_binary64_to_low_i32(pos + 1.0).is_none() || naive != pc64.unwrap());
+    }
+
+    #[test]
+    fn binary64_rounding_matches_pc64_below_the_exact_halfway_limit() {
+        let mut samples = vec![
+            0.0,
+            -0.0,
+            0.5,
+            -0.5,
+            1.0,
+            -1.0,
+            i32::MAX as f64,
+            i32::MIN as f64,
+        ];
+        for bits in 0..52 {
+            let magnitude = 2.0_f64.powi(bits);
+            samples.extend([
+                magnitude,
+                -magnitude,
+                magnitude - 0.5,
+                -magnitude + 0.5,
+                magnitude + 0.5,
+                magnitude.next_down(),
+                (magnitude / 3.0).fract() + magnitude,
+            ]);
+        }
+        for value in samples {
+            assert_eq!(
+                round_binary64_to_low_i32(value),
+                pc64_low_word(value),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn exact_unit_event_geometry_matches_pc64_and_covers_room_fractions() {
+        let sprites = ["sArrowRight", "sWeb", "sStandLeft", "sRock", "sDamselYellL"];
+        let mut accepted = 0u32;
+        let mut rejected = 0u32;
+        for sprite in sprites {
+            for scale in [1.0, -1.0] {
+                for step in 0..400 {
+                    let x = -64.0 + f64::from(step) * 2.25;
+                    let y = 16.0 + f64::from(step % 80) * 0.125;
+                    let mask = instance_mask(
+                        "oArrow",
+                        sprite,
+                        Vec2::new(x, y),
+                        0.0,
+                        Vec2::new(scale, -scale),
+                        0.0,
+                    );
+                    let Some([left, top, right, bottom]) = mask.event_bounds else {
+                        continue;
+                    };
+                    let fast = mask.exact_unit_event_geometry();
+                    let expected = pc64_unit_edges(
+                        x,
+                        scale,
+                        left.wrapping_sub(mask.origin[0]),
+                        right.wrapping_sub(mask.origin[0]).wrapping_add(1),
+                    )
+                    .zip(pc64_unit_edges(
+                        y,
+                        -scale,
+                        top.wrapping_sub(mask.origin[1]),
+                        bottom.wrapping_sub(mask.origin[1]).wrapping_add(1),
+                    ))
+                    .map(|((x0, x1), (y0, y1))| {
+                        (
+                            Rect::new(
+                                f64::from(x0.min(x1)),
+                                f64::from(y0.min(y1)),
+                                f64::from(x0.max(x1)) - f64::from(x0.min(x1)) + 1.0,
+                                f64::from(y0.max(y1)) - f64::from(y0.min(y1)) + 1.0,
+                            ),
+                            Vec2::new(
+                                f64::from(pc64_low_word(x).unwrap()),
+                                f64::from(pc64_low_word(y).unwrap()),
+                            ),
+                        )
+                    });
+                    match fast {
+                        Some(geometry) => {
+                            accepted += 1;
+                            assert_eq!(geometry, expected.unwrap(), "{sprite} @ {x},{y}");
+                            assert_eq!(mask.event_geometry(), Some(geometry));
+                        }
+                        None => {
+                            rejected += 1;
+                            assert_eq!(mask.event_geometry(), expected, "{sprite} @ {x},{y}");
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(rejected, 0, "room fractions must stay on the binary64 path");
+        assert!(accepted > 0);
     }
 }

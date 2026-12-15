@@ -244,9 +244,17 @@ fn classify_region(game: &Game, region: Rect) -> RegionHits {
             let p = Instance::Terrain(i).position(game);
             let (sprite, frame) =
                 overrides[i].unwrap_or_else(|| (catalog::sprite(&t.object).unwrap_or(""), 0.0));
-            let bounds =
+            let bounds = catalog::unit_unrotated_point_bounds(
+                &t.object,
+                sprite,
+                p,
+                frame,
+                Vec2::new(1.0, 1.0),
+            )
+            .unwrap_or_else(|| {
                 catalog::instance_mask(&t.object, sprite, p, frame, Vec2::new(1.0, 1.0), 0.0)
-                    .point_bounds();
+                    .point_bounds()
+            });
             region_overlaps(region, bounds, p)
         })
         .collect();
@@ -257,9 +265,7 @@ fn classify_region(game: &Game, region: Rect) -> RegionHits {
         .map(|e| {
             metadata_index(game, e)
                 .map(|i| tile_hit[i])
-                .unwrap_or_else(|| {
-                    region_overlaps(region, e.collision_mask().point_bounds(), e.pos)
-                })
+                .unwrap_or_else(|| region_overlaps(region, e.collision_point_bounds(), e.pos))
         })
         .collect();
     RegionHits {
@@ -587,5 +593,50 @@ mod source_activation_bbox_tests {
 
             assert_same_activation_state(&expected, &actual);
         }
+    }
+
+    #[test]
+    fn repeating_level_family_activation_preserves_partition_and_hash() {
+        let mut game = activation_fixture(false);
+        level_step(&mut game);
+        let hash = game.state_hash();
+        let active = game.dispatcher.active_order.clone();
+        let inactive = game.dispatcher.inactive_order.clone();
+        let hidden_entities = game
+            .dispatcher
+            .hidden_entities()
+            .iter()
+            .map(|entity| (entity.id, entity.object.clone(), entity.engine_active))
+            .collect::<Vec<_>>();
+        let hidden_tiles = game.dispatcher.hidden_tiles().to_vec();
+        for object in [
+            "oCharacter",
+            "oRope",
+            "oRopeThrow",
+            "oRopeTop",
+            "oGame",
+            "oGlobals",
+            "oScreen",
+            "oGamepad",
+            "oExplosion",
+            "oGhost",
+            "oFinalBoss",
+            "oBoulder",
+            "oOlmec",
+        ] {
+            activate_object(&mut game, object);
+        }
+        assert_eq!(game.state_hash(), hash);
+        assert_eq!(game.dispatcher.active_order, active);
+        assert_eq!(game.dispatcher.inactive_order, inactive);
+        assert_eq!(
+            game.dispatcher
+                .hidden_entities()
+                .iter()
+                .map(|entity| (entity.id, entity.object.clone(), entity.engine_active))
+                .collect::<Vec<_>>(),
+            hidden_entities
+        );
+        assert_eq!(game.dispatcher.hidden_tiles(), hidden_tiles.as_slice());
     }
 }

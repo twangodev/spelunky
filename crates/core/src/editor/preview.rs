@@ -1,6 +1,7 @@
 //! Authored editor instances, independent of the file's one-character grid.
 use crate::{Area, CollisionPrecision, Entity, Rng, Vec2, World, catalog};
-use std::sync::OnceLock;
+use indexmap::IndexMap;
+use std::sync::{Arc, OnceLock};
 
 mod create;
 mod dark_fall;
@@ -88,9 +89,12 @@ impl PreviewBody {
 }
 #[derive(Debug, Clone)]
 pub struct PreviewRoom {
-    instances: Vec<PreviewInstance>,
-    global_order: Vec<u64>,
-    family_order: Vec<u64>,
+    // An edit can change a single live instance while Draw and undo retain its old value.
+    instances: Arc<IndexMap<u64, Arc<PreviewInstance>>>,
+    // Public mutable access lets a caller overwrite an ID. Such rooms need birth-order lookup.
+    ids_exposed: bool,
+    global_order: Arc<Vec<u64>>,
+    family_order: Arc<Vec<u64>>,
     next_id: u64,
     destroyed_room_instance: bool,
     pub context: PreviewContext,
@@ -99,11 +103,12 @@ pub struct PreviewRoom {
     pub source_error: Option<PreviewSourceError>,
     pub check_water: bool,
     pub sounds: Vec<&'static str>,
-    drawn_instances: Vec<PreviewInstance>,
+    drawn_instances: Arc<Vec<Arc<PreviewInstance>>>,
 }
+
 impl PartialEq for PreviewRoom {
     fn eq(&self, other: &Self) -> bool {
-        self.instances == other.instances
+        self.instances.values().eq(other.instances.values())
             && self.global_order == other.global_order
             && self.family_order == other.family_order
             && self.next_id == other.next_id
@@ -124,9 +129,10 @@ impl PreviewRoom {
     }
     pub fn with_rng(context: PreviewContext, rng: Rng) -> Self {
         Self {
-            instances: Vec::new(),
-            global_order: Vec::new(),
-            family_order: Vec::new(),
+            instances: Arc::default(),
+            ids_exposed: false,
+            global_order: Arc::default(),
+            family_order: Arc::default(),
             next_id: 1,
             destroyed_room_instance: false,
             context,
@@ -135,21 +141,38 @@ impl PreviewRoom {
             source_error: None,
             check_water: false,
             sounds: Vec::new(),
-            drawn_instances: Vec::new(),
+            drawn_instances: Arc::default(),
         }
     }
-    pub fn instance(&self, id: u64) -> Option<&PreviewInstance> {
+    fn live_slot(&self, id: u64) -> Option<usize> {
+        if self.ids_exposed {
+            return self
+                .instances
+                .values()
+                .position(|instance| instance.id == id && instance.alive);
+        }
         self.instances
-            .iter()
-            .find(|instance| instance.id == id && instance.alive)
+            .get_index_of(&id)
+            .filter(|&slot| self.instances[slot].alive)
+    }
+    fn shared_instance(&self, id: u64) -> Option<&Arc<PreviewInstance>> {
+        Some(&self.instances[self.live_slot(id)?])
+    }
+    pub fn instance(&self, id: u64) -> Option<&PreviewInstance> {
+        self.shared_instance(id).map(Arc::as_ref)
     }
     pub fn instance_mut(&mut self, id: u64) -> Option<&mut PreviewInstance> {
-        self.instances
-            .iter_mut()
-            .find(|instance| instance.id == id && instance.alive)
+        self.ids_exposed = true;
+        self.edit_instance(id)
+    }
+    // Editor actions can update an instance's data, preserving its birth ID.
+    pub(super) fn edit_instance(&mut self, id: u64) -> Option<&mut PreviewInstance> {
+        let slot = self.live_slot(id)?;
+        let instances = Arc::make_mut(&mut self.instances);
+        Some(Arc::make_mut(&mut instances[slot]))
     }
     pub fn draw_instances(&self) -> impl Iterator<Item = &PreviewInstance> {
-        self.drawn_instances.iter()
+        self.drawn_instances.iter().map(Arc::as_ref)
     }
     pub fn at_point(&self, point: Vec2, family: &str) -> Option<u64> {
         self.family_order.iter().copied().find(|&id| {
@@ -170,7 +193,7 @@ impl PreviewRoom {
         })
     }
     fn destroy(&mut self, id: u64) {
-        let Some(receiver) = self.instance(id).cloned() else {
+        let Some(receiver) = self.shared_instance(id).cloned() else {
             return;
         };
         if effects::inherits_solid_destroy(receiver.object) {
@@ -194,7 +217,7 @@ impl PreviewRoom {
                 self.append_body(entity);
             }
         }
-        if let Some(instance) = self.instance_mut(id) {
+        if let Some(instance) = self.edit_instance(id) {
             instance.alive = false;
             self.destroyed_room_instance = true;
         }
@@ -210,21 +233,44 @@ impl PreviewRoom {
             "sRubbleDark" => "sRubbleDark",
             _ => unreachable!("source debris sprite"),
         };
+        self.append_instance(
+            '0',
+            object.name.as_str(),
+            sprite,
+            entity.pos,
+            object.depth,
+            Some(PreviewBody::from_entity(&entity)),
+        );
+    }
+
+    fn append_instance(
+        &mut self,
+        tile: char,
+        object: &'static str,
+        sprite: &'static str,
+        pos: Vec2,
+        depth: i32,
+        body: Option<PreviewBody>,
+    ) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
-        self.instances.push(PreviewInstance {
+        Arc::make_mut(&mut self.instances).insert(
             id,
-            tile: '0',
-            object: object.name.as_str(),
-            sprite,
-            pos: entity.pos,
-            depth: object.depth,
-            text: String::new(),
-            alive: true,
-            body: Some(PreviewBody::from_entity(&entity)),
-        });
-        self.global_order.push(id);
-        self.family_order.push(id);
+            Arc::new(PreviewInstance {
+                id,
+                tile,
+                object,
+                sprite,
+                pos,
+                depth,
+                text: String::new(),
+                alive: true,
+                body,
+            }),
+        );
+        Arc::make_mut(&mut self.global_order).push(id);
+        Arc::make_mut(&mut self.family_order).push(id);
+        id
     }
     /// Editor Step resource812 runs after gold461/462 and rubble525/526.
     /// A fragment born by painting therefore first moves on the next tick.
@@ -241,29 +287,37 @@ impl PreviewRoom {
         dark_fall::outside_room(self);
         dark_fall::collisions(self);
         if self.destroyed_room_instance {
-            let live: std::collections::BTreeSet<_> = self
+            Arc::make_mut(&mut self.instances).retain(|_, instance| instance.alive);
+        }
+        if self.ids_exposed {
+            self.ids_exposed = self
                 .instances
                 .iter()
-                .filter(|instance| instance.alive)
-                .map(|instance| instance.id)
-                .collect();
-            self.instances.retain(|instance| instance.alive);
-            self.global_order.retain(|id| live.contains(id));
+                .any(|(&id, instance)| id != instance.id);
+        }
+        // For duplicate public IDs, sorting uses the last depth and Draw takes the first live receiver.
+        let edited_depths = self.ids_exposed.then(|| {
+            self.instances
+                .values()
+                .map(|i| (i.id, i.depth))
+                .collect::<std::collections::HashMap<_, _>>()
+        });
+        let depth = |id: &u64| match &edited_depths {
+            Some(depths) => depths.get(id).copied(),
+            None => self.instances.get(id).map(|i| i.depth),
+        };
+        if self.destroyed_room_instance {
+            Arc::make_mut(&mut self.global_order).retain(|id| depth(id).is_some());
             self.family_order.clone_from(&self.global_order);
             self.destroyed_room_instance = false;
         }
-        let depths: std::collections::BTreeMap<_, _> = self
-            .instances
-            .iter()
-            .map(|instance| (instance.id, instance.depth))
-            .collect();
-        self.global_order
-            .sort_by_key(|id| std::cmp::Reverse(depths[id]));
-        self.drawn_instances = self
-            .global_order
-            .iter()
-            .filter_map(|&id| self.instance(id).cloned())
-            .collect();
+        Arc::make_mut(&mut self.global_order).sort_by_cached_key(|id| std::cmp::Reverse(depth(id)));
+        self.drawn_instances = Arc::new(
+            self.global_order
+                .iter()
+                .filter_map(|&id| self.shared_instance(id).cloned())
+                .collect(),
+        );
         dark_fall::advance_animation(self);
     }
     pub fn create_tile(&mut self, tile: char, x: usize, y: usize) -> Option<u64> {
@@ -286,7 +340,7 @@ impl PreviewRoom {
             sprite = "sGoldBlock";
         }
         if tile == ')'
-            && self.instances.iter().any(|instance| {
+            && self.instances.values().any(|instance| {
                 instance.alive
                     && catalog::is_a(instance.object, "oTree")
                     && instance.mask().contains(
@@ -297,23 +351,7 @@ impl PreviewRoom {
         {
             sprite = "sLeavesRight";
         }
-        let id = self.next_id;
-        self.next_id += 1;
-        let depth = classic_depth(tile, x);
-        self.instances.push(PreviewInstance {
-            id,
-            tile,
-            object,
-            sprite,
-            pos,
-            depth,
-            text: String::new(),
-            alive: true,
-            body: None,
-        });
-        self.global_order.push(id);
-        self.family_order.push(id);
-        Some(id)
+        Some(self.append_instance(tile, object, sprite, pos, classic_depth(tile, x), None))
     }
     pub fn erase(&mut self, x: usize, y: usize) {
         let pos = Vec2::new(16.0 + x as f64 * 16.0, 16.0 + y as f64 * 16.0);
@@ -466,6 +504,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn public_edits_keep_the_first_live_receiver_and_prior_draw_state() {
+        let mut room = PreviewRoom::new(PreviewContext::default());
+        let sign = room.create_tile('I', 1, 1).unwrap();
+        let door = room.create_tile('X', 3, 1).unwrap();
+        room.finish_source_frame();
+        let previous = room.clone();
+
+        room.instance_mut(door).unwrap().id = sign;
+        assert!(room.instance(door).is_none());
+        assert_eq!(room.instance(sign).unwrap().tile, 'I');
+        room.instance_mut(sign).unwrap().alive = false;
+        assert_eq!(room.instance(sign).unwrap().tile, 'X');
+        assert_eq!(room.draw_instances().count(), 2);
+        room.finish_source_frame();
+        assert_eq!(
+            room.draw_instances().map(|i| i.tile).collect::<Vec<_>>(),
+            ['X']
+        );
+        assert_eq!(previous.instance(door).unwrap().id, door);
+        assert_eq!(previous.draw_instances().count(), 2);
+    }
+
+    #[test]
     fn overlapping_previews_follow_classic_editor_depths_by_column() {
         let mut room = PreviewRoom::new(PreviewContext::default());
         let boss = room.create_tile('{', 10, 10).unwrap();
@@ -562,7 +623,7 @@ mod tests {
         assert!(room.draw_instances().all(|i| i.depth == 100));
         let before: Vec<_> = room
             .instances
-            .iter()
+            .values()
             .map(|i| (i.id, i.pos, i.body.as_ref().unwrap().vel))
             .collect();
         room.step_effects(Vec2::default());
@@ -574,7 +635,7 @@ mod tests {
                 Vec2::new(pos.x + vel.x, pos.y + vel.y)
             );
         }
-        let after: Vec<_> = room.instances.iter().map(|i| (i.id, i.pos)).collect();
+        let after: Vec<_> = room.instances.values().map(|i| (i.id, i.pos)).collect();
         room.step_effects(Vec2::default());
         room.finish_source_frame();
         assert_eq!(
@@ -609,13 +670,13 @@ mod tests {
             room.finish_source_frame();
             let before: std::collections::BTreeMap<_, _> = room
                 .instances
-                .iter()
+                .values()
                 .filter(|i| i.body.is_some())
                 .map(|i| (i.id, i.pos.x))
                 .collect();
             room.step_effects(Vec2::default());
             room.finish_source_frame();
-            for i in room.instances.iter().filter(|i| i.body.is_some()) {
+            for i in room.instances.values().filter(|i| i.body.is_some()) {
                 let body = i.body.as_ref().unwrap();
                 if body.data.get("colLeft") == Some(&1.0) && body.data.get("colRight") == Some(&1.0)
                 {
@@ -686,14 +747,14 @@ mod tests {
         assert_eq!(room.rng.state_bits(), expected.state_bits());
         let smoke = room
             .instances
-            .iter()
+            .values()
             .find(|i| i.object == "oSmokePuff")
             .unwrap()
             .id;
         let smoke_pos = room.instance(smoke).unwrap().pos;
         assert_eq!(
             room.instances
-                .iter()
+                .values()
                 .filter(|i| i.object == "oRubbleDark")
                 .count(),
             3
@@ -726,7 +787,7 @@ mod tests {
         assert!(
             !room
                 .instances
-                .iter()
+                .values()
                 .any(|i| i.alive && i.object == "oRubbleDark"),
             "naturally falling fragments eventually leave room and action203 destroys them"
         );

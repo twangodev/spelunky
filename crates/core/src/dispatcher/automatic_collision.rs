@@ -379,28 +379,10 @@ fn replay_motion(game: &mut Game, i: Instance) {
         Instance::Terrain(_) => {}
     }
 }
-fn collision_pairs() -> &'static Vec<(i32, i32)> {
-    static PAIRS: std::sync::OnceLock<Vec<(i32, i32)>> = std::sync::OnceLock::new();
-    PAIRS.get_or_init(|| {
-        let mut objects: Vec<_> = catalog::object_names()
-            .filter_map(|name| catalog::object(name).map(|o| (o.id, name)))
-            .collect();
-        objects.sort_by_key(|(id, _)| *id);
-        let mut pairs = Vec::new();
-        for (index, &(aid, a)) in objects.iter().enumerate() {
-            for &(bid, b) in &objects[index..] {
-                if collision_events::has_event(a, b) || collision_events::has_event(b, a) {
-                    pairs.push((aid, bid));
-                }
-            }
-        }
-        pairs
-    })
-}
 pub(super) fn run(game: &mut Game) {
     sync_newborns(game);
     let mut entity_indices = CollisionEntityIndex::new(&game.world);
-    for &(aid, bid) in collision_pairs() {
+    for &(aid, bid) in catalog::collision_pairs() {
         // Classic captures the outer class count once for this pair, then
         // queries the inner class count again before each outer instance's
         // loop. Reconcile prior-pair births here and births from earlier
@@ -473,7 +455,7 @@ mod automatic_collision_tests {
         register_instances(&mut game);
         let arrow_class = catalog::object("oArrow").unwrap().id;
         let target_class = catalog::object("oBatTarget").unwrap().id;
-        assert!(collision_pairs().contains(&(arrow_class, target_class)));
+        assert!(catalog::collision_pairs().contains(&(arrow_class, target_class)));
         assert!(is_active(&game, Instance::Entity(first_arrow)));
         assert!(intersects(
             &game,

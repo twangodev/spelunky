@@ -2,6 +2,32 @@ use crate::native_ledger::*;
 use crate::nearest_ledger::*;
 use crate::nearest_numeric::admit_control_word;
 use std::collections::BTreeMap;
+
+#[test]
+fn class_slots_match_original_resource_headers() {
+    // FNV-1a over the 944 original slots, including gaps and signed parent IDs.
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    let mut add = |byte: u8| {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    };
+    for (id, slot) in CANONICAL_CLASSES.iter().enumerate() {
+        add(u8::from(slot.is_some()));
+        if let Some(class) = slot {
+            assert_eq!(class_by_name(class.name), class_by_id(id as i32).ok());
+            for byte in class
+                .name
+                .bytes()
+                .chain([0])
+                .chain(class.parent.to_le_bytes())
+            {
+                add(byte);
+            }
+            add(u8::from(class.persistent));
+        }
+    }
+    assert_eq!(hash, 0x5392_1588_8fda_f255);
+}
+
 fn c(n: &str) -> ClassId {
     class_by_name(n).unwrap()
 }

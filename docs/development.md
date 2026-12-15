@@ -28,6 +28,7 @@ Open <http://127.0.0.1:5173>. `bun run build` writes the static site to `web/dis
 cargo fmt --all -- --check
 cargo check --workspace --all-targets --locked
 cargo check -p spelunky --lib --target wasm32-unknown-unknown --locked
+bun install --frozen-lockfile
 bun run assets:verify
 bun run coverage:check
 ```
@@ -36,7 +37,11 @@ Run `cargo test --workspace --locked` and `bun run test:tools` for the test suit
 
 Core integration tests share a binary per gameplay area. Register each new module in its suite’s `main.rs`. To run just the action gating cases, use `cargo test --locked -p spelunky-core --test controls action_gating::`.
 
-Regenerate source anchors with `bun tools/audit_coverage.ts` after moving gameplay handlers. [Classic source and assets](../references/README.md)
+Run `bun tools/audit_coverage.ts` after changing handler registrations. The checked-in inventory uses schema 2 and preserves handler modules, kinds, order and multiplicity. Every run validates the current source lines.
+
+For a numbered report in schema 1, run `bun tools/audit_coverage.ts --output /tmp/coverage.json`. Use `--inventory PATH` for a separate schema 2 snapshot. Add `--check` to either command to verify that exact file.
+
+[Classic source and assets](../references/README.md)
 
 ## Diagnostics
 

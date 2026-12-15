@@ -3,6 +3,7 @@ use crate::{
     level::{LEVEL_HEIGHT, LEVEL_WIDTH, Level, RecordIndices, RecordKind, RecordTile},
     model::World,
 };
+use std::collections::VecDeque;
 
 pub mod preview;
 use crate::Vec2;
@@ -67,7 +68,7 @@ pub struct EditorState {
     pub previews: PreviewRoom,
     document_name: String,
     raw_starting_inventory: [String; 3],
-    undo: Vec<Snapshot>,
+    undo: VecDeque<Snapshot>,
     redo: Vec<Snapshot>,
 }
 
@@ -108,7 +109,7 @@ impl EditorState {
             previews,
             document_name: "custom.lvl".into(),
             raw_starting_inventory,
-            undo: vec![],
+            undo: VecDeque::new(),
             redo: vec![],
         }
     }
@@ -129,6 +130,9 @@ impl EditorState {
 
     /// Set a filename as part of editor history.
     pub fn rename_document(&mut self, name: String) {
+        if name == self.document_name {
+            return;
+        }
         self.commit_snapshot(Snapshot {
             level: self.level.clone(),
             previews: self.previews.clone(),
@@ -188,7 +192,7 @@ impl EditorState {
                 // scrCreateTile creates a new door/sign, whose Create clears its text.
                 kind.record_mut(&mut next, index).clear();
             } else if let Some(id) = preview {
-                previews.instance_mut(id).unwrap().text = kind.text(&next, index).to_owned();
+                previews.edit_instance(id).unwrap().text = kind.text(&next, index).to_owned();
             }
         }
         self.commit(next, previews, self.raw_starting_inventory.clone());
@@ -243,7 +247,7 @@ impl EditorState {
         *kind.record_mut(&mut next, index) = text.clone();
         let mut previews = self.previews.clone();
         if let Some(id) = kind.preview_at(&previews, x, y) {
-            previews.instance_mut(id).unwrap().text = text;
+            previews.edit_instance(id).unwrap().text = text;
         }
         self.commit(next, previews, self.raw_starting_inventory.clone());
         Ok(())
@@ -289,18 +293,18 @@ impl EditorState {
         });
     }
     fn commit_snapshot(&mut self, next: Snapshot) {
-        if next.level == self.level
-            && next.previews == self.previews
+        if next.document_name == self.document_name
             && next.raw_starting_inventory == self.raw_starting_inventory
-            && next.document_name == self.document_name
+            && next.level == self.level
+            && next.previews == self.previews
         {
             return;
         }
         let previous = self.replace_snapshot(next);
-        self.undo.push(previous);
-        if self.undo.len() > 256 {
-            self.undo.remove(0);
+        if self.undo.len() == 256 {
+            self.undo.pop_front();
         }
+        self.undo.push_back(previous);
         self.redo.clear();
     }
     pub fn set_preview_text(&mut self, id: u64, text: String) -> Result<(), String> {
@@ -324,7 +328,7 @@ impl EditorState {
             *kind.record_mut(&mut next, index) = text.clone();
         }
         let mut previews = self.previews.clone();
-        previews.instance_mut(id).unwrap().text = text;
+        previews.edit_instance(id).unwrap().text = text;
         self.commit(next, previews, self.raw_starting_inventory.clone());
         Ok(())
     }
@@ -348,7 +352,7 @@ impl EditorState {
         next
     }
     pub fn undo(&mut self) -> bool {
-        let Some(previous) = self.undo.pop() else {
+        let Some(previous) = self.undo.pop_back() else {
             return false;
         };
         let next = self.replace_snapshot(previous);
@@ -360,7 +364,7 @@ impl EditorState {
             return false;
         };
         let previous = self.replace_snapshot(next);
-        self.undo.push(previous);
+        self.undo.push_back(previous);
         true
     }
     pub fn can_undo(&self) -> bool {
@@ -395,7 +399,7 @@ fn build_previews(level: &Level, context: PreviewContext, rng: crate::Rng) -> Pr
             {
                 // Classic advances the preview cursor only when this receiver exists.
                 let index = record_indices.next(kind);
-                previews.instance_mut(id).unwrap().text = kind.text(level, index).to_owned();
+                previews.edit_instance(id).unwrap().text = kind.text(level, index).to_owned();
             }
         }
     }

@@ -1,7 +1,7 @@
 //! Character-body collision queries, including the distinct moveTo edge probes.
 
-use crate::dispatcher::{Instance, descendant_instances};
-use crate::model::{CollisionPrecision, Game, InputFrame, Player, PlayerState, Rect, Vec2, World};
+use crate::dispatcher::{Instance, descendant_families};
+use crate::model::{CollisionPrecision, Game, Player, Rect, Vec2, World};
 
 use super::ladders::cached_ladder_collision;
 use super::{gm_round, set, value};
@@ -14,31 +14,20 @@ pub(super) struct StepReceivers {
 }
 
 impl StepReceivers {
-    pub(super) fn capture(game: &Game, input: &InputFrame, source_ladder_queries: bool) -> Self {
-        let solids = descendant_instances(game, "oSolid");
-        let arrows = entity_receivers(game, "oArrow");
-        // Attachment uses instance_place. SourceClassicV2 also uses the
-        // registered family order for its climbing collision_point.
-        let ladders = if (source_ladder_queries && game.player.state == PlayerState::Climbing)
-            || input.up
-            || input.down
-        {
-            descendant_instances(game, "oLadder")
-        } else {
-            Vec::new()
-        };
-        let webs = entity_receivers(game, "oWeb");
+    pub(super) fn capture(game: &Game) -> Self {
+        let [solids, arrows, ladders, webs] =
+            descendant_families(game, ["oSolid", "oArrow", "oLadder", "oWeb"]);
         Self {
             solids,
-            arrows,
+            arrows: entity_receivers(arrows),
             ladders,
-            webs,
+            webs: entity_receivers(webs),
         }
     }
 }
 
-fn entity_receivers(game: &Game, family: &str) -> Vec<u64> {
-    descendant_instances(game, family)
+fn entity_receivers(instances: Vec<Instance>) -> Vec<u64> {
+    instances
         .into_iter()
         .filter_map(|instance| match instance {
             Instance::Entity(id) => Some(id),

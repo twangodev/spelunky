@@ -298,7 +298,7 @@ export async function runAdversarialAcceptance({ page, result, screenshot }) {
   result.checks.push('Bounded generated route, authored side-wall run/jump bounds, real arrow stun recovery on stone/ice, custom room resource/entrance roundtrip, editor exit priority, and live death reveal/restart');
 }
 
-async function enterOriginalHub(page) {
+export async function enterOriginalHub(page) {
   await state(page, 'Title');
   await page.locator('canvas').focus();
   await press(page, 'ArrowDown', 2);
