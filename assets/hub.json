@@ -15412,5 +15412,6998 @@
       "width": 640
     }
   },
+  "special": {
+    "rOlmec": {
+      "background_color": "C0C0C0",
+      "backgrounds": [
+        {
+          "image": "bgTemple",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": true
+        },
+        {
+          "image": "",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": false
+        },
+        {
+          "image": "",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": false
+        },
+        {
+          "image": "",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": false
+        },
+        {
+          "image": "",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": false
+        },
+        {
+          "image": "",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": false
+        },
+        {
+          "image": "",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": false
+        },
+        {
+          "image": "",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": false
+        }
+      ],
+      "caption": "",
+      "creation_code": "",
+      "draw_background_color": false,
+      "enable_views": true,
+      "height": 880,
+      "id": 90,
+      "instances": [
+        {
+          "creation_code": "",
+          "id": 126965,
+          "locked": false,
+          "object": "oEntrance",
+          "x": 16,
+          "y": 544
+        },
+        {
+          "creation_code": "",
+          "id": 131532,
+          "locked": false,
+          "object": "oEntrance",
+          "x": 640,
+          "y": 544
+        },
+        {
+          "creation_code": "",
+          "id": 127653,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 16,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127654,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 32,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127655,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 48,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127656,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 64,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127657,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 80,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127658,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 96,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127659,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 112,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127660,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 128,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127661,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 144,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127662,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 160,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127663,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 176,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127664,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 192,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127686,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 208,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127687,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 224,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127688,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 240,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127689,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 256,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127690,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 272,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127691,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 288,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127692,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 304,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127693,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 320,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127694,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 336,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127695,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 352,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127696,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 368,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127697,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 384,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127698,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 400,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127699,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 416,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127700,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 432,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127701,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 448,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127702,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 464,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127703,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 480,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127704,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 496,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127707,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 512,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127708,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 528,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127709,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 544,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127710,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 560,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127711,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 576,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127712,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 592,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127713,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 608,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127719,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 624,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 127720,
+          "locked": false,
+          "object": "oLavaSolid",
+          "x": 640,
+          "y": 864
+        },
+        {
+          "creation_code": "",
+          "id": 129935,
+          "locked": false,
+          "object": "oTemple",
+          "x": 16,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129945,
+          "locked": false,
+          "object": "oTemple",
+          "x": 176,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129946,
+          "locked": false,
+          "object": "oTemple",
+          "x": 192,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129947,
+          "locked": false,
+          "object": "oTemple",
+          "x": 208,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129948,
+          "locked": false,
+          "object": "oTemple",
+          "x": 224,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129949,
+          "locked": false,
+          "object": "oTemple",
+          "x": 240,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129950,
+          "locked": false,
+          "object": "oTemple",
+          "x": 256,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129951,
+          "locked": false,
+          "object": "oTemple",
+          "x": 272,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129952,
+          "locked": false,
+          "object": "oTemple",
+          "x": 288,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129953,
+          "locked": false,
+          "object": "oTemple",
+          "x": 304,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129954,
+          "locked": false,
+          "object": "oTemple",
+          "x": 320,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129955,
+          "locked": false,
+          "object": "oTemple",
+          "x": 336,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129956,
+          "locked": false,
+          "object": "oTemple",
+          "x": 352,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129957,
+          "locked": false,
+          "object": "oTemple",
+          "x": 368,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129958,
+          "locked": false,
+          "object": "oTemple",
+          "x": 384,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129959,
+          "locked": false,
+          "object": "oTemple",
+          "x": 400,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129960,
+          "locked": false,
+          "object": "oTemple",
+          "x": 416,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129961,
+          "locked": false,
+          "object": "oTemple",
+          "x": 432,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129962,
+          "locked": false,
+          "object": "oTemple",
+          "x": 448,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129963,
+          "locked": false,
+          "object": "oTemple",
+          "x": 464,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129964,
+          "locked": false,
+          "object": "oTemple",
+          "x": 480,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129965,
+          "locked": false,
+          "object": "oTemple",
+          "x": 496,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129966,
+          "locked": false,
+          "object": "oTemple",
+          "x": 512,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129967,
+          "locked": false,
+          "object": "oTemple",
+          "x": 528,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129968,
+          "locked": false,
+          "object": "oTemple",
+          "x": 544,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129969,
+          "locked": false,
+          "object": "oTemple",
+          "x": 560,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129970,
+          "locked": false,
+          "object": "oTemple",
+          "x": 576,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129971,
+          "locked": false,
+          "object": "oTemple",
+          "x": 592,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129972,
+          "locked": false,
+          "object": "oTemple",
+          "x": 608,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129973,
+          "locked": false,
+          "object": "oTemple",
+          "x": 624,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129974,
+          "locked": false,
+          "object": "oTemple",
+          "x": 640,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 129975,
+          "locked": false,
+          "object": "oTemple",
+          "x": 640,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129976,
+          "locked": false,
+          "object": "oTemple",
+          "x": 624,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129977,
+          "locked": false,
+          "object": "oTemple",
+          "x": 608,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129978,
+          "locked": false,
+          "object": "oTemple",
+          "x": 592,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129979,
+          "locked": false,
+          "object": "oTemple",
+          "x": 576,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129980,
+          "locked": false,
+          "object": "oTemple",
+          "x": 560,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129981,
+          "locked": false,
+          "object": "oTemple",
+          "x": 544,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129982,
+          "locked": false,
+          "object": "oTemple",
+          "x": 528,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129983,
+          "locked": false,
+          "object": "oTemple",
+          "x": 512,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129984,
+          "locked": false,
+          "object": "oTemple",
+          "x": 496,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129985,
+          "locked": false,
+          "object": "oTemple",
+          "x": 480,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129986,
+          "locked": false,
+          "object": "oTemple",
+          "x": 464,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129987,
+          "locked": false,
+          "object": "oTemple",
+          "x": 448,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129988,
+          "locked": false,
+          "object": "oTemple",
+          "x": 432,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129989,
+          "locked": false,
+          "object": "oTemple",
+          "x": 416,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129990,
+          "locked": false,
+          "object": "oTemple",
+          "x": 400,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129991,
+          "locked": false,
+          "object": "oTemple",
+          "x": 384,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129992,
+          "locked": false,
+          "object": "oTemple",
+          "x": 368,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129993,
+          "locked": false,
+          "object": "oTemple",
+          "x": 352,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129994,
+          "locked": false,
+          "object": "oTemple",
+          "x": 336,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129995,
+          "locked": false,
+          "object": "oTemple",
+          "x": 320,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129996,
+          "locked": false,
+          "object": "oTemple",
+          "x": 304,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129997,
+          "locked": false,
+          "object": "oTemple",
+          "x": 288,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129998,
+          "locked": false,
+          "object": "oTemple",
+          "x": 272,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 129999,
+          "locked": false,
+          "object": "oTemple",
+          "x": 256,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130000,
+          "locked": false,
+          "object": "oTemple",
+          "x": 240,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130001,
+          "locked": false,
+          "object": "oTemple",
+          "x": 224,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130002,
+          "locked": false,
+          "object": "oTemple",
+          "x": 208,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130003,
+          "locked": false,
+          "object": "oTemple",
+          "x": 192,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130004,
+          "locked": false,
+          "object": "oTemple",
+          "x": 176,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130015,
+          "locked": false,
+          "object": "oTemple",
+          "x": 96,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 130016,
+          "locked": false,
+          "object": "oTemple",
+          "x": 112,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 130017,
+          "locked": false,
+          "object": "oTemple",
+          "x": 128,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 130019,
+          "locked": false,
+          "object": "oTemple",
+          "x": 160,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 130020,
+          "locked": false,
+          "object": "oTemple",
+          "x": 144,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 130026,
+          "locked": false,
+          "object": "oTemple",
+          "x": 160,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130027,
+          "locked": false,
+          "object": "oTemple",
+          "x": 144,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130028,
+          "locked": false,
+          "object": "oTemple",
+          "x": 128,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130029,
+          "locked": false,
+          "object": "oTemple",
+          "x": 112,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130030,
+          "locked": false,
+          "object": "oTemple",
+          "x": 96,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130031,
+          "locked": false,
+          "object": "oTemple",
+          "x": 80,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 130032,
+          "locked": false,
+          "object": "oTemple",
+          "x": 64,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 130033,
+          "locked": false,
+          "object": "oTemple",
+          "x": 48,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 130034,
+          "locked": false,
+          "object": "oTemple",
+          "x": 32,
+          "y": 560
+        },
+        {
+          "creation_code": "",
+          "id": 130035,
+          "locked": false,
+          "object": "oTemple",
+          "x": 16,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130036,
+          "locked": false,
+          "object": "oTemple",
+          "x": 32,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130037,
+          "locked": false,
+          "object": "oTemple",
+          "x": 48,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130038,
+          "locked": false,
+          "object": "oTemple",
+          "x": 64,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 130039,
+          "locked": false,
+          "object": "oTemple",
+          "x": 80,
+          "y": 576
+        },
+        {
+          "creation_code": "",
+          "id": 134462,
+          "locked": false,
+          "object": "oCavemanWorship",
+          "x": 264,
+          "y": 544
+        },
+        {
+          "creation_code": "",
+          "id": 134463,
+          "locked": false,
+          "object": "oCavemanWorship",
+          "x": 248,
+          "y": 544
+        },
+        {
+          "creation_code": "",
+          "id": 134464,
+          "locked": false,
+          "object": "oCavemanWorship",
+          "x": 232,
+          "y": 544
+        },
+        {
+          "creation_code": "",
+          "id": 125300,
+          "locked": false,
+          "object": "oPlayer1",
+          "x": 24,
+          "y": 552
+        },
+        {
+          "creation_code": "",
+          "id": 126964,
+          "locked": false,
+          "object": "oOlmec",
+          "x": 304,
+          "y": 496
+        },
+        {
+          "creation_code": "",
+          "id": 127721,
+          "locked": false,
+          "object": "oLava",
+          "x": 16,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127722,
+          "locked": false,
+          "object": "oLava",
+          "x": 16,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127723,
+          "locked": false,
+          "object": "oLava",
+          "x": 16,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127724,
+          "locked": false,
+          "object": "oLava",
+          "x": 16,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127725,
+          "locked": false,
+          "object": "oLava",
+          "x": 16,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127726,
+          "locked": false,
+          "object": "oLava",
+          "x": 16,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127727,
+          "locked": false,
+          "object": "oLava",
+          "x": 32,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127728,
+          "locked": false,
+          "object": "oLava",
+          "x": 48,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127729,
+          "locked": false,
+          "object": "oLava",
+          "x": 64,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127730,
+          "locked": false,
+          "object": "oLava",
+          "x": 80,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127731,
+          "locked": false,
+          "object": "oLava",
+          "x": 96,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127732,
+          "locked": false,
+          "object": "oLava",
+          "x": 112,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127733,
+          "locked": false,
+          "object": "oLava",
+          "x": 128,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127734,
+          "locked": false,
+          "object": "oLava",
+          "x": 144,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127735,
+          "locked": false,
+          "object": "oLava",
+          "x": 160,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127736,
+          "locked": false,
+          "object": "oLava",
+          "x": 176,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127737,
+          "locked": false,
+          "object": "oLava",
+          "x": 192,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127738,
+          "locked": false,
+          "object": "oLava",
+          "x": 208,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127739,
+          "locked": false,
+          "object": "oLava",
+          "x": 224,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127740,
+          "locked": false,
+          "object": "oLava",
+          "x": 240,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127741,
+          "locked": false,
+          "object": "oLava",
+          "x": 256,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127742,
+          "locked": false,
+          "object": "oLava",
+          "x": 272,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127743,
+          "locked": false,
+          "object": "oLava",
+          "x": 288,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127744,
+          "locked": false,
+          "object": "oLava",
+          "x": 304,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127745,
+          "locked": false,
+          "object": "oLava",
+          "x": 320,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127746,
+          "locked": false,
+          "object": "oLava",
+          "x": 336,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127747,
+          "locked": false,
+          "object": "oLava",
+          "x": 352,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127748,
+          "locked": false,
+          "object": "oLava",
+          "x": 368,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127749,
+          "locked": false,
+          "object": "oLava",
+          "x": 384,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127750,
+          "locked": false,
+          "object": "oLava",
+          "x": 400,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127751,
+          "locked": false,
+          "object": "oLava",
+          "x": 416,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127752,
+          "locked": false,
+          "object": "oLava",
+          "x": 432,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127753,
+          "locked": false,
+          "object": "oLava",
+          "x": 448,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127754,
+          "locked": false,
+          "object": "oLava",
+          "x": 464,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127755,
+          "locked": false,
+          "object": "oLava",
+          "x": 480,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127756,
+          "locked": false,
+          "object": "oLava",
+          "x": 496,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127757,
+          "locked": false,
+          "object": "oLava",
+          "x": 512,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127758,
+          "locked": false,
+          "object": "oLava",
+          "x": 528,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127759,
+          "locked": false,
+          "object": "oLava",
+          "x": 544,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127760,
+          "locked": false,
+          "object": "oLava",
+          "x": 560,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127761,
+          "locked": false,
+          "object": "oLava",
+          "x": 576,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127762,
+          "locked": false,
+          "object": "oLava",
+          "x": 592,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127763,
+          "locked": false,
+          "object": "oLava",
+          "x": 608,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127764,
+          "locked": false,
+          "object": "oLava",
+          "x": 624,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127765,
+          "locked": false,
+          "object": "oLava",
+          "x": 640,
+          "y": 768
+        },
+        {
+          "creation_code": "",
+          "id": 127766,
+          "locked": false,
+          "object": "oLava",
+          "x": 640,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127767,
+          "locked": false,
+          "object": "oLava",
+          "x": 624,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127768,
+          "locked": false,
+          "object": "oLava",
+          "x": 608,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127769,
+          "locked": false,
+          "object": "oLava",
+          "x": 592,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127773,
+          "locked": false,
+          "object": "oLava",
+          "x": 528,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127775,
+          "locked": false,
+          "object": "oLava",
+          "x": 496,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127778,
+          "locked": false,
+          "object": "oLava",
+          "x": 448,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127779,
+          "locked": false,
+          "object": "oLava",
+          "x": 432,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127781,
+          "locked": false,
+          "object": "oLava",
+          "x": 400,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127783,
+          "locked": false,
+          "object": "oLava",
+          "x": 368,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127784,
+          "locked": false,
+          "object": "oLava",
+          "x": 352,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127787,
+          "locked": false,
+          "object": "oLava",
+          "x": 304,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127788,
+          "locked": false,
+          "object": "oLava",
+          "x": 288,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127789,
+          "locked": false,
+          "object": "oLava",
+          "x": 272,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127790,
+          "locked": false,
+          "object": "oLava",
+          "x": 256,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127791,
+          "locked": false,
+          "object": "oLava",
+          "x": 240,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127792,
+          "locked": false,
+          "object": "oLava",
+          "x": 224,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127793,
+          "locked": false,
+          "object": "oLava",
+          "x": 208,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127794,
+          "locked": false,
+          "object": "oLava",
+          "x": 192,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127795,
+          "locked": false,
+          "object": "oLava",
+          "x": 176,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127796,
+          "locked": false,
+          "object": "oLava",
+          "x": 160,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127797,
+          "locked": false,
+          "object": "oLava",
+          "x": 144,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127798,
+          "locked": false,
+          "object": "oLava",
+          "x": 128,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127799,
+          "locked": false,
+          "object": "oLava",
+          "x": 112,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127800,
+          "locked": false,
+          "object": "oLava",
+          "x": 96,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127805,
+          "locked": false,
+          "object": "oLava",
+          "x": 32,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127806,
+          "locked": false,
+          "object": "oLava",
+          "x": 48,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127807,
+          "locked": false,
+          "object": "oLava",
+          "x": 64,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127816,
+          "locked": false,
+          "object": "oLava",
+          "x": 208,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127819,
+          "locked": false,
+          "object": "oLava",
+          "x": 256,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127822,
+          "locked": false,
+          "object": "oLava",
+          "x": 304,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127823,
+          "locked": false,
+          "object": "oLava",
+          "x": 320,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127824,
+          "locked": false,
+          "object": "oLava",
+          "x": 336,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127825,
+          "locked": false,
+          "object": "oLava",
+          "x": 352,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127826,
+          "locked": false,
+          "object": "oLava",
+          "x": 368,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127827,
+          "locked": false,
+          "object": "oLava",
+          "x": 384,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127828,
+          "locked": false,
+          "object": "oLava",
+          "x": 400,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127829,
+          "locked": false,
+          "object": "oLava",
+          "x": 416,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127830,
+          "locked": false,
+          "object": "oLava",
+          "x": 432,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127831,
+          "locked": false,
+          "object": "oLava",
+          "x": 448,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127832,
+          "locked": false,
+          "object": "oLava",
+          "x": 464,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127833,
+          "locked": false,
+          "object": "oLava",
+          "x": 480,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127834,
+          "locked": false,
+          "object": "oLava",
+          "x": 496,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127835,
+          "locked": false,
+          "object": "oLava",
+          "x": 512,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127836,
+          "locked": false,
+          "object": "oLava",
+          "x": 528,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127837,
+          "locked": false,
+          "object": "oLava",
+          "x": 544,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127839,
+          "locked": false,
+          "object": "oLava",
+          "x": 576,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127840,
+          "locked": false,
+          "object": "oLava",
+          "x": 560,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127843,
+          "locked": false,
+          "object": "oLava",
+          "x": 512,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127844,
+          "locked": false,
+          "object": "oLava",
+          "x": 480,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127845,
+          "locked": false,
+          "object": "oLava",
+          "x": 464,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127846,
+          "locked": false,
+          "object": "oLava",
+          "x": 416,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127847,
+          "locked": false,
+          "object": "oLava",
+          "x": 384,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127848,
+          "locked": false,
+          "object": "oLava",
+          "x": 336,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127849,
+          "locked": false,
+          "object": "oLava",
+          "x": 320,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127850,
+          "locked": false,
+          "object": "oLava",
+          "x": 288,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127851,
+          "locked": false,
+          "object": "oLava",
+          "x": 272,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127852,
+          "locked": false,
+          "object": "oLava",
+          "x": 240,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127853,
+          "locked": false,
+          "object": "oLava",
+          "x": 224,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127854,
+          "locked": false,
+          "object": "oLava",
+          "x": 192,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127855,
+          "locked": false,
+          "object": "oLava",
+          "x": 176,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127856,
+          "locked": false,
+          "object": "oLava",
+          "x": 160,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127857,
+          "locked": false,
+          "object": "oLava",
+          "x": 144,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127858,
+          "locked": false,
+          "object": "oLava",
+          "x": 128,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127859,
+          "locked": false,
+          "object": "oLava",
+          "x": 112,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127860,
+          "locked": false,
+          "object": "oLava",
+          "x": 96,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127861,
+          "locked": false,
+          "object": "oLava",
+          "x": 80,
+          "y": 784
+        },
+        {
+          "creation_code": "",
+          "id": 127862,
+          "locked": false,
+          "object": "oLava",
+          "x": 80,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127863,
+          "locked": false,
+          "object": "oLava",
+          "x": 64,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127864,
+          "locked": false,
+          "object": "oLava",
+          "x": 48,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127865,
+          "locked": false,
+          "object": "oLava",
+          "x": 32,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127866,
+          "locked": false,
+          "object": "oLava",
+          "x": 32,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127867,
+          "locked": false,
+          "object": "oLava",
+          "x": 48,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127868,
+          "locked": false,
+          "object": "oLava",
+          "x": 64,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127869,
+          "locked": false,
+          "object": "oLava",
+          "x": 80,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127870,
+          "locked": false,
+          "object": "oLava",
+          "x": 96,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127871,
+          "locked": false,
+          "object": "oLava",
+          "x": 112,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127872,
+          "locked": false,
+          "object": "oLava",
+          "x": 128,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127873,
+          "locked": false,
+          "object": "oLava",
+          "x": 144,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127874,
+          "locked": false,
+          "object": "oLava",
+          "x": 160,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127875,
+          "locked": false,
+          "object": "oLava",
+          "x": 176,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127876,
+          "locked": false,
+          "object": "oLava",
+          "x": 192,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127877,
+          "locked": false,
+          "object": "oLava",
+          "x": 208,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127878,
+          "locked": false,
+          "object": "oLava",
+          "x": 224,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127879,
+          "locked": false,
+          "object": "oLava",
+          "x": 240,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127885,
+          "locked": false,
+          "object": "oLava",
+          "x": 320,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127886,
+          "locked": false,
+          "object": "oLava",
+          "x": 336,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127887,
+          "locked": false,
+          "object": "oLava",
+          "x": 352,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127888,
+          "locked": false,
+          "object": "oLava",
+          "x": 368,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127889,
+          "locked": false,
+          "object": "oLava",
+          "x": 384,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127890,
+          "locked": false,
+          "object": "oLava",
+          "x": 400,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127891,
+          "locked": false,
+          "object": "oLava",
+          "x": 416,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127892,
+          "locked": false,
+          "object": "oLava",
+          "x": 432,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127893,
+          "locked": false,
+          "object": "oLava",
+          "x": 448,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127894,
+          "locked": false,
+          "object": "oLava",
+          "x": 464,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127895,
+          "locked": false,
+          "object": "oLava",
+          "x": 480,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127896,
+          "locked": false,
+          "object": "oLava",
+          "x": 496,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127897,
+          "locked": false,
+          "object": "oLava",
+          "x": 512,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127898,
+          "locked": false,
+          "object": "oLava",
+          "x": 528,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127899,
+          "locked": false,
+          "object": "oLava",
+          "x": 544,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127900,
+          "locked": false,
+          "object": "oLava",
+          "x": 560,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127901,
+          "locked": false,
+          "object": "oLava",
+          "x": 576,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127905,
+          "locked": false,
+          "object": "oLava",
+          "x": 592,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127906,
+          "locked": false,
+          "object": "oLava",
+          "x": 576,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127915,
+          "locked": false,
+          "object": "oLava",
+          "x": 336,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127920,
+          "locked": false,
+          "object": "oLava",
+          "x": 256,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127921,
+          "locked": false,
+          "object": "oLava",
+          "x": 272,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127922,
+          "locked": false,
+          "object": "oLava",
+          "x": 288,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127923,
+          "locked": false,
+          "object": "oLava",
+          "x": 304,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127924,
+          "locked": false,
+          "object": "oLava",
+          "x": 320,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127925,
+          "locked": false,
+          "object": "oLava",
+          "x": 352,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127942,
+          "locked": false,
+          "object": "oLava",
+          "x": 416,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127945,
+          "locked": false,
+          "object": "oLava",
+          "x": 480,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127948,
+          "locked": false,
+          "object": "oLava",
+          "x": 560,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127949,
+          "locked": false,
+          "object": "oLava",
+          "x": 544,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127950,
+          "locked": false,
+          "object": "oLava",
+          "x": 528,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127951,
+          "locked": false,
+          "object": "oLava",
+          "x": 496,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127952,
+          "locked": false,
+          "object": "oLava",
+          "x": 464,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127955,
+          "locked": false,
+          "object": "oLava",
+          "x": 368,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127956,
+          "locked": false,
+          "object": "oLava",
+          "x": 384,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127957,
+          "locked": false,
+          "object": "oLava",
+          "x": 400,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127958,
+          "locked": false,
+          "object": "oLava",
+          "x": 432,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127959,
+          "locked": false,
+          "object": "oLava",
+          "x": 448,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127960,
+          "locked": false,
+          "object": "oLava",
+          "x": 512,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127961,
+          "locked": false,
+          "object": "oLava",
+          "x": 544,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127962,
+          "locked": false,
+          "object": "oLava",
+          "x": 560,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127963,
+          "locked": false,
+          "object": "oLava",
+          "x": 576,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127964,
+          "locked": false,
+          "object": "oLava",
+          "x": 592,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127965,
+          "locked": false,
+          "object": "oLava",
+          "x": 608,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127966,
+          "locked": false,
+          "object": "oLava",
+          "x": 624,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127967,
+          "locked": false,
+          "object": "oLava",
+          "x": 640,
+          "y": 800
+        },
+        {
+          "creation_code": "",
+          "id": 127968,
+          "locked": false,
+          "object": "oLava",
+          "x": 640,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127969,
+          "locked": false,
+          "object": "oLava",
+          "x": 624,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127970,
+          "locked": false,
+          "object": "oLava",
+          "x": 608,
+          "y": 816
+        },
+        {
+          "creation_code": "",
+          "id": 127972,
+          "locked": false,
+          "object": "oLava",
+          "x": 592,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127973,
+          "locked": false,
+          "object": "oLava",
+          "x": 608,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127974,
+          "locked": false,
+          "object": "oLava",
+          "x": 624,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127975,
+          "locked": false,
+          "object": "oLava",
+          "x": 640,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127976,
+          "locked": false,
+          "object": "oLava",
+          "x": 640,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127977,
+          "locked": false,
+          "object": "oLava",
+          "x": 624,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127978,
+          "locked": false,
+          "object": "oLava",
+          "x": 608,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127979,
+          "locked": false,
+          "object": "oLava",
+          "x": 592,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127980,
+          "locked": false,
+          "object": "oLava",
+          "x": 576,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127981,
+          "locked": false,
+          "object": "oLava",
+          "x": 560,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127982,
+          "locked": false,
+          "object": "oLava",
+          "x": 544,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127983,
+          "locked": false,
+          "object": "oLava",
+          "x": 528,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127984,
+          "locked": false,
+          "object": "oLava",
+          "x": 512,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127985,
+          "locked": false,
+          "object": "oLava",
+          "x": 496,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127986,
+          "locked": false,
+          "object": "oLava",
+          "x": 480,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127987,
+          "locked": false,
+          "object": "oLava",
+          "x": 464,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127988,
+          "locked": false,
+          "object": "oLava",
+          "x": 448,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127989,
+          "locked": false,
+          "object": "oLava",
+          "x": 432,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127990,
+          "locked": false,
+          "object": "oLava",
+          "x": 416,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127991,
+          "locked": false,
+          "object": "oLava",
+          "x": 400,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127992,
+          "locked": false,
+          "object": "oLava",
+          "x": 384,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127993,
+          "locked": false,
+          "object": "oLava",
+          "x": 368,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127994,
+          "locked": false,
+          "object": "oLava",
+          "x": 352,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127995,
+          "locked": false,
+          "object": "oLava",
+          "x": 336,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127996,
+          "locked": false,
+          "object": "oLava",
+          "x": 320,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127997,
+          "locked": false,
+          "object": "oLava",
+          "x": 304,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 127998,
+          "locked": false,
+          "object": "oLava",
+          "x": 304,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 127999,
+          "locked": false,
+          "object": "oLava",
+          "x": 288,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128000,
+          "locked": false,
+          "object": "oLava",
+          "x": 272,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128001,
+          "locked": false,
+          "object": "oLava",
+          "x": 256,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128002,
+          "locked": false,
+          "object": "oLava",
+          "x": 240,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128003,
+          "locked": false,
+          "object": "oLava",
+          "x": 224,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128004,
+          "locked": false,
+          "object": "oLava",
+          "x": 208,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128005,
+          "locked": false,
+          "object": "oLava",
+          "x": 192,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128006,
+          "locked": false,
+          "object": "oLava",
+          "x": 176,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128007,
+          "locked": false,
+          "object": "oLava",
+          "x": 160,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128008,
+          "locked": false,
+          "object": "oLava",
+          "x": 144,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128009,
+          "locked": false,
+          "object": "oLava",
+          "x": 128,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128010,
+          "locked": false,
+          "object": "oLava",
+          "x": 112,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128011,
+          "locked": false,
+          "object": "oLava",
+          "x": 96,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128012,
+          "locked": false,
+          "object": "oLava",
+          "x": 80,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128015,
+          "locked": false,
+          "object": "oLava",
+          "x": 32,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128016,
+          "locked": false,
+          "object": "oLava",
+          "x": 48,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128017,
+          "locked": false,
+          "object": "oLava",
+          "x": 64,
+          "y": 832
+        },
+        {
+          "creation_code": "",
+          "id": 128020,
+          "locked": false,
+          "object": "oLava",
+          "x": 32,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128021,
+          "locked": false,
+          "object": "oLava",
+          "x": 48,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128022,
+          "locked": false,
+          "object": "oLava",
+          "x": 64,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128023,
+          "locked": false,
+          "object": "oLava",
+          "x": 80,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128024,
+          "locked": false,
+          "object": "oLava",
+          "x": 96,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128025,
+          "locked": false,
+          "object": "oLava",
+          "x": 112,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128026,
+          "locked": false,
+          "object": "oLava",
+          "x": 128,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128027,
+          "locked": false,
+          "object": "oLava",
+          "x": 144,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128028,
+          "locked": false,
+          "object": "oLava",
+          "x": 160,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128029,
+          "locked": false,
+          "object": "oLava",
+          "x": 176,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128030,
+          "locked": false,
+          "object": "oLava",
+          "x": 192,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128031,
+          "locked": false,
+          "object": "oLava",
+          "x": 208,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128032,
+          "locked": false,
+          "object": "oLava",
+          "x": 224,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128033,
+          "locked": false,
+          "object": "oLava",
+          "x": 240,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128034,
+          "locked": false,
+          "object": "oLava",
+          "x": 256,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128035,
+          "locked": false,
+          "object": "oLava",
+          "x": 272,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 128036,
+          "locked": false,
+          "object": "oLava",
+          "x": 288,
+          "y": 848
+        },
+        {
+          "creation_code": "",
+          "id": 125304,
+          "locked": false,
+          "object": "oRoom",
+          "x": 16,
+          "y": 16
+        },
+        {
+          "creation_code": "",
+          "id": 125308,
+          "locked": false,
+          "object": "oRoom",
+          "x": 496,
+          "y": 16
+        },
+        {
+          "creation_code": "",
+          "id": 125309,
+          "locked": false,
+          "object": "oRoom",
+          "x": 16,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 125310,
+          "locked": false,
+          "object": "oRoom",
+          "x": 176,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 125311,
+          "locked": false,
+          "object": "oRoom",
+          "x": 336,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 125312,
+          "locked": false,
+          "object": "oRoom",
+          "x": 496,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 125323,
+          "locked": false,
+          "object": "oGame",
+          "x": 32,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 127648,
+          "locked": false,
+          "object": "oRoom",
+          "x": 16,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 127649,
+          "locked": false,
+          "object": "oRoom",
+          "x": 176,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 127650,
+          "locked": false,
+          "object": "oRoom",
+          "x": 336,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 127651,
+          "locked": false,
+          "object": "oRoom",
+          "x": 496,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 128104,
+          "locked": false,
+          "object": "oRoom",
+          "x": 176,
+          "y": 16
+        },
+        {
+          "creation_code": "",
+          "id": 128105,
+          "locked": false,
+          "object": "oRoom",
+          "x": 336,
+          "y": 16
+        },
+        {
+          "creation_code": "",
+          "id": 128448,
+          "locked": false,
+          "object": "oFinalBoss",
+          "x": 48,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 128455,
+          "locked": false,
+          "object": "oRoom",
+          "x": 16,
+          "y": 592
+        },
+        {
+          "creation_code": "",
+          "id": 128456,
+          "locked": false,
+          "object": "oRoom",
+          "x": 176,
+          "y": 592
+        },
+        {
+          "creation_code": "",
+          "id": 128460,
+          "locked": false,
+          "object": "oRoom",
+          "x": 336,
+          "y": 592
+        },
+        {
+          "creation_code": "",
+          "id": 128461,
+          "locked": false,
+          "object": "oRoom",
+          "x": 496,
+          "y": 592
+        },
+        {
+          "creation_code": "",
+          "id": 132365,
+          "locked": false,
+          "object": "oLevel",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134465,
+          "locked": false,
+          "object": "oHawkmanWorship",
+          "x": 280,
+          "y": 544
+        }
+      ],
+      "persistent": false,
+      "source": "Rooms/rOlmec.xml",
+      "source_sha256": "39476cd8266c4f3df1690b09c342c0c6c73822492370c43ec51599968b68a2de",
+      "speed": 30,
+      "tiles": [],
+      "views": [
+        {
+          "object_following": {
+            "hBorder": 128,
+            "hSpeed": -1,
+            "vBorder": 64,
+            "vSpeed": -1
+          },
+          "object_following_name": "oPlayer1",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 240,
+            "width": 320,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": true
+        },
+        {
+          "object_following": {
+            "hBorder": 32,
+            "hSpeed": -1,
+            "vBorder": 32,
+            "vSpeed": -1
+          },
+          "object_following_name": "",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": false
+        },
+        {
+          "object_following": {
+            "hBorder": 32,
+            "hSpeed": -1,
+            "vBorder": 32,
+            "vSpeed": -1
+          },
+          "object_following_name": "",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": false
+        },
+        {
+          "object_following": {
+            "hBorder": 32,
+            "hSpeed": -1,
+            "vBorder": 32,
+            "vSpeed": -1
+          },
+          "object_following_name": "",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": false
+        },
+        {
+          "object_following": {
+            "hBorder": 32,
+            "hSpeed": -1,
+            "vBorder": 32,
+            "vSpeed": -1
+          },
+          "object_following_name": "",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": false
+        },
+        {
+          "object_following": {
+            "hBorder": 32,
+            "hSpeed": -1,
+            "vBorder": 32,
+            "vSpeed": -1
+          },
+          "object_following_name": "",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": false
+        },
+        {
+          "object_following": {
+            "hBorder": 32,
+            "hSpeed": -1,
+            "vBorder": 32,
+            "vSpeed": -1
+          },
+          "object_following_name": "",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": false
+        },
+        {
+          "object_following": {
+            "hBorder": 32,
+            "hSpeed": -1,
+            "vBorder": 32,
+            "vSpeed": -1
+          },
+          "object_following_name": "",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": false
+        }
+      ],
+      "width": 672
+    },
+    "rTutorial": {
+      "background_color": "C0C0C0",
+      "backgrounds": [
+        {
+          "image": "bgCave",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": true
+        },
+        {
+          "image": "",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": false
+        },
+        {
+          "image": "",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": false
+        },
+        {
+          "image": "",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": false
+        },
+        {
+          "image": "",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": false
+        },
+        {
+          "image": "",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": false
+        },
+        {
+          "image": "",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": false
+        },
+        {
+          "image": "",
+          "is_foreground": false,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "speed": {
+            "x": 0,
+            "y": 0
+          },
+          "stretch": false,
+          "tile_horizontally": true,
+          "tile_vertically": true,
+          "visible_on_room_start": false
+        }
+      ],
+      "caption": "",
+      "creation_code": "",
+      "draw_background_color": false,
+      "enable_views": true,
+      "height": 304,
+      "id": 114,
+      "instances": [
+        {
+          "creation_code": "",
+          "id": 135471,
+          "locked": false,
+          "object": "oXTitle",
+          "x": 16,
+          "y": 64
+        },
+        {
+          "creation_code": "",
+          "id": 134000,
+          "locked": false,
+          "object": "oExit",
+          "x": 48,
+          "y": 240
+        },
+        {
+          "creation_code": "",
+          "id": 134077,
+          "locked": false,
+          "object": "oLadderOrange",
+          "x": 640,
+          "y": 80
+        },
+        {
+          "creation_code": "",
+          "id": 134078,
+          "locked": false,
+          "object": "oLadderOrange",
+          "x": 640,
+          "y": 64
+        },
+        {
+          "creation_code": "",
+          "id": 134081,
+          "locked": false,
+          "object": "oLadderOrange",
+          "x": 640,
+          "y": 32
+        },
+        {
+          "creation_code": "",
+          "id": 134082,
+          "locked": false,
+          "object": "oLadderTop",
+          "x": 640,
+          "y": 48
+        },
+        {
+          "creation_code": "",
+          "id": 134065,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 80,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 134067,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 176,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 134068,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 576,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 134069,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 640,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 134070,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 608,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134071,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 496,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134072,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 384,
+          "y": 208
+        },
+        {
+          "creation_code": "",
+          "id": 134073,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 256,
+          "y": 208
+        },
+        {
+          "creation_code": "",
+          "id": 134074,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 96,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134083,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 384,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 134086,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 240,
+          "y": 64
+        },
+        {
+          "creation_code": "",
+          "id": 134094,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 32,
+          "y": 64
+        },
+        {
+          "creation_code": "",
+          "id": 134119,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 512,
+          "y": 32
+        },
+        {
+          "creation_code": "",
+          "id": 134120,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 544,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 134122,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 576,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134138,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 432,
+          "y": 176
+        },
+        {
+          "creation_code": "",
+          "id": 134552,
+          "locked": false,
+          "object": "oMsgSign",
+          "x": 224,
+          "y": 208
+        },
+        {
+          "creation_code": "",
+          "id": 134084,
+          "locked": false,
+          "object": "oCrate",
+          "x": 216,
+          "y": 216
+        },
+        {
+          "creation_code": "",
+          "id": 134085,
+          "locked": false,
+          "object": "oChest",
+          "x": 504,
+          "y": 40
+        },
+        {
+          "creation_code": "",
+          "id": 134112,
+          "locked": false,
+          "object": "oEmeraldBig",
+          "x": 568,
+          "y": 44
+        },
+        {
+          "creation_code": "",
+          "id": 134113,
+          "locked": false,
+          "object": "oSapphireBig",
+          "x": 552,
+          "y": 44
+        },
+        {
+          "creation_code": "",
+          "id": 134114,
+          "locked": false,
+          "object": "oRubyBig",
+          "x": 536,
+          "y": 44
+        },
+        {
+          "creation_code": "",
+          "id": 133637,
+          "locked": false,
+          "object": "oBrick",
+          "x": 80,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133638,
+          "locked": false,
+          "object": "oBrick",
+          "x": 96,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133639,
+          "locked": false,
+          "object": "oBrick",
+          "x": 112,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133640,
+          "locked": false,
+          "object": "oBrick",
+          "x": 128,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133641,
+          "locked": false,
+          "object": "oBrick",
+          "x": 144,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133642,
+          "locked": false,
+          "object": "oBrick",
+          "x": 160,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133643,
+          "locked": false,
+          "object": "oBrick",
+          "x": 176,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133644,
+          "locked": false,
+          "object": "oBrick",
+          "x": 192,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133645,
+          "locked": false,
+          "object": "oBrick",
+          "x": 208,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133646,
+          "locked": false,
+          "object": "oBrick",
+          "x": 224,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133647,
+          "locked": false,
+          "object": "oBrick",
+          "x": 240,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133648,
+          "locked": false,
+          "object": "oBrick",
+          "x": 256,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133649,
+          "locked": false,
+          "object": "oBrick",
+          "x": 272,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133650,
+          "locked": false,
+          "object": "oBrick",
+          "x": 288,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133651,
+          "locked": false,
+          "object": "oBrick",
+          "x": 304,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133652,
+          "locked": false,
+          "object": "oBrick",
+          "x": 320,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133653,
+          "locked": false,
+          "object": "oBrick",
+          "x": 336,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133654,
+          "locked": false,
+          "object": "oBrick",
+          "x": 352,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133655,
+          "locked": false,
+          "object": "oBrick",
+          "x": 368,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133656,
+          "locked": false,
+          "object": "oBrick",
+          "x": 384,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133657,
+          "locked": false,
+          "object": "oBrick",
+          "x": 400,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133658,
+          "locked": false,
+          "object": "oBrick",
+          "x": 416,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133659,
+          "locked": false,
+          "object": "oBrick",
+          "x": 432,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133660,
+          "locked": false,
+          "object": "oBrick",
+          "x": 448,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133661,
+          "locked": false,
+          "object": "oBrick",
+          "x": 464,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133662,
+          "locked": false,
+          "object": "oBrick",
+          "x": 480,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133663,
+          "locked": false,
+          "object": "oBrick",
+          "x": 496,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133664,
+          "locked": false,
+          "object": "oBrick",
+          "x": 512,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133665,
+          "locked": false,
+          "object": "oBrick",
+          "x": 528,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133677,
+          "locked": false,
+          "object": "oBrick",
+          "x": 80,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133678,
+          "locked": false,
+          "object": "oBrick",
+          "x": 96,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133679,
+          "locked": false,
+          "object": "oBrick",
+          "x": 112,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133680,
+          "locked": false,
+          "object": "oBrick",
+          "x": 128,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133681,
+          "locked": false,
+          "object": "oBrick",
+          "x": 144,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133682,
+          "locked": false,
+          "object": "oBrick",
+          "x": 160,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133683,
+          "locked": false,
+          "object": "oBrick",
+          "x": 176,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133684,
+          "locked": false,
+          "object": "oBrick",
+          "x": 192,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133685,
+          "locked": false,
+          "object": "oBrick",
+          "x": 208,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133686,
+          "locked": false,
+          "object": "oBrick",
+          "x": 224,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133687,
+          "locked": false,
+          "object": "oBrick",
+          "x": 240,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133688,
+          "locked": false,
+          "object": "oBrick",
+          "x": 256,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133689,
+          "locked": false,
+          "object": "oBrick",
+          "x": 272,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133690,
+          "locked": false,
+          "object": "oBrick",
+          "x": 288,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133691,
+          "locked": false,
+          "object": "oBrick",
+          "x": 304,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133692,
+          "locked": false,
+          "object": "oBrick",
+          "x": 320,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133696,
+          "locked": false,
+          "object": "oBrick",
+          "x": 384,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133697,
+          "locked": false,
+          "object": "oBrick",
+          "x": 400,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133698,
+          "locked": false,
+          "object": "oBrick",
+          "x": 416,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133699,
+          "locked": false,
+          "object": "oBrick",
+          "x": 432,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133700,
+          "locked": false,
+          "object": "oBrick",
+          "x": 448,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133701,
+          "locked": false,
+          "object": "oBrick",
+          "x": 464,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133702,
+          "locked": false,
+          "object": "oBrick",
+          "x": 480,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133703,
+          "locked": false,
+          "object": "oBrick",
+          "x": 496,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133704,
+          "locked": false,
+          "object": "oBrick",
+          "x": 512,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133705,
+          "locked": false,
+          "object": "oBrick",
+          "x": 528,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133722,
+          "locked": false,
+          "object": "oBrick",
+          "x": 528,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133723,
+          "locked": false,
+          "object": "oBrick",
+          "x": 512,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133724,
+          "locked": false,
+          "object": "oBrick",
+          "x": 496,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133725,
+          "locked": false,
+          "object": "oBrick",
+          "x": 480,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133726,
+          "locked": false,
+          "object": "oBrick",
+          "x": 464,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133727,
+          "locked": false,
+          "object": "oBrick",
+          "x": 448,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133728,
+          "locked": false,
+          "object": "oBrick",
+          "x": 432,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133729,
+          "locked": false,
+          "object": "oBrick",
+          "x": 416,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133730,
+          "locked": false,
+          "object": "oBrick",
+          "x": 400,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133731,
+          "locked": false,
+          "object": "oBrick",
+          "x": 384,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133732,
+          "locked": false,
+          "object": "oBrick",
+          "x": 368,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133733,
+          "locked": false,
+          "object": "oBrick",
+          "x": 352,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133734,
+          "locked": false,
+          "object": "oBrick",
+          "x": 336,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133744,
+          "locked": false,
+          "object": "oBrick",
+          "x": 192,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133745,
+          "locked": false,
+          "object": "oBrick",
+          "x": 176,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133748,
+          "locked": false,
+          "object": "oBrick",
+          "x": 128,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133758,
+          "locked": false,
+          "object": "oBrick",
+          "x": 96,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133767,
+          "locked": false,
+          "object": "oBrick",
+          "x": 80,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133768,
+          "locked": false,
+          "object": "oBrick",
+          "x": 112,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133769,
+          "locked": false,
+          "object": "oBrick",
+          "x": 144,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133770,
+          "locked": false,
+          "object": "oBrick",
+          "x": 160,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133771,
+          "locked": false,
+          "object": "oBrick",
+          "x": 208,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133772,
+          "locked": false,
+          "object": "oBrick",
+          "x": 224,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133773,
+          "locked": false,
+          "object": "oBrick",
+          "x": 240,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133774,
+          "locked": false,
+          "object": "oBrick",
+          "x": 256,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133775,
+          "locked": false,
+          "object": "oBrick",
+          "x": 272,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133776,
+          "locked": false,
+          "object": "oBrick",
+          "x": 288,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133777,
+          "locked": false,
+          "object": "oBrick",
+          "x": 304,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133778,
+          "locked": false,
+          "object": "oBrick",
+          "x": 320,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133779,
+          "locked": false,
+          "object": "oBrick",
+          "x": 336,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133780,
+          "locked": false,
+          "object": "oBrick",
+          "x": 352,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133781,
+          "locked": false,
+          "object": "oBrick",
+          "x": 368,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133782,
+          "locked": false,
+          "object": "oBrick",
+          "x": 32,
+          "y": 80
+        },
+        {
+          "creation_code": "",
+          "id": 133783,
+          "locked": false,
+          "object": "oBrick",
+          "x": 16,
+          "y": 80
+        },
+        {
+          "creation_code": "",
+          "id": 133793,
+          "locked": false,
+          "object": "oBrick",
+          "x": 128,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 133794,
+          "locked": false,
+          "object": "oBrick",
+          "x": 224,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 133795,
+          "locked": false,
+          "object": "oBrick",
+          "x": 224,
+          "y": 80
+        },
+        {
+          "creation_code": "",
+          "id": 133796,
+          "locked": false,
+          "object": "oBrick",
+          "x": 240,
+          "y": 80
+        },
+        {
+          "creation_code": "",
+          "id": 133797,
+          "locked": false,
+          "object": "oBrick",
+          "x": 256,
+          "y": 80
+        },
+        {
+          "creation_code": "",
+          "id": 133798,
+          "locked": false,
+          "object": "oBrick",
+          "x": 272,
+          "y": 80
+        },
+        {
+          "creation_code": "",
+          "id": 133799,
+          "locked": false,
+          "object": "oBrick",
+          "x": 288,
+          "y": 80
+        },
+        {
+          "creation_code": "",
+          "id": 133800,
+          "locked": false,
+          "object": "oBrick",
+          "x": 304,
+          "y": 80
+        },
+        {
+          "creation_code": "",
+          "id": 133801,
+          "locked": false,
+          "object": "oBrick",
+          "x": 320,
+          "y": 80
+        },
+        {
+          "creation_code": "",
+          "id": 133802,
+          "locked": false,
+          "object": "oBrick",
+          "x": 336,
+          "y": 80
+        },
+        {
+          "creation_code": "",
+          "id": 133803,
+          "locked": false,
+          "object": "oBrick",
+          "x": 352,
+          "y": 80
+        },
+        {
+          "creation_code": "",
+          "id": 133804,
+          "locked": false,
+          "object": "oBrick",
+          "x": 352,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 133805,
+          "locked": false,
+          "object": "oBrick",
+          "x": 336,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 133806,
+          "locked": false,
+          "object": "oBrick",
+          "x": 320,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 133807,
+          "locked": false,
+          "object": "oBrick",
+          "x": 304,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 133808,
+          "locked": false,
+          "object": "oBrick",
+          "x": 288,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 133809,
+          "locked": false,
+          "object": "oBrick",
+          "x": 272,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 133810,
+          "locked": false,
+          "object": "oBrick",
+          "x": 256,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 133811,
+          "locked": false,
+          "object": "oBrick",
+          "x": 240,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 133843,
+          "locked": false,
+          "object": "oBrick",
+          "x": 544,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133844,
+          "locked": false,
+          "object": "oBrick",
+          "x": 560,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133850,
+          "locked": false,
+          "object": "oBrick",
+          "x": 592,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133851,
+          "locked": false,
+          "object": "oBrick",
+          "x": 576,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133852,
+          "locked": false,
+          "object": "oBrick",
+          "x": 560,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133853,
+          "locked": false,
+          "object": "oBrick",
+          "x": 544,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133854,
+          "locked": false,
+          "object": "oBrick",
+          "x": 640,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 133855,
+          "locked": false,
+          "object": "oBrick",
+          "x": 640,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 133856,
+          "locked": false,
+          "object": "oBrick",
+          "x": 640,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 133857,
+          "locked": false,
+          "object": "oBrick",
+          "x": 640,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133858,
+          "locked": false,
+          "object": "oBrick",
+          "x": 624,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133859,
+          "locked": false,
+          "object": "oBrick",
+          "x": 608,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133860,
+          "locked": false,
+          "object": "oBrick",
+          "x": 592,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133861,
+          "locked": false,
+          "object": "oBrick",
+          "x": 576,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133862,
+          "locked": false,
+          "object": "oBrick",
+          "x": 560,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133863,
+          "locked": false,
+          "object": "oBrick",
+          "x": 544,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133864,
+          "locked": false,
+          "object": "oBrick",
+          "x": 528,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133865,
+          "locked": false,
+          "object": "oBrick",
+          "x": 512,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133866,
+          "locked": false,
+          "object": "oBrick",
+          "x": 496,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133867,
+          "locked": false,
+          "object": "oBrick",
+          "x": 480,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133868,
+          "locked": false,
+          "object": "oBrick",
+          "x": 464,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133869,
+          "locked": false,
+          "object": "oBrick",
+          "x": 448,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133870,
+          "locked": false,
+          "object": "oBrick",
+          "x": 432,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133871,
+          "locked": false,
+          "object": "oBrick",
+          "x": 416,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133872,
+          "locked": false,
+          "object": "oBrick",
+          "x": 400,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133873,
+          "locked": false,
+          "object": "oBrick",
+          "x": 384,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133874,
+          "locked": false,
+          "object": "oBrick",
+          "x": 368,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133875,
+          "locked": false,
+          "object": "oBrick",
+          "x": 352,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133876,
+          "locked": false,
+          "object": "oBrick",
+          "x": 336,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133877,
+          "locked": false,
+          "object": "oBrick",
+          "x": 320,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133878,
+          "locked": false,
+          "object": "oBrick",
+          "x": 304,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133879,
+          "locked": false,
+          "object": "oBrick",
+          "x": 288,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133880,
+          "locked": false,
+          "object": "oBrick",
+          "x": 272,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133897,
+          "locked": false,
+          "object": "oBrick",
+          "x": 16,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133898,
+          "locked": false,
+          "object": "oBrick",
+          "x": 32,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133899,
+          "locked": false,
+          "object": "oBrick",
+          "x": 48,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133900,
+          "locked": false,
+          "object": "oBrick",
+          "x": 64,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133901,
+          "locked": false,
+          "object": "oBrick",
+          "x": 80,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133902,
+          "locked": false,
+          "object": "oBrick",
+          "x": 96,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133903,
+          "locked": false,
+          "object": "oBrick",
+          "x": 112,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133904,
+          "locked": false,
+          "object": "oBrick",
+          "x": 128,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133905,
+          "locked": false,
+          "object": "oBrick",
+          "x": 144,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133906,
+          "locked": false,
+          "object": "oBrick",
+          "x": 160,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133907,
+          "locked": false,
+          "object": "oBrick",
+          "x": 176,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133908,
+          "locked": false,
+          "object": "oBrick",
+          "x": 192,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133909,
+          "locked": false,
+          "object": "oBrick",
+          "x": 208,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133910,
+          "locked": false,
+          "object": "oBrick",
+          "x": 224,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133911,
+          "locked": false,
+          "object": "oBrick",
+          "x": 240,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133912,
+          "locked": false,
+          "object": "oBrick",
+          "x": 256,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 133934,
+          "locked": false,
+          "object": "oBrick",
+          "x": 448,
+          "y": 192
+        },
+        {
+          "creation_code": "",
+          "id": 133935,
+          "locked": false,
+          "object": "oBrick",
+          "x": 464,
+          "y": 192
+        },
+        {
+          "creation_code": "",
+          "id": 133936,
+          "locked": false,
+          "object": "oBrick",
+          "x": 464,
+          "y": 208
+        },
+        {
+          "creation_code": "",
+          "id": 133937,
+          "locked": false,
+          "object": "oBrick",
+          "x": 448,
+          "y": 208
+        },
+        {
+          "creation_code": "",
+          "id": 133952,
+          "locked": false,
+          "object": "oBrick",
+          "x": 448,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 133953,
+          "locked": false,
+          "object": "oBrick",
+          "x": 464,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 133954,
+          "locked": false,
+          "object": "oBrick",
+          "x": 464,
+          "y": 240
+        },
+        {
+          "creation_code": "",
+          "id": 133955,
+          "locked": false,
+          "object": "oBrick",
+          "x": 448,
+          "y": 240
+        },
+        {
+          "creation_code": "",
+          "id": 133968,
+          "locked": false,
+          "object": "oBrick",
+          "x": 448,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 133969,
+          "locked": false,
+          "object": "oBrick",
+          "x": 464,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 133988,
+          "locked": false,
+          "object": "oBrick",
+          "x": 208,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 133989,
+          "locked": false,
+          "object": "oBrick",
+          "x": 208,
+          "y": 240
+        },
+        {
+          "creation_code": "",
+          "id": 133990,
+          "locked": false,
+          "object": "oBrick",
+          "x": 208,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 133994,
+          "locked": false,
+          "object": "oBrick",
+          "x": 16,
+          "y": 176
+        },
+        {
+          "creation_code": "",
+          "id": 133995,
+          "locked": false,
+          "object": "oBrick",
+          "x": 32,
+          "y": 176
+        },
+        {
+          "creation_code": "",
+          "id": 133996,
+          "locked": false,
+          "object": "oBrick",
+          "x": 16,
+          "y": 192
+        },
+        {
+          "creation_code": "",
+          "id": 133997,
+          "locked": false,
+          "object": "oBrick",
+          "x": 32,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 133999,
+          "locked": false,
+          "object": "oBrick",
+          "x": 64,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134005,
+          "locked": false,
+          "object": "oBrick",
+          "x": 624,
+          "y": 48
+        },
+        {
+          "creation_code": "",
+          "id": 134006,
+          "locked": false,
+          "object": "oBrick",
+          "x": 608,
+          "y": 48
+        },
+        {
+          "creation_code": "",
+          "id": 134007,
+          "locked": false,
+          "object": "oBrick",
+          "x": 592,
+          "y": 48
+        },
+        {
+          "creation_code": "",
+          "id": 134008,
+          "locked": false,
+          "object": "oBrick",
+          "x": 576,
+          "y": 48
+        },
+        {
+          "creation_code": "",
+          "id": 134009,
+          "locked": false,
+          "object": "oBrick",
+          "x": 560,
+          "y": 48
+        },
+        {
+          "creation_code": "",
+          "id": 134010,
+          "locked": false,
+          "object": "oBrick",
+          "x": 544,
+          "y": 48
+        },
+        {
+          "creation_code": "",
+          "id": 134011,
+          "locked": false,
+          "object": "oBrick",
+          "x": 528,
+          "y": 48
+        },
+        {
+          "creation_code": "",
+          "id": 134012,
+          "locked": false,
+          "object": "oBrick",
+          "x": 512,
+          "y": 48
+        },
+        {
+          "creation_code": "",
+          "id": 134013,
+          "locked": false,
+          "object": "oBrick",
+          "x": 496,
+          "y": 48
+        },
+        {
+          "creation_code": "",
+          "id": 134014,
+          "locked": false,
+          "object": "oBrick",
+          "x": 432,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134015,
+          "locked": false,
+          "object": "oBrick",
+          "x": 432,
+          "y": 240
+        },
+        {
+          "creation_code": "",
+          "id": 134016,
+          "locked": false,
+          "object": "oBrick",
+          "x": 432,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 134017,
+          "locked": false,
+          "object": "oBrick",
+          "x": 432,
+          "y": 208
+        },
+        {
+          "creation_code": "",
+          "id": 134018,
+          "locked": false,
+          "object": "oBrick",
+          "x": 432,
+          "y": 192
+        },
+        {
+          "creation_code": "",
+          "id": 134032,
+          "locked": false,
+          "object": "oBrick",
+          "x": 384,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 134044,
+          "locked": false,
+          "object": "oBrick",
+          "x": 368,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 134047,
+          "locked": false,
+          "object": "oBrick",
+          "x": 256,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 134048,
+          "locked": false,
+          "object": "oBrick",
+          "x": 240,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 134049,
+          "locked": false,
+          "object": "oBrick",
+          "x": 224,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 134050,
+          "locked": false,
+          "object": "oBrick",
+          "x": 224,
+          "y": 240
+        },
+        {
+          "creation_code": "",
+          "id": 134051,
+          "locked": false,
+          "object": "oBrick",
+          "x": 224,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134052,
+          "locked": false,
+          "object": "oBrick",
+          "x": 240,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134053,
+          "locked": false,
+          "object": "oBrick",
+          "x": 240,
+          "y": 240
+        },
+        {
+          "creation_code": "",
+          "id": 134054,
+          "locked": false,
+          "object": "oBrick",
+          "x": 256,
+          "y": 240
+        },
+        {
+          "creation_code": "",
+          "id": 134055,
+          "locked": false,
+          "object": "oBrick",
+          "x": 256,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134056,
+          "locked": false,
+          "object": "oBrick",
+          "x": 192,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 134057,
+          "locked": false,
+          "object": "oBrick",
+          "x": 192,
+          "y": 240
+        },
+        {
+          "creation_code": "",
+          "id": 134058,
+          "locked": false,
+          "object": "oBrick",
+          "x": 192,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134059,
+          "locked": false,
+          "object": "oBrick",
+          "x": 176,
+          "y": 240
+        },
+        {
+          "creation_code": "",
+          "id": 134060,
+          "locked": false,
+          "object": "oBrick",
+          "x": 176,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134061,
+          "locked": false,
+          "object": "oBrick",
+          "x": 160,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134088,
+          "locked": false,
+          "object": "oRock",
+          "x": 648,
+          "y": 264
+        },
+        {
+          "creation_code": "",
+          "id": 134100,
+          "locked": false,
+          "object": "oBrick",
+          "x": 352,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 134101,
+          "locked": false,
+          "object": "oGoldBar",
+          "x": 416,
+          "y": 108
+        },
+        {
+          "creation_code": "",
+          "id": 134104,
+          "locked": false,
+          "object": "oGoldBar",
+          "x": 432,
+          "y": 108
+        },
+        {
+          "creation_code": "",
+          "id": 134105,
+          "locked": false,
+          "object": "oGoldBar",
+          "x": 448,
+          "y": 108
+        },
+        {
+          "creation_code": "",
+          "id": 134106,
+          "locked": false,
+          "object": "oGoldBar",
+          "x": 464,
+          "y": 108
+        },
+        {
+          "creation_code": "",
+          "id": 134107,
+          "locked": false,
+          "object": "oGoldBar",
+          "x": 480,
+          "y": 108
+        },
+        {
+          "creation_code": "",
+          "id": 134109,
+          "locked": false,
+          "object": "oGoldBar",
+          "x": 496,
+          "y": 108
+        },
+        {
+          "creation_code": "",
+          "id": 134111,
+          "locked": false,
+          "object": "oGoldBars",
+          "x": 512,
+          "y": 104
+        },
+        {
+          "creation_code": "",
+          "id": 134117,
+          "locked": false,
+          "object": "oBrick",
+          "x": 624,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 134118,
+          "locked": false,
+          "object": "oBrick",
+          "x": 608,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 134123,
+          "locked": false,
+          "object": "oBrick",
+          "x": 496,
+          "y": 160
+        },
+        {
+          "creation_code": "",
+          "id": 134124,
+          "locked": false,
+          "object": "oBrick",
+          "x": 480,
+          "y": 160
+        },
+        {
+          "creation_code": "",
+          "id": 134125,
+          "locked": false,
+          "object": "oBrick",
+          "x": 464,
+          "y": 160
+        },
+        {
+          "creation_code": "",
+          "id": 134126,
+          "locked": false,
+          "object": "oBrick",
+          "x": 448,
+          "y": 160
+        },
+        {
+          "creation_code": "",
+          "id": 134127,
+          "locked": false,
+          "object": "oBrick",
+          "x": 432,
+          "y": 160
+        },
+        {
+          "creation_code": "",
+          "id": 134128,
+          "locked": false,
+          "object": "oBrick",
+          "x": 416,
+          "y": 160
+        },
+        {
+          "creation_code": "",
+          "id": 134129,
+          "locked": false,
+          "object": "oBrick",
+          "x": 400,
+          "y": 160
+        },
+        {
+          "creation_code": "",
+          "id": 134141,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134142,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 16
+        },
+        {
+          "creation_code": "",
+          "id": 134143,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 32
+        },
+        {
+          "creation_code": "",
+          "id": 134144,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 48
+        },
+        {
+          "creation_code": "",
+          "id": 134145,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 64
+        },
+        {
+          "creation_code": "",
+          "id": 134146,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 80
+        },
+        {
+          "creation_code": "",
+          "id": 134149,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 134150,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 134151,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 160
+        },
+        {
+          "creation_code": "",
+          "id": 134152,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 176
+        },
+        {
+          "creation_code": "",
+          "id": 134153,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 192
+        },
+        {
+          "creation_code": "",
+          "id": 134154,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 208
+        },
+        {
+          "creation_code": "",
+          "id": 134155,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 134156,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 240
+        },
+        {
+          "creation_code": "",
+          "id": 134157,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134158,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 134159,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 0,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134160,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 16,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134161,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 32,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134162,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 48,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134163,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 64,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134164,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 80,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134165,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 96,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134166,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 112,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134167,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 128,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134168,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 144,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134169,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 160,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134170,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 176,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134171,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 192,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134172,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 208,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134173,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 224,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134174,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 240,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134175,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 256,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134176,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 272,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134177,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 288,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134178,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 304,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134179,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 320,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134180,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 336,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134181,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 352,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134182,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 368,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134183,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 384,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134184,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 400,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134185,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 416,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134186,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 432,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134187,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 448,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134188,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 464,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134189,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 480,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134190,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 496,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134191,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 512,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134192,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 528,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134193,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 544,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134194,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 560,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134195,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 576,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134196,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 592,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134197,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 608,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134198,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 624,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134199,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 640,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134200,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 288
+        },
+        {
+          "creation_code": "",
+          "id": 134201,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 16,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134202,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 32,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134203,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 48,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134204,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 64,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134205,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 80,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134206,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 96,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134207,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 112,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134208,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 128,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134209,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 144,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134210,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 160,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134211,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 176,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134212,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 192,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134213,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 208,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134214,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 224,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134215,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 240,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134216,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 256,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134217,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 272,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134218,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 288,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134219,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 304,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134220,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 320,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134221,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 336,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134222,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 352,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134223,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 368,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134224,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 384,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134225,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 400,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134226,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 416,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134227,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 432,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134228,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 448,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134229,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 464,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134230,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 480,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134231,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 496,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134232,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 512,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134233,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 528,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134234,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 544,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134235,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 560,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134236,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 576,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134237,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 592,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134238,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 608,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134239,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 624,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134240,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 640,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134241,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 0
+        },
+        {
+          "creation_code": "",
+          "id": 134242,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 16
+        },
+        {
+          "creation_code": "",
+          "id": 134243,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 32
+        },
+        {
+          "creation_code": "",
+          "id": 134244,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 48
+        },
+        {
+          "creation_code": "",
+          "id": 134245,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 64
+        },
+        {
+          "creation_code": "",
+          "id": 134246,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 80
+        },
+        {
+          "creation_code": "",
+          "id": 134247,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 134248,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 134249,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 134250,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 134251,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 160
+        },
+        {
+          "creation_code": "",
+          "id": 134252,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 176
+        },
+        {
+          "creation_code": "",
+          "id": 134253,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 192
+        },
+        {
+          "creation_code": "",
+          "id": 134254,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 208
+        },
+        {
+          "creation_code": "",
+          "id": 134255,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 134256,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 240
+        },
+        {
+          "creation_code": "",
+          "id": 134257,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134258,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 656,
+          "y": 272
+        },
+        {
+          "creation_code": "",
+          "id": 134259,
+          "locked": false,
+          "object": "oHardBlock",
+          "x": 48,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134260,
+          "locked": false,
+          "object": "oBrick",
+          "x": 336,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 134263,
+          "locked": false,
+          "object": "oBrick",
+          "x": 416,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134453,
+          "locked": false,
+          "object": "oBrick",
+          "x": 416,
+          "y": 192
+        },
+        {
+          "creation_code": "",
+          "id": 134454,
+          "locked": false,
+          "object": "oBrick",
+          "x": 416,
+          "y": 208
+        },
+        {
+          "creation_code": "",
+          "id": 134455,
+          "locked": false,
+          "object": "oBrick",
+          "x": 416,
+          "y": 224
+        },
+        {
+          "creation_code": "",
+          "id": 134456,
+          "locked": false,
+          "object": "oBrick",
+          "x": 416,
+          "y": 240
+        },
+        {
+          "creation_code": "",
+          "id": 134457,
+          "locked": false,
+          "object": "oBrick",
+          "x": 400,
+          "y": 256
+        },
+        {
+          "creation_code": "",
+          "id": 134548,
+          "locked": false,
+          "object": "oBrick",
+          "x": 192,
+          "y": 208
+        },
+        {
+          "creation_code": "",
+          "id": 134549,
+          "locked": false,
+          "object": "oBrick",
+          "x": 192,
+          "y": 192
+        },
+        {
+          "creation_code": "",
+          "id": 134550,
+          "locked": false,
+          "object": "oBrick",
+          "x": 192,
+          "y": 176
+        },
+        {
+          "creation_code": "",
+          "id": 134551,
+          "locked": false,
+          "object": "oBrick",
+          "x": 192,
+          "y": 160
+        },
+        {
+          "creation_code": "",
+          "id": 135476,
+          "locked": false,
+          "object": "oBrick",
+          "x": 0,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 135477,
+          "locked": false,
+          "object": "oBrick",
+          "x": 0,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 135480,
+          "locked": false,
+          "object": "oBrick",
+          "x": 16,
+          "y": 160
+        },
+        {
+          "creation_code": "",
+          "id": 135481,
+          "locked": false,
+          "object": "oBrick",
+          "x": 32,
+          "y": 160
+        },
+        {
+          "creation_code": "",
+          "id": 135482,
+          "locked": false,
+          "object": "oBrick",
+          "x": 48,
+          "y": 160
+        },
+        {
+          "creation_code": "",
+          "id": 135484,
+          "locked": false,
+          "object": "oBrick",
+          "x": 64,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 135485,
+          "locked": false,
+          "object": "oBrick",
+          "x": 48,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 135486,
+          "locked": false,
+          "object": "oBrick",
+          "x": 32,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 135487,
+          "locked": false,
+          "object": "oBrick",
+          "x": 16,
+          "y": 144
+        },
+        {
+          "creation_code": "",
+          "id": 135488,
+          "locked": false,
+          "object": "oBrick",
+          "x": 16,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 135489,
+          "locked": false,
+          "object": "oBrick",
+          "x": 32,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 135490,
+          "locked": false,
+          "object": "oBrick",
+          "x": 48,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 135491,
+          "locked": false,
+          "object": "oBrick",
+          "x": 64,
+          "y": 128
+        },
+        {
+          "creation_code": "",
+          "id": 135492,
+          "locked": false,
+          "object": "oBrick",
+          "x": 64,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 135493,
+          "locked": false,
+          "object": "oBrick",
+          "x": 48,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 135494,
+          "locked": false,
+          "object": "oBrick",
+          "x": 32,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 135495,
+          "locked": false,
+          "object": "oBrick",
+          "x": 16,
+          "y": 112
+        },
+        {
+          "creation_code": "",
+          "id": 135496,
+          "locked": false,
+          "object": "oBrick",
+          "x": 16,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 135497,
+          "locked": false,
+          "object": "oBrick",
+          "x": 32,
+          "y": 96
+        },
+        {
+          "creation_code": "",
+          "id": 134087,
+          "locked": false,
+          "object": "oSnake",
+          "x": 352,
+          "y": 64
+        },
+        {
+          "creation_code": "",
+          "id": 134062,
+          "locked": false,
+          "object": "oPlayer1",
+          "x": 24,
+          "y": 72
+        },
+        {
+          "creation_code": "",
+          "id": 134089,
+          "locked": false,
+          "object": "oBat",
+          "x": 480,
+          "y": 176
+        },
+        {
+          "creation_code": "",
+          "id": 134092,
+          "locked": false,
+          "object": "oLevel",
+          "x": 48,
+          "y": 16
+        },
+        {
+          "creation_code": "",
+          "id": 134093,
+          "locked": false,
+          "object": "oGame",
+          "x": 16,
+          "y": 16
+        }
+      ],
+      "persistent": false,
+      "source": "Rooms/rTutorial.xml",
+      "source_sha256": "e2fcae814b8452d18a6c6070e6a38b9872d3925b8c890a337287f01d6aa5bff5",
+      "speed": 30,
+      "tiles": [
+        {
+          "background": "bgHmm",
+          "background_x": 0,
+          "background_y": 0,
+          "depth": 1000000,
+          "height": 32,
+          "id": 10000342,
+          "locked": false,
+          "width": 32,
+          "x": 16,
+          "y": 96
+        }
+      ],
+      "views": [
+        {
+          "object_following": {
+            "hBorder": 128,
+            "hSpeed": -1,
+            "vBorder": 96,
+            "vSpeed": -1
+          },
+          "object_following_name": "oPlayer1",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 240,
+            "width": 320,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": true
+        },
+        {
+          "object_following": {
+            "hBorder": 32,
+            "hSpeed": -1,
+            "vBorder": 32,
+            "vSpeed": -1
+          },
+          "object_following_name": "",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": false
+        },
+        {
+          "object_following": {
+            "hBorder": 32,
+            "hSpeed": -1,
+            "vBorder": 32,
+            "vSpeed": -1
+          },
+          "object_following_name": "",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": false
+        },
+        {
+          "object_following": {
+            "hBorder": 32,
+            "hSpeed": -1,
+            "vBorder": 32,
+            "vSpeed": -1
+          },
+          "object_following_name": "",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": false
+        },
+        {
+          "object_following": {
+            "hBorder": 32,
+            "hSpeed": -1,
+            "vBorder": 32,
+            "vSpeed": -1
+          },
+          "object_following_name": "",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": false
+        },
+        {
+          "object_following": {
+            "hBorder": 32,
+            "hSpeed": -1,
+            "vBorder": 32,
+            "vSpeed": -1
+          },
+          "object_following_name": "",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": false
+        },
+        {
+          "object_following": {
+            "hBorder": 32,
+            "hSpeed": -1,
+            "vBorder": 32,
+            "vSpeed": -1
+          },
+          "object_following_name": "",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": false
+        },
+        {
+          "object_following": {
+            "hBorder": 32,
+            "hSpeed": -1,
+            "vBorder": 32,
+            "vSpeed": -1
+          },
+          "object_following_name": "",
+          "port_on_screen": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "view_in_room": {
+            "height": 480,
+            "width": 640,
+            "x": 0,
+            "y": 0
+          },
+          "visible_on_room_start": false
+        }
+      ],
+      "width": 672
+    }
+  },
   "version": 1
 }

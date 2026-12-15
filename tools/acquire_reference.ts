@@ -6,9 +6,8 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, resolve, join, basename, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inflateRawSync } from 'node:zlib';
+import { crc32, inflateRawSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';
-import { crc32 } from './lib/crc32.ts';
 import { relativeResourcePath, sha256File } from './lib/files.ts';
 import { jsonDocument } from './lib/python_json.ts';
 

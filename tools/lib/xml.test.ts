@@ -37,4 +37,17 @@ describe("GameMaker XML data reader", () => {
       '<a><!-- unfinished</a>', '<a><![CDATA[unfinished</a>', '<a><?unfinished</a>',
     ]) expect(() => parseXml(source)).toThrow();
   });
+
+  test("distinguishes a DOCTYPE from literal text in comments, instructions and game code", () => {
+    const prolog = '<!-- <!DOCTYPE game> --><?note <!DOCTYPE game>?>';
+    const code = 'show_message("<!DOCTYPE game>");';
+    expect(parseXml(prolog + '<code><![CDATA[' + code + ']]></code>').text).toBe(code);
+    expect(() => parseXml(prolog + '<!DOCTYPE game [<!ENTITY name "Spelunky">]><game>&name;</game>'))
+      .toThrow("XML document type declarations are unsupported");
+  });
+
+  test("requires UTF-8 bytes even when the XML declares another encoding", () => {
+    const source = Buffer.from('<?xml version="1.0" encoding="ISO-8859-1"?><name>café</name>', "latin1");
+    expect(() => parseXml(source)).toThrow();
+  });
 });

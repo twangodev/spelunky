@@ -61,98 +61,30 @@ export class XmlElement {
   }
 }
 
-function decodeEntities(value: string): string {
-  return value.replace(/&([^;\s<&]+);|&/g, (_, entity: string | undefined) => {
-    if (entity === undefined) throw new Error("Unescaped ampersand in XML");
-    const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-    if (Object.hasOwn(named, entity)) return named[entity];
-    if (/^#(?:[0-9]+|x[0-9a-fA-F]+)$/.test(entity)) {
-      const number = entity.startsWith("#x") ? parseInt(entity.slice(2), 16) : parseInt(entity.slice(1), 10);
-      if (number === 9 || number === 10 || number === 13 || number >= 0x20 && number <= 0xd7ff || number >= 0xe000 && number <= 0xfffd || number >= 0x10000 && number <= 0x10ffff) return String.fromCodePoint(number);
+function fromBunNode(node: Bun.XML.Node): XmlElement {
+  const element = new XmlElement(node.name, node.attributes);
+  let lastChild: XmlElement | undefined;
+  for (const child of node.children) {
+    if (typeof child === "string") {
+      if (lastChild) lastChild.tail = (lastChild.tail ?? "") + child;
+      else element.text = (element.text ?? "") + child;
+    } else if ("name" in child) {
+      lastChild = fromBunNode(child);
+      element.children.push(lastChild);
     }
-    throw new Error(`Invalid or unsupported XML entity: &${entity};`);
-  });
+  }
+  return element;
 }
 
 export function parseXml(raw: string | Uint8Array): XmlElement {
-  const source = (typeof raw === "string" ? raw : new TextDecoder("utf-8", { fatal: true }).decode(raw)).replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
-  const stack: XmlElement[] = [];
-  let root: XmlElement | null = null;
-  let cursor = 0;
-  const append = (value: string) => {
-    const parent = stack.at(-1);
-    if (!parent) {
-      if (value.trim()) throw new Error("Text outside XML root");
-      return;
-    }
-    const previous = parent.children.at(-1);
-    if (previous) previous.tail = (previous.tail ?? "") + value;
-    else parent.text = (parent.text ?? "") + value;
-  };
-  while (cursor < source.length) {
-    const open = source.indexOf("<", cursor);
-    if (open < 0) { append(decodeEntities(source.slice(cursor))); break; }
-    if (open > cursor) append(decodeEntities(source.slice(cursor, open)));
-    if (source.startsWith("<!--", open)) {
-      const end = source.indexOf("-->", open + 4);
-      if (end < 0) throw new Error("Unclosed XML comment");
-      cursor = end + 3; continue;
-    }
-    if (source.startsWith("<![CDATA[", open)) {
-      const end = source.indexOf("]]>", open + 9);
-      if (end < 0) throw new Error("Unclosed XML CDATA");
-      append(source.slice(open + 9, end)); cursor = end + 3; continue;
-    }
-    if (source.startsWith("<?", open)) {
-      const end = source.indexOf("?>", open + 2);
-      if (end < 0) throw new Error("Unclosed XML processing instruction");
-      cursor = end + 2; continue;
-    }
-    if (source.startsWith("<!", open)) throw new Error("XML document type declarations are unsupported");
-    let end = open + 1;
-    let quote = "";
-    for (; end < source.length; end++) {
-      const char = source[end];
-      if (quote) { if (char === quote) quote = ""; }
-      else if (char === '"' || char === "'") quote = char;
-      else if (char === ">") break;
-    }
-    if (end === source.length) throw new Error("Unclosed XML tag");
-    const content = source.slice(open + 1, end);
-    cursor = end + 1;
-    if (content.startsWith("/")) {
-      const node = stack.pop();
-      if (!node || node.tag !== content.slice(1).trim()) throw new Error(`Mismatched XML closing tag: ${content}`);
-      continue;
-    }
-    const empty = content.endsWith("/");
-    const body = empty ? content.slice(0, -1) : content;
-    const name = /^([^\s/>]+)/.exec(body);
-    if (!name) throw new Error("Missing XML element name");
-    const attributes: Record<string, string> = {};
-    let offset = name[0].length;
-    while (offset < body.length) {
-      const rest = body.slice(offset);
-      if (!rest.trim()) break;
-      const attribute = /^\s+([^\s=/>]+)\s*=\s*(['"])(.*?)\2/s.exec(rest);
-      if (!attribute) throw new Error(`Invalid XML attribute in ${body}`);
-      if (Object.hasOwn(attributes, attribute[1])) throw new Error(`Duplicate XML attribute: ${attribute[1]}`);
-      if (attribute[3].includes("<")) throw new Error("Unescaped less-than sign in XML attribute");
-      // XML normalizes literal whitespace before resolving character references.
-      attributes[attribute[1]] = decodeEntities(attribute[3].replace(/[\n\t]/g, " "));
-      offset += attribute[0].length;
-    }
-    const node = new XmlElement(name[0], attributes);
-    const parent = stack.at(-1);
-    if (parent) parent.children.push(node);
-    else {
-      if (root) throw new Error("Multiple XML roots");
-      root = node;
-    }
-    if (!empty) stack.push(node);
+  const source = typeof raw === "string" ? raw : new TextDecoder("utf-8", { fatal: true }).decode(raw);
+  // Bun omits the DOCTYPE from its tree. Skip prolog comments and processing
+  // instructions so a declaration mentioned inside game code stays literal.
+  for (const [token] of source.matchAll(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE|</g)) {
+    if (token === "<") break;
+    if (token === "<!DOCTYPE") throw new Error("XML document type declarations are unsupported");
   }
-  if (!root || stack.length) throw new Error("Missing or unclosed XML root");
-  return root;
+  return fromBunNode(Bun.XML.parse(source, { compact: false }));
 }
 
 export function readXml(path: string): XmlElement { return parseXml(readFileSync(path)); }
