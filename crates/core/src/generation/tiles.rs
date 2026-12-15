@@ -1,6 +1,6 @@
 //! Tile decoding from Classic's scrRoomGen*, preserving area-dependent alphabets.
 use super::GenerationContext;
-use crate::economy::{classic_pickup_price, classic_shop_price};
+use crate::economy::{classic_pickup_price, classic_shop_price, high_end_prize};
 use crate::model::{Area, Rng, Vec2, World};
 
 pub(super) struct StampOptions<'a> {
@@ -284,7 +284,7 @@ fn stamp_tile_body(
         }
         b'q' if world.area != Area::Boss => {
             rng.range(6); // Source's unused dice roll still consumes a draw.
-            let object = high_end(rng);
+            let object = high_end_prize(rng);
             let id = spawn(world, rng, object, offset(p, 8.0, 8.0));
             world
                 .entity_mut(id)
@@ -599,9 +599,7 @@ fn stamp_biome(
             let id = spawn(world, rng, "oTrapBlock", origin);
             if dialect == Jungle {
                 let idol = world
-                    .entities
-                    .iter()
-                    .find(|e| e.object == "oGoldIdol")
+                    .first_stored("oGoldIdol")
                     .map_or(origin.x, |e| e.pos.x);
                 world.entity_mut(id).unwrap().data.insert(
                     "deathTimer".into(),
@@ -1056,28 +1054,6 @@ fn tree(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2, cemetery: bool)
     }
 }
 
-fn high_end(r: &mut Rng) -> &'static str {
-    for (object, denominator) in [
-        ("oJetpack", 40),
-        ("oCapePickup", 25),
-        ("oShotgun", 20),
-        ("oGloves", 10),
-        ("oTeleporter", 10),
-        ("oMattock", 8),
-        ("oPaste", 8),
-        ("oSpringShoes", 8),
-        ("oSpikeShoes", 8),
-        ("oCompass", 8),
-        ("oPistol", 8),
-        ("oMachete", 8),
-    ] {
-        if r.chance(1, denominator) {
-            return object;
-        }
-    }
-    "oBombBox"
-}
-
 fn shop_item(w: &mut World, r: &mut Rng, p: Vec2, style: &str) {
     let mut attempts = 20_u32;
     let object = loop {
@@ -1268,7 +1244,7 @@ mod tests {
             trunks.len() > 2,
             "fixture must exercise interleaved trunk and branch creation"
         );
-        assert!(world.entities.iter().any(|e| e.object == "oTreeBranch"));
+        assert!(world.has_stored("oTreeBranch"));
         for pair in trunks.windows(2) {
             assert_eq!(pair[0].1.pos.y - pair[1].1.pos.y, 16.0);
             assert!(pair[0].0 < pair[1].0);
@@ -1338,22 +1314,14 @@ mod tests {
             .expect("seed 3 grows the source branch below the top-right leaf");
         let covered_id = covered.id;
         assert_eq!(covered.sprite, "sTreeBranchDeadR");
-        let source_leaves = world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && entity.object == "oLeaves")
-            .count();
+        let source_leaves = world.live_named("oLeaves").count();
         assert_eq!(source_leaves, 2);
 
         super::super::canopy::trees_and_branches(&mut world, &mut rng, true);
 
         assert!(world.entity(covered_id).is_none());
         assert_eq!(
-            world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && entity.object == "oLeaves")
-                .count(),
+            world.live_named("oLeaves").count(),
             source_leaves,
             "dead branch Destroy emits no leaf"
         );
@@ -1383,30 +1351,17 @@ mod tests {
             .expect("seed 3 grows the source branch below the top-right leaf");
         let covered_id = covered.id;
         assert_eq!(covered.sprite, "sTreeBranchRight");
-        let source_leaves = world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && entity.object == "oLeaves")
-            .count();
+        let source_leaves = world.live_named("oLeaves").count();
         assert_eq!(source_leaves, 2);
 
         super::super::canopy::trees_and_branches(&mut world, &mut rng, false);
 
         assert!(world.entity(covered_id).is_none());
         let destroy_leaf = world
-            .entities
-            .iter()
-            .find(|entity| entity.alive && entity.object == "oLeaf")
+            .first_live("oLeaf")
             .expect("living branch Destroy births one leaf");
         assert_eq!(destroy_leaf.pos, Vec2::new(182.0, 103.0));
-        assert_eq!(
-            world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && entity.object == "oLeaves")
-                .count(),
-            source_leaves
-        );
+        assert_eq!(world.live_named("oLeaves").count(), source_leaves);
         assert_eq!(rng.state_bits(), 1_155_990_528);
     }
 
@@ -1463,7 +1418,7 @@ mod tests {
                 let mut source = actual.clone();
                 let sprite = format!("sKaliHead{}", source.range(3) + 1);
                 source.range(6);
-                let prize = high_end(&mut source);
+                let prize = high_end_prize(&mut source);
                 stamp_historical_at(
                     &mut world,
                     &mut actual,
@@ -1473,11 +1428,7 @@ mod tests {
                     false,
                     "Craps",
                 );
-                let head = world
-                    .entities
-                    .iter()
-                    .find(|e| e.object == "oKaliHead")
-                    .unwrap();
+                let head = world.first_stored("oKaliHead").unwrap();
                 assert_eq!(head.sprite, sprite, "{name}, seed {seed}");
                 assert_eq!(head.value("kali_create_initialized"), 1.0);
                 let head_id = head.id;
@@ -1515,7 +1466,7 @@ mod tests {
                     let mut source = Rng::new(*seed);
                     source.range(3);
                     source.range(6);
-                    high_end(&mut source) == object
+                    high_end_prize(&mut source) == object
                 })
                 .unwrap_or_else(|| panic!("no test seed generated {object}"));
             let mut world = World::new(42, 34, Area::Jungle, 2);
@@ -1588,7 +1539,7 @@ mod tests {
             let mut source = actual.clone();
             let values = [1 + source.range(6), 1 + source.range(6)];
             source.range(6); // q's source-local unused dice roll.
-            let prize = high_end(&mut source);
+            let prize = high_end_prize(&mut source);
             stamp_historical_at(
                 &mut world,
                 &mut actual,
@@ -1598,11 +1549,7 @@ mod tests {
                 false,
                 "Craps",
             );
-            let dice: Vec<_> = world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oDice")
-                .collect();
+            let dice: Vec<_> = world.stored_named("oDice").collect();
             assert_eq!(dice.len(), 2, "{name}");
             for (die, expected) in dice.into_iter().zip(values) {
                 assert_eq!(die.value("value"), f64::from(expected), "{name}");
@@ -1796,9 +1743,7 @@ mod tests {
         );
 
         let keeper = world
-            .entities
-            .iter()
-            .find(|entity| entity.object == "oShopkeeper")
+            .first_stored("oShopkeeper")
             .expect("source shop room creates its keeper");
         assert_eq!(keeper.value("source_generated_create_initialized"), 1.0);
         assert_eq!(keeper.value("favor"), 12.0);
@@ -1833,7 +1778,7 @@ mod tests {
                 game.world.level = 3;
                 let mut rng = Rng::new(seed);
                 shop_item(&mut game.world, &mut rng, Vec2::new(16.0, 46.0), "Weapon");
-                let shotgun = game.world.stored_named("oShotgun").next()?.id;
+                let shotgun = game.world.first_stored("oShotgun")?.id;
                 Some((game, shotgun))
             })
             .expect("bounded Weapon shop seeds must generate a shotgun");

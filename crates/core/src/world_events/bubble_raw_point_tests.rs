@@ -17,9 +17,7 @@ fn bubble_step(game: &mut Game, point: Vec2, expected_alive: bool) {
     step_instance(game, id);
     let after = game
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.id == id)
+        .stored_entity(id)
         .expect("stored Step receiver remains identifiable before dispatcher cleanup");
     assert_eq!(after.pos.x, point.x);
     assert_eq!(after.pos.y, point.y + before.vel.y);

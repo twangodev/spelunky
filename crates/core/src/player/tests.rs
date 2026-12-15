@@ -409,7 +409,7 @@ fn natural_landing_in_new_water_runs_fall_injury_before_bubble_create() {
         game.step(&InputFrame::default());
     }
     assert_eq!(value(&game.player, "bubble_timer", -1.0), 20.0);
-    let bubble = game.world.stored_named("oBubble").next().unwrap();
+    let bubble = game.world.first_stored("oBubble").unwrap();
     assert_eq!(bubble.vel.y, bubble_velocity);
     assert_eq!(game.rng.clone().next_u64(), expected_rng.next_u64());
 }
@@ -661,8 +661,7 @@ fn source_cape_uses_its_own_step_pose_and_animation_clock() {
 
     let cape = g
         .world
-        .live_named("oCape")
-        .next()
+        .first_live("oCape")
         .expect("Player Step creates the independent Cape actor");
     assert_eq!(cape.sprite, "sCapeRight");
     assert_eq!(
@@ -680,9 +679,7 @@ fn source_cape_uses_its_own_step_pose_and_animation_clock() {
     let draw_cape = g
         .presentation()
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oCape")
+        .first_live("oCape")
         .expect("Cape is in the Draw snapshot before automatic animation");
     assert_eq!(draw_cape.sprite, "sCapeRight");
     assert_eq!(draw_cape.animation, 0.0);
@@ -690,7 +687,7 @@ fn source_cape_uses_its_own_step_pose_and_animation_clock() {
 
     let left = frame!(left);
     g.step(&left);
-    let cape = g.world.live_named("oCape").next().unwrap();
+    let cape = g.world.first_live("oCape").unwrap();
     assert_eq!(cape.sprite, "sCapeLeft");
     assert_eq!(
         cape.pos,
@@ -777,7 +774,7 @@ fn actual_water_entry_splashes_once_and_bubbles_on_source_twenty_one_tick_cycle(
     g.step(&InputFrame::default());
     assert_eq!(value(&g.player, "swimming", 0.0), 1.0);
     assert_eq!(g.world.stored_named("oSplash").count(), 1);
-    let splash = g.world.stored_named("oSplash").next().unwrap();
+    let splash = g.world.first_stored("oSplash").unwrap();
     assert_eq!(splash.text.get("type").map(String::as_str), Some(""));
     assert_eq!(splash.value("blinkToggle"), 0.0);
     assert_eq!(g.world.stored_named("oBubble").count(), 1);

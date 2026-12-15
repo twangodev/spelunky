@@ -27,10 +27,7 @@ fn source_phase(world: &World, rng: &mut Rng) -> Expected {
             if tile.object != "oBlock" {
                 return None;
             }
-            let origin = Vec2::new(
-                (index % world.width) as f64 * 16.0,
-                (index / world.width) as f64 * 16.0,
-            );
+            let origin = world.tile_origin(index);
             let clean = world
                 .entities
                 .iter()
@@ -299,11 +296,7 @@ fn setup_block_promotion_mixed_receivers_interleave_create_destroy_and_next_roll
                     .iter()
                     .filter(|tile| tile.object == "oBlock")
                     .count()
-                    + world
-                        .entities
-                        .iter()
-                        .filter(|e| e.alive && e.object == "oBlock")
-                        .count()
+                    + world.live_named("oBlock").count()
             };
             let converted = expected
                 .births
@@ -404,7 +397,7 @@ fn setup_block_promotion_own_destroy_ignores_treasure_labels_and_stale_buried_me
             promoted += 1;
             assert!(world.entity(id).is_none());
         }
-        assert!(!world.entities.iter().any(|e| e.object == "oRubyBig"));
+        assert!(!world.has_stored("oRubyBig"));
     }
     assert!(promoted > 0);
 }

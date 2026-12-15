@@ -92,7 +92,7 @@ fn real_burn_step_queries_cached_solid_bounds_after_default_create_motion() {
             let before = game.world.entity(burn).unwrap().clone();
             let rng = game.rng.state_bits();
             step_instance(&mut game, burn);
-            let after = game.world.entities.iter().find(|e| e.id == burn).unwrap();
+            let after = game.world.stored_entity(burn).unwrap();
             assert_eq!(after.pos, Vec2::new(80., 88. + before.vel.y));
             assert_eq!(after.alive, expected_alive);
             assert_eq!(game.rng.state_bits(), rng);

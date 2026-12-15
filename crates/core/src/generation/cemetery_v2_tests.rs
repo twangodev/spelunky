@@ -44,13 +44,7 @@ fn literal_source(before: &World, rng: &mut Rng) -> Vec<Entity> {
     let mut receivers = Vec::new();
     for (index, tile) in world.tiles.iter().enumerate() {
         if tile.engine_active && crate::catalog::is_a(&tile.object, "oLush") {
-            receivers.push((
-                tile.creation_serial,
-                Vec2::new(
-                    (index % world.width) as f64 * 16.0,
-                    (index / world.width) as f64 * 16.0,
-                ),
-            ));
+            receivers.push((tile.creation_serial, world.tile_origin(index)));
         }
     }
     for entity in &world.entities {

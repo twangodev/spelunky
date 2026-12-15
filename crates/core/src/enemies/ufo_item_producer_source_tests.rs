@@ -97,7 +97,7 @@ fn ordinary_item_ufo_birth_prefix_and_literal_credit_ignore_counts_as_kill() {
                     );
                     assert_eq!(g.data.get("kills").copied().unwrap_or(0.0), 1.0);
                     assert_eq!(g.lifetime_stats.enemy_kills[16], u64::from(real));
-                    let retired = g.world.entities.iter().find(|e| e.id == ufo).unwrap();
+                    let retired = g.world.stored_entity(ufo).unwrap();
                     assert_eq!(retired.health, 1, "source branch never writes hp");
                     assert_eq!(g.player.health, 4.0);
                     assert!(g.world.entity(rock).is_some());

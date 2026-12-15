@@ -152,7 +152,7 @@ fn frog_bomb_own_water_tail_uses_post_item_motion_and_continues_after_lava_destr
         }
         let mut expected = game.rng.clone();
         crate::items::step_instance(&mut game, id);
-        let bomb = game.world.entities.iter().find(|e| e.id == id).unwrap();
+        let bomb = game.world.stored_entity(id).unwrap();
         assert_eq!(bomb.alive, !lava);
         let pos = if lava {
             Vec2::new(88.0, 88.05)
@@ -210,9 +210,7 @@ fn frog_bomb_armed_shop_guard_is_strict_bbox_distance_with_source_status_control
             );
             assert_eq!(
                 game.world
-                    .entities
-                    .iter()
-                    .find(|e| e.id == keeper)
+                    .stored_entity(keeper)
                     .unwrap()
                     .collision_mask()
                     .point_bounds(),
@@ -225,7 +223,7 @@ fn frog_bomb_armed_shop_guard_is_strict_bbox_distance_with_source_status_control
                 .insert("armed".into(), f64::from(armed));
             let mut expected = game.rng.clone();
             crate::items::step_instance(&mut game, id);
-            let actor = game.world.entities.iter().find(|e| e.id == keeper).unwrap();
+            let actor = game.world.stored_entity(keeper).unwrap();
             assert_eq!(actor.state, if should_anger { 2 } else { 4 });
             assert_eq!(
                 actor.value("angered"),

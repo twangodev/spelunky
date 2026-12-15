@@ -22,13 +22,7 @@ fn altars(game: &mut Game) {
     for (index, tile) in game.world.tiles.iter().enumerate() {
         if matches!(tile.object.as_str(), "oSacAltarLeft" | "oSacAltarRight") {
             game.data.insert(format!("altar_tile:{index}"), level);
-            surfaces.push((
-                None,
-                Vec2::new(
-                    (index % game.world.width) as f64 * 16.0,
-                    (index / game.world.width) as f64 * 16.0,
-                ),
-            ));
+            surfaces.push((None, game.world.tile_origin(index)));
         }
     }
     let remembered: Vec<_> = game
@@ -973,7 +967,7 @@ mod tests {
                 }
                 crate::dispatcher::register_instances(&mut game);
                 if dynamic {
-                    let brick = game.world.stored_named("oBrickSmooth").next().unwrap().id;
+                    let brick = game.world.first_stored("oBrickSmooth").unwrap().id;
                     game.world.entity_mut(brick).unwrap().engine_active = active;
                 }
 
@@ -1112,7 +1106,7 @@ mod tests {
                     assert_eq!(game.data["collectCounter"], 100.);
                     assert_eq!(game.data["idols"], 1.);
                     assert_eq!(game.rng.next_u64(), expected_rng.next_u64());
-                    let effect = game.world.stored_named("oBigCollect").next().unwrap();
+                    let effect = game.world.first_stored("oBigCollect").unwrap();
                     assert_eq!(effect.pos.x, 140.);
                     assert_eq!(effect.alarms[0], 30);
                 }
@@ -1284,7 +1278,7 @@ mod tests {
                     GameEvent::Dialogue(message) if message.first == "KALI ACCEPTS YOUR SACRIFICE!"
                         && message.second == "SHE BESTOWS A GIFT UPON YOU!" && message.ticks == 200
                 )));
-                let flame = game.world.stored_named("oFlame").next().unwrap();
+                let flame = game.world.first_stored("oFlame").unwrap();
                 let blood: Vec<_> = game.world.stored_named("oBlood").collect();
                 assert_eq!(blood.len(), 3);
                 let poofs: Vec<_> = game.world.stored_named("oPoof").collect();
@@ -1481,12 +1475,7 @@ mod tests {
                 }
                 game.spawn("oSacAltarLeft", Vec2::new(64., 64.));
                 let donor = game.spawn("oDamsel", Vec2::new(72., 56.));
-                let index = game
-                    .world
-                    .entities
-                    .iter()
-                    .position(|e| e.id == donor)
-                    .unwrap();
+                let index = game.world.stored_entity_index(donor).unwrap();
                 let mut donor = game.world.entities.remove(index);
                 donor.state = 2;
                 donor.data.insert("sacrifice_count".into(), 0.);
@@ -1567,7 +1556,7 @@ mod tests {
                     game.spawn("oBone", Vec2::new(200., 100.));
                 }
                 let id = game.spawn("oDamsel", Vec2::new(72., 56.));
-                let index = game.world.entities.iter().position(|e| e.id == id).unwrap();
+                let index = game.world.stored_entity_index(id).unwrap();
                 let mut donor = game.world.entities.remove(index);
                 donor.state = 2;
                 donor.data.insert("sacrifice_count".into(), 0.);

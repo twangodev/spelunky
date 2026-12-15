@@ -140,14 +140,18 @@ impl SettingsRow {
         }
     }
 
-    fn display(self, settings: &Settings, runtime: SettingsRuntime) -> (&'static str, String) {
-        let on = |value| if value { "ON" } else { "OFF" }.to_owned();
+    fn display(
+        self,
+        settings: &Settings,
+        runtime: SettingsRuntime,
+    ) -> (&'static str, Cow<'_, str>) {
+        let on = |value| if value { "ON" } else { "OFF" }.into();
         match self {
-            Self::Rules => ("RULES", format!("{:?}", settings.rules)),
+            Self::Rules => ("RULES", format!("{:?}", settings.rules).into()),
             Self::PixelSnap => ("PIXEL SNAP", on(settings.pixel_snap)),
             Self::Volume(slider) => (
                 slider.label(),
-                format!("{}%", classic_volume_percent(slider.volume(settings))),
+                format!("{}%", classic_volume_percent(slider.volume(settings))).into(),
             ),
             #[cfg(target_arch = "wasm32")]
             Self::BrowserPresentation => ("PRESENTATION", "BROWSER".into()),
@@ -157,7 +161,7 @@ impl SettingsRow {
                 "FRAME CAP",
                 settings
                     .frame_cap
-                    .map_or("UNLIMITED".into(), |cap| cap.to_string()),
+                    .map_or("UNLIMITED".into(), |cap| cap.to_string().into()),
             ),
             Self::Fullscreen => ("FULLSCREEN", on(runtime.fullscreen)),
             Self::DownToRun => ("DOWN TO RUN", on(settings.down_to_run)),
@@ -172,13 +176,12 @@ impl SettingsRow {
                 .into(),
             ),
             Self::KeyBinding(action, label) => {
-                let value = settings.bindings.get(action).map_or("", String::as_str);
-                let value = if value.is_empty() {
-                    "UNBOUND".into()
-                } else {
-                    saved_keyboard_binding_label(value).into()
-                };
-                (label, value)
+                let value = settings
+                    .bindings
+                    .get(action)
+                    .filter(|value| !value.is_empty())
+                    .map_or("UNBOUND", |value| saved_keyboard_binding_label(value));
+                (label, value.into())
             }
             Self::ConfigureController => ("CONFIGURE CONTROLLER", "ENTER".into()),
             #[cfg(target_arch = "wasm32")]
@@ -275,6 +278,22 @@ struct GamepadCapturePrompt {
     release_hint: &'static str,
 }
 
+#[derive(Default, PartialEq, Eq)]
+enum MusicPreview {
+    #[default]
+    Inactive,
+    Held,
+    Released,
+}
+
+impl MusicPreview {
+    fn update_pointer(&mut self, held: bool) {
+        if *self != Self::Inactive {
+            *self = if held { Self::Held } else { Self::Released };
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct SettingsUi {
     selected: usize,
@@ -282,9 +301,7 @@ pub struct SettingsUi {
     suppress_controller_menu_edges: bool,
     volume_drag: Option<VolumeSlider>,
     audio_action: Option<SettingsAudioAction>,
-    music_preview_focus: bool,
-    pointer_left_down: bool,
-    music_preview_stop_pending: bool,
+    music_preview: MusicPreview,
     effects_preview_focus: bool,
     effects_preview_alarm: Option<u8>,
     pointer_activation: Option<usize>,
@@ -344,13 +361,8 @@ impl SettingsUi {
         if self.awaiting_binding() {
             return SettingsCommand::None;
         }
-        self.pointer_left_down = true;
         self.pointer_activation = None;
-        // A new mouse-down keeps a focused Classic slider in its held branch
-        // until the next Step instead of taking the release/stop branch.
-        if self.music_preview_focus {
-            self.music_preview_stop_pending = false;
-        }
+        self.music_preview.update_pointer(true);
         let Some(index) = settings_row_at(self.selected, x, y) else {
             return SettingsCommand::None;
         };
@@ -366,17 +378,14 @@ impl SettingsUi {
         }
         self.selected = index;
         if let SettingsRow::Volume(slider) = row {
-            let track_y = ROW_TOP + slot as f32 * ROW_STEP + 9.0;
-            if !(VOLUME_TRACK_X..=VOLUME_TRACK_X + VOLUME_TRACK_WIDTH).contains(&x)
-                || !(track_y..track_y + 2.0).contains(&y)
-            {
+            let [left, top, width, height] = volume_track(slot);
+            if !(left..=left + width).contains(&x) || !(top..top + height).contains(&y) {
                 return SettingsCommand::None;
             }
             self.volume_drag = Some(slider);
             match slider {
                 VolumeSlider::Music => {
-                    self.music_preview_focus = true;
-                    self.music_preview_stop_pending = false;
+                    self.music_preview = MusicPreview::Held;
                     self.audio_action = Some(SettingsAudioAction::PreviewCave);
                 }
                 VolumeSlider::Effects => {
@@ -398,33 +407,25 @@ impl SettingsUi {
         left_down: bool,
         settings: &mut Settings,
     ) -> SettingsCommand {
-        self.pointer_left_down = left_down;
-        if left_down
-            && self
-                .pointer_activation
-                .is_some_and(|index| settings_row_at(self.selected, x, y) != Some(index))
-        {
-            self.pointer_activation = None;
-        }
-        if left_down {
-            self.music_preview_stop_pending = false;
-        } else if self.music_preview_focus {
-            self.music_preview_stop_pending = true;
-        }
-        let Some(slider) = self.volume_drag else {
-            return SettingsCommand::None;
-        };
+        self.music_preview.update_pointer(left_down);
         if !left_down {
             self.volume_drag = None;
             return SettingsCommand::None;
         }
-        slider.set_from_pointer(x, settings)
+        if self
+            .pointer_activation
+            .is_some_and(|index| settings_row_at(self.selected, x, y) != Some(index))
+        {
+            self.pointer_activation = None;
+        }
+        self.volume_drag.map_or(SettingsCommand::None, |slider| {
+            slider.set_from_pointer(x, settings)
+        })
     }
 
     /// Finish source-style setup and OK button clicks on an inside release.
     /// Moving outside the row or leaving the window first cancels activation.
     pub fn pointer_release(&mut self, x: f32, y: f32, settings: &mut Settings) -> SettingsCommand {
-        self.pointer_left_down = false;
         let Some(index) = self.pointer_activation.take() else {
             return SettingsCommand::None;
         };
@@ -441,12 +442,10 @@ impl SettingsUi {
     }
 
     pub fn cancel_pointer(&mut self) {
-        if self.music_preview_focus || self.volume_drag == Some(VolumeSlider::Music) {
+        if self.music_preview != MusicPreview::Inactive {
             self.audio_action = Some(SettingsAudioAction::StopAllMusic);
         }
-        self.music_preview_focus = false;
-        self.pointer_left_down = false;
-        self.music_preview_stop_pending = false;
+        self.music_preview = MusicPreview::Inactive;
         self.volume_drag = None;
         self.pointer_activation = None;
         self.effects_preview_focus = false;
@@ -459,11 +458,10 @@ impl SettingsUi {
 
     /// Run the source music-slider Step once for each settings simulation tick.
     pub fn tick_music_preview(&mut self) -> bool {
-        if !self.music_preview_stop_pending || self.pointer_left_down {
+        if self.music_preview != MusicPreview::Released {
             return false;
         }
-        self.music_preview_stop_pending = false;
-        self.music_preview_focus = false;
+        self.music_preview = MusicPreview::Inactive;
         self.audio_action = Some(SettingsAudioAction::StopAllMusic);
         true
     }
@@ -472,21 +470,12 @@ impl SettingsUi {
     /// Alarm events run before the slider Step event, so a release observed
     /// since the preceding tick still permits a due preview before focus clears.
     pub fn tick_effects_preview(&mut self) -> bool {
-        let play = match self.effects_preview_alarm {
-            Some(remaining) if remaining > 1 => {
-                self.effects_preview_alarm = Some(remaining - 1);
-                false
-            }
-            Some(_) if self.effects_preview_focus => {
-                self.effects_preview_alarm = Some(20);
-                true
-            }
-            Some(_) => {
-                self.effects_preview_alarm = None;
-                false
-            }
-            None => false,
+        let (next_alarm, play) = match self.effects_preview_alarm {
+            Some(remaining) if remaining > 1 => (Some(remaining - 1), false),
+            Some(_) if self.effects_preview_focus => (Some(20), true),
+            _ => (None, false),
         };
+        self.effects_preview_alarm = next_alarm;
         self.effects_preview_focus = self.volume_drag == Some(VolumeSlider::Effects);
         play
     }
@@ -688,10 +677,11 @@ impl SettingsUi {
         );
         let start = visible_start(self.selected);
         for (slot, &row) in ROWS[start..start + VISIBLE].iter().enumerate() {
-            let y = 42.0 + slot as f32 * ROW_STEP;
+            let top = row_top(slot);
+            let y = top + 3.0;
             let selected = start + slot == self.selected;
             if selected {
-                ui.rect([14.0, y - 3.0, 292.0, 12.0], [0.2, 0.22, 0.29, 1.0]);
+                ui.rect([ROW_X, top, ROW_WIDTH, ROW_HEIGHT], [0.2, 0.22, 0.29, 1.0]);
             }
             let (label, value) = row.display(settings, runtime);
             let value = if selected && matches!(self.capture, BindingCapture::Keyboard { .. }) {
@@ -703,19 +693,10 @@ impl SettingsUi {
             ui.scaled(label, [20.0, y], 0.75, color);
             ui.scaled(&short(&value, 25), [150.0, y], 0.75, color);
             if let SettingsRow::Volume(slider) = row {
-                ui.rect(
-                    [VOLUME_TRACK_X, y + 6.0, VOLUME_TRACK_WIDTH, 2.0],
-                    [0.20, 0.24, 0.31, 1.0],
-                );
-                ui.rect(
-                    [
-                        VOLUME_TRACK_X,
-                        y + 6.0,
-                        VOLUME_TRACK_WIDTH * classic_volume_progress(slider.volume(settings)),
-                        2.0,
-                    ],
-                    if selected { GOLD } else { MUTED },
-                );
+                let mut track = volume_track(slot);
+                ui.rect(track, [0.20, 0.24, 0.31, 1.0]);
+                track[2] *= classic_volume_progress(slider.volume(settings));
+                ui.rect(track, if selected { GOLD } else { MUTED });
             }
         }
         ui.scaled(self.selected_row().hint(), [18.0, 199.0], 0.75, MUTED);
@@ -806,13 +787,20 @@ fn visible_start(selected: usize) -> usize {
         .min(ROWS.len() - VISIBLE)
 }
 
+fn row_top(slot: usize) -> f32 {
+    ROW_TOP + slot as f32 * ROW_STEP
+}
+
+fn volume_track(slot: usize) -> [f32; 4] {
+    [VOLUME_TRACK_X, row_top(slot) + 9.0, VOLUME_TRACK_WIDTH, 2.0]
+}
+
 fn settings_row_at(selected: usize, x: f32, y: f32) -> Option<usize> {
     if !(ROW_X..ROW_X + ROW_WIDTH).contains(&x) || y < ROW_TOP {
         return None;
     }
     let slot = ((y - ROW_TOP) / ROW_STEP) as usize;
-    let row_top = ROW_TOP + slot as f32 * ROW_STEP;
-    if slot >= VISIBLE || y >= row_top + ROW_HEIGHT {
+    if slot >= VISIBLE || y >= row_top(slot) + ROW_HEIGHT {
         return None;
     }
     Some(visible_start(selected) + slot)
@@ -850,12 +838,13 @@ fn classic_volume_percent(value: f32) -> u32 {
     (value.clamp(0.0, 1.0) * 100.0).round() as u32
 }
 
-fn short(value: &str, length: usize) -> String {
-    if value.chars().count() <= length {
-        value.into()
-    } else {
-        format!("{}...", value.chars().take(length - 3).collect::<String>())
+fn short(value: &str, length: usize) -> Cow<'_, str> {
+    if value.chars().nth(length).is_none() {
+        return Cow::Borrowed(value);
     }
+    let mut text: String = value.chars().take(length - 3).collect();
+    text.push_str("...");
+    Cow::Owned(text)
 }
 
 // Share real row positions with host navigation tests without exposing a
@@ -887,7 +876,7 @@ mod tests {
         ROWS.iter().position(|&candidate| candidate == row).unwrap()
     }
 
-    fn row(row: SettingsRow, settings: &Settings) -> (&'static str, String) {
+    fn row(row: SettingsRow, settings: &Settings) -> (&'static str, Cow<'_, str>) {
         row.display(settings, runtime(settings))
     }
 
@@ -1076,7 +1065,7 @@ mod tests {
         assert!(!settings.controller_enabled);
         assert_eq!(
             row(SettingsRow::ControllerInput, &settings),
-            ("GAMEPAD INPUT", "OFF".to_owned())
+            ("GAMEPAD INPUT", "OFF".into())
         );
 
         for _ in 0..row_index(SettingsRow::ControllerInput) {
@@ -1461,17 +1450,17 @@ mod tests {
         actual.fullscreen = false;
         assert_eq!(
             SettingsRow::Fullscreen.display(&settings, actual),
-            ("FULLSCREEN", "OFF".to_owned())
+            ("FULLSCREEN", "OFF".into())
         );
         actual.fullscreen = true;
         assert_eq!(
             SettingsRow::Fullscreen.display(&settings, actual),
-            ("FULLSCREEN", "ON".to_owned())
+            ("FULLSCREEN", "ON".into())
         );
         settings.fullscreen = false;
         assert_eq!(
             SettingsRow::Fullscreen.display(&settings, actual),
-            ("FULLSCREEN", "ON".to_owned()),
+            ("FULLSCREEN", "ON".into()),
             "the browser's user-gesture gate can defer the saved preference"
         );
     }
@@ -1785,7 +1774,7 @@ mod tests {
         menu.selected = row_index(SettingsRow::DownToRun);
         assert_eq!(
             row(SettingsRow::DownToRun, &settings),
-            ("DOWN TO RUN", "ON".to_owned())
+            ("DOWN TO RUN", "ON".into())
         );
         assert_eq!(
             menu.key(KeyCode::ArrowRight, &mut settings),
@@ -1794,7 +1783,7 @@ mod tests {
         assert!(!settings.down_to_run);
         assert_eq!(
             row(SettingsRow::DownToRun, &settings),
-            ("DOWN TO RUN", "OFF".to_owned())
+            ("DOWN TO RUN", "OFF".into())
         );
         assert_eq!(
             menu.key(KeyCode::Enter, &mut settings),
@@ -1815,7 +1804,7 @@ mod tests {
         assert!(settings.graphics_high);
         assert_eq!(
             row(SettingsRow::GraphicsDetail, &settings),
-            ("GRAPHICS DETAIL", "HIGH".to_owned())
+            ("GRAPHICS DETAIL", "HIGH".into())
         );
 
         menu.selected = row_index(SettingsRow::GraphicsDetail);

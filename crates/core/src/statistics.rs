@@ -2,6 +2,7 @@
 use crate::Game;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
+use strum::VariantNames;
 
 const REPORT_TITLE: &str = "|  SPELUNKY EXTENDED STATS  |";
 const REPORT_BORDER: &str = "+---------------------------+";
@@ -12,28 +13,76 @@ const ENEMY_KILLS_HEADING: &str = "ENEMY        KILLS";
 const TABLE_DIVIDER: &str = "------------+------------";
 const MONKEY_KILL_ROW: usize = EnemyKill::FireFrog as usize;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LifetimeStats {
-    pub enemy_kills: [u64; 22],
-    pub enemy_deaths: [u64; 24],
-    pub level_deaths: [u64; 16],
-    pub misc_deaths: [u64; 12],
-    pub total_crates: u64,
-    pub total_chests: u64,
-    pub idols_grabbed: u64,
-    pub idols_converted: u64,
-    pub damsels_grabbed: u64,
-    pub kisses_bought: u64,
-    pub damsels_bought: u64,
-    pub damsels_saved_total: u64,
-    pub damsels_killed_total: u64,
-    pub items_bought: u64,
-    pub items_stolen: u64,
-    pub dice_games_played: u64,
-    pub dice_games_won: u64,
-    pub dice_games_lost: u64,
-    pub total_monkey_kills: u64,
+macro_rules! lifetime_counters {
+    ($( [$( $counter:ident => $field:ident = $label:literal, )+] )+) => {
+        #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(default)]
+        pub struct LifetimeStats {
+            pub enemy_kills: [u64; 22],
+            pub enemy_deaths: [u64; 24],
+            pub level_deaths: [u64; 16],
+            pub misc_deaths: [u64; 12],
+            $( $(pub $field: u64,)+ )+
+            pub total_monkey_kills: u64,
+        }
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum LifetimeCounter {
+            $( $($counter,)+ )+
+            TotalMonkeyKills,
+        }
+
+        impl LifetimeStats {
+            pub fn increment(&mut self, counter: LifetimeCounter) {
+                let value = match counter {
+                    $( $(LifetimeCounter::$counter => &mut self.$field,)+ )+
+                    LifetimeCounter::TotalMonkeyKills => &mut self.total_monkey_kills,
+                };
+                *value = value.saturating_add(1);
+            }
+
+            fn read_counters(lines: &[&str]) -> Result<Self, String> {
+                Ok(Self {
+                    $( $($field: parse_source_scalar(lines, $label)?,)+ )+
+                    ..Self::default()
+                })
+            }
+
+            fn write_counters(&self, report: &mut String) {
+                $(
+                    $( let _ = writeln!(report, "{:<20}{}", $label, self.$field); )+
+                    report.push('\n');
+                )+
+            }
+        }
+    };
+}
+
+lifetime_counters! {
+    [
+        TotalCrates => total_crates = "CRATES OPENED:",
+        TotalChests => total_chests = "CHESTS OPENED:",
+    ]
+    [
+        IdolsGrabbed => idols_grabbed = "IDOLS GRABBED:",
+        IdolsConverted => idols_converted = "IDOLS CONVERTED:",
+    ]
+    [
+        DamselsGrabbed => damsels_grabbed = "DAMSELS GRABBED:",
+        KissesBought => kisses_bought = "KISSES BOUGHT:",
+        DamselsBought => damsels_bought = "DAMSELS BOUGHT:",
+        DamselsSavedTotal => damsels_saved_total = "DAMSELS SAVED:",
+        DamselsKilledTotal => damsels_killed_total = "DAMSELS KILLED:",
+    ]
+    [
+        ItemsBought => items_bought = "ITEMS BOUGHT:",
+        ItemsStolen => items_stolen = "ITEMS STOLEN:",
+    ]
+    [
+        DiceGamesPlayed => dice_games_played = "DICE GAMES PLAYED:",
+        DiceGamesWon => dice_games_won = "DICE GAMES WON:",
+        DiceGamesLost => dice_games_lost = "DICE GAMES LOST:",
+    ]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,92 +112,67 @@ pub enum EnemyKill {
     Olmec = 21,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, VariantNames)]
+#[strum(serialize_all = "UPPERCASE")]
 #[repr(usize)]
 pub enum EnemyDeath {
     Bat = 0,
     Snake = 1,
     Spider = 2,
+    #[strum(serialize = "G. SPIDER")]
     GiantSpider = 3,
     Caveman = 4,
     Skeleton = 5,
     Zombie = 6,
     Vampire = 7,
     Frog = 8,
+    #[strum(serialize = "FIRE FROG")]
     FireFrog = 9,
     ManTrap = 10,
     Piranha = 11,
+    #[strum(serialize = "MEGAMOUTH")]
     Jaws = 12,
     Yeti = 13,
+    #[strum(serialize = "YETI KING")]
     YetiKing = 14,
     Alien = 15,
     Ufo = 16,
+    #[strum(serialize = "ALIEN BOSS")]
     AlienBoss = 17,
     Hawkman = 18,
     Shopkeeper = 19,
+    #[strum(serialize = "TOMB LORD")]
     TombLord = 20,
+    #[strum(serialize = "MAGMA MAN")]
     MagmaMan = 21,
     Olmec = 22,
     Ghost = 23,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, VariantNames)]
+#[strum(serialize_all = "UPPERCASE")]
 #[repr(usize)]
 pub enum MiscDeath {
     Rock = 0,
     Explosion = 1,
     Crushed = 2,
+    #[strum(serialize = "LONG FALL")]
     LongFall = 3,
     Spikes = 4,
     Boulder = 5,
+    #[strum(serialize = "ARROW TRAP")]
     ArrowTrap = 6,
+    #[strum(serialize = "SPEAR TRAP")]
     SpearTrap = 7,
+    #[strum(serialize = "SMASH TRAP")]
     SmashTrap = 8,
+    #[strum(serialize = "CEILING T.")]
     CeilingTrap = 9,
     Pit = 10,
     Lava = 11,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LifetimeCounter {
-    TotalCrates,
-    TotalChests,
-    IdolsGrabbed,
-    IdolsConverted,
-    DamselsGrabbed,
-    KissesBought,
-    DamselsBought,
-    DamselsSavedTotal,
-    DamselsKilledTotal,
-    ItemsBought,
-    ItemsStolen,
-    DiceGamesPlayed,
-    DiceGamesWon,
-    DiceGamesLost,
-    TotalMonkeyKills,
-}
-
 impl LifetimeStats {
-    pub fn increment(&mut self, counter: LifetimeCounter) {
-        let value = match counter {
-            LifetimeCounter::TotalCrates => &mut self.total_crates,
-            LifetimeCounter::TotalChests => &mut self.total_chests,
-            LifetimeCounter::IdolsGrabbed => &mut self.idols_grabbed,
-            LifetimeCounter::IdolsConverted => &mut self.idols_converted,
-            LifetimeCounter::DamselsGrabbed => &mut self.damsels_grabbed,
-            LifetimeCounter::KissesBought => &mut self.kisses_bought,
-            LifetimeCounter::DamselsBought => &mut self.damsels_bought,
-            LifetimeCounter::DamselsSavedTotal => &mut self.damsels_saved_total,
-            LifetimeCounter::DamselsKilledTotal => &mut self.damsels_killed_total,
-            LifetimeCounter::ItemsBought => &mut self.items_bought,
-            LifetimeCounter::ItemsStolen => &mut self.items_stolen,
-            LifetimeCounter::DiceGamesPlayed => &mut self.dice_games_played,
-            LifetimeCounter::DiceGamesWon => &mut self.dice_games_won,
-            LifetimeCounter::DiceGamesLost => &mut self.dice_games_lost,
-            LifetimeCounter::TotalMonkeyKills => &mut self.total_monkey_kills,
-        };
-        *value = value.saturating_add(1);
-    }
     pub fn enemy_kill(&mut self, kind: EnemyKill) {
         let value = &mut self.enemy_kills[kind as usize];
         *value = value.saturating_add(1);
@@ -181,26 +205,10 @@ impl LifetimeStats {
             return Err("Not a Classic extended stats report".into());
         }
 
-        let mut stats = Self {
-            total_crates: parse_source_scalar(&lines, "CRATES OPENED:")?,
-            total_chests: parse_source_scalar(&lines, "CHESTS OPENED:")?,
-            idols_grabbed: parse_source_scalar(&lines, "IDOLS GRABBED:")?,
-            idols_converted: parse_source_scalar(&lines, "IDOLS CONVERTED:")?,
-            damsels_grabbed: parse_source_scalar(&lines, "DAMSELS GRABBED:")?,
-            kisses_bought: parse_source_scalar(&lines, "KISSES BOUGHT:")?,
-            damsels_bought: parse_source_scalar(&lines, "DAMSELS BOUGHT:")?,
-            damsels_saved_total: parse_source_scalar(&lines, "DAMSELS SAVED:")?,
-            damsels_killed_total: parse_source_scalar(&lines, "DAMSELS KILLED:")?,
-            items_bought: parse_source_scalar(&lines, "ITEMS BOUGHT:")?,
-            items_stolen: parse_source_scalar(&lines, "ITEMS STOLEN:")?,
-            dice_games_played: parse_source_scalar(&lines, "DICE GAMES PLAYED:")?,
-            dice_games_won: parse_source_scalar(&lines, "DICE GAMES WON:")?,
-            dice_games_lost: parse_source_scalar(&lines, "DICE GAMES LOST:")?,
-            level_deaths: parse_source_table(&lines, LEVEL_DEATHS_HEADING)?,
-            enemy_deaths: parse_source_table(&lines, ENEMY_DEATHS_HEADING)?,
-            misc_deaths: parse_source_table(&lines, MISC_DEATHS_HEADING)?,
-            ..Self::default()
-        };
+        let mut stats = Self::read_counters(&lines)?;
+        stats.level_deaths = parse_source_table(&lines, LEVEL_DEATHS_HEADING)?;
+        stats.enemy_deaths = parse_source_table(&lines, ENEMY_DEATHS_HEADING)?;
+        stats.misc_deaths = parse_source_table(&lines, MISC_DEATHS_HEADING)?;
         let kills: [u64; 23] = parse_source_table(&lines, ENEMY_KILLS_HEADING)?;
         stats.enemy_kills[..MONKEY_KILL_ROW].copy_from_slice(&kills[..MONKEY_KILL_ROW]);
         stats.total_monkey_kills = kills[MONKEY_KILL_ROW];
@@ -210,76 +218,9 @@ impl LifetimeStats {
 
     /// Recreate the readable `stats.txt` report produced by scrWriteStats.
     pub fn to_classic_report(&self) -> String {
-        const ENEMY_DEATH_LABELS: [&str; 24] = [
-            " BAT        | ",
-            " SNAKE      | ",
-            " SPIDER     | ",
-            " G. SPIDER  | ",
-            " CAVEMAN    | ",
-            " SKELETON   | ",
-            " ZOMBIE     | ",
-            " VAMPIRE    | ",
-            " FROG       | ",
-            " FIRE FROG  | ",
-            " MANTRAP    | ",
-            " PIRANHA    | ",
-            " MEGAMOUTH  | ",
-            " YETI       | ",
-            " YETI KING  | ",
-            " ALIEN      | ",
-            " UFO        | ",
-            " ALIEN BOSS | ",
-            " HAWKMAN    | ",
-            " SHOPKEEPER | ",
-            " TOMB LORD  | ",
-            " MAGMA MAN  | ",
-            " OLMEC      | ",
-            " GHOST      | ",
-        ];
-        const MISC_DEATH_LABELS: [&str; 12] = [
-            " ROCK       | ",
-            " EXPLOSION  | ",
-            " CRUSHED    | ",
-            " LONG FALL  | ",
-            " SPIKES     | ",
-            " BOULDER    | ",
-            " ARROW TRAP | ",
-            " SPEAR TRAP | ",
-            " SMASH TRAP | ",
-            " CEILING T. | ",
-            " PIT        | ",
-            " LAVA       | ",
-        ];
         let mut report = String::new();
         let _ = writeln!(report, "{REPORT_BORDER}\n{REPORT_TITLE}\n{REPORT_BORDER}\n");
-        for (label, value) in [
-            ("CRATES OPENED:      ", self.total_crates),
-            ("CHESTS OPENED:      ", self.total_chests),
-            ("IDOLS GRABBED:      ", self.idols_grabbed),
-            ("IDOLS CONVERTED:    ", self.idols_converted),
-            ("DAMSELS GRABBED:    ", self.damsels_grabbed),
-            ("KISSES BOUGHT:      ", self.kisses_bought),
-            ("DAMSELS BOUGHT:     ", self.damsels_bought),
-            ("DAMSELS SAVED:      ", self.damsels_saved_total),
-            ("DAMSELS KILLED:     ", self.damsels_killed_total),
-            ("ITEMS BOUGHT:       ", self.items_bought),
-            ("ITEMS STOLEN:       ", self.items_stolen),
-            ("DICE GAMES PLAYED:  ", self.dice_games_played),
-            ("DICE GAMES WON:     ", self.dice_games_won),
-            ("DICE GAMES LOST:    ", self.dice_games_lost),
-        ] {
-            let _ = writeln!(report, "{label}{value}");
-            if matches!(
-                label,
-                "CHESTS OPENED:      "
-                    | "IDOLS CONVERTED:    "
-                    | "DAMSELS KILLED:     "
-                    | "ITEMS STOLEN:       "
-            ) {
-                report.push('\n');
-            }
-        }
-        report.push('\n');
+        self.write_counters(&mut report);
 
         let _ = writeln!(report, "{LEVEL_DEATHS_HEADING}\n{TABLE_DIVIDER}");
         for (index, value) in self.level_deaths.iter().enumerate() {
@@ -291,27 +232,17 @@ impl LifetimeStats {
             .fold(0_u64, |sum, n| sum.saturating_add(*n));
         let _ = writeln!(report, "{TABLE_DIVIDER}\n TOTAL      | {level_deaths}\n");
 
-        write_classic_table(
-            &mut report,
-            ENEMY_DEATHS_HEADING,
-            &ENEMY_DEATH_LABELS,
-            &self.enemy_deaths,
-        );
-        write_classic_table(
-            &mut report,
-            MISC_DEATHS_HEADING,
-            &MISC_DEATH_LABELS,
-            &self.misc_deaths,
-        );
+        write_classic_table::<EnemyDeath, _>(&mut report, ENEMY_DEATHS_HEADING, &self.enemy_deaths);
+        write_classic_table::<MiscDeath, _>(&mut report, MISC_DEATHS_HEADING, &self.misc_deaths);
 
         let _ = writeln!(report, "{ENEMY_KILLS_HEADING}\n{TABLE_DIVIDER}");
-        let kill_labels = ENEMY_DEATH_LABELS[..EnemyDeath::MagmaMan as usize]
+        let kill_labels = EnemyDeath::VARIANTS[..EnemyDeath::MagmaMan as usize]
             .iter()
             .copied()
-            .chain([ENEMY_DEATH_LABELS[EnemyDeath::Olmec as usize]]);
+            .chain([EnemyDeath::VARIANTS[EnemyDeath::Olmec as usize]]);
         for (index, (label, &value)) in kill_labels.zip(&self.enemy_kills).enumerate() {
             if index == MONKEY_KILL_ROW {
-                write_classic_count(&mut report, " MONKEY     | ", self.total_monkey_kills);
+                write_classic_count(&mut report, "MONKEY", self.total_monkey_kills);
             }
             write_classic_count(&mut report, label, value);
         }
@@ -357,22 +288,22 @@ fn parse_source_count(value: &str, label: &str) -> Result<u64, String> {
         .map_err(|_| format!("Classic stats value for {label} is not an unsigned integer"))
 }
 
-fn write_classic_table<const N: usize>(
+fn write_classic_table<T: VariantNames, const N: usize>(
     report: &mut String,
     heading: &str,
-    labels: &[&str; N],
     counts: &[u64; N],
 ) {
+    const { assert!(T::VARIANTS.len() == N) };
     let _ = writeln!(report, "{heading}\n{TABLE_DIVIDER}");
-    for (&label, &value) in labels.iter().zip(counts) {
+    for (&label, &value) in T::VARIANTS.iter().zip(counts) {
         write_classic_count(report, label, value);
     }
     report.push('\n');
 }
 
 fn write_classic_count(report: &mut String, label: &str, value: u64) {
-    let label = if value == 0 { " ???        | " } else { label };
-    let _ = writeln!(report, "{label}{value}");
+    let label = if value == 0 { "???" } else { label };
+    let _ = writeln!(report, " {label:<11}| {value}");
 }
 
 /// Source isRealLevel is a room-resource check. World.name is user-facing in

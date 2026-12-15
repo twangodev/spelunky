@@ -84,64 +84,72 @@ pub enum RulesPreset {
     Assisted,
 }
 
-/// Edges are retained by the host until one authoritative tick consumes them.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InputFrame {
-    pub left: bool,
-    pub right: bool,
+macro_rules! input_frame {
+    ($( $(#[$attr:meta])* $kind:ident $field:ident, )+) => {
+        /// Edges last until the host consumes a simulation tick.
+        #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        pub struct InputFrame {
+            $( $(#[$attr])* pub $field: bool, )+
+        }
+
+        impl InputFrame {
+            #[must_use]
+            pub fn merged(self, other: Self) -> Self {
+                Self { $($field: self.$field || other.$field,)+ }
+            }
+
+            pub fn clear_edges(&mut self) {
+                $( input_frame!(@clear self.$field, $kind); )+
+            }
+
+            pub(crate) fn button_mut(&mut self, name: &str) -> Option<&mut bool> {
+                match name {
+                    $( stringify!($field) => Some(&mut self.$field), )+
+                    _ => None,
+                }
+            }
+        }
+    };
+    (@clear $field:expr, edge) => { $field = false };
+    (@clear $field:expr, held) => {};
+}
+
+input_frame! {
+    held left,
+    held right,
     /// Independent device edges, ORed by the host like Classic's control scripts.
     #[serde(default)]
-    pub left_released: bool,
+    edge left_released,
     #[serde(default)]
-    pub right_released: bool,
-    pub up: bool,
+    edge right_released,
+    held up,
     #[serde(default)]
-    pub up_pressed: bool,
+    edge up_pressed,
     #[serde(default)]
-    pub down_pressed: bool,
-    pub down: bool,
-    pub run: bool,
-    pub jump: bool,
-    pub jump_pressed: bool,
-    pub jump_released: bool,
-    pub attack: bool,
-    pub attack_pressed: bool,
+    edge down_pressed,
+    held down,
+    held run,
+    held jump,
+    edge jump_pressed,
+    edge jump_released,
+    held attack,
+    edge attack_pressed,
     #[serde(default)]
-    pub attack_released: bool,
+    edge attack_released,
     #[serde(default)]
-    pub start_pressed: bool,
+    edge start_pressed,
     /// Physical keyboard Enter/Escape edges used by the authored credits
     /// controllers, which do not treat controller Start as a skip action.
     #[serde(default)]
-    pub credits_keyboard_skip_pressed: bool,
+    edge credits_keyboard_skip_pressed,
     /// Fresh physical M, independent from remappable player actions.
     #[serde(default)]
-    pub music_pressed: bool,
-    pub bomb_pressed: bool,
-    pub rope_pressed: bool,
-    pub flare_pressed: bool,
-    pub cycle_pressed: bool,
-    pub pay_pressed: bool,
-}
-impl InputFrame {
-    pub fn clear_edges(&mut self) {
-        self.left_released = false;
-        self.right_released = false;
-        self.up_pressed = false;
-        self.down_pressed = false;
-        self.attack_released = false;
-        self.jump_pressed = false;
-        self.jump_released = false;
-        self.attack_pressed = false;
-        self.start_pressed = false;
-        self.credits_keyboard_skip_pressed = false;
-        self.music_pressed = false;
-        self.bomb_pressed = false;
-        self.rope_pressed = false;
-        self.flare_pressed = false;
-        self.cycle_pressed = false;
-        self.pay_pressed = false;
-    }
+    edge music_pressed,
+    edge bomb_pressed,
+    edge rope_pressed,
+    edge flare_pressed,
+    edge cycle_pressed,
+    edge pay_pressed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +164,61 @@ pub enum PlayerState {
     Hanging,
     Stunned,
     Dead,
+}
+
+struct CollisionTransform {
+    scale: Vec2,
+    screen_radians: f64,
+    source_degrees: Option<f64>,
+}
+
+impl CollisionTransform {
+    fn from_data(
+        data: &BTreeMap<String, f64>,
+        fallback: impl FnOnce() -> (f64, Option<f64>),
+    ) -> Self {
+        let (screen_radians, source_degrees) = match data.get("image_angle").copied() {
+            Some(degrees) => (-degrees.to_radians(), Some(degrees)),
+            None => fallback(),
+        };
+        Self {
+            scale: Vec2::new(
+                data.get("image_xscale").copied().unwrap_or(1.0),
+                data.get("image_yscale").copied().unwrap_or(1.0),
+            ),
+            screen_radians,
+            source_degrees,
+        }
+    }
+
+    fn bounds(self, object: &str, sprite: &str, pos: Vec2, frame: f64) -> Rect {
+        crate::catalog::instance_sprite_bounds(
+            object,
+            sprite,
+            pos,
+            frame,
+            self.scale,
+            self.screen_radians,
+        )
+    }
+
+    fn mask(
+        self,
+        object: &str,
+        sprite: &str,
+        pos: Vec2,
+        frame: f64,
+    ) -> crate::catalog::CollisionMask {
+        crate::catalog::instance_mask_with_source_angle(
+            object,
+            sprite,
+            pos,
+            frame,
+            self.scale,
+            self.screen_radians,
+            self.source_degrees,
+        )
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -260,15 +323,8 @@ impl Player {
     /// Current source sprite mask for collision events, separate from the
     /// platform engine's custom rectangle returned by `bounds()`.
     pub fn sprite_bounds(&self) -> Rect {
-        let (scale, angle) = self.collision_transform();
-        crate::catalog::instance_sprite_bounds(
-            "oPlayer1",
-            &self.sprite,
-            self.pos,
-            self.animation,
-            scale,
-            angle,
-        )
+        self.collision_transform()
+            .bounds("oPlayer1", &self.sprite, self.pos, self.animation)
     }
     pub fn mask_contains(&self, point: Vec2, precision: CollisionPrecision) -> bool {
         self.collision_mask().contains(point, precision)
@@ -282,27 +338,11 @@ impl Player {
     /// instance_place changes only the queried origin, retaining the current
     /// loaded sprite mask, animation frame, and source Draw transform.
     pub(crate) fn collision_mask_at(&self, pos: Vec2) -> crate::catalog::CollisionMask {
-        let (scale, angle) = self.collision_transform();
-        crate::catalog::instance_mask_with_source_angle(
-            "oPlayer1",
-            &self.sprite,
-            pos,
-            self.animation,
-            scale,
-            angle,
-            self.data.get("image_angle").copied(),
-        )
+        self.collision_transform()
+            .mask("oPlayer1", &self.sprite, pos, self.animation)
     }
-    fn collision_transform(&self) -> (Vec2, f64) {
-        let xscale = self.data.get("image_xscale").copied().unwrap_or(1.0);
-        let yscale = self.data.get("image_yscale").copied().unwrap_or(1.0);
-        let angle = -self
-            .data
-            .get("image_angle")
-            .copied()
-            .unwrap_or(0.0)
-            .to_radians();
-        (Vec2::new(xscale, yscale), angle)
+    fn collision_transform(&self) -> CollisionTransform {
+        CollisionTransform::from_data(&self.data, || (-0.0, None))
     }
     pub fn bounds(&self) -> Rect {
         let half = self
@@ -357,15 +397,8 @@ impl Entity {
     /// Collision-event mask from the current sprite/object mask. Movement
     /// overrides in `data["collision_*"]` deliberately do not affect this.
     pub fn sprite_bounds(&self) -> Rect {
-        let (scale, angle) = self.collision_transform();
-        crate::catalog::instance_sprite_bounds(
-            &self.object,
-            &self.sprite,
-            self.pos,
-            self.animation,
-            scale,
-            angle,
-        )
+        self.collision_transform()
+            .bounds(&self.object, &self.sprite, self.pos, self.animation)
     }
     pub fn mask_contains(&self, point: Vec2, precision: CollisionPrecision) -> bool {
         self.collision_mask().contains(point, precision)
@@ -380,85 +413,40 @@ impl Entity {
             .intersects_mask(&other.collision_mask())
     }
     pub(crate) fn collision_mask(&self) -> crate::catalog::CollisionMask {
-        self.collision_mask_with_geometry(&self.object, &self.sprite, self.pos)
+        self.collision_mask_at(self.pos)
     }
     /// Same rectangle as `collision_mask().point_bounds()` when the transform is unrotated.
     pub(crate) fn collision_point_bounds(&self) -> Rect {
-        let (scale, angle) = self.collision_transform();
-        if angle == 0.0
+        let transform = self.collision_transform();
+        if transform.screen_radians == 0.0
             && let Some(bounds) = crate::catalog::unit_unrotated_point_bounds(
                 &self.object,
                 &self.sprite,
                 self.pos,
                 self.animation,
-                scale,
+                transform.scale,
             )
         {
             return bounds;
         }
-        self.collision_mask().point_bounds()
+        transform
+            .mask(&self.object, &self.sprite, self.pos, self.animation)
+            .point_bounds()
     }
     /// `instance_place` changes only the queried origin, retaining the loaded
     /// sprite, animation frame and Draw transform.
     pub(crate) fn collision_mask_at(&self, pos: Vec2) -> crate::catalog::CollisionMask {
-        self.collision_mask_with_geometry(&self.object, &self.sprite, pos)
+        self.collision_transform()
+            .mask(&self.object, &self.sprite, pos, self.animation)
     }
-    /// Same authoritative mask construction with a borrowed canonical parent
-    /// projection. Data/frame/transform remain this actual allocation's fields.
-    pub(crate) fn collision_mask_with_geometry(
-        &self,
-        object: &str,
-        sprite: &str,
-        pos: Vec2,
-    ) -> crate::catalog::CollisionMask {
-        let (scale, angle) = self.collision_transform_for_object(object);
-        crate::catalog::instance_mask_with_source_angle(
-            object,
-            sprite,
-            pos,
-            self.animation,
-            scale,
-            angle,
-            self.source_image_angle_degrees_for_object(object),
-        )
-    }
-    fn source_image_angle_degrees_for_object(&self, object: &str) -> Option<f64> {
-        self.data.get("image_angle").copied().or_else(|| {
-            if matches!(object, "oArrow" | "oFishBone") {
-                // This adapter stores Arrow/FishBone image rotation as
-                // screen radians; use that only when no raw source angle
-                // has been preserved in `image_angle`.
-                Some(-self.value("rotation").to_degrees())
-            } else {
-                None
+    fn collision_transform(&self) -> CollisionTransform {
+        CollisionTransform::from_data(&self.data, || match self.object.as_str() {
+            "oArrow" | "oFishBone" => {
+                let radians = self.value("rotation");
+                (radians, Some(-radians.to_degrees()))
             }
+            _ => (0.0, None),
         })
-    }
-    fn collision_transform(&self) -> (Vec2, f64) {
-        self.collision_transform_for_object(&self.object)
-    }
-    fn collision_transform_for_object(&self, object: &str) -> (Vec2, f64) {
-        // Source image_xscale is an instance property. Damsel/dummy Draw
-        // writes it after Collision; a Step-facing change cannot alter it yet.
-        let default_xscale = 1.0;
-        let xscale = self
-            .data
-            .get("image_xscale")
-            .copied()
-            .unwrap_or(default_xscale);
-        let yscale = self.data.get("image_yscale").copied().unwrap_or(1.0);
-        let angle = self
-            .data
-            .get("image_angle")
-            .map(|angle| -angle.to_radians())
-            .unwrap_or_else(|| {
-                if matches!(object, "oArrow" | "oFishBone") {
-                    self.value("rotation")
-                } else {
-                    0.0
-                }
-            });
-        (Vec2::new(xscale, yscale), angle)
     }
     pub fn new(id: u64, object: impl Into<String>, pos: Vec2) -> Self {
         let object = object.into();
@@ -749,6 +737,21 @@ impl World {
         self.generated_graphic_tiles
             .retain(|tile| tile.graphic.depth != depth);
         before - self.generated_graphic_tiles.len()
+    }
+
+    pub(crate) fn tile_origin(&self, index: usize) -> Vec2 {
+        Vec2::new(
+            (index % self.width) as f64 * TILE_SIZE,
+            (index / self.width) as f64 * TILE_SIZE,
+        )
+    }
+
+    pub(crate) fn tile_mask_at_index(&self, index: usize) -> crate::catalog::CollisionMask {
+        self.tile_collision_mask((index % self.width) as i32, (index / self.width) as i32)
+    }
+
+    pub(crate) fn tile_bounds_at_index(&self, index: usize) -> Rect {
+        self.tile_mask_at_index(index).bounds()
     }
 
     pub fn tile(&self, x: i32, y: i32) -> Option<&Tile> {
@@ -1238,6 +1241,42 @@ impl World {
     }
     pub fn entity_mut(&mut self, id: u64) -> Option<&mut Entity> {
         self.entities.iter_mut().find(|e| e.id == id && e.alive)
+    }
+
+    pub(crate) fn stored_named(&self, name: &str) -> impl DoubleEndedIterator<Item = &Entity> {
+        self.entities
+            .iter()
+            .filter(move |actor| actor.object == name)
+    }
+
+    pub(crate) fn live_named(&self, name: &str) -> impl DoubleEndedIterator<Item = &Entity> {
+        self.stored_named(name).filter(|actor| actor.alive)
+    }
+
+    pub(crate) fn first_stored(&self, name: &str) -> Option<&Entity> {
+        self.stored_named(name).next()
+    }
+
+    pub(crate) fn first_live(&self, name: &str) -> Option<&Entity> {
+        self.live_named(name).next()
+    }
+
+    pub(crate) fn first_stored_mut(&mut self, name: &str) -> Option<&mut Entity> {
+        self.entities.iter_mut().find(|actor| actor.object == name)
+    }
+
+    pub(crate) fn first_live_mut(&mut self, name: &str) -> Option<&mut Entity> {
+        self.entities
+            .iter_mut()
+            .find(|actor| actor.alive && actor.object == name)
+    }
+
+    pub(crate) fn has_stored(&self, name: &str) -> bool {
+        self.first_stored(name).is_some()
+    }
+
+    pub(crate) fn has_live(&self, name: &str) -> bool {
+        self.first_live(name).is_some()
     }
 
     /// Read the first local record, including one retired by a nested callback.
@@ -1989,6 +2028,9 @@ mod storage_tests {
 
         assert_eq!(world.entity(5).unwrap().object, "oBomb");
         assert_eq!(world.stored_entity(5).unwrap().object, "oBow");
+        assert!(world.has_stored("oBow"));
+        assert!(!world.has_live("oBow"));
+        assert_eq!(world.first_live("oBomb").unwrap().id, 5);
         assert!(world.stored_object(5, "oBomb").is_some());
         let ids = world.snapshot_entity_ids(|_| true);
         world.stored_entity_mut(5).unwrap().state = 7;

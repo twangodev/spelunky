@@ -139,11 +139,7 @@ fn covered_branches_destroy_in_birth_order_across_storage_and_keep_destroy_rng()
     assert!(world.entity(first).is_none());
     assert!(world.tile(7, 4).unwrap().object.is_empty());
     assert!(world.fluid_dirty);
-    let leaves: Vec<_> = world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.object == "oLeaf")
-        .collect();
+    let leaves: Vec<_> = world.live_named("oLeaf").collect();
     assert_eq!(
         leaves.iter().map(|e| e.pos).collect::<Vec<_>>(),
         expected_pos
@@ -170,7 +166,7 @@ fn covered_dead_branches_do_not_emit_leaves_even_with_clean_death_unset() {
     let before = rng.state_bits();
     trees_and_branches(&mut world, &mut rng, true);
     assert!(world.entity(dead).is_none());
-    assert!(!world.entities.iter().any(|e| e.object == "oLeaf"));
+    assert!(!world.has_stored("oLeaf"));
     assert_eq!(rng.state_bits(), before);
 }
 
@@ -244,12 +240,7 @@ fn explicit_revision_not_rng_algorithm_controls_setup_including_imported_canonic
         );
         if revision == GenerationRevision::HistoricalV1 {
             assert!(world.entity(branch).is_some());
-            assert!(
-                !world
-                    .entities
-                    .iter()
-                    .any(|e| e.object == "oTerrainMetadata")
-            );
+            assert!(!world.has_stored("oTerrainMetadata"));
             assert_eq!(rng.state_bits(), Rng::new_canonical(17).state_bits());
         } else {
             assert!(world.entity(branch).is_none());

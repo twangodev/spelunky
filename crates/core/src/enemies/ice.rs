@@ -341,10 +341,7 @@ fn yeti(game: &mut Game, e: &mut Entity) {
                     && crate::catalog::is_a(&spikes.object, "oSpikes")
                     && game
                         .world
-                        .tile_collision_mask(
-                            (index % game.world.width) as i32,
-                            (index / game.world.width) as i32,
-                        )
+                        .tile_mask_at_index(index)
                         .contains(e.pos, crate::CollisionPrecision::BoundingBox)
             }))
             || game.world.entities.iter().any(|spikes| {
@@ -1284,10 +1281,7 @@ pub(super) fn collision(
 }
 
 fn laser_terrain_source(game: &Game, index: usize) -> Entity {
-    let origin = Vec2::new(
-        (index % game.world.width) as f64 * 16.0,
-        (index / game.world.width) as f64 * 16.0,
-    );
+    let origin = game.world.tile_origin(index);
     let object = &game.world.tiles[index].object;
     let mut source = Entity::new(0, object, origin);
     // Generated protected terrain records its instance flag in metadata;
@@ -2206,9 +2200,7 @@ mod tests {
         remove_embedded_gold(&mut g, &source);
         assert!(
             g.world
-                .entities
-                .iter()
-                .find(|gold| gold.id == gold_id)
+                .stored_entity(gold_id)
                 .is_some_and(|gold| !gold.alive)
         );
         assert_eq!(
@@ -2448,14 +2440,7 @@ mod tests {
             source_frame(&mut g, &mut e);
         }
         assert_eq!(e.sprite, "sAlienBossDead");
-        assert!(
-            !g.world
-                .entities
-                .iter()
-                .find(|entity| entity.id == id)
-                .unwrap()
-                .alive
-        );
+        assert!(!g.world.stored_entity(id).unwrap().alive);
     }
 
     fn boss_item_room() -> Game {
@@ -3244,7 +3229,7 @@ mod tests {
         g.world.spawn("oWeb", Vec2::new(96.0, 96.0));
         g.step(&crate::InputFrame::default());
         assert!(g.world.entity(id).is_none());
-        let alien = g.world.live_named("oAlien").next().unwrap();
+        let alien = g.world.first_live("oAlien").unwrap();
         assert_eq!(alien.pos, Vec2::new(92.0, 88.0));
         assert_eq!(g.data.get("kills"), None);
     }
@@ -3418,15 +3403,7 @@ mod tests {
         ));
 
         assert!(game.world.entity(laser_decoration).unwrap().alive);
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .find(|decoration| decoration.id == solid_decoration)
-                .unwrap()
-                .alive
-        );
+        assert!(!game.world.stored_entity(solid_decoration).unwrap().alive);
     }
 
     #[test]
@@ -3456,18 +3433,8 @@ mod tests {
                 tile.data.insert(key.into(), value);
             }
         }
-        let first_storage_position = game
-            .world
-            .entities
-            .iter()
-            .position(|entity| entity.id == first_fringe)
-            .unwrap();
-        let later_storage_position = game
-            .world
-            .entities
-            .iter()
-            .position(|entity| entity.id == later_fringe)
-            .unwrap();
+        let first_storage_position = game.world.stored_entity_index(first_fringe).unwrap();
+        let later_storage_position = game.world.stored_entity_index(later_fringe).unwrap();
         assert!(first_storage_position < later_storage_position);
 
         let regions = crate::activation::Regions::for_game(&game);

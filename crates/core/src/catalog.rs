@@ -16,7 +16,7 @@ use crate::{
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 impl ObjectDef {
     /// Default object sprite. An empty sprite is not inherited in GameMaker.
@@ -40,11 +40,11 @@ struct Catalog {
 }
 
 fn catalog() -> &'static Catalog {
-    static CATALOG: OnceLock<Catalog> = OnceLock::new();
-    CATALOG.get_or_init(|| {
+    static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
         serde_json::from_str(include_str!("../../../assets/catalog.json"))
             .expect("bundled Classic catalog must be valid")
-    })
+    });
+    &CATALOG
 }
 
 pub fn object(name: &str) -> Option<&'static ObjectDef> {
@@ -82,81 +82,84 @@ pub fn sprite(name: &str) -> Option<&'static str> {
     object(name)?.sprite_name()
 }
 
+struct SpriteGeometry {
+    def: &'static SpriteDef,
+    resource: &'static AtlasResource,
+    first: Rect,
+    envelope: Rect,
+}
+
+static SPRITES: LazyLock<HashMap<&str, SpriteGeometry>> = LazyLock::new(|| {
+    let frames = sprite_frames();
+    catalog()
+        .sprites
+        .iter()
+        .map(|(name, def)| {
+            let resource = &frames[name];
+            let envelope = unscaled_bounds(def.origin, Some(def.bounds));
+            let first = if resource.sprite_mask().separate {
+                unscaled_bounds(def.origin, resource.frames.first().and_then(|f| f.bounds))
+            } else {
+                envelope
+            };
+            (
+                name.as_str(),
+                SpriteGeometry {
+                    def,
+                    resource,
+                    first,
+                    envelope,
+                },
+            )
+        })
+        .collect()
+});
+
+fn unscaled_bounds([ox, oy]: [i32; 2], edges: Option<[i32; 4]>) -> Rect {
+    match edges {
+        Some([left, top, right, bottom]) if right >= left && bottom >= top => Rect::new(
+            f64::from(left - ox),
+            f64::from(top - oy),
+            f64::from(right - left + 1),
+            f64::from(bottom - top + 1),
+        ),
+        _ => Rect::new(0.0, 0.0, 0.0, 0.0),
+    }
+}
+
+fn at_origin(bounds: Option<Rect>, pos: Vec2) -> Rect {
+    let r = bounds.unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
+    Rect::new(pos.x + r.x, pos.y + r.y, r.w, r.h)
+}
+
 pub fn sprite_def(name: &str) -> Option<&'static SpriteDef> {
-    catalog().sprites.get(name)
+    Some(SPRITES.get(name)?.def)
 }
 
 /// Original sprite frame count used by independent Animation End events.
 pub fn sprite_frame_count(name: &str) -> usize {
-    sprite_frames()
+    SPRITES
         .get(name)
-        .map_or(0, |sprite| sprite.frames.len())
+        .map_or(0, |sprite| sprite.resource.frames.len())
 }
 
 /// Full unscaled canvas dimensions of the first sprite frame, independent of
 /// its origin and collision mask. Returns `None` for an unknown or empty sprite.
 pub fn sprite_dimensions(name: &str) -> Option<(u32, u32)> {
-    let frame = sprite_frames().get(name)?.frames.first()?;
+    let frame = SPRITES.get(name)?.resource.frames.first()?;
     Some((frame.w, frame.h))
 }
 
 /// Unscaled first-frame sprite mask at its original source origin.
 pub fn sprite_bounds(name: &str, pos: Vec2) -> Rect {
-    static BOUNDS: OnceLock<HashMap<&'static str, Rect>> = OnceLock::new();
-    let bounds = BOUNDS
-        .get_or_init(|| {
-            catalog()
-                .sprites
-                .keys()
-                .map(|name| {
-                    (
-                        name.as_str(),
-                        transformed_sprite_bounds(
-                            name,
-                            Vec2::default(),
-                            0.0,
-                            Vec2::new(1.0, 1.0),
-                            0.0,
-                        ),
-                    )
-                })
-                .collect()
-        })
-        .get(name)
-        .copied()
-        .unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
-    Rect::new(pos.x + bounds.x, pos.y + bounds.y, bounds.w, bounds.h)
+    at_origin(SPRITES.get(name).map(|sprite| sprite.first), pos)
 }
 
 /// Conservative envelope for a unit, unrotated terrain mask. Unlike
 /// `sprite_bounds`, this includes every animation frame of a separate mask.
 pub(crate) fn terrain_mask_envelope(object: &str, sprite: &str, pos: Vec2) -> Rect {
-    static ENVELOPES: OnceLock<HashMap<&'static str, Rect>> = OnceLock::new();
-    let bounds = ENVELOPES
-        .get_or_init(|| {
-            catalog()
-                .sprites
-                .iter()
-                .map(|(name, sprite)| {
-                    let [left, top, right, bottom] = sprite.bounds;
-                    let bounds = if right < left || bottom < top {
-                        Rect::new(0.0, 0.0, 0.0, 0.0)
-                    } else {
-                        Rect::new(
-                            f64::from(left - sprite.origin[0]),
-                            f64::from(top - sprite.origin[1]),
-                            f64::from(right - left + 1),
-                            f64::from(bottom - top + 1),
-                        )
-                    };
-                    (name.as_str(), bounds)
-                })
-                .collect()
-        })
-        .get(mask_sprite(object_mask(object), sprite))
-        .copied()
-        .unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
-    Rect::new(pos.x + bounds.x, pos.y + bounds.y, bounds.w, bounds.h)
+    let name = resolved_mask_sprite(object, sprite);
+    at_origin(SPRITES.get(name).map(|sprite| sprite.envelope), pos)
 }
 
 /// Envelope of default masks in a source object family, used only to select
@@ -193,14 +196,9 @@ pub fn group_bounds(group: &str) -> Option<Rect> {
 }
 
 fn sprite_frames() -> &'static BTreeMap<String, AtlasResource> {
-    static FRAMES: OnceLock<&BTreeMap<String, AtlasResource>> = OnceLock::new();
-    FRAMES.get_or_init(|| {
-        let atlas = AtlasMetadata::bundled().expect("bundled Classic frame metadata must be valid");
-        for sprite in atlas.sprites.values() {
-            sprite.sprite_mask();
-        }
-        &atlas.sprites
-    })
+    &AtlasMetadata::bundled()
+        .expect("bundled Classic frame metadata must be valid")
+        .sprites
 }
 
 /// Current collision-event mask, independent of movement-engine overrides.
@@ -217,17 +215,10 @@ pub fn instance_sprite_bounds(
     scale: Vec2,
     angle: f64,
 ) -> Rect {
-    let mask = object_mask(object);
     if animation == 0.0 && scale == Vec2::new(1.0, 1.0) && angle == 0.0 {
-        return sprite_bounds(mask_sprite(mask, current_sprite), pos);
+        return sprite_bounds(resolved_mask_sprite(object, current_sprite), pos);
     }
-    transformed_sprite_bounds(
-        mask_sprite(mask, current_sprite),
-        pos,
-        animation,
-        scale,
-        angle,
-    )
+    instance_mask(object, current_sprite, pos, animation, scale, angle).bounds()
 }
 
 /// Source sprite mask and its instance transform. Bounding-box queries remain
@@ -267,24 +258,30 @@ pub(crate) fn instance_mask_with_source_angle(
     angle: f64,
     source_image_angle_degrees: Option<f64>,
 ) -> CollisionMask {
-    let sprite = mask_sprite(object_mask(object), current_sprite);
-    let frames = sprite_frames().get(sprite);
-    let frame = frames.and_then(|frames| frames.frame(animation));
-    let mask = frames.map(AtlasResource::sprite_mask);
+    let name = resolved_mask_sprite(object, current_sprite);
+    let sprite = SPRITES.get(name);
+    let frame = sprite.and_then(|s| s.resource.frame(animation));
+    let mask = sprite.map(|s| s.resource.sprite_mask());
+    let event_bounds = sprite.map(|s| s.def.bounds);
+    let origin = sprite.map_or([0, 0], |s| s.def.origin);
+    let rectangle_bounds = if mask.is_some_and(|mask| mask.separate) {
+        frame.and_then(|f| f.bounds)
+    } else {
+        event_bounds
+    };
+    let bounds = if animation == 0.0 && scale == Vec2::new(1.0, 1.0) && angle == 0.0 {
+        at_origin(sprite.map(|s| s.first), pos)
+    } else {
+        transform_edges(rectangle_bounds, origin, pos, animation, scale, angle)
+    };
     CollisionMask {
-        bounds: instance_sprite_bounds(object, current_sprite, pos, animation, scale, angle),
-        event_bounds: sprite_def(sprite).map(|sprite| sprite.bounds),
+        bounds,
+        event_bounds,
         frame,
         precise: mask.is_some_and(|mask| mask.shape == "PRECISE"),
         rectangle: mask.is_some_and(|mask| mask.shape == "RECTANGLE"),
-        rectangle_bounds: mask.and_then(|mask| {
-            if mask.separate {
-                frame.and_then(|frame| frame.bounds)
-            } else {
-                sprite_def(sprite).map(|sprite| sprite.bounds)
-            }
-        }),
-        origin: sprite_def(sprite).map_or([0, 0], |sprite| sprite.origin),
+        rectangle_bounds,
+        origin,
         pos,
         scale,
         angle,
@@ -296,51 +293,10 @@ fn is_unit_scale(scale: f64) -> bool {
     scale == 1.0 || scale == -1.0
 }
 
-struct FramedEdges {
-    bounds: [i32; 4],
-    origin: [i32; 2],
-}
-
-fn framed_edges() -> &'static HashMap<&'static str, FramedEdges> {
-    static EDGES: OnceLock<HashMap<&'static str, FramedEdges>> = OnceLock::new();
-    EDGES.get_or_init(|| {
-        catalog()
-            .sprites
-            .iter()
-            .filter(|(name, _)| {
-                sprite_frames()
-                    .get(name.as_str())
-                    .is_some_and(|frames| !frames.frames.is_empty())
-            })
-            .map(|(name, sprite)| {
-                (
-                    name.as_str(),
-                    FramedEdges {
-                        bounds: sprite.bounds,
-                        origin: sprite.origin,
-                    },
-                )
-            })
-            .collect()
-    })
-}
-
-fn explicit_object_masks() -> &'static HashMap<&'static str, &'static str> {
-    static MASKS: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
-    MASKS.get_or_init(|| {
-        catalog()
-            .objects
-            .iter()
-            .filter(|(_, def)| !def.mask.is_empty())
-            .map(|(name, def)| (name.as_str(), def.mask.as_str()))
-            .collect()
-    })
-}
-
 fn resolved_mask_sprite<'a>(object: &str, current_sprite: &'a str) -> &'a str {
-    explicit_object_masks()
-        .get(object)
-        .copied()
+    classes::MASKS
+        .iter()
+        .find_map(|&(name, mask)| (name == object).then_some(mask))
         .unwrap_or(current_sprite)
 }
 
@@ -357,7 +313,7 @@ pub(crate) fn unit_unrotated_point_bounds(
         return None;
     }
     let sprite = resolved_mask_sprite(object, current_sprite);
-    let Some(edges) = framed_edges().get(sprite) else {
+    let Some(edges) = sprite_def(sprite) else {
         return (animation == 0.0 && scale == Vec2::new(1.0, 1.0))
             .then(|| sprite_bounds(sprite, pos));
     };
@@ -1275,12 +1231,9 @@ fn mask_sprite<'a>(mask: &'a str, current_sprite: &'a str) -> &'a str {
     }
 }
 
-fn object_mask(name: &str) -> &'static str {
-    object(name).map_or("", |def| def.mask.as_str())
-}
-
-fn transformed_sprite_bounds(
-    name: &str,
+fn transform_edges(
+    bounds: Option<[i32; 4]>,
+    [ox, oy]: [i32; 2],
     pos: Vec2,
     animation: f64,
     scale: Vec2,
@@ -1298,30 +1251,14 @@ fn transformed_sprite_bounds(
     {
         return empty;
     }
-    let Some(sprite) = sprite_def(name) else {
-        return empty;
-    };
-    let mut bounds = Some(sprite.bounds);
-    if let Some(frames) = sprite_frames().get(name)
-        && frames.sprite_mask().separate
-        && let Some(frame) = frames.frame(animation)
-    {
-        bounds = frame.bounds;
-    }
     let Some([left, top, right, bottom]) = bounds else {
         return empty;
     };
     if right < left || bottom < top {
         return empty;
     }
-    let [ox, oy] = sprite.origin;
     if scale == Vec2::new(1.0, 1.0) && angle == 0.0 {
-        return Rect::new(
-            pos.x + f64::from(left - ox),
-            pos.y + f64::from(top - oy),
-            f64::from(right - left + 1),
-            f64::from(bottom - top + 1),
-        );
+        return at_origin(Some(unscaled_bounds([ox, oy], bounds)), pos);
     }
     let (sin, cos) = angle.sin_cos();
     let mut min = Vec2::new(f64::INFINITY, f64::INFINITY);
@@ -1352,21 +1289,12 @@ pub fn bounds(name: &str, pos: Vec2) -> Rect {
     let Some(def) = object(name) else {
         return Rect::new(pos.x - 6.0, pos.y - 7.0, 12.0, 14.0);
     };
-    let sprite_name = if def.mask.is_empty() {
-        &def.sprite
-    } else {
-        &def.mask
-    };
-    let Some(sprite) = sprite_def(sprite_name) else {
-        return Rect::new(pos.x, pos.y, 0.0, 0.0);
-    };
-    let [left, top, right, bottom] = sprite.bounds;
-    Rect::new(
-        pos.x + f64::from(left - sprite.origin[0]),
-        pos.y + f64::from(top - sprite.origin[1]),
-        f64::from((right - left + 1).max(0)),
-        f64::from((bottom - top + 1).max(0)),
-    )
+    let sprite_name = mask_sprite(&def.mask, &def.sprite);
+    SPRITES
+        .get(sprite_name)
+        .map_or(Rect::new(pos.x, pos.y, 0.0, 0.0), |sprite| {
+            at_origin(Some(sprite.envelope), pos)
+        })
 }
 
 #[cfg(test)]
@@ -1536,6 +1464,7 @@ mod tests {
     fn bundled_sprite_canvases_are_positive_and_consistent_across_frames() {
         // The API specifies the first frame. Validate the current source corpus
         // without requiring future sprite data to have uniform frame canvases.
+        assert!(catalog().sprites.keys().eq(sprite_frames().keys()));
         for (name, sprite) in sprite_frames() {
             let first = sprite.frames.first().expect("bundled sprite has a frame");
             assert!(first.w > 0 && first.h > 0, "{name}");
@@ -1709,6 +1638,10 @@ mod tests {
     #[test]
     fn catalog_has_valid_references_and_acyclic_inheritance() {
         for def in catalog().objects.values() {
+            assert_eq!(
+                resolved_mask_sprite(&def.name, "sRunLeft"),
+                mask_sprite(&def.mask, "sRunLeft")
+            );
             for sprite in [&def.sprite, &def.mask] {
                 assert!(
                     sprite.is_empty() || sprite_def(sprite).is_some(),
@@ -1741,7 +1674,7 @@ mod tests {
         // silently regressing mask precedence when runtime masks are added.
         assert_eq!(mask_sprite("sBlock", "sRunLeft"), "sBlock");
         assert_eq!(
-            transformed_sprite_bounds(mask_sprite("sBlock", "sRunLeft"), pos, 2.8, unit, 0.0),
+            instance_sprite_bounds("", mask_sprite("sBlock", "sRunLeft"), pos, 2.8, unit, 0.0),
             Rect::new(32.0, 48.0, 16.0, 16.0)
         );
         assert_eq!(mask_sprite("", "sRunLeft"), "sRunLeft");
@@ -1751,14 +1684,15 @@ mod tests {
     fn sprite_transforms_preserve_inclusive_mask_pixels() {
         let pos = Vec2::new(32.0, 48.0);
         assert_eq!(
-            transformed_sprite_bounds("sStandLeft", pos, 0.0, Vec2::new(-1.0, 1.0), 0.0),
+            instance_sprite_bounds("", "sStandLeft", pos, 0.0, Vec2::new(-1.0, 1.0), 0.0),
             Rect::new(27.0, 40.0, 12.0, 16.0)
         );
         assert_eq!(
-            transformed_sprite_bounds("sBlock", pos, 0.0, Vec2::new(2.0, 3.0), 0.0),
+            instance_sprite_bounds("", "sBlock", pos, 0.0, Vec2::new(2.0, 3.0), 0.0),
             Rect::new(32.0, 48.0, 32.0, 48.0)
         );
-        let rotated = transformed_sprite_bounds(
+        let rotated = instance_sprite_bounds(
+            "",
             "sStandLeft",
             pos,
             0.0,
@@ -1771,8 +1705,8 @@ mod tests {
         assert!((rotated.h - 12.0).abs() < 1e-10);
         for rect in [
             sprite_bounds("missing", pos),
-            transformed_sprite_bounds("sBlock", pos, 0.0, Vec2::new(0.0, 1.0), 0.0),
-            transformed_sprite_bounds("sBlock", pos, f64::NAN, Vec2::new(1.0, 1.0), 0.0),
+            instance_sprite_bounds("", "sBlock", pos, 0.0, Vec2::new(0.0, 1.0), 0.0),
+            instance_sprite_bounds("", "sBlock", pos, f64::NAN, Vec2::new(1.0, 1.0), 0.0),
         ] {
             assert!(!rect.is_valid());
             assert!(!rect.intersects(Rect::new(0.0, 0.0, 100.0, 100.0)));

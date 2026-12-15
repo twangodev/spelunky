@@ -3,8 +3,8 @@ use super::{
     Instance,
     registry::{metadata_index, rebuild_resources, sync_newborns},
 };
-use crate::{Entity, Game, Rect, Vec2, catalog};
-use std::collections::{HashMap, HashSet};
+use crate::{Entity, Game, Rect, Vec2, activation, catalog};
+use rustc_hash::FxHashSet;
 
 pub(super) fn stored_entity(game: &Game, id: u64) -> Option<&Entity> {
     game.world
@@ -104,9 +104,9 @@ pub(super) fn can_receive_events(game: &Game, instance: Instance) -> bool {
 }
 
 pub(super) fn restore_hidden(game: &mut Game) {
-    for (i, t) in std::mem::take(&mut game.dispatcher.hidden_tiles) {
-        if i < game.world.tiles.len() {
-            game.world.tiles[i] = t;
+    for (index, tile) in game.dispatcher.hidden_tiles.drain(..) {
+        if let Some(slot) = game.world.tiles.get_mut(index) {
+            *slot = tile;
         }
     }
     game.world
@@ -114,28 +114,19 @@ pub(super) fn restore_hidden(game: &mut Game) {
         .append(&mut game.dispatcher.hidden_entities);
 }
 pub(super) fn partition(game: &mut Game) {
-    let mut visible = Vec::with_capacity(game.world.entities.len());
-    for e in std::mem::take(&mut game.world.entities) {
-        if e.engine_active {
-            visible.push(e)
-        } else {
-            game.dispatcher.hidden_entities.push(e)
-        }
-    }
-    game.world.entities = visible;
-    for i in 0..game.world.tiles.len() {
-        if !game.world.tiles[i].engine_active && !game.world.tiles[i].object.is_empty() {
+    game.dispatcher
+        .hidden_entities
+        .extend(game.world.entities.extract_if(.., |e| !e.engine_active));
+    for (index, tile) in game.world.tiles.iter_mut().enumerate() {
+        if !tile.engine_active && !tile.object.is_empty() {
             game.dispatcher
                 .hidden_tiles
-                .push((i, std::mem::take(&mut game.world.tiles[i])));
+                .push((index, std::mem::take(tile)));
         }
     }
 }
 fn update_membership(game: &mut Game) {
-    // A membership operation may immediately rebuild source arrays. Resolve
-    // identities once from its freshly mutated flags, preserving all list
-    // traversal and append/compact order below.
-    let active_entities: HashSet<_> = game
+    let active_entities: FxHashSet<_> = game
         .world
         .entities
         .iter()
@@ -151,39 +142,15 @@ fn update_membership(game: &mut Game) {
             .get(i)
             .is_some_and(|t| t.engine_active && !t.object.is_empty()),
     };
-    let changed = game.dispatcher.active_order.iter().any(|i| !active_now(*i))
-        || game
-            .dispatcher
-            .inactive_order
-            .iter()
-            .any(|i| active_now(*i));
-    if !changed {
-        partition(game);
-        return;
+    let active = &mut game.dispatcher.active_order;
+    let inactive = &mut game.dispatcher.inactive_order;
+    let original_count = active.len();
+    active.extend(inactive.extract_if(.., |i| active_now(*i)));
+    let reactivated = active.len() > original_count;
+    inactive.extend(active.extract_if(..original_count, |i| !active_now(*i)));
+    if reactivated || active.len() < original_count {
+        rebuild_resources(game);
     }
-    let mut active = Vec::new();
-    let mut inactive = Vec::new();
-    // GM appends reactivated instances before compacting newly deactivated ones.
-    for i in std::mem::take(&mut game.dispatcher.active_order) {
-        if active_now(i) {
-            active.push(i)
-        } else {
-            inactive.push(i)
-        }
-    }
-    let mut old_inactive = std::mem::take(&mut game.dispatcher.inactive_order);
-    old_inactive.retain(|i| {
-        if active_now(*i) {
-            active.push(*i);
-            false
-        } else {
-            true
-        }
-    });
-    old_inactive.extend(inactive);
-    game.dispatcher.active_order = active;
-    game.dispatcher.inactive_order = old_inactive;
-    rebuild_resources(game);
     partition(game);
 }
 
@@ -197,12 +164,9 @@ pub(crate) fn destroy_player_instance(game: &mut Game) {
 
 fn region_overlaps(region: Rect, bounds: Rect, origin: Vec2) -> bool {
     if bounds.is_valid() {
-        crate::activation::source_region_overlaps_bbox(region, bounds)
+        activation::source_region_overlaps_bbox(region, bounds)
     } else {
-        origin.x >= region.x
-            && origin.x <= region.x + region.w
-            && origin.y >= region.y
-            && origin.y <= region.y + region.h
+        activation::region_contains_point(region, origin)
     }
 }
 
@@ -212,53 +176,37 @@ struct RegionHits {
     entities: Vec<bool>,
 }
 
+impl RegionHits {
+    fn follow_partition(&mut self, entities: &[Entity]) {
+        let hits_for = |active| {
+            entities
+                .iter()
+                .zip(&self.entities)
+                .filter_map(move |(e, &hit)| (e.engine_active == active).then_some(hit))
+        };
+        let mut ordered = Vec::with_capacity(self.entities.len());
+        ordered.extend(hits_for(true));
+        ordered.extend(hits_for(false));
+        self.entities = ordered;
+    }
+}
+
 fn classify_region(game: &Game, region: Rect) -> RegionHits {
     let player_hit = region_overlaps(
         region,
         game.player.collision_mask().point_bounds(),
         game.player.pos,
     );
-    let mut overrides = vec![None; game.world.tiles.len()];
-    for e in &game.world.entities {
-        if e.alive {
-            if let Some(index) = metadata_index(game, e) {
-                if overrides[index].is_none() {
-                    if let Some(sprite) = e.text.get("terrain_sprite") {
-                        overrides[index] = Some((sprite.as_str(), e.animation));
-                    }
-                }
-            }
-        }
-    }
-    let tile_hit: Vec<_> = game
-        .world
-        .tiles
-        .iter()
-        .enumerate()
-        .map(|(i, t)| {
-            let p = Instance::Terrain(i).position(game);
-            let (sprite, frame) =
-                overrides[i].unwrap_or_else(|| (catalog::sprite(&t.object).unwrap_or(""), 0.0));
-            let bounds = catalog::unit_unrotated_point_bounds(
-                &t.object,
-                sprite,
-                p,
-                frame,
-                Vec2::new(1.0, 1.0),
-            )
-            .unwrap_or_else(|| {
-                catalog::instance_mask(&t.object, sprite, p, frame, Vec2::new(1.0, 1.0), 0.0)
-                    .point_bounds()
-            });
-            region_overlaps(region, bounds, p)
-        })
+    let cell = |e: &Entity| metadata_index(game, e);
+    let tile_hit: Vec<_> = activation::terrain_bounds(&game.world, cell)
+        .map(|(_, bounds, origin)| region_overlaps(region, bounds, origin))
         .collect();
     let entity_hit: Vec<_> = game
         .world
         .entities
         .iter()
         .map(|e| {
-            metadata_index(game, e)
+            cell(e)
                 .map(|i| tile_hit[i])
                 .unwrap_or_else(|| region_overlaps(region, e.collision_point_bounds(), e.pos))
         })
@@ -299,33 +247,19 @@ fn stashed_entity_id(game: &Game) -> u64 {
     game.player.data.get("stash_id").copied().unwrap_or(0.0) as u64
 }
 
-fn apply_region_hits(
-    game: &mut Game,
-    hits: &RegionHits,
-    update: RegionUpdate,
-    entity_order: Option<&[usize]>,
-) {
+fn apply_region_hits(game: &mut Game, hits: &RegionHits, update: RegionUpdate) {
     if let Some(active) = update.activity(hits.player) {
         game.player.engine_active = active;
     }
-    for (index, tile) in game.world.tiles.iter_mut().enumerate() {
-        if let Some(active) = update.activity(hits.tiles[index]) {
+    for (tile, &hit) in game.world.tiles.iter_mut().zip(&hits.tiles) {
+        if let Some(active) = update.activity(hit) {
             tile.engine_active = active;
         }
     }
     let stash = stashed_entity_id(game);
-    let update_entity = |entity: &mut Entity, hit: bool| {
+    for (entity, &hit) in game.world.entities.iter_mut().zip(&hits.entities) {
         if let Some(active) = update.entity_activity(entity, hit, stash) {
             entity.engine_active = active;
-        }
-    };
-    if let Some(order) = entity_order {
-        for (e, &original_index) in game.world.entities.iter_mut().zip(order) {
-            update_entity(e, hits.entities[original_index]);
-        }
-    } else {
-        for (e, &hit) in game.world.entities.iter_mut().zip(&hits.entities) {
-            update_entity(e, hit);
         }
     }
 }
@@ -338,7 +272,7 @@ fn restore_and_register(game: &mut Game) {
 fn change_region(game: &mut Game, region: Rect, update: RegionUpdate) {
     restore_and_register(game);
     let hits = classify_region(game, region);
-    apply_region_hits(game, &hits, update, None);
+    apply_region_hits(game, &hits, update);
     update_membership(game);
 }
 
@@ -354,7 +288,7 @@ pub(super) fn level_region_change(game: &mut Game, region: Rect) {
     // Multiple metadata overlays can compete to provide a tile's mask sprite.
     // Partition/restore may reorder those overlays between source calls, so
     // retain the original independent classifications for that edge case.
-    let mut metadata_tiles = HashSet::new();
+    let mut metadata_tiles = FxHashSet::default();
     let single_overlay_per_tile = game.world.entities.iter().all(|entity| {
         metadata_index(game, entity).is_none_or(|index| metadata_tiles.insert(index))
     });
@@ -364,37 +298,12 @@ pub(super) fn level_region_change(game: &mut Game, region: Rect) {
         return;
     }
 
-    let hits = classify_region(game, region);
-    let stash = stashed_entity_id(game);
-    let first_active: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .zip(&hits.entities)
-        .map(|(entity, &hit)| {
-            deactivate
-                .entity_activity(entity, hit, stash)
-                .unwrap_or(entity.engine_active)
-        })
-        .collect();
-    let mut entity_order = Vec::with_capacity(first_active.len());
-    entity_order.extend(
-        first_active
-            .iter()
-            .enumerate()
-            .filter_map(|(index, &active)| active.then_some(index)),
-    );
-    entity_order.extend(
-        first_active
-            .iter()
-            .enumerate()
-            .filter_map(|(index, &active)| (!active).then_some(index)),
-    );
-
-    apply_region_hits(game, &hits, deactivate, None);
+    let mut hits = classify_region(game, region);
+    apply_region_hits(game, &hits, deactivate);
+    hits.follow_partition(&game.world.entities);
     update_membership(game);
     restore_and_register(game);
-    apply_region_hits(game, &hits, activate, Some(&entity_order));
+    apply_region_hits(game, &hits, activate);
     update_membership(game);
 }
 pub fn activate_region(game: &mut Game, region: Rect) {
@@ -411,26 +320,16 @@ pub fn activate_object(game: &mut Game, object: &str) {
     if catalog::is_a("oPlayer1", object) {
         game.player.engine_active = true;
     }
-    // The catalog and object names cannot change within these flag-only loops.
-    // Resolve each distinct name once without changing either traversal order.
-    let mut family_matches: HashMap<&str, bool> = HashMap::new();
     for e in &mut game.world.entities {
-        if *family_matches
-            .entry(e.object.as_str())
-            .or_insert_with(|| catalog::is_a(&e.object, object))
-        {
+        if catalog::is_a(&e.object, object) {
             e.engine_active = true;
         }
     }
     for t in &mut game.world.tiles {
-        if *family_matches
-            .entry(t.object.as_str())
-            .or_insert_with(|| catalog::is_a(&t.object, object))
-        {
+        if catalog::is_a(&t.object, object) {
             t.engine_active = true;
         }
     }
-    drop(family_matches);
     update_membership(game);
 }
 /// Reactivate every room instance, matching GameMaker's `instance_activate_all`.

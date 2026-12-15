@@ -341,7 +341,6 @@ fn cheat_menu_returns_to_the_screen_that_opened_it() {
 
 #[test]
 fn returning_from_pause_to_title_clears_campaign_gear_before_challenge_routes() {
-    use super::{PauseMenuAction, pause_menu_action};
     use spelunky_core::{Game, RulesPreset, hub::HubKind};
 
     let mut game = Game::new(42, RulesPreset::Classic);
@@ -353,10 +352,13 @@ fn returning_from_pause_to_title_clears_campaign_gear_before_challenge_routes() 
     game.flags.insert("cityOfGold".into());
     game.data.insert("time".into(), 12_345.0);
 
-    assert_eq!(
-        pause_menu_action(2, false, &mut game),
-        PauseMenuAction::Title
-    );
+    let mut app = App::new_for_test(Store::fresh_for_test());
+    app.game = game;
+    app.screen = Screen::Pause;
+    app.selection = 2;
+    app.menu_key(KeyCode::Enter, None, false);
+    assert_eq!(app.screen, Screen::Title);
+    let game = &mut app.game;
     game.load_hub(HubKind::Title);
     assert!(!game.player.has("Jetpack"));
     assert_eq!(game.player.health, 4.0);
@@ -374,17 +376,15 @@ fn returning_from_pause_to_title_clears_campaign_gear_before_challenge_routes() 
     assert_eq!(game.player.money, 0);
     assert!(!game.player.has("Jetpack"));
 
-    let mut editor_game = Game::new(43, RulesPreset::Classic);
-    assert_eq!(
-        pause_menu_action(2, true, &mut editor_game),
-        PauseMenuAction::Editor
-    );
-    assert!(!editor_game.flags.contains("reset_run_on_hub"));
-    assert_eq!(
-        pause_menu_action(3, true, &mut editor_game),
-        PauseMenuAction::Title
-    );
-    assert!(!editor_game.flags.contains("reset_run_on_hub"));
+    app.game = Game::new(43, RulesPreset::Classic);
+    app.editor_play = true;
+    for (selection, expected) in [(2, Screen::Editor), (3, Screen::Title)] {
+        app.screen = Screen::Pause;
+        app.selection = selection;
+        app.menu_key(KeyCode::Enter, None, false);
+        assert_eq!(app.screen, expected);
+        assert!(!app.game.flags.contains("reset_run_on_hub"));
+    }
 }
 
 #[test]
@@ -630,29 +630,18 @@ fn host_input_audit_attack_binding_reaches_title_confirm() {
 
 #[test]
 fn title_attack_bindings_precede_f4_and_f7_host_shortcuts() {
-    use super::{
-        Screen, TitleMenuAction, menu_confirm_requested, source_confirm_key,
-        source_menu_attack_binding, title_menu_action,
-    };
-    use std::collections::BTreeMap;
-
-    let bindings = BTreeMap::from([("attack".into(), "F4,F7".into())]);
-    let mut input = InputState::default();
-    input.set_bindings(&bindings);
-
+    let mut app = App::new_for_test(Store::fresh_for_test());
+    app.input
+        .set_bindings(&BTreeMap::from([("attack".into(), "F4,F7".into())]));
     for key in [KeyCode::F4, KeyCode::F7] {
-        assert!(source_menu_attack_binding(Screen::Title, &input, key));
-        let mapped = source_confirm_key(Screen::Title, &input, key);
-        assert_eq!(mapped, KeyCode::Enter);
-        assert!(menu_confirm_requested(Screen::Title, mapped));
-        assert_eq!(
-            title_menu_action(key, mapped, 2),
-            Some(TitleMenuAction::ConfirmSelection(2))
-        );
+        app.screen = Screen::Title;
+        app.selection = 8;
+        app.key(key, None, None);
+        assert_eq!(app.screen, Screen::Stats);
     }
     assert!(!source_menu_attack_binding(
         Screen::Settings(SettingsOrigin::Title),
-        &input,
+        &app.input,
         KeyCode::F4
     ));
 }
@@ -688,25 +677,31 @@ fn title_menu_confirmation_matches_classic_enter_attack_and_start_routes() {
 
     assert!(menu_confirm_requested(Screen::Title, KeyCode::Enter));
     assert!(!menu_confirm_requested(Screen::Title, KeyCode::Escape));
-    for selection in 0..11 {
+    let mut app = App::new_for_test(Store::fresh_for_test());
+    app.screen = Screen::Title;
+    app.input
+        .set_bindings(&BTreeMap::from([("attack".into(), "Escape,KeyX".into())]));
+    assert!(app.input.action_key("attack", KeyCode::Escape));
+    for selection in 0..TITLE_MENU.len() {
+        app.selection = selection;
         assert_eq!(
-            title_menu_action(KeyCode::Escape, KeyCode::Enter, selection),
-            Some(TitleMenuAction::OpenTitleHub),
+            app.menu_action(KeyCode::Escape),
+            Some(MenuAction::OpenHub(HubKind::Title)),
             "physical Escape must open the Classic title hub regardless of row {selection} or Attack binding"
         );
     }
+    app.selection = 6;
+    for key in [KeyCode::Enter, KeyCode::KeyX] {
+        assert_eq!(
+            app.menu_action(key),
+            Some(MenuAction::Open(Screen::Settings(SettingsOrigin::Title)))
+        );
+    }
+    app.screen = Screen::Pause;
     assert_eq!(
-        title_menu_action(KeyCode::Enter, KeyCode::Enter, 6),
-        Some(TitleMenuAction::ConfirmSelection(6)),
-        "Enter must continue to confirm the selected Settings row"
+        app.menu_action(KeyCode::Escape),
+        Some(MenuAction::Open(Screen::Playing))
     );
-    assert_eq!(
-        title_menu_action(KeyCode::KeyX, KeyCode::Enter, 6),
-        Some(TitleMenuAction::ConfirmSelection(6)),
-        "a configured Attack binding still confirms the selected row"
-    );
-    assert!(!menu_escape_routes_back(Screen::Title));
-    assert!(menu_escape_routes_back(Screen::Pause));
     input.key(KeyCode::KeyX, true, false);
     let mapped_attack = source_confirm_key(Screen::Title, &input, KeyCode::KeyX);
     assert_eq!(mapped_attack, KeyCode::Enter);
@@ -725,23 +720,28 @@ fn title_menu_confirmation_matches_classic_enter_attack_and_start_routes() {
 
 #[test]
 fn title_high_scores_and_run_history_keep_their_distinct_destinations() {
-    use super::{
-        STATS_MENU, Screen, StatsMenuAction, TITLE_MENU, TitleMenuConfirm, menu_escape_routes_back,
-        stats_menu_action, title_menu_confirm,
-    };
-    use spelunky_core::hub::HubKind;
-
+    let mut app = App::new_for_test(Store::fresh_for_test());
+    app.screen = Screen::Title;
+    app.selection = 7;
     assert_eq!(TITLE_MENU[7].0, "HIGH SCORES");
     assert_eq!(
-        title_menu_confirm(7),
-        Some(TitleMenuConfirm::OpenHub(HubKind::Scores))
+        app.menu_action(KeyCode::Enter),
+        Some(MenuAction::OpenHub(HubKind::Scores))
     );
-    assert_eq!(title_menu_confirm(8), Some(TitleMenuConfirm::ExtendedStats));
-    assert_eq!(stats_menu_action(2), Some(StatsMenuAction::RunHistory));
-    assert_eq!(stats_menu_action(3), Some(StatsMenuAction::Back));
+    app.selection = 11;
+    assert_eq!(app.menu_action(KeyCode::Enter), None);
+    app.selection = 8;
+    app.menu_key(KeyCode::Enter, None, false);
+    assert_eq!(app.screen, Screen::Stats);
     assert_eq!(STATS_MENU[2].0, "RUN HISTORY");
-    assert_eq!(title_menu_confirm(11), None);
-    assert!(menu_escape_routes_back(Screen::Records));
+    app.selection = 2;
+    app.menu_key(KeyCode::Enter, None, false);
+    assert_eq!(app.screen, Screen::Records);
+    app.menu_key(KeyCode::Escape, None, false);
+    assert_eq!(app.screen, Screen::Stats);
+    app.selection = 3;
+    app.menu_key(KeyCode::Enter, None, false);
+    assert_eq!(app.screen, Screen::Title);
 }
 
 #[test]
@@ -2436,16 +2436,10 @@ fn source_title_function_keys_exist_during_title_opening_but_not_intro_or_pause(
     assert!(!SourceHostControl::Suicide.stops_all_music());
     for (selection, key) in [(3, KeyCode::F3), (4, KeyCode::F2)] {
         let control = source_host_control(Screen::Title, &game, key).unwrap();
-        assert_eq!(
-            title_menu_confirm(selection),
-            Some(TitleMenuConfirm::SourceControl(control))
-        );
+        assert_eq!(TITLE_MENU[selection].1, MenuAction::SourceControl(control));
         assert!(control.stops_all_music());
     }
-    assert!(!matches!(
-        title_menu_confirm(2),
-        Some(TitleMenuConfirm::SourceControl(_))
-    ));
+    assert!(!matches!(TITLE_MENU[2].1, MenuAction::SourceControl(_)));
     for key in [KeyCode::F2, KeyCode::F3] {
         assert_eq!(
             source_host_control(Screen::Settings(SettingsOrigin::Title), &game, key),
@@ -2476,13 +2470,36 @@ fn source_title_function_keys_exist_during_title_opening_but_not_intro_or_pause(
 #[test]
 fn shortcut_menu_includes_the_always_open_source_level_five_portal() {
     let mut app = App::new_for_test(Store::fresh_for_test());
-    assert_eq!(app.shortcuts(), [5]);
+    app.screen = Screen::Shortcuts;
+    let choices = |app: &App| {
+        app.menu_rows()
+            .map(|(_, action)| action)
+            .collect::<Vec<_>>()
+    };
+    let back = MenuAction::Open(Screen::Title);
+    assert_eq!(choices(&app), [MenuAction::Shortcut(5), back]);
+    app.menu_key(KeyCode::ArrowUp, None, false);
+    assert_eq!(app.menu_action(KeyCode::Enter), Some(back));
+    app.menu_key(KeyCode::ArrowDown, None, false);
+    assert_eq!(app.selection, 0);
 
     app.store
         .data
         .unlocks
         .extend(["shortcut_9".into(), "shortcut_13".into()]);
-    assert_eq!(app.shortcuts(), [5, 9, 13]);
+    assert_eq!(
+        choices(&app),
+        [
+            MenuAction::Shortcut(5),
+            MenuAction::Shortcut(9),
+            MenuAction::Shortcut(13),
+            back
+        ]
+    );
+    app.menu_key(KeyCode::ArrowUp, None, false);
+    assert_eq!(app.selection, 3);
+    app.menu_key(KeyCode::Enter, None, false);
+    assert_eq!(app.screen, Screen::Title);
 }
 
 #[test]
@@ -4830,15 +4847,26 @@ fn resuming_during_gamepad_poll_discards_pre_resume_elapsed() {
 
 #[test]
 fn classic_pause_resume_advances_the_already_admitted_source_tick_once() {
-    let mut timing = HostTiming::default();
-    timing.reset(1.);
-    let source_tick_frame = timing.begin_frame(1. + 1. / f64::from(spelunky_core::TICK_RATE));
+    let mut app = App::new_for_test(Store::fresh_for_test());
+    app.game = Game::new(7, spelunky_core::RulesPreset::Classic);
+    app.screen = Screen::Pause;
+    app.input.sample_controller_buttons_for_test(0);
+    app.input.take_source_tick_phased();
+    app.input
+        .sample_controller_buttons_for_test(crate::controller::Button::Start.mask());
+    app.timing.reset(1.);
+    let interval = 1. / f64::from(spelunky_core::TICK_RATE);
+    let first = app.timing.begin_frame(1. + interval);
+    assert_eq!(app.advance_ui_frame(first), UiFrame::ContinueUpdate);
+    assert_eq!(app.screen, Screen::Pause);
 
-    // The Pause screen consumes this fixed interval while resolving its
-    // Begin Step controls. Transitioning screens invalidates that sampled
-    // HostFrame, but Classic then runs oGame Step in the same source tick.
-    assert_eq!(timing.advance(source_tick_frame).ticks, 1);
-    timing.reset(source_tick_frame.sampled_at);
+    let source_tick_frame = app.timing.begin_frame(1. + 4. * interval);
+    assert_eq!(
+        app.advance_ui_frame(source_tick_frame),
+        UiFrame::ResumeSourceTick
+    );
+    assert_eq!(app.screen, Screen::Playing);
+    let timing = &mut app.timing;
     assert_eq!(timing.advance(source_tick_frame).ticks, 0);
 
     let resumed = timing.advance_source_resume_tick(source_tick_frame.sampled_at, None);
@@ -4849,7 +4877,7 @@ fn classic_pause_resume_advances_the_already_admitted_source_tick_once() {
     );
     assert_eq!(timing.advance(source_tick_frame).ticks, 0);
 
-    let mut game = Game::new(7, spelunky_core::RulesPreset::Classic);
+    let game = &mut app.game;
     let game_tick = game.tick;
     for _ in 0..resumed.ticks {
         game.step(&InputFrame::default());
@@ -6119,14 +6147,8 @@ fn editor_playtest_exits_return_to_editor_before_following_or_finishing_links() 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn native_continuation_refreshes_created_changed_and_deleted_targets() {
-    let root = std::env::temp_dir().join(format!(
-        "spelunky-transition-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
     std::fs::create_dir_all(root.join("sub")).unwrap();
     let mut store = Store::fresh_for_test();
     store.data.custom_levels = BTreeMap::from([
@@ -6138,7 +6160,7 @@ fn native_continuation_refreshes_created_changed_and_deleted_targets() {
     let mut next = spelunky_core::level::Level::default();
     next.author = "created".into();
     std::fs::write(&path, next.to_text()).unwrap();
-    refresh_native_custom_target(&root, "sub/next", &mut app.native_levels).unwrap();
+    refresh_native_custom_target(root, "sub/next", &mut app.native_levels).unwrap();
     let mut game = Game::new(42, spelunky_core::RulesPreset::Classic);
     load_custom(
         &mut game,
@@ -6156,7 +6178,7 @@ fn native_continuation_refreshes_created_changed_and_deleted_targets() {
     next.author = "changed".into();
     let changed_source = next.to_text();
     std::fs::write(&path, &changed_source).unwrap();
-    refresh_native_custom_target(&root, "sub/next", &mut app.native_levels).unwrap();
+    refresh_native_custom_target(root, "sub/next", &mut app.native_levels).unwrap();
     game.flags.insert("custom_level:sub/next".into());
     assert_eq!(
         custom_exit(&mut game, app.custom_level_sources(), false),
@@ -6178,13 +6200,13 @@ fn native_continuation_refreshes_created_changed_and_deleted_targets() {
         app.custom_level_sources().get("sub/next"),
         Some(changed_source.as_str())
     );
-    refresh_native_custom_target(&root, "sub/next", &mut app.native_levels).unwrap();
+    refresh_native_custom_target(root, "sub/next", &mut app.native_levels).unwrap();
     game.flags.insert("custom_level:sub/next".into());
     assert_eq!(
         custom_exit(&mut game, app.custom_level_sources(), false),
         CustomExit::Finished
     );
-    refresh_native_custom_target(&root, "imported", &mut app.native_levels).unwrap();
+    refresh_native_custom_target(root, "imported", &mut app.native_levels).unwrap();
     assert_eq!(
         app.custom_level_sources().get("imported"),
         Some("saved import")
@@ -6193,26 +6215,19 @@ fn native_continuation_refreshes_created_changed_and_deleted_targets() {
         app.native_levels.get("sub/next"),
         Some(NativeLevel::Removed)
     ));
-    std::fs::remove_dir_all(root).unwrap();
+    temp.close().unwrap();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn native_continuation_index_error_rejects_stale_file_but_keeps_imports() {
-    let root = std::env::temp_dir().join(format!(
-        "spelunky-transition-error-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
     let path = root.join("next.lvl");
     let level = spelunky_core::level::Level::default();
     std::fs::write(&path, level.to_text()).unwrap();
     let mut native = BTreeMap::new();
-    refresh_native_custom_target(&root, "next", &mut native).unwrap();
+    refresh_native_custom_target(root, "next", &mut native).unwrap();
     let saved = BTreeMap::from([
         ("next".into(), level.to_text()),
         ("imported".into(), level.to_text()),
@@ -6238,7 +6253,7 @@ fn native_continuation_index_error_rejects_stale_file_but_keeps_imports() {
     load_custom(&mut game, &level, "first.lvl", "");
     game.flags.insert("custom_level:next".into());
     assert_eq!(custom_exit(&mut game, levels, false), CustomExit::Finished);
-    std::fs::remove_dir_all(root).unwrap();
+    temp.close().unwrap();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -6262,20 +6277,13 @@ fn native_transition_does_not_use_import_when_target_lookup_fails() {
         assert!(app.custom_level_sources().get("next").is_some());
         return;
     }
-    let root = std::env::temp_dir().join(format!(
-        "spelunky-transition-host-error-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&root).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
     // A file cannot be read as the native levels directory, independent
     // of the test runner's permissions.
     std::fs::write(root.join("levels"), "").unwrap();
     let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .current_dir(&root)
+        .current_dir(root)
         .env(CHILD, "1")
         .args([
             "--exact",
@@ -6283,7 +6291,7 @@ fn native_transition_does_not_use_import_when_target_lookup_fails() {
         ])
         .status()
         .unwrap();
-    std::fs::remove_dir_all(root).unwrap();
+    temp.close().unwrap();
     assert!(status.success());
 }
 

@@ -223,12 +223,7 @@ fn source_family_queries_exclude_inactive_targets_and_inactive_sight_owners() {
                 g.player.engine_active = false;
                 g.player.pos = Vec2::new(500.0, 72.0);
                 let target = g.world.spawn(object, Vec2::new(176.0, 72.0));
-                let t = g
-                    .world
-                    .entities
-                    .iter_mut()
-                    .find(|t| t.id == target)
-                    .unwrap();
+                let t = g.world.stored_entity_mut(target).unwrap();
                 t.set_sprite("sStandLeft");
                 t.data.insert("image_xscale".into(), -1.0);
                 t.engine_active = active;

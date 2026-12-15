@@ -111,7 +111,7 @@ fn jungle_primary_source_market_eager_rejection_preserves_signed_draws() {
             );
             assert_eq!(campaign.market_chance, chance - 1);
             assert!(!campaign.made_market_entrance);
-            assert!(!world.entities.iter().any(|e| e.object == "oXMarket"));
+            assert!(!world.has_stored("oXMarket"));
         }
     }
 }
@@ -141,11 +141,7 @@ fn jungle_primary_source_zero_negative_success_and_market_native_create() {
             births(&world, first),
             vec![("oXMarket", Vec2::new(80., 128.))]
         );
-        let market = world
-            .entities
-            .iter()
-            .find(|e| e.object == "oXMarket")
-            .unwrap();
+        let market = world.first_stored("oXMarket").unwrap();
         assert_eq!(
             market.text.get("type").map(String::as_str),
             Some("Market Exit")
@@ -516,7 +512,7 @@ fn jungle_primary_source_translated_place_uses_first_mask_target_not_point_targe
     assert_eq!(rng_identity(&rng), rng_identity(&expected));
     assert_eq!(campaign.market_chance, -1);
     assert!(!campaign.made_market_entrance);
-    assert!(!world.entities.iter().any(|e| e.object == "oXMarket"));
+    assert!(!world.has_stored("oXMarket"));
 }
 
 #[test]

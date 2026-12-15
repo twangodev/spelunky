@@ -458,18 +458,12 @@ fn olmec_create_tape_precedes_boundaries_and_route_and_is_reused_by_authored_ins
     }
 
     let olmec = world
-        .entities
-        .iter()
-        .find(|entity| entity.object == "oOlmec")
+        .first_stored("oOlmec")
         .expect("authored Olmec instance");
     assert_eq!(olmec.facing, expected_facing);
     assert_eq!(olmec.value("olmec_facing_created"), 1.0);
 
-    let lava: Vec<_> = world
-        .entities
-        .iter()
-        .filter(|entity| entity.object == "oLava")
-        .collect();
+    let lava: Vec<_> = world.stored_named("oLava").collect();
     assert_eq!(lava.len(), 240);
     for (birth, (entity, &position)) in lava
         .iter()

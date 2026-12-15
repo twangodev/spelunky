@@ -822,7 +822,7 @@ mod tests {
         e.state = 2;
         game.world.entities.push(e);
         super::super::tick(&mut game);
-        let frog = game.world.live_named("oFrog").next().unwrap();
+        let frog = game.world.first_live("oFrog").unwrap();
         assert_eq!(frog.state, 2);
         assert_eq!(frog.health, 1);
         assert_eq!(
@@ -1049,7 +1049,7 @@ mod tests {
         game.player.held = Some(id);
         super::super::tick(&mut game);
         assert!(game.world.entity(id).is_none());
-        let keeper = game.world.live_named("oShopkeeper").next().unwrap();
+        let keeper = game.world.first_live("oShopkeeper").unwrap();
         assert_eq!(keeper.state, 2);
         assert_eq!(keeper.value("has_gun"), 0.0);
         assert!(keeper.health > 0);
@@ -1326,8 +1326,7 @@ mod tests {
         }
         let bubble = game
             .world
-            .live_named("oBubble")
-            .next()
+            .first_live("oBubble")
             .expect("post-Destroy Jaws Step must create its due Bubble");
         let bubble_id = bubble.id;
         assert!(effects.last().unwrap().id < bubble_id);
@@ -1475,7 +1474,7 @@ mod tests {
                 40.0
             };
             aquatic::bubbles(&mut game, &mut fish);
-            let bubble = game.world.stored_named("oBubble").next().unwrap();
+            let bubble = game.world.first_stored("oBubble").unwrap();
             assert_eq!(bubble.vel.y, velocity);
             assert_eq!(
                 bubble.pos,
@@ -1494,7 +1493,7 @@ mod tests {
             game.player.money = 1000;
             let monkey = entity("oMonkey", Vec2::new(56.0, 56.0));
             monkey_steal(&mut game, &monkey);
-            if let Some(gold) = game.world.stored_named("oGoldNugget").next() {
+            if let Some(gold) = game.world.first_stored("oGoldNugget") {
                 assert_eq!(gold.value("canCollect"), 0.0);
                 assert_eq!(gold.alarms[0], 20);
                 assert!(!gold.data.contains_key("collect_delay"));
@@ -1797,8 +1796,7 @@ mod tests {
 
         let bomb = game
             .world
-            .live_named("oFireFrogBomb")
-            .next()
+            .first_live("oFireFrogBomb")
             .expect("Fire Frog's child Step creates its Bomb after inherited water conversion");
         assert_eq!(bomb.pos, Vec2::new(108.0, 152.0));
         assert_eq!(bomb.value("swimming"), 1.0);
@@ -2223,8 +2221,8 @@ mod tests {
                     assert!(game.world.entity(keeper).is_none());
                     assert_eq!(eater.sprite, "sManTrapEatShopkeeperL");
                     assert_eq!(eater.value("ate_shopkeeper"), 1.0);
-                    dropped_gun = dropped_gun
-                        .or_else(|| game.world.live_named("oShotgun").next().map(|e| e.id));
+                    dropped_gun =
+                        dropped_gun.or_else(|| game.world.first_live("oShotgun").map(|e| e.id));
                 }
                 slept |= eater.state == 96;
                 stunned |= eater.state == 98;

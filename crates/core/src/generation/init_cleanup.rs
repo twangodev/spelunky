@@ -93,7 +93,7 @@ mod tests {
             cleanup(&mut world, GenerationRevision::SourceClassicV2);
             assert!(
                 ids.iter()
-                    .all(|id| !world.entities.iter().find(|e| e.id == *id).unwrap().alive)
+                    .all(|id| !world.stored_entity(*id).unwrap().alive)
             );
             assert_eq!(rng.state_bits(), state);
         }
@@ -123,12 +123,7 @@ mod tests {
             world.entities.reverse();
             cleanup(&mut world, GenerationRevision::SourceClassicV2);
             assert_eq!(
-                world
-                    .entities
-                    .iter()
-                    .find(|e| e.id == treasure)
-                    .unwrap()
-                    .alive,
+                world.stored_entity(treasure).unwrap().alive,
                 !first_invincible
             );
         }
@@ -160,9 +155,7 @@ mod tests {
 
                 assert_eq!(
                     world
-                        .entities
-                        .iter()
-                        .find(|entity| entity.id == treasure)
+                        .stored_entity(treasure)
                         .is_some_and(|entity| entity.alive),
                     !active,
                     "dynamic={dynamic}, solid active={active}"
@@ -182,14 +175,7 @@ mod tests {
 
         cleanup(&mut world, GenerationRevision::SourceClassicV2);
 
-        assert!(
-            world
-                .entities
-                .iter()
-                .find(|entity| entity.id == treasure)
-                .unwrap()
-                .alive
-        );
+        assert!(world.stored_entity(treasure).unwrap().alive);
     }
 
     #[test]

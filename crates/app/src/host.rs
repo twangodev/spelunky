@@ -10,7 +10,7 @@ use crate::{
     input::{InputState, UiButton},
     performance::Profiler,
     renderer::{DrawQuad, Renderer},
-    scene::{self, Panel, rect, text},
+    scene::{self, Panel, rect},
     settings_ui::{SettingsAudioAction, SettingsCommand, SettingsRuntime, SettingsUi},
     storage::{Record, SourceHighscores, Store},
     viewport::Viewport,
@@ -19,7 +19,7 @@ use crate::{
 use spelunky_core::{Area, InputFrame};
 use spelunky_core::{
     Game, GameEvent, RunState, SourceMusicCommand, SourceMusicState,
-    hub::HubDestination,
+    hub::{HubDestination, HubKind},
     progression::{CAMPAIGN_TUNNELS, reset_tunnel_balances, reset_tunnel_profile},
 };
 #[cfg(not(target_arch = "wasm32"))]
@@ -56,8 +56,8 @@ use browser::{
 #[cfg(test)]
 use clock::render_clock_running;
 use clock::{
-    HostTiming, apply_sfx_startup_gate, configure_simulation_view, simulation_clock_running,
-    ui_tick_clock_running,
+    HostFrame, HostTiming, apply_sfx_startup_gate, configure_simulation_view,
+    simulation_clock_running, ui_tick_clock_running,
 };
 #[cfg(target_arch = "wasm32")]
 use diagnostics::BrowserDiagnostics;
@@ -65,10 +65,10 @@ use diagnostics::BrowserDiagnostics;
 use diagnostics::{apply_viewport_snapshot, test_snapshot};
 use level_selector::LevelSelector;
 use pause::{
-    PauseFrame, PauseInput, PauseMenuAction, apply_source_suicide, can_source_suicide,
-    configured_pause_key, pause_menu_action, pause_menu_actions, reactivate_instances_after_pause,
-    reset_gameplay_input, screen_transition_preserves_gameplay_levels,
-    source_controller_pause_requested, source_keyboard_pause_requested, source_pause_summary,
+    PauseInput, apply_source_suicide, can_source_suicide, configured_pause_key, pause_menu,
+    reactivate_instances_after_pause, reset_gameplay_input,
+    screen_transition_preserves_gameplay_levels, source_controller_pause_requested,
+    source_keyboard_pause_requested, source_pause_summary,
 };
 #[cfg(test)]
 use pause::{
@@ -104,6 +104,13 @@ enum Screen {
     Stats,
     About,
     Donation,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UiFrame {
+    ContinueUpdate,
+    ResumeSourceTick,
+    ExitUpdate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -504,88 +511,54 @@ fn begin_source_message(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TitleMenuAction {
-    OpenTitleHub,
-    ConfirmSelection(usize),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TitleMenuConfirm {
+enum MenuAction {
+    Previous,
+    Next,
+    Open(Screen),
     StartAdventure,
     Tutorial,
-    OpenHub(spelunky_core::hub::HubKind),
+    Shortcut(u32),
+    OpenHub(HubKind),
     SourceControl(SourceHostControl),
-    Shortcuts,
-    Settings,
-    ExtendedStats,
-    About,
     Fullscreen,
+    ImportStats,
+    ExportStats,
+    EndRun,
+    Cheats,
 }
 
-const TITLE_MENU: [(&str, TitleMenuConfirm); 11] = [
-    ("START ADVENTURE", TitleMenuConfirm::StartAdventure),
-    ("TUTORIAL", TitleMenuConfirm::Tutorial),
-    (
-        "PLAY ORIGINAL HUB",
-        TitleMenuConfirm::OpenHub(spelunky_core::hub::HubKind::Title),
-    ),
+type MenuRow = (&'static str, MenuAction);
+
+const TITLE_MENU: [MenuRow; 11] = [
+    ("START ADVENTURE", MenuAction::StartAdventure),
+    ("TUTORIAL", MenuAction::Tutorial),
+    ("PLAY ORIGINAL HUB", MenuAction::OpenHub(HubKind::Title)),
     (
         "CUSTOM LEVELS",
-        TitleMenuConfirm::SourceControl(SourceHostControl::CustomLevels),
+        MenuAction::SourceControl(SourceHostControl::CustomLevels),
     ),
     (
         "LEVEL EDITOR",
-        TitleMenuConfirm::SourceControl(SourceHostControl::Editor),
+        MenuAction::SourceControl(SourceHostControl::Editor),
     ),
-    ("SHORTCUTS", TitleMenuConfirm::Shortcuts),
-    ("SETTINGS / CONTROLS", TitleMenuConfirm::Settings),
+    ("SHORTCUTS", MenuAction::Open(Screen::Shortcuts)),
     (
-        "HIGH SCORES",
-        TitleMenuConfirm::OpenHub(spelunky_core::hub::HubKind::Scores),
+        "SETTINGS / CONTROLS",
+        MenuAction::Open(Screen::Settings(SettingsOrigin::Title)),
     ),
-    ("EXTENDED STATS", TitleMenuConfirm::ExtendedStats),
-    ("ABOUT / LICENSE", TitleMenuConfirm::About),
-    ("FULLSCREEN", TitleMenuConfirm::Fullscreen),
+    ("HIGH SCORES", MenuAction::OpenHub(HubKind::Scores)),
+    ("EXTENDED STATS", MenuAction::Open(Screen::Stats)),
+    ("ABOUT / LICENSE", MenuAction::Open(Screen::About)),
+    ("FULLSCREEN", MenuAction::Fullscreen),
 ];
 
-fn title_menu_confirm(selection: usize) -> Option<TitleMenuConfirm> {
-    TITLE_MENU.get(selection).map(|&(_, action)| action)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StatsMenuAction {
-    Import,
-    Export,
-    RunHistory,
-    Back,
-}
-
-const STATS_MENU: [(&str, StatsMenuAction); 4] = [
-    ("IMPORT CLASSIC STATS.TXT", StatsMenuAction::Import),
-    ("EXPORT STATS.TXT", StatsMenuAction::Export),
-    ("RUN HISTORY", StatsMenuAction::RunHistory),
-    ("BACK", StatsMenuAction::Back),
+const BACK: MenuRow = ("BACK", MenuAction::Open(Screen::Title));
+const STATS_MENU: [MenuRow; 4] = [
+    ("IMPORT CLASSIC STATS.TXT", MenuAction::ImportStats),
+    ("EXPORT STATS.TXT", MenuAction::ExportStats),
+    ("RUN HISTORY", MenuAction::Open(Screen::Records)),
+    BACK,
 ];
-
-fn stats_menu_action(selection: usize) -> Option<StatsMenuAction> {
-    STATS_MENU.get(selection).map(|&(_, action)| action)
-}
-
-fn title_menu_action(
-    physical_key: KeyCode,
-    mapped_key: KeyCode,
-    selection: usize,
-) -> Option<TitleMenuAction> {
-    // Classic oTitle's Escape route restarts rTitle at the title rope start;
-    // it enters the authored title hub instead of starting a campaign.
-    if physical_key == KeyCode::Escape {
-        Some(TitleMenuAction::OpenTitleHub)
-    } else if mapped_key == KeyCode::Enter {
-        Some(TitleMenuAction::ConfirmSelection(selection))
-    } else {
-        None
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CampaignEntry {
@@ -1072,7 +1045,7 @@ impl App {
         donation_ui::hydrate(&mut self.game, &self.store.data.tunnel_remaining);
         self.show_new_run();
     }
-    fn open_hub(&mut self, kind: spelunky_core::hub::HubKind) {
+    fn open_hub(&mut self, kind: HubKind) {
         self.snapshot_lifetime_stats();
         self.messages.clear_dialogue();
         let scores =
@@ -1254,115 +1227,101 @@ impl App {
             _ => self.menu_key(key, text_value, shortcut_control.unwrap_or(self.control)),
         }
     }
+
+    fn menu_rows(&self) -> impl Iterator<Item = MenuRow> + '_ {
+        let rows: &[MenuRow] = match self.screen {
+            Screen::Title => &TITLE_MENU,
+            Screen::Stats => &STATS_MENU,
+            Screen::Pause => pause_menu(self.editor_play),
+            Screen::Shortcuts => &[BACK],
+            _ => &[],
+        };
+        let tunnels = if self.screen == Screen::Shortcuts {
+            &CAMPAIGN_TUNNELS[..]
+        } else {
+            &[]
+        };
+        tunnels
+            .iter()
+            .filter_map(|tunnel| {
+                let level = tunnel.destination();
+                // The level five portal in rTitle is always open.
+                (level == 5
+                    || shortcut_unlocked(
+                        &self.store.data.unlocks,
+                        &self.game,
+                        tunnel.shortcut_flag,
+                    ))
+                .then_some(("START AT LEVEL", MenuAction::Shortcut(level)))
+            })
+            .chain(rows.iter().copied())
+    }
+
+    fn menu_action(&self, key: KeyCode) -> Option<MenuAction> {
+        let back = match self.screen {
+            Screen::Title => MenuAction::OpenHub(HubKind::Title),
+            Screen::Pause => MenuAction::Open(Screen::Playing),
+            Screen::Records => MenuAction::Open(Screen::Stats),
+            _ => MenuAction::Open(Screen::Title),
+        };
+        if key == KeyCode::Escape {
+            return Some(back);
+        }
+        match source_confirm_key(self.screen, &self.input, key) {
+            KeyCode::ArrowUp => Some(MenuAction::Previous),
+            KeyCode::ArrowDown => Some(MenuAction::Next),
+            key if menu_confirm_requested(self.screen, key) => {
+                match self.menu_rows().nth(self.selection) {
+                    Some((_, action)) => Some(action),
+                    None if self.screen == Screen::Title => None,
+                    None if self.screen == Screen::Pause => Some(MenuAction::Cheats),
+                    None => Some(back),
+                }
+            }
+            _ => None,
+        }
+    }
+
     fn menu_key(&mut self, key: KeyCode, text_value: Option<&str>, control: bool) {
         if self.screen == Screen::Custom {
             self.custom_level_key(key, text_value, control);
             return;
         }
-        let physical_key = key;
-        let mapped_key = source_confirm_key(self.screen, &self.input, key);
-        let title_action = if self.screen == Screen::Title {
-            title_menu_action(physical_key, mapped_key, self.selection)
-        } else {
-            None
+        let Some(action) = self.menu_action(key) else {
+            return;
         };
-        if title_action == Some(TitleMenuAction::OpenTitleHub) {
-            self.open_hub(spelunky_core::hub::HubKind::Title);
-            return;
-        }
-        if mapped_key == KeyCode::Escape && menu_escape_routes_back(self.screen) {
-            match self.screen {
-                Screen::Pause => self.screen(Screen::Playing),
-                Screen::Records => self.screen(Screen::Stats),
-                _ => self.screen(Screen::Title),
-            };
-            return;
-        }
-        let key = mapped_key;
-        let count = match self.screen {
-            Screen::Title => TITLE_MENU.len(),
-            Screen::Stats => STATS_MENU.len(),
-            Screen::Shortcuts => self.shortcuts().len() + 1,
-            Screen::Pause => pause_menu_actions(self.editor_play).len(),
-            _ => 1,
-        };
-        if key == KeyCode::ArrowUp {
-            self.selection = (self.selection + count - 1) % count;
-            return;
-        }
-        if key == KeyCode::ArrowDown {
-            self.selection = (self.selection + 1) % count;
-            return;
-        }
-        let confirms = if self.screen == Screen::Title {
-            matches!(title_action, Some(TitleMenuAction::ConfirmSelection(_)))
-        } else {
-            menu_confirm_requested(self.screen, key)
-        };
-        if !confirms {
-            return;
-        }
-        match self.screen {
-            Screen::Title => match title_action {
-                Some(TitleMenuAction::ConfirmSelection(selection)) => {
-                    match title_menu_confirm(selection) {
-                        Some(TitleMenuConfirm::StartAdventure) => {
-                            let first_time = self.store.data.first_time;
-                            self.start_campaign(CampaignEntry::for_title_adventure(first_time));
-                            if first_time {
-                                consume_title_start_onboarding(
-                                    &mut self.game,
-                                    &mut self.store.data,
-                                );
-                            }
-                        }
-                        Some(TitleMenuConfirm::Tutorial) => {
-                            self.start_campaign(CampaignEntry::Tutorial)
-                        }
-                        Some(TitleMenuConfirm::OpenHub(kind)) => self.open_hub(kind),
-                        Some(TitleMenuConfirm::SourceControl(control)) => {
-                            self.dispatch_source_host_control(control)
-                        }
-                        Some(TitleMenuConfirm::Shortcuts) => self.screen(Screen::Shortcuts),
-                        Some(TitleMenuConfirm::Settings) => {
-                            self.screen(Screen::Settings(SettingsOrigin::Title))
-                        }
-                        Some(TitleMenuConfirm::ExtendedStats) => self.screen(Screen::Stats),
-                        Some(TitleMenuConfirm::About) => self.screen(Screen::About),
-                        Some(TitleMenuConfirm::Fullscreen) => self.fullscreen(),
-                        None => {}
-                    }
-                }
-                Some(TitleMenuAction::OpenTitleHub) | None => return,
-            },
-            Screen::Stats => match stats_menu_action(self.selection) {
-                Some(StatsMenuAction::Import) => self.import_classic_stats_dialog(),
-                Some(StatsMenuAction::Export) => self.export_classic_stats_report(),
-                Some(StatsMenuAction::RunHistory) => self.screen(Screen::Records),
-                Some(StatsMenuAction::Back) | None => self.screen(Screen::Title),
-            },
-            Screen::Records => self.screen(Screen::Stats),
-            Screen::Pause => {
-                match pause_menu_action(self.selection, self.editor_play, &mut self.game) {
-                    PauseMenuAction::Resume => self.screen(Screen::Playing),
-                    PauseMenuAction::Settings => {
-                        self.screen(Screen::Settings(SettingsOrigin::Pause))
-                    }
-                    PauseMenuAction::Editor => self.screen(Screen::Editor),
-                    PauseMenuAction::Title => self.screen(Screen::Title),
-                    PauseMenuAction::Cheats => self.open_cheats(),
-                }
-            }
-            Screen::Shortcuts => {
-                let levels = self.shortcuts();
-                if let Some(&level) = levels.get(self.selection) {
-                    self.start_campaign(CampaignEntry::Shortcut(level));
-                    self.reset_timing();
+        match action {
+            MenuAction::Previous | MenuAction::Next => {
+                let count = self.menu_rows().count().max(1);
+                self.selection = if action == MenuAction::Previous {
+                    (self.selection + count - 1) % count
                 } else {
-                    self.screen(Screen::Title)
+                    (self.selection + 1) % count
+                };
+            }
+            MenuAction::Open(screen) => self.screen(screen),
+            MenuAction::StartAdventure => {
+                let first_time = self.store.data.first_time;
+                self.start_campaign(CampaignEntry::for_title_adventure(first_time));
+                if first_time {
+                    consume_title_start_onboarding(&mut self.game, &mut self.store.data);
                 }
             }
-            _ => self.screen(Screen::Title),
+            MenuAction::Tutorial => self.start_campaign(CampaignEntry::Tutorial),
+            MenuAction::Shortcut(level) => {
+                self.start_campaign(CampaignEntry::Shortcut(level));
+                self.reset_timing();
+            }
+            MenuAction::OpenHub(kind) => self.open_hub(kind),
+            MenuAction::SourceControl(control) => self.dispatch_source_host_control(control),
+            MenuAction::Fullscreen => self.fullscreen(),
+            MenuAction::ImportStats => self.import_classic_stats_dialog(),
+            MenuAction::ExportStats => self.export_classic_stats_report(),
+            MenuAction::EndRun => {
+                self.game.flags.insert("reset_run_on_hub".into());
+                self.screen(Screen::Title);
+            }
+            MenuAction::Cheats => self.open_cheats(),
         }
     }
     fn apply_settings_command(&mut self, command: SettingsCommand) {
@@ -1798,23 +1757,68 @@ impl App {
         resume_room_music(&mut self.game);
         self.screen(Screen::Playing);
     }
-    fn shortcuts(&self) -> Vec<u32> {
-        // rTitle authors oXShortcut5 unconditionally; only the later doors
-        // depend on Tunnel Man donations (oTitle Create and the room events).
-        CAMPAIGN_TUNNELS
-            .into_iter()
-            .filter_map(|tunnel| {
-                let level = tunnel.destination();
-                (level == 5
-                    || shortcut_unlocked(
-                        &self.store.data.unlocks,
-                        &self.game,
-                        tunnel.shortcut_flag,
-                    ))
-                .then_some(level)
-            })
-            .collect()
+
+    fn advance_ui_frame(&mut self, host_frame: HostFrame) -> UiFrame {
+        let screen = self.screen;
+        if !ui_tick_clock_running(screen, self.focused, self.occluded) {
+            return UiFrame::ContinueUpdate;
+        }
+        let frame = self
+            .timing
+            .advance_with_presentation_cap(host_frame, self.store.data.settings.frame_cap);
+        for _ in 0..frame.ticks {
+            match screen {
+                Screen::Pause => {
+                    let outcome = self.paused_tick();
+                    if outcome != UiFrame::ContinueUpdate {
+                        return outcome;
+                    }
+                }
+                Screen::Settings(_) => {
+                    let command = capture_settings_controller(
+                        &mut self.input,
+                        &mut self.settings_ui,
+                        &mut self.store.data.settings,
+                    );
+                    self.apply_settings_command(command);
+                    if self.settings_ui.tick_music_preview() {
+                        self.apply_settings_audio_action(self.screen.settings_origin());
+                    }
+                    if self.settings_ui.tick_effects_preview() {
+                        self.audio.play("sndJump", 0.0);
+                    }
+                }
+                Screen::Editor => {
+                    let command = self.editor.source_tick();
+                    self.editor_command(command);
+                }
+                Screen::Donation => {
+                    let input = self.input.take_source_tick_phased().0;
+                    let cancel_requested = donation_controller_cancel_requested(
+                        std::mem::take(&mut self.donation_cancel_requested),
+                        &self.input,
+                    );
+                    if input.start_pressed || cancel_requested {
+                        self.continue_transition();
+                    } else if let Some(ui) = &mut self.donation {
+                        let paid = ui.tick(&mut self.game, &input);
+                        if paid > 0 {
+                            self.messages.show_notice(
+                                format!("THANKS FOR THE ${paid} DONATION!"),
+                                host_frame.sampled_at + 4.,
+                            );
+                        }
+                    }
+                }
+                _ => break,
+            }
+            if self.screen != screen || self.exit_requested {
+                break;
+            }
+        }
+        UiFrame::ContinueUpdate
     }
+
     fn update(&mut self) {
         if self.browser_ended {
             return;
@@ -1932,72 +1936,12 @@ impl App {
             &mut self.input,
             &mut self.pause_input.controller,
         );
-        if ui_tick_clock_running(self.screen, self.focused, self.occluded)
-            && self.screen.settings_origin().is_some()
-        {
-            let frame = self
-                .timing
-                .advance_with_presentation_cap(host_frame, self.store.data.settings.frame_cap);
-            for _ in 0..frame.ticks {
-                let command = capture_settings_controller(
-                    &mut self.input,
-                    &mut self.settings_ui,
-                    &mut self.store.data.settings,
-                );
-                self.apply_settings_command(command);
-                if self.settings_ui.tick_music_preview() {
-                    self.apply_settings_audio_action(self.screen.settings_origin());
-                }
-                if self.settings_ui.tick_effects_preview() {
-                    self.audio.play("sndJump", 0.0);
-                }
-            }
-        }
-        if ui_tick_clock_running(self.screen, self.focused, self.occluded)
-            && self.screen == Screen::Editor
-        {
-            let frame = self
-                .timing
-                .advance_with_presentation_cap(host_frame, self.store.data.settings.frame_cap);
-            for _ in 0..frame.ticks {
-                let command = self.editor.source_tick();
-                self.editor_command(command);
-                if self.screen != Screen::Editor {
-                    break;
-                }
-            }
-        }
-        if ui_tick_clock_running(self.screen, self.focused, self.occluded)
-            && self.screen == Screen::Donation
-        {
-            let frame = self
-                .timing
-                .advance_with_presentation_cap(host_frame, self.store.data.settings.frame_cap);
-            for _ in 0..frame.ticks {
-                let input = self.input.take_source_tick_phased().0;
-                let cancel_requested = donation_controller_cancel_requested(
-                    std::mem::take(&mut self.donation_cancel_requested),
-                    &self.input,
-                );
-                if input.start_pressed || cancel_requested {
-                    self.continue_transition();
-                    break;
-                }
-                if let Some(ui) = &mut self.donation {
-                    let paid = ui.tick(&mut self.game, &input);
-                    if paid > 0 {
-                        self.messages
-                            .show_notice(format!("THANKS FOR THE ${paid} DONATION!"), now + 4.);
-                    }
-                }
-            }
-        }
-        let pause_frame = self.advance_paused_frame(host_frame);
-        if pause_frame == PauseFrame::ExitUpdate {
+        let ui_frame = self.advance_ui_frame(host_frame);
+        if ui_frame == UiFrame::ExitUpdate {
             return;
         }
         if simulation_clock_running(self.screen, self.focused, self.occluded, sfx_preload_ready) {
-            let frame = if pause_frame == PauseFrame::ResumeSourceTick {
+            let frame = if ui_frame == UiFrame::ResumeSourceTick {
                 self.timing.advance_source_resume_tick(
                     host_frame.sampled_at,
                     self.store.data.settings.frame_cap,
@@ -2190,14 +2134,7 @@ impl App {
             Screen::Title => {
                 ui.scaled("SPELUNKY", [64., 18.], 2.8, GOLD);
                 ui.label("CLASSIC / RUST", [88., 45.], WHITE);
-                self.menu(
-                    ui.quads,
-                    atlas,
-                    TITLE_MENU.map(|(label, _)| label),
-                    72.,
-                    60.,
-                    14.,
-                );
+                self.draw_menu(&mut ui, [72., 60.], 14.);
                 ui.scaled("ARROWS + ENTER / CONTROLLER", [54., 213.], 0.8, WHITE);
                 ui.scaled(
                     "F2 EDITOR  F3 LEVELS  F4 FULLSCREEN",
@@ -2214,7 +2151,7 @@ impl App {
             }
             Screen::Cheats(_) => self.cheat_ui.draw(atlas, ui.quads),
             Screen::Pause => {
-                self.panel(ui.quads);
+                ui.rect([40., 35., 240., 165.], [0.025, 0.015, 0.015, 0.95]);
                 ui.scaled("PAUSED", [123., 53.], 1.5, GOLD);
                 let controls_index = self.pause_summary.len().saturating_sub(1);
                 for (index, line) in self.pause_summary.iter().enumerate() {
@@ -2226,34 +2163,11 @@ impl App {
                     };
                     ui.scaled(line, [48., y], 0.68, WHITE);
                 }
-                self.menu(
-                    ui.quads,
-                    atlas,
-                    pause_menu_actions(self.editor_play)
-                        .iter()
-                        .map(|action| action.label()),
-                    155.,
-                    76.,
-                    21.,
-                );
+                self.draw_menu(&mut ui, [155., 76.], 21.);
             }
             Screen::Shortcuts => {
                 ui.scaled("TUNNEL SHORTCUTS", [68., 20.], 1.5, GOLD);
-                let entries: Vec<String> = self
-                    .shortcuts()
-                    .iter()
-                    .map(|level| format!("START AT LEVEL {level}"))
-                    .collect();
-                if entries.is_empty() {
-                    ui.scaled(
-                        "DONATE TO TUNNEL MAN TO OPEN SHORTCUTS",
-                        [16., 70.],
-                        0.85,
-                        WHITE,
-                    );
-                }
-                let choices = entries.iter().map(String::as_str).chain(["BACK"]);
-                self.menu(ui.quads, atlas, choices, 73., 103., 23.);
+                self.draw_menu(&mut ui, [73., 103.], 23.);
             }
             Screen::Custom => self.draw_custom_levels(ui.quads, atlas),
             Screen::Records => {
@@ -2292,22 +2206,7 @@ impl App {
                 for (index, line) in lifetime_stats_summary_lines(stats).iter().enumerate() {
                     ui.scaled(line, [8., 30. + index as f32 * 8.5], 0.66, WHITE);
                 }
-                self.menu(
-                    ui.quads,
-                    atlas,
-                    STATS_MENU.map(|(label, action)| {
-                        if self.store.data.classic_stats_imported
-                            && action == StatsMenuAction::Import
-                        {
-                            "CLASSIC STATS ALREADY IMPORTED"
-                        } else {
-                            label
-                        }
-                    }),
-                    63.,
-                    137.,
-                    17.,
-                );
+                self.draw_menu(&mut ui, [63., 137.], 17.);
                 let io_help = if cfg!(target_arch = "wasm32") {
                     "BROWSER: IMPORT WITH PICKER / EXPORT DOWNLOADS"
                 } else {
@@ -2397,28 +2296,21 @@ impl App {
             window.set_cursor_visible(visible);
         }
     }
-    fn panel(&self, q: &mut Vec<DrawQuad>) {
-        rect(q, [40., 35., 240., 165.], [0.025, 0.015, 0.015, 0.95]);
-    }
-    fn menu<'a>(
-        &self,
-        q: &mut Vec<DrawQuad>,
-        atlas: &Atlas,
-        items: impl IntoIterator<Item = &'a str>,
-        x: f32,
-        y: f32,
-        spacing: f32,
-    ) {
-        for (index, item) in items.into_iter().enumerate() {
-            text(
-                q,
-                atlas,
-                &format!("{} {item}", if index == self.selection { ">" } else { " " }),
-                x,
-                y + index as f32 * spacing,
-                1.,
-                if index == self.selection { GOLD } else { WHITE },
-            );
+    fn draw_menu(&self, ui: &mut Panel<'_>, [x, y]: [f32; 2], spacing: f32) {
+        for (index, (label, action)) in self.menu_rows().enumerate() {
+            let (prefix, color) = if index == self.selection {
+                (">", GOLD)
+            } else {
+                (" ", WHITE)
+            };
+            let line = match action {
+                MenuAction::Shortcut(level) => format!("{prefix} {label} {level}"),
+                MenuAction::ImportStats if self.store.data.classic_stats_imported => {
+                    format!("{prefix} CLASSIC STATS ALREADY IMPORTED")
+                }
+                _ => format!("{prefix} {label}"),
+            };
+            ui.label(&line, [x, y + index as f32 * spacing], color);
         }
     }
     fn pointer(&mut self) {
@@ -2596,9 +2488,6 @@ fn menu_confirm_requested(screen: Screen, key: KeyCode) -> bool {
         Screen::Title | Screen::Pause => key == KeyCode::Enter,
         _ => matches!(key, KeyCode::Enter | KeyCode::Space | KeyCode::KeyZ),
     }
-}
-fn menu_escape_routes_back(screen: Screen) -> bool {
-    screen != Screen::Title
 }
 fn source_music_input_active(screen: Screen, game: &Game) -> bool {
     matches!(

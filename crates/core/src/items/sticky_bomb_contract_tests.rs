@@ -315,9 +315,7 @@ fn actual_teleporter_pickup_and_activation_destroy_sticky_receiver() {
         crate::items::player_step(&mut callback_probe, &activate);
         let retired = callback_probe
             .world
-            .entities
-            .iter()
-            .find(|e| e.id == receiver)
+            .stored_entity(receiver)
             .expect("raw receiver tombstone is retained before engine cleanup");
         assert!(!retired.alive);
         assert_eq!(

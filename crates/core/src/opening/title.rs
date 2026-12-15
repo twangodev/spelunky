@@ -90,12 +90,7 @@ pub(super) fn land_player(player: &mut Player, pos: Vec2, character: Character) 
 
 pub(super) fn update_darkness(game: &Game, state: &mut OpeningState) {
     if state.need_dark {
-        if let Some(flare) = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oFlare")
-        {
+        if let Some(flare) = game.world.first_live("oFlare") {
             state.darkness = (160. - flare.pos.y).max(0.) / 160.;
             if state.darkness == 0. {
                 state.need_dark = false;

@@ -1146,10 +1146,7 @@ fn keeper_solid_point(game: &Game, point: Vec2, precision: CollisionPrecision) -
                 && crate::catalog::is_a(&tile.object, "oSolid")
                 && game
                     .world
-                    .tile_collision_mask(
-                        (index % game.world.width) as i32,
-                        (index / game.world.width) as i32,
-                    )
+                    .tile_mask_at_index(index)
                     .contains(point, precision)
         })
         || game.world.entities.iter().any(|solid| {
@@ -1645,7 +1642,7 @@ mod tests {
                 // equal-distance result must retain its registered order.
                 game.world.entities.reverse();
                 assert_eq!(
-                    game.world.stored_named("oSpearsLeft").next().unwrap().pos,
+                    game.world.first_stored("oSpearsLeft").unwrap().pos,
                     Vec2::new(128.0, 144.0)
                 );
             }
@@ -2273,7 +2270,7 @@ mod tests {
             assert_eq!(bone.vel.y, velocity.y);
             assert_eq!(bone.value("gravity"), gravity);
         }
-        let skull = g.world.stored_named("oSkull").next().unwrap();
+        let skull = g.world.first_stored("oSkull").unwrap();
         assert_eq!(skull.pos, Vec2::new(104.0, 134.0));
         assert_eq!(skull.vel, Vec2::new(skull_vx, skull_vy));
         assert_eq!(g.rng.next_u64(), source_rng.next_u64());
@@ -2594,7 +2591,7 @@ mod tests {
         g.camera = Vec2::new(0.0, 15.0);
         g.player.pos = Vec2::new(40.0, 80.0);
         let emitter = g.spawn("oBarrierEmitter", Vec2::new(160.0, 336.0));
-        let barrier = g.world.stored_named("oBarrier").next().unwrap().id;
+        let barrier = g.world.first_stored("oBarrier").unwrap().id;
         g.spawn("oBullet", Vec2::new(160.0, 336.0));
 
         let regions = crate::activation::Regions::for_game(&g);
@@ -3251,12 +3248,7 @@ mod deadfish_isolated_membership_tests {
                 !dead_fish_water(&game, point),
                 "ISOLATED_QUERY_OMITS_RETIRED_WATER"
             );
-            game.world
-                .entities
-                .iter_mut()
-                .find(|e| e.id == water)
-                .unwrap()
-                .alive = true;
+            game.world.stored_entity_mut(water).unwrap().alive = true;
             let id = game.spawn("oDeadFish", Vec2::new(96.0, 96.0));
             let mut fish = game.world.entity(id).unwrap().clone();
             fish.state = 1;

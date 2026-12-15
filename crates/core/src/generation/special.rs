@@ -391,29 +391,13 @@ mod tests {
                 .count(),
             117
         );
-        assert_eq!(
-            world
-                .entities
-                .iter()
-                .filter(|entity| entity.object == "oMsgSign")
-                .count(),
-            17
-        );
+        assert_eq!(world.stored_named("oMsgSign").count(), 17);
         assert!(
             world
-                .entities
-                .iter()
-                .filter(|entity| entity.object == "oMsgSign")
+                .stored_named("oMsgSign")
                 .all(|entity| !entity.text["message"].is_empty())
         );
-        assert_eq!(
-            world
-                .entities
-                .iter()
-                .filter(|entity| entity.object == "oGoldBar")
-                .count(),
-            6
-        );
+        assert_eq!(world.stored_named("oGoldBar").count(), 6);
         assert!(
             world
                 .entities
@@ -625,14 +609,7 @@ mod tests {
             None,
         );
         assert_eq!(world.entrance, Vec2::new(24.0, 552.0));
-        assert_eq!(
-            world
-                .entities
-                .iter()
-                .filter(|entity| entity.object == "oLava")
-                .count(),
-            240
-        );
+        assert_eq!(world.stored_named("oLava").count(), 240);
         assert_eq!(
             world
                 .tiles
@@ -655,7 +632,7 @@ mod tests {
                 .iter()
                 .any(|entity| entity.object == "oOlmec" && entity.pos == Vec2::new(304.0, 496.0))
         );
-        assert!(!world.entities.iter().any(|entity| entity.object == "oExit"));
+        assert!(!world.has_stored("oExit"));
         assert_eq!(
             world
                 .entities
@@ -691,9 +668,7 @@ mod tests {
         );
         assert_eq!(rng.state_bits(), state_after_source_creates);
         let olmec = world
-            .entities
-            .iter()
-            .find(|entity| entity.object == "oOlmec")
+            .first_stored("oOlmec")
             .expect("authored Olmec is created");
         assert_eq!(olmec.facing, tape.olmec_facing);
         assert_eq!(olmec.state, -1);
@@ -727,9 +702,7 @@ mod tests {
             "the later terrain pass must not duplicate authored Temple treasure"
         );
         let spectacles = world
-            .entities
-            .iter()
-            .find(|entity| entity.object == "oSpectacles")
+            .first_stored("oSpectacles")
             .expect("recorded Underground-set Temple item is born");
         assert_eq!(spectacles.pos, Vec2::new(72.0, 584.0));
         assert_eq!(spectacles.value("cost"), 0.0);
@@ -752,11 +725,7 @@ mod tests {
                     1
                 };
                 boss_arena(&mut world, &mut actual, revision, None);
-                let boss = world
-                    .entities
-                    .iter()
-                    .find(|e| e.object == "oOlmec")
-                    .unwrap();
+                let boss = world.first_stored("oOlmec").unwrap();
                 assert_eq!(boss.pos, Vec2::new(304., 496.));
                 assert_eq!(boss.sprite, "sOlmecStart1");
                 assert_eq!(boss.facing, facing);
@@ -768,11 +737,7 @@ mod tests {
                         0.
                     }
                 );
-                let worship = world
-                    .entities
-                    .iter()
-                    .find(|e| e.object == "oCavemanWorship")
-                    .unwrap();
+                let worship = world.first_stored("oCavemanWorship").unwrap();
                 assert!(boss.creation_serial < worship.creation_serial);
                 assert_eq!(actual.state_bits(), expected.state_bits());
                 assert_eq!(actual.next_u64(), expected.next_u64());

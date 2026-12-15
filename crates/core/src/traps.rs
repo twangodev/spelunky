@@ -341,10 +341,7 @@ fn hazards(game: &Game) -> Vec<Hazard> {
             result.push(Hazard {
                 id: None,
                 object: tile.object.clone(),
-                pos: Vec2::new(
-                    (i % game.world.width) as f64 * 16.0,
-                    (i / game.world.width) as f64 * 16.0,
-                ),
+                pos: game.world.tile_origin(i),
                 data_key: format!("hazard:{i}"),
             });
         }
@@ -519,10 +516,7 @@ pub(crate) fn player_spikes(game: &mut Game) {
                     .set_sprite("sSpikesBlood");
             }
             Some(Instance::Terrain(index)) => {
-                let origin = Vec2::new(
-                    (index % game.world.width) as f64 * 16.0,
-                    (index / game.world.width) as f64 * 16.0,
-                );
+                let origin = game.world.tile_origin(index);
                 let metadata = game
                     .world
                     .entities
@@ -1446,12 +1440,7 @@ mod tests {
     #[test]
     fn unsupported_spear_trap_and_detached_spears_are_removed_in_game_step() {
         let (mut game, spear) = spear_room(false, 90.0);
-        game.world
-            .entities
-            .iter_mut()
-            .find(|e| e.object == "oSpearTrapTop")
-            .unwrap()
-            .alive = false;
+        game.world.first_stored_mut("oSpearTrapTop").unwrap().alive = false;
         game.step(&crate::InputFrame::default());
         assert!(game.world.entity(spear).is_none());
         // Player319 observes the active spear before Spear528 destroys it.

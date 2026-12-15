@@ -120,12 +120,7 @@ fn callbacks_keep_receiver_and_metadata_live_through_inheritance_and_final_loot(
                 if terrain { "oRock" } else { "oRubbleSmall" }
             );
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .find(|e| e.id == id)
-                    .unwrap()
-                    .value("nested_write"),
+                game.world.stored_entity(id).unwrap().value("nested_write"),
                 42.0
             );
             assert!(game.dispatcher.destroying_solids.is_empty());
@@ -247,12 +242,7 @@ fn detached_olmec_callback_publishes_identity_and_preserves_nested_writes() {
         let lamp = game.world.spawn("oLamp", Vec2::new(80.0, 96.0));
         crate::dispatcher::register_instances(&mut game);
         let serial = game.world.entity(boss).unwrap().creation_serial;
-        let index = game
-            .world
-            .entities
-            .iter()
-            .position(|e| e.id == boss)
-            .unwrap();
+        let index = game.world.stored_entity_index(boss).unwrap();
         let mut detached = game.world.entities.remove(index);
         detached.alive = false; // source own Step records death before instance_destroy
         game.dispatcher.detached_actor_slots.push((boss, index));
@@ -476,15 +466,7 @@ fn stock_altar_reentry_runs_inner_body_after_defile_clear_and_before_retirement(
                     assert_eq!(rubble.iter().map(|e| e.pos).collect::<Vec<_>>(), positions);
                     assert_eq!(game.data["favor"], -16.0);
                     assert_eq!(game.data["kali_punish"], f64::from(punish + 1));
-                    assert_eq!(
-                        game.world
-                            .entities
-                            .iter()
-                            .find(|e| e.id == id)
-                            .unwrap()
-                            .value("defile"),
-                        0.0
-                    );
+                    assert_eq!(game.world.stored_entity(id).unwrap().value("defile"), 0.0);
                     assert!(game.world.entity(id).is_none());
                     if terrain {
                         assert!(game.world.tile(5, 5).unwrap().object.is_empty());

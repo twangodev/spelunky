@@ -1,6 +1,6 @@
 //! Classic tile editor. Coordinates use the renderer's 320x240 logical viewport.
 use crate::{
-    atlas::Atlas,
+    atlas::{Atlas, AtlasFrame},
     renderer::DrawQuad,
     scene::{Panel, text},
 };
@@ -27,6 +27,11 @@ const COLS: usize = 30;
 const ROWS: usize = 21;
 const MAP_RIGHT: f32 = COLS as f32 * CELL;
 const MAP_BOTTOM: f32 = MAP_Y + ROWS as f32 * CELL;
+const MAP_SCALE: f32 = CELL / 16.0;
+const PALETTE_X: f32 = 244.0;
+const PALETTE_COLS: usize = 7;
+const PALETTE_STEP: f32 = 10.0;
+const PALETTE_RIGHT: f32 = PALETTE_X + PALETTE_COLS as f32 * PALETTE_STEP;
 const BUTTON_TOP_Y: f32 = 16.0;
 const BUTTON_BOTTOM_Y: f32 = 208.0;
 
@@ -54,14 +59,6 @@ pub struct EditorPlay {
 enum Confirmation {
     Exit,
     New,
-}
-
-#[derive(Clone, Copy)]
-enum PaletteGroup {
-    Blocks,
-    Enemies,
-    Traps,
-    Items,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -251,10 +248,7 @@ impl EditorUi {
     pub fn key(&mut self, key: KeyCode, typed: Option<&str>, control: bool) -> EditorCommand {
         if let Some(confirmation) = self.confirmation {
             return match key {
-                KeyCode::KeyY => EditorCommand::Save {
-                    name: self.level_name().to_owned(),
-                    text: self.document_text(),
-                },
+                KeyCode::KeyY => self.save_command(),
                 KeyCode::KeyN => self.complete_confirmation(),
                 KeyCode::Escape if confirmation == Confirmation::Exit => {
                     self.confirmation = None;
@@ -274,12 +268,7 @@ impl EditorUi {
         if control {
             match key {
                 KeyCode::KeyN => self.confirm(Confirmation::New),
-                KeyCode::KeyS => {
-                    return EditorCommand::Save {
-                        name: self.level_name().to_owned(),
-                        text: self.document_text(),
-                    };
-                }
+                KeyCode::KeyS => return self.save_command(),
                 KeyCode::KeyE => {
                     return EditorCommand::Export {
                         name: self.level_name().to_owned(),
@@ -310,16 +299,13 @@ impl EditorUi {
                 }
                 KeyCode::KeyM => self.begin_tabbed_metadata(),
                 KeyCode::KeyE => self.record_at_cursor(None),
-                KeyCode::Digit1 => self.select_palette_group(PaletteGroup::Blocks),
-                KeyCode::Digit2 => self.select_palette_group(PaletteGroup::Enemies),
-                KeyCode::Digit3 => self.select_palette_group(PaletteGroup::Traps),
-                KeyCode::Digit4 => self.select_palette_group(PaletteGroup::Items),
-                KeyCode::KeyA => self.cycle_palette(-1),
-                KeyCode::KeyS => self.cycle_palette(1),
+                KeyCode::Digit1 => self.select_palette_group(BLOCK_PALETTE),
+                KeyCode::Digit2 => self.select_palette_group(ENEMY_PALETTE),
+                KeyCode::Digit3 => self.select_palette_group(TRAP_PALETTE),
+                KeyCode::Digit4 => self.select_palette_group(ITEM_PALETTE),
+                KeyCode::KeyA | KeyCode::PageUp => self.cycle_palette(-1),
+                KeyCode::KeyS | KeyCode::PageDown => self.cycle_palette(1),
                 KeyCode::KeyL => self.record_at_cursor(Some(RecordKind::Door)),
-                KeyCode::PageUp | KeyCode::PageDown => {
-                    self.cycle_palette(if key == KeyCode::PageUp { -1 } else { 1 });
-                }
                 _ => {}
             }
         }
@@ -330,7 +316,7 @@ impl EditorUi {
     /// shortcuts within the selected category. Positive values follow
     /// wheel-up/PageDown; negative values follow wheel-down/PageUp.
     pub fn wheel(&mut self, vertical: f32) {
-        if self.entry.is_some() || self.confirmation.is_some() || !vertical.is_finite() {
+        if !self.is_source_edit_mode() || !vertical.is_finite() {
             return;
         }
         if vertical > 0.0 {
@@ -341,52 +327,31 @@ impl EditorUi {
     }
 
     fn cycle_palette(&mut self, delta: isize) {
-        let group = self.selected_palette_group();
-        let tiles = self.palette_group_tiles(group);
+        let selected = self.state.selected_tile;
+        let group = [BLOCK_PALETTE, ENEMY_PALETTE, TRAP_PALETTE, ITEM_PALETTE]
+            .into_iter()
+            .find(|group| group.contains(selected))
+            .unwrap_or(BLOCK_PALETTE);
+        let tiles = self.palette_group(group);
         let len = tiles.len();
         if len == 0 {
             return;
         }
-        let index = tiles
-            .iter()
-            .position(|&tile| tile == self.state.selected_tile)
-            .unwrap_or(0);
+        let index = tiles.iter().position(|&tile| tile == selected).unwrap_or(0);
         self.state.selected_tile =
             tiles[(index as isize + delta).rem_euclid(len as isize) as usize];
     }
 
-    fn selected_palette_group(&self) -> PaletteGroup {
-        let selected = self.state.selected_tile;
-        if BLOCK_PALETTE.contains(selected) {
-            PaletteGroup::Blocks
-        } else if ENEMY_PALETTE.contains(selected) {
-            PaletteGroup::Enemies
-        } else if TRAP_PALETTE.contains(selected) {
-            PaletteGroup::Traps
-        } else if ITEM_PALETTE.contains(selected) {
-            PaletteGroup::Items
-        } else {
-            PaletteGroup::Blocks
-        }
-    }
-
-    fn palette_group_tiles(&self, group: PaletteGroup) -> Vec<char> {
-        let source = match group {
-            PaletteGroup::Blocks => BLOCK_PALETTE,
-            PaletteGroup::Enemies => ENEMY_PALETTE,
-            PaletteGroup::Traps => TRAP_PALETTE,
-            PaletteGroup::Items => ITEM_PALETTE,
-        };
+    fn palette_group(&self, group: &str) -> &[char] {
         self.state
             .palette
-            .iter()
-            .copied()
-            .filter(|tile| source.contains(*tile))
-            .collect()
+            .split(|&tile| !group.contains(tile))
+            .find(|tiles| !tiles.is_empty())
+            .unwrap_or_default()
     }
 
-    fn select_palette_group(&mut self, group: PaletteGroup) {
-        if let Some(tile) = self.palette_group_tiles(group).first().copied() {
+    fn select_palette_group(&mut self, group: &str) {
+        if let Some(&tile) = self.palette_group(group).first() {
             self.state.selected_tile = tile;
         }
     }
@@ -424,6 +389,13 @@ impl EditorUi {
         self.state
             .document()
             .to_editor_text(self.state.raw_starting_inventory())
+    }
+
+    fn save_command(&self) -> EditorCommand {
+        EditorCommand::Save {
+            name: self.level_name().to_owned(),
+            text: self.document_text(),
+        }
     }
 
     fn starting_inventory_values(&self) -> Result<[f64; 3], String> {
@@ -637,8 +609,12 @@ impl EditorUi {
             if let Err(error) = result {
                 self.status = error;
             }
-        } else if left && (244.0..314.0).contains(&x) && (MAP_Y..MAP_BOTTOM).contains(&y) {
-            let index = ((y - MAP_Y) / 10.0) as usize * 7 + ((x - 244.0) / 10.0) as usize;
+        } else if left
+            && (PALETTE_X..PALETTE_RIGHT).contains(&x)
+            && (MAP_Y..MAP_BOTTOM).contains(&y)
+        {
+            let row = ((y - MAP_Y) / PALETTE_STEP) as usize;
+            let index = row * PALETTE_COLS + ((x - PALETTE_X) / PALETTE_STEP) as usize;
             if let Some(&tile) = self.state.palette.get(index) {
                 self.state.selected_tile = tile;
             }
@@ -677,74 +653,12 @@ impl EditorUi {
                 WHITE,
             );
         }
-        let fractional_x = self.pan[0].fract() * CELL;
-        let fractional_y = self.pan[1].fract() * CELL;
-        for sy in 0..=ROWS {
-            for sx in 0..=COLS {
-                let x = sx as f32 * CELL - fractional_x;
-                let y = MAP_Y + sy as f32 * CELL - fractional_y;
-                map_rect(
-                    ui.quads,
-                    [x, y, CELL - 0.25, CELL - 0.25],
-                    [0.12, 0.11, 0.10, 1.0],
-                );
-            }
-        }
-        // Preview Draw uses native sprite size/origin and source depth order.
-        // The modern viewport is half-size; artwork keeps its original footprint.
-        for instance in self.state.previews.draw_instances() {
-            draw_map_sprite(
-                ui.quads,
-                atlas,
-                instance.sprite,
-                instance.animation(),
-                ((instance.pos.x - 16.0) / 16.0 - f64::from(self.pan[0])) as f32 * CELL,
-                MAP_Y + ((instance.pos.y - 16.0) / 16.0 - f64::from(self.pan[1])) as f32 * CELL,
-            );
-            if !instance.text.is_empty() {
-                let start = ui.quads.len();
-                ui.scaled(
-                    &instance.text,
-                    [
-                        ((instance.pos.x - 16.0) / 16.0 - f64::from(self.pan[0])) as f32 * CELL,
-                        MAP_Y
-                            + ((instance.pos.y - 16.0) / 16.0 - f64::from(self.pan[1])) as f32
-                                * CELL,
-                    ],
-                    CELL / 16.0,
-                    WHITE,
-                );
-                let labels: Vec<_> = ui.quads.drain(start..).collect();
-                ui.quads
-                    .extend(labels.into_iter().filter_map(clip_map_quad));
-            }
-        }
-        if self.is_source_edit_mode() {
-            if let Some((x, y)) = self.cursor {
-                let world_x = x as f32;
-                let world_y = y as f32;
-                if world_x + 1.0 > self.pan[0]
-                    && world_x < self.pan[0] + COLS as f32
-                    && world_y + 1.0 > self.pan[1]
-                    && world_y < self.pan[1] + ROWS as f32
-                {
-                    let x = (world_x - self.pan[0]) * CELL;
-                    let y = MAP_Y + (world_y - self.pan[1]) * CELL;
-                    if let Some(sprite) = editor_icon(self.state.selected_tile) {
-                        draw_map_sprite(ui.quads, atlas, sprite, 0.0, x, y);
-                    }
-                    map_rect(ui.quads, [x, y, CELL, 0.5], GOLD);
-                    map_rect(ui.quads, [x, y, 0.5, CELL], GOLD);
-                    map_rect(ui.quads, [x, y + CELL - 0.5, CELL, 0.5], GOLD);
-                    map_rect(ui.quads, [x + CELL - 0.5, y, 0.5, CELL], GOLD);
-                }
-            }
-        }
+        self.draw_map(atlas, &mut ui);
         for (index, &tile) in self.state.palette.iter().enumerate() {
-            let x = 244.0 + (index % 7) as f32 * 10.0;
-            let y = MAP_Y + (index / 7) as f32 * 10.0;
+            let x = PALETTE_X + (index % PALETTE_COLS) as f32 * PALETTE_STEP;
+            let y = MAP_Y + (index / PALETTE_COLS) as f32 * PALETTE_STEP;
             if tile == self.state.selected_tile {
-                ui.rect([x - 1.0, y - 1.0, 10.0, 10.0], GOLD);
+                ui.rect([x - 1.0, y - 1.0, PALETTE_STEP, PALETTE_STEP], GOLD);
             }
             ui.rect([x, y, 8.0, 8.0], [0.15, 0.15, 0.16, 1.0]);
             draw_tile(ui.quads, atlas, tile, x, y, 8.0);
@@ -755,13 +669,11 @@ impl EditorUi {
         if self.is_source_edit_mode() {
             let button_y = self.button_y();
             for button in ToolbarButton::DRAW_ORDER {
-                draw_ui_sprite(
-                    ui.quads,
-                    atlas,
-                    button.sprite(self.armed_button == Some(button)),
-                    button.horizontal_bounds().start,
-                    button_y,
-                );
+                let sprite = button.sprite(self.armed_button == Some(button));
+                if let Some(frame) = atlas.sprite(sprite, 0.0) {
+                    let pos = [button.horizontal_bounds().start, button_y];
+                    ui.quads.push(sprite_quad(frame, pos, 1.0));
+                }
             }
         }
         ui.scaled(
@@ -776,12 +688,13 @@ impl EditorUi {
             0.5,
             WHITE,
         );
-        ui.scaled(
-            &self.status.chars().take(62).collect::<String>(),
-            [3.0, 229.0],
-            0.5,
-            WHITE,
-        );
+        let status = |limit| {
+            self.status
+                .char_indices()
+                .nth(limit)
+                .map_or(self.status.as_str(), |(end, _)| &self.status[..end])
+        };
+        ui.scaled(status(62), [3.0, 229.0], 0.5, WHITE);
         if let Some(confirmation) = self.confirmation {
             ui.rect([6.0, 88.0, 308.0, 88.0], [0.02, 0.02, 0.03, 0.98]);
             ui.label("SAVE LEVEL? (Y/N)", [92.0, 103.0], WHITE);
@@ -792,8 +705,10 @@ impl EditorUi {
             };
             ui.scaled(escape, [72.0, 119.0], 0.75, WHITE);
             let mut y = 134.0;
-            for (tile, warning) in [('@', "WARNING: NO ENTRANCE!"), ('X', "WARNING: NO EXIT!")] {
-                let object = if tile == '@' { "oEntrance" } else { "oExit" };
+            for (object, warning) in [
+                ("oEntrance", "WARNING: NO ENTRANCE!"),
+                ("oExit", "WARNING: NO EXIT!"),
+            ] {
                 if !self
                     .state
                     .previews
@@ -808,15 +723,13 @@ impl EditorUi {
         if let Some(entry) = &self.entry {
             ui.rect([4.0, 70.0, 312.0, 94.0], [0.02, 0.02, 0.04, 1.0]);
             ui.scaled(entry.field.label(), [10.0, 78.0], 0.65, GOLD);
-            let value: String = entry
+            let start = entry
                 .value
-                .chars()
+                .char_indices()
                 .rev()
-                .take(48)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
+                .nth(47)
+                .map_or(0, |(i, _)| i);
+            let value = &entry.value[start..];
             ui.rect(
                 [9.0, 95.0, 301.0, 21.0],
                 if entry.replace {
@@ -825,15 +738,68 @@ impl EditorUi {
                     [0.1, 0.1, 0.13, 1.0]
                 },
             );
-            ui.scaled(&format!("{}|", value), [11.0, 100.0], 0.6, WHITE);
+            ui.scaled(&format!("{value}|"), [11.0, 100.0], 0.6, WHITE);
             ui.scaled(entry.help(), [10.0, 126.0], 0.5, WHITE);
-            ui.scaled(
-                &self.status.chars().take(60).collect::<String>(),
-                [10.0, 145.0],
-                0.5,
-                GOLD,
-            );
+            ui.scaled(status(60), [10.0, 145.0], 0.5, GOLD);
         }
+    }
+
+    fn draw_map(&self, atlas: &Atlas, ui: &mut Panel<'_>) {
+        let [fractional_x, fractional_y] = self.pan.map(|offset| offset.fract() * CELL);
+        for sy in 0..=ROWS {
+            let y = MAP_Y + sy as f32 * CELL - fractional_y;
+            for sx in 0..=COLS {
+                let x = sx as f32 * CELL - fractional_x;
+                if let Some(rect) = map_intersection([x, y, CELL - 0.25, CELL - 0.25]) {
+                    ui.rect(rect, [0.12, 0.11, 0.10, 1.0]);
+                }
+            }
+        }
+        let draw_map_sprite = |ui: &mut Panel<'_>, sprite: &str, animation, pos| {
+            let Some(frame) = atlas.sprite(sprite, animation) else {
+                return;
+            };
+            let mut quad = sprite_quad(frame, pos, MAP_SCALE);
+            if clip_to_map(&mut quad) {
+                ui.quads.push(quad);
+            }
+        };
+        for instance in self.state.previews.draw_instances() {
+            let pos = [
+                ((instance.pos.x - 16.0) / 16.0 - f64::from(self.pan[0])) as f32 * CELL,
+                MAP_Y + ((instance.pos.y - 16.0) / 16.0 - f64::from(self.pan[1])) as f32 * CELL,
+            ];
+            draw_map_sprite(ui, instance.sprite, instance.animation(), pos);
+            if !instance.text.is_empty() {
+                let start = ui.quads.len();
+                ui.scaled(&instance.text, pos, MAP_SCALE, WHITE);
+                ui.quads
+                    .extract_if(start.., |quad| !clip_to_map(quad))
+                    .for_each(drop);
+            }
+        }
+        if let Some([x, y]) = self.visible_cursor() {
+            if let Some(sprite) = editor_icon(self.state.selected_tile) {
+                draw_map_sprite(ui, sprite, 0.0, [x, y]);
+            }
+            for edge in [
+                [x, y, CELL, 0.5],
+                [x, y, 0.5, CELL],
+                [x, y + CELL - 0.5, CELL, 0.5],
+                [x + CELL - 0.5, y, 0.5, CELL],
+            ] {
+                if let Some(rect) = map_intersection(edge) {
+                    ui.rect(rect, GOLD);
+                }
+            }
+        }
+    }
+
+    fn visible_cursor(&self) -> Option<[f32; 2]> {
+        let (column, row) = self.cursor.filter(|_| self.is_source_edit_mode())?;
+        let x = (column as f32 - self.pan[0]) * CELL;
+        let y = MAP_Y + (row as f32 - self.pan[1]) * CELL;
+        map_intersection([x, y, CELL, CELL]).map(|_| [x, y])
     }
 }
 
@@ -847,77 +813,44 @@ fn catalog_filename(key: &str) -> String {
     format!("{key}.lvl")
 }
 
-fn draw_ui_sprite(quads: &mut Vec<DrawQuad>, atlas: &Atlas, sprite: &str, x: f32, y: f32) {
-    let Some(frame) = atlas.sprite(sprite, 0.0) else {
-        return;
-    };
-    quads.push(DrawQuad {
+fn sprite_quad(frame: AtlasFrame, [x, y]: [f32; 2], scale: f32) -> DrawQuad {
+    DrawQuad {
         rect: [
-            x - frame.origin[0],
-            y - frame.origin[1],
-            frame.size[0],
-            frame.size[1],
+            x - frame.origin[0] * scale,
+            y - frame.origin[1] * scale,
+            frame.size[0] * scale,
+            frame.size[1] * scale,
         ],
         uv: frame.uv,
         color: WHITE,
         ..DrawQuad::default()
-    });
+    }
 }
 
-fn draw_map_sprite(
-    quads: &mut Vec<DrawQuad>,
-    atlas: &Atlas,
-    sprite: &str,
-    animation: f64,
-    x: f32,
-    y: f32,
-) {
-    let Some(frame) = atlas.sprite(sprite, animation) else {
-        return;
+fn map_intersection([x, y, width, height]: [f32; 4]) -> Option<[f32; 4]> {
+    let left = x.max(0.0);
+    let top = y.max(MAP_Y);
+    let right = (x + width).min(MAP_RIGHT);
+    let bottom = (y + height).min(MAP_BOTTOM);
+    (left < right && top < bottom).then_some([left, top, right - left, bottom - top])
+}
+
+fn clip_to_map(quad: &mut DrawQuad) -> bool {
+    let [x, y, width, height] = quad.rect;
+    let Some(rect) = map_intersection(quad.rect) else {
+        return false;
     };
-    let scale = CELL / 16.0;
-    let original = [
-        x - frame.origin[0] * scale,
-        y - frame.origin[1] * scale,
-        frame.size[0] * scale,
-        frame.size[1] * scale,
-    ];
-    if let Some(quad) = clip_map_quad(DrawQuad {
-        rect: original,
-        uv: frame.uv,
-        color: WHITE,
-        ..DrawQuad::default()
-    }) {
-        quads.push(quad);
-    }
-}
-fn map_rect(quads: &mut Vec<DrawQuad>, rect: [f32; 4], color: [f32; 4]) {
-    if let Some(quad) = clip_map_quad(DrawQuad {
-        rect,
-        uv: [0.0; 4],
-        color,
-        ..DrawQuad::default()
-    }) {
-        quads.push(quad);
-    }
-}
-fn clip_map_quad(mut quad: DrawQuad) -> Option<DrawQuad> {
-    let original = quad.rect;
-    let left = original[0].max(0.0);
-    let top = original[1].max(MAP_Y);
-    let right = (original[0] + original[2]).min(MAP_RIGHT);
-    let bottom = (original[1] + original[3]).min(MAP_BOTTOM);
-    if left >= right || top >= bottom {
-        return None;
+    if rect == quad.rect {
+        return true;
     }
     quad.uv = [
-        quad.uv[0] + (left - original[0]) / original[2] * quad.uv[2],
-        quad.uv[1] + (top - original[1]) / original[3] * quad.uv[3],
-        (right - left) / original[2] * quad.uv[2],
-        (bottom - top) / original[3] * quad.uv[3],
+        quad.uv[0] + (rect[0] - x) / width * quad.uv[2],
+        quad.uv[1] + (rect[1] - y) / height * quad.uv[3],
+        rect[2] / width * quad.uv[2],
+        rect[3] / height * quad.uv[3],
     ];
-    quad.rect = [left, top, right - left, bottom - top];
-    Some(quad)
+    quad.rect = rect;
+    true
 }
 
 fn draw_tile(quads: &mut Vec<DrawQuad>, atlas: &Atlas, tile: char, x: f32, y: f32, size: f32) {

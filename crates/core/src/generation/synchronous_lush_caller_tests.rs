@@ -159,11 +159,7 @@ fn check_caller(caller: Caller, seed: u32, spectacles: bool, start: bool) {
     );
     assert!(parent.creation_serial < world.tile(7, 6).unwrap().creation_serial);
     if expected.water {
-        let water = world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oWaterSwim")
-            .unwrap();
+        let water = world.first_live("oWaterSwim").unwrap();
         assert_eq!(water.pos, Vec2::new(96., 96.));
         assert!(
             water.creation_serial < parent.creation_serial,

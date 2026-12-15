@@ -20,10 +20,7 @@ fn registered_mask(game: &Game, instance: Instance) -> Option<RegisteredMask> {
             let entity = world.entity(id)?;
             (entity.pos, entity.collision_mask())
         }
-        Instance::Terrain(index) => (
-            instance.position(game),
-            world.tile_collision_mask((index % world.width) as i32, (index / world.width) as i32),
-        ),
+        Instance::Terrain(index) => (instance.position(game), world.tile_mask_at_index(index)),
         Instance::Player => return None,
     };
     Some(RegisteredMask {
@@ -122,10 +119,7 @@ pub(crate) fn any_active_family_mask(
                     .tiles
                     .get(index)
                     .filter(|tile| tile.engine_active && !tile.object.is_empty())?;
-                Some(world.tile_collision_mask(
-                    (index % world.width) as i32,
-                    (index / world.width) as i32,
-                ))
+                Some(world.tile_mask_at_index(index))
             }
             Instance::Player => None,
         })

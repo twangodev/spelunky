@@ -61,5 +61,16 @@ fn tunnel_selection_matches_source_repeat_boundaries() {
         assert_eq!(actor.value("donate"), 8000.);
         tunnel_step(&mut game, &mut actor, &up);
         assert_eq!(actor.value("donate"), 9000.);
+
+        tunnel_step(&mut game, &mut actor, &frame!(up, down));
+        assert_eq!(actor.value("donate"), 10_000., "up has priority");
+        for _ in 0..20 {
+            tunnel_step(&mut game, &mut actor, &frame!(down));
+        }
+        assert_eq!(actor.value("donate"), 10_000., "down starts a fresh delay");
+        tunnel_step(&mut game, &mut actor, &frame!(down));
+        assert_eq!(actor.value("donate"), 9900.);
+        assert_eq!(actor.value("up_held"), 0.);
+        assert_eq!(actor.value("up_counter"), 0.);
     }
 }

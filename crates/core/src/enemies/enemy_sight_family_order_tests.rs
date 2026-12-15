@@ -125,14 +125,7 @@ fn sight_pending_births_append_by_creation_serial_and_skip_ineligible_members() 
             }
             assert_eq!(g.world.entity(dead).unwrap().state, 98);
             assert_eq!(g.world.entity(inactive).unwrap().state, 0);
-            assert!(
-                !g.world
-                    .entities
-                    .iter()
-                    .find(|e| e.id == retired)
-                    .unwrap()
-                    .alive
-            );
+            assert!(!g.world.stored_entity(retired).unwrap().alive);
             assert_eq!(g.dispatcher.registration_order, registration);
             assert_eq!(g.rng.state_bits(), rng);
         }

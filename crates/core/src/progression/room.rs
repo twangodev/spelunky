@@ -72,13 +72,7 @@ pub(crate) fn initialize_level(game: &mut Game) {
     if game.world.dark {
         game.flags.insert("had_dark_level".into());
     }
-    if game.world.tiles.iter().any(|t| t.object == "oMoai")
-        || game
-            .world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oMoai")
-    {
+    if game.world.tiles.iter().any(|t| t.object == "oMoai") || game.world.has_live("oMoai") {
         game.flags.insert("made_moai".into());
     }
     if game.world.name == "Black Market" {

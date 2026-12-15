@@ -139,12 +139,7 @@ pub(super) fn enter(game: &mut Game, s: &mut EndingState, stage: EndingStage, ro
     }
     match stage {
         EndingStage::Chamber => {
-            if let Some(actor) = game
-                .world
-                .entities
-                .iter_mut()
-                .find(|e| e.object == "oPDummy")
-            {
+            if let Some(actor) = game.world.first_stored_mut("oPDummy") {
                 actor.state = 2;
             }
             add_carry_ornaments(game, s);

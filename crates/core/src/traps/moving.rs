@@ -303,10 +303,7 @@ pub(super) fn collision(game: &mut Game, this: Instance, other: Instance) {
                                     .is_some_and(|e| e.sprite_bounds().contains(spike_point)),
                                 Instance::Terrain(index) => game
                                     .world
-                                    .tile_collision_mask(
-                                        (index % game.world.width) as i32,
-                                        (index / game.world.width) as i32,
-                                    )
+                                    .tile_mask_at_index(index)
                                     .contains(spike_point, CollisionPrecision::BoundingBox),
                                 Instance::Player => false,
                             }
@@ -1019,12 +1016,7 @@ fn thwomp(game: &mut Game, entity: &mut Entity) {
     }) {
         distance = distance.min(crate::world_events::mask_distance(
             source,
-            game.world
-                .tile_collision_mask(
-                    (index % game.world.width) as i32,
-                    (index / game.world.width) as i32,
-                )
-                .point_bounds(),
+            game.world.tile_mask_at_index(index).point_bounds(),
         ));
     }
     entity.data.insert("dist".into(), distance);
@@ -1588,7 +1580,7 @@ mod tests {
         // Invoke the source Outside Room callback with an explicitly outside
         // controlled fixture; engine spatial dispatch is tested separately.
         outside_room(&mut game, Instance::Entity(id));
-        let entity = game.world.entities.iter().find(|e| e.id == id).unwrap();
+        let entity = game.world.stored_entity(id).unwrap();
         assert!(!entity.alive);
         assert_eq!(entity.value("destroy_done"), 1.0);
         let count = game.world.entities.len();
@@ -2017,7 +2009,7 @@ mod tests {
         let id = game.world.spawn("oDarkFall", Vec2::new(80.0, 88.0));
         game.step(&crate::InputFrame::default());
         assert!(game.world.entity(id).is_none());
-        let smoke = game.world.stored_named("oSmokePuff").next().unwrap();
+        let smoke = game.world.first_stored("oSmokePuff").unwrap();
         assert_eq!(smoke.text.get("type").map(String::as_str), Some(""));
         assert_eq!(smoke.value("blinkToggle"), 0.0);
     }
@@ -2394,8 +2386,8 @@ mod tests {
         level.set_tile(10, 4, '@').unwrap();
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.load_custom(&level, "spring-smash-support", "");
-        let spring = game.world.stored_named("oSpringTrap").next().unwrap().id;
-        let smash = game.world.stored_named("oSmashTrap").next().unwrap().id;
+        let spring = game.world.first_stored("oSpringTrap").unwrap().id;
+        let smash = game.world.first_stored("oSmashTrap").unwrap().id;
         let spring_entity = game.world.entity(spring).unwrap();
         let support = Vec2::new(spring_entity.pos.x, spring_entity.pos.y + 16.0);
         let view = game.simulation_view_rect();
@@ -2438,7 +2430,7 @@ mod tests {
         game.player.pos = Vec2::new(88.0, 72.0);
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
-        let id = game.world.stored_named("oDarkFall").next().unwrap().id;
+        let id = game.world.first_stored("oDarkFall").unwrap().id;
         for _ in 0..19 {
             game.step(&crate::InputFrame::default());
         }

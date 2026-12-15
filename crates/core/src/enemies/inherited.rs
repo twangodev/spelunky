@@ -685,8 +685,7 @@ mod tests {
         }
         let spear = game
             .world
-            .live_named("oSpearsLeft")
-            .next()
+            .first_live("oSpearsLeft")
             .expect("the real supported trap must extend its spear");
         assert_eq!(spear.pos, Vec2::new(80.0, 144.0));
         assert_eq!(spear.animation, 20.0);
@@ -1954,7 +1953,7 @@ mod burning_source_tests {
                 let mut game = scene(seed);
                 game.world.set_tile(6, 7, "oWaterSwim");
                 let id = game.spawn("oFireFrog", Vec2::new(96.0, 112.0));
-                let index = game.world.entities.iter().position(|e| e.id == id).unwrap();
+                let index = game.world.stored_entity_index(id).unwrap();
                 // Match the enemy event adapter's detached receiver. Initial
                 // burning is a source-local control, not a natural ignition.
                 let mut actor = game.world.entities.remove(index);
@@ -2010,7 +2009,7 @@ mod burning_source_tests {
                 let mut game = scene(seed);
                 game.world.set_tile(6, 7, "oTemple");
                 let id = game.spawn("oDamsel", Vec2::new(104.0, 120.0));
-                let index = game.world.entities.iter().position(|e| e.id == id).unwrap();
+                let index = game.world.stored_entity_index(id).unwrap();
                 let mut actor = game.world.entities.remove(index);
                 actor.data.insert("burning".into(), burning);
                 let hp = actor.health;
@@ -2146,27 +2145,13 @@ mod source_spear_query_tests {
                     game.step(&InputFrame::default());
                     assert_eq!(game.world.entity(actor).unwrap().health, 3);
                 }
-                assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|entity| { entity.alive && entity.object == "oSpearsLeft" })
-                        .count(),
-                    1
-                );
+                assert_eq!(game.world.live_named("oSpearsLeft").count(), 1);
                 game.step(&InputFrame::default());
                 let enemy = game.world.entity(actor).unwrap();
                 assert_eq!(enemy.health, 1);
                 assert_eq!(enemy.state, 98);
                 assert!(!counts_as_kill(enemy));
-                assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|entity| { entity.alive && entity.object == "oBlood" })
-                        .count(),
-                    2
-                );
+                assert_eq!(game.world.live_named("oBlood").count(), 2);
                 assert!(game.events.iter().any(|event| {
                     matches!(event, GameEvent::Sound { name, .. } if name == "sndHit")
                 }));

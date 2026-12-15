@@ -217,9 +217,7 @@ fn chain_step(game: &Game, chain: &mut Entity) {
     };
     let endpoint = if presentation {
         game.world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oPDummy")
+            .first_live("oPDummy")
             .map(|e| e.pos)
             .unwrap_or(Vec2::new(280.0, 184.0))
     } else {
@@ -490,12 +488,7 @@ mod tests {
         chains(&mut g);
         let links: Vec<_> = g.world.stored_named("oChain").map(|e| e.pos.x).collect();
         assert_eq!(links, vec![60.0, 80.0, 100.0, 120.0]);
-        g.world
-            .entities
-            .iter_mut()
-            .find(|e| e.object == "oBall")
-            .unwrap()
-            .alive = false;
+        g.world.first_stored_mut("oBall").unwrap().alive = false;
         chains(&mut g);
         assert!(g.world.stored_named("oChain").all(|e| !e.alive));
     }
@@ -538,12 +531,7 @@ mod tests {
 
         step_instance(&mut game, crate::dispatcher::Instance::Entity(ball));
 
-        let stored = game
-            .world
-            .entities
-            .iter()
-            .find(|entity| entity.id == ball)
-            .unwrap();
+        let stored = game.world.stored_entity(ball).unwrap();
         assert!(!stored.alive, "inherited lava handling retires the ball");
         assert_eq!(stored.vel.x, 2.0, "the following oBall action still runs");
         assert!(
@@ -601,7 +589,7 @@ mod tests {
         let dummy = g.world.spawn("oPDummy", Vec2::new(300.0, 184.0));
         tick(&mut g);
         assert_eq!(
-            g.world.stored_named("oBall2").next().unwrap().pos.x,
+            g.world.first_stored("oBall2").unwrap().pos.x,
             g.world.entity(dummy).unwrap().pos.x - 24.0
         );
         assert_eq!(
@@ -622,12 +610,7 @@ mod tests {
         tick(&mut g);
         assert_eq!(g.world.stored_named("oBall").count(), 1);
         g.level_tick = 2;
-        g.world
-            .entities
-            .iter_mut()
-            .find(|e| e.object == "oBall")
-            .unwrap()
-            .alive = false;
+        g.world.first_stored_mut("oBall").unwrap().alive = false;
         tick(&mut g);
         assert_eq!(g.world.stored_named("oBall").count(), 1);
     }
@@ -792,7 +775,7 @@ mod ball2_membership_order_tests {
                     // Explicit callback-context observation before cleanup.
                     // A retired receiver's remaining source action can write
                     // its tombstone; no live/visible resurrection is claimed.
-                    let stored = game.world.entities.iter().find(|e| e.id == ball).unwrap();
+                    let stored = game.world.stored_entity(ball).unwrap();
                     assert_eq!(
                         stored.alive, !lava,
                         "parent deep-lava retirement happened first"

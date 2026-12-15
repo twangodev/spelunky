@@ -1,7 +1,8 @@
 //! Source resource arrays, ordered registration, and identity queries.
 use super::{Instance, State};
 use crate::{Entity, Game, catalog};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn source_name(game: &Game, instance: Instance) -> &str {
     if let Instance::Entity(id) = instance
@@ -42,7 +43,7 @@ pub(super) fn rebuild_resources(game: &mut Game) {
     // Activation has already restored storage and applied this call's flags.
     // Index that exact state locally; never retain an index across callbacks,
     // storage partitioning, births, or later activation calls.
-    let entity_resources: HashMap<_, _> = game
+    let entity_resources: FxHashMap<_, _> = game
         .world
         .entities
         .iter()
@@ -78,7 +79,7 @@ fn retain_registrations(state: &mut State, mut keep: impl FnMut(&Instance) -> bo
     }
 }
 
-pub(super) fn remove_entity_registrations(game: &mut Game, ids: &HashSet<u64>) {
+pub(super) fn remove_entity_registrations(game: &mut Game, ids: &FxHashSet<u64>) {
     if !ids.is_empty() {
         retain_registrations(
             &mut game.dispatcher,
@@ -113,7 +114,7 @@ fn unregister_replaced_terrain(game: &mut Game) {
         .iter()
         .map(|(i, _)| *i)
         .collect();
-    let changes: HashSet<_> = game
+    let changes: FxHashSet<_> = game
         .dispatcher
         .known_terrain
         .iter()
@@ -138,7 +139,8 @@ fn unregister_replaced_terrain(game: &mut Game) {
     game.dispatcher
         .known_terrain
         .retain(|index, _| !changes.contains(index));
-    let changed_keys: HashSet<_> = changes.into_iter().map(|index| index.to_string()).collect();
+    let changed_keys: std::collections::HashSet<_> =
+        changes.into_iter().map(|index| index.to_string()).collect();
     game.data.retain(|key, _| {
         let index = key.strip_prefix("traps_create_terrain:").or_else(|| {
             let (index, _) = key.strip_prefix("hazard:")?.split_once(':')?;
@@ -149,7 +151,7 @@ fn unregister_replaced_terrain(game: &mut Game) {
 }
 
 fn register_births(game: &mut Game) {
-    let mut known: HashSet<_> = game
+    let mut known: FxHashSet<_> = game
         .dispatcher
         .active_order
         .iter()
@@ -243,8 +245,10 @@ pub(crate) fn descendant_families<const N: usize>(
     // The query has no callbacks: index this immutable storage once instead of
     // searching all actors for every registered identity. Retain both first
     // physical and first live matches, as the existing lookup APIs do.
-    let mut entities =
-        HashMap::with_capacity(game.world.entities.len() + game.dispatcher.hidden_entities.len());
+    let mut entities = FxHashMap::with_capacity_and_hasher(
+        game.world.entities.len() + game.dispatcher.hidden_entities.len(),
+        Default::default(),
+    );
     for entity in &game.world.entities {
         let matches = entities.entry(entity.id).or_insert(StoredEntityMatches {
             first_stored: entity,
@@ -263,7 +267,8 @@ pub(crate) fn descendant_families<const N: usize>(
         });
     }
     // Hidden tiles shadow visible replacements at the same cell; first overlay wins.
-    let mut hidden_tiles = HashMap::with_capacity(game.dispatcher.hidden_tiles.len());
+    let mut hidden_tiles =
+        FxHashMap::with_capacity_and_hasher(game.dispatcher.hidden_tiles.len(), Default::default());
     for (index, tile) in &game.dispatcher.hidden_tiles {
         hidden_tiles.entry(*index).or_insert(tile.object.as_str());
     }

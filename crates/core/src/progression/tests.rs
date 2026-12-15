@@ -501,8 +501,7 @@ fn actual_ghost_spawn_runs_its_source_create_sound_in_the_same_step() {
     g.step(&InputFrame::default());
 
     g.world
-        .live_named("oGhost")
-        .next()
+        .first_live("oGhost")
         .expect("ghost should spawn after the run clock expires");
     assert!(
         g.events
@@ -600,7 +599,7 @@ fn generated_olmec_lava_death_opens_protected_exit_and_begins_ending() {
             g.world.set_tile(x, y, "");
         }
     }
-    let boss_id = g.world.stored_named("oOlmec").next().unwrap().id;
+    let boss_id = g.world.first_stored("oOlmec").unwrap().id;
     let boss = g.world.entity_mut(boss_id).unwrap();
     // Start at the actual generated lava surface: feet enter first, then
     // authoritative ticks must sink the boss until its head enters lava.
@@ -624,7 +623,7 @@ fn generated_olmec_lava_death_opens_protected_exit_and_begins_ending() {
         g.world.entity(boss_id).map(|e| (e.pos, e.vel, e.state))
     );
     assert!(g.world.entity(boss_id).is_none());
-    let exit = g.world.stored_named("oXEnd").next().unwrap();
+    let exit = g.world.first_stored("oXEnd").unwrap();
     assert_eq!(exit.text.get("type").map(String::as_str), Some(""));
     assert_eq!(exit.value("blinkToggle"), 0.0);
     let exit = exit.pos;
@@ -1408,18 +1407,8 @@ fn actual_step_gold_door_uses_the_receiving_collision_pair() {
 
     // Dispatcher registration records source instance order. Put the
     // other receiver first in World storage so a global scan would pick it.
-    let event_index = g
-        .world
-        .entities
-        .iter()
-        .position(|entity| entity.id == event_first_door)
-        .unwrap();
-    let storage_index = g
-        .world
-        .entities
-        .iter()
-        .position(|entity| entity.id == storage_first_door)
-        .unwrap();
+    let event_index = g.world.stored_entity_index(event_first_door).unwrap();
+    let storage_index = g.world.stored_entity_index(storage_first_door).unwrap();
     g.world.entities.swap(event_index, storage_index);
     g.world.tile_row(0..g.world.width, 4, "oTemple");
     g.player.place_at(Vec2::new(88.0, 56.0));
@@ -1457,8 +1446,7 @@ fn actual_step_gold_door_uses_the_receiving_collision_pair() {
     assert!(g.world.entity(sceptre).is_none());
     let opened = g
         .world
-        .stored_named("oXGold")
-        .next()
+        .first_stored("oXGold")
         .expect("the actual collision receiver creates the XGold");
     assert_eq!(opened.pos, Vec2::new(88.0, 48.0));
     assert_eq!(opened.text.get("type").map(String::as_str), Some("Exit"));

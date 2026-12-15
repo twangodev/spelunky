@@ -11,7 +11,7 @@ fn configured_transition(rules: RulesPreset) -> (Game, u64) {
         EndingStage::Transition,
         "rTransition1x",
     );
-    let id = game.world.stored_named("oTunnelMan").next().unwrap().id;
+    let id = game.world.first_stored("oTunnelMan").unwrap().id;
     assert_eq!(game.world.entity(id).unwrap().value("donate"), 0.);
     assert_eq!(game.world.entity(id).unwrap().value("talk"), 0.);
     game.state = RunState::Ending;

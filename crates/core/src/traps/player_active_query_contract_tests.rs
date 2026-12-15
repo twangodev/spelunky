@@ -22,7 +22,7 @@ fn player_spike_query_ignores_inactive_entity_and_terrain() {
         }
         crate::dispatcher::register_instances(&mut game);
         if !terrain {
-            let id = game.world.stored_named("oSpikes").next().unwrap().id;
+            let id = game.world.first_stored("oSpikes").unwrap().id;
             game.world.entity_mut(id).unwrap().engine_active = false;
         }
 

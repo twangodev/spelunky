@@ -72,12 +72,8 @@ pub(super) fn controller_alarm(game: &mut Game, s: &mut EndingState, i: usize) {
 pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &InputFrame) {
     match s.stage {
         EndingStage::Exit if s.kind == EndingKind::TitleCredits => {
-            if s.fade_out {
-                if s.fade_level < 1. {
-                    s.fade_level += 0.1;
-                } else {
-                    enter(game, s, EndingStage::Credits, "rCredits1");
-                }
+            if s.advance_fade_out() {
+                enter(game, s, EndingStage::Credits, "rCredits1");
             }
         }
         EndingStage::Chamber => {
@@ -128,12 +124,8 @@ pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &Inpu
                     s.bonus_scheduled = true;
                 }
             }
-            if s.fade_out {
-                if s.fade_level < 1. {
-                    s.fade_level += 0.1;
-                } else {
-                    s.draw_status = 8;
-                }
+            if s.advance_fade_out() {
+                s.draw_status = 8;
             }
         }
         EndingStage::Credits => credits::controller_step(game, s, input),
@@ -144,7 +136,5 @@ pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &Inpu
 pub(super) fn reveal_summary(game: &mut Game, s: &mut EndingState) {
     s.draw_status = 1;
     s.alarms[1] = 50;
-    s.music = "musVictory".into();
-    s.music_looping = false;
-    crate::music::play(game, "musVictory", false);
+    s.play_once(game, "musVictory");
 }

@@ -1312,7 +1312,7 @@ mod tests {
         enemy.animation = 5.0;
         enemy.data.insert("squirt_timer".into(), 0.0);
         tick(&mut game, &mut enemy);
-        let web = game.world.stored_named("oWebBall").next().unwrap();
+        let web = game.world.first_stored("oWebBall").unwrap();
         assert_eq!(web.pos, Vec2::new(80.0, 80.0));
         assert!((1.0..=3.0).contains(&web.vel.x.abs()));
         assert!((-4.0..=-1.0).contains(&web.vel.y));
@@ -1341,7 +1341,7 @@ mod tests {
 
         game.step(&crate::InputFrame::default());
 
-        let web = game.world.stored_named("oWebBall").next().unwrap();
+        let web = game.world.first_stored("oWebBall").unwrap();
         // WebBall's later resource Step runs in the same frame as Create.
         assert_eq!(web.vel, Vec2::new(vx, vy + 0.2));
         assert_eq!(web.value("life"), life - 1.0);
@@ -1353,11 +1353,7 @@ mod tests {
 
         assert_eq!(game.rng.clone().unit(), expected.unit());
         assert_eq!(
-            game.world
-                .stored_named("oWebBall")
-                .next()
-                .unwrap()
-                .value("life"),
+            game.world.first_stored("oWebBall").unwrap().value("life"),
             life - 2.0
         );
     }
@@ -1375,7 +1371,7 @@ mod tests {
         game.player.pos = Vec2::new(72.0, 100.0);
         tick(&mut game, &mut enemy);
         assert!(!enemy.alive);
-        let replacement = game.world.stored_named("oSpider").next().unwrap();
+        let replacement = game.world.first_stored("oSpider").unwrap();
         assert_ne!(replacement.id, 100);
         assert_eq!(replacement.pos, Vec2::new(64.0, 64.0));
         assert_eq!(replacement.previous_pos, replacement.pos);
@@ -1412,7 +1408,7 @@ mod tests {
         enemy.data.insert("webbed".into(), 30.0);
         tick(&mut game, &mut enemy);
         assert!(!enemy.alive);
-        let replacement = game.world.stored_named("oGiantSpider").next().unwrap();
+        let replacement = game.world.first_stored("oGiantSpider").unwrap();
         assert_eq!(replacement.health, 9);
         assert_eq!(replacement.value("webbed"), 0.0);
         assert_eq!(replacement.bounds(), Rect::new(66.0, 80.0, 28.0, 16.0));
@@ -1513,8 +1509,7 @@ mod tests {
         assert_eq!(game.world.entity(id).unwrap().alarms[1], 30);
         let splash = game
             .world
-            .live_named("oSplash")
-            .next()
+            .first_live("oSplash")
             .expect("drowning Spider creates its source Splash child");
         assert_eq!(splash.text.get("type").map(String::as_str), Some(""));
         assert_eq!(splash.value("blinkToggle"), 0.0);

@@ -108,9 +108,7 @@ fn setup_intro_walls(game: &mut Game) {
     // mask and sprite.
     let night_terrain: Vec<_> = game
         .world
-        .entities
-        .iter()
-        .filter(|entity| entity.object == "oTerrainMetadata")
+        .stored_named("oTerrainMetadata")
         .filter_map(|entity| {
             let x = (entity.pos.x / 16.0).floor() as i32;
             let y = (entity.pos.y / 16.0).floor() as i32;

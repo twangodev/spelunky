@@ -100,10 +100,7 @@ pub(super) fn collect_in_storage_order(
         .map(|(index, tile)| Receiver {
             instance: Instance::Tile(index),
             serial: tile.creation_serial,
-            origin: Vec2::new(
-                (index % world.width) as f64 * 16.0,
-                (index / world.width) as f64 * 16.0,
-            ),
+            origin: world.tile_origin(index),
         })
         .chain(world.entities.iter().filter_map(|entity| {
             (entity.alive

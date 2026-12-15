@@ -716,8 +716,7 @@ fn natural_bow_pickup_charge_embedding_and_walk_fall_arrow_grab_has_no_snap() {
         held.step(&frame!(attack));
         let arrow = fired
             .world
-            .live_named("oArrow")
-            .next()
+            .first_live("oArrow")
             .expect("Bow must naturally emit a real Arrow")
             .id;
         let mut embedded = false;

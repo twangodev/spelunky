@@ -175,9 +175,7 @@ pub(super) fn observe_init_cleanup(world: &World, after: bool) {
             if after {
                 for predicted in &mut trace.cleanup {
                     let child = world
-                        .entities
-                        .iter()
-                        .find(|e| e.id == predicted.child_id)
+                        .stored_entity(predicted.child_id)
                         .expect("cleanup retains source identity as a live/dead record");
                     predicted.alive_after_cleanup = Some(child.alive);
                     assert_eq!(
@@ -413,9 +411,7 @@ fn live_terrain_create_own_ruby_label_coexists_and_clean_support_removal_keeps_c
         let seed = fixtures(temple)["oSapphireBig"];
         let (mut world, rng, parent) = one_parent(seed, temple, temple);
         let child = world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oSapphireBig")
+            .first_live("oSapphireBig")
             .expect("Create birth must coexist with independent Destroy label")
             .clone();
         if temple {
@@ -461,9 +457,7 @@ fn live_terrain_create_ordinary_game_step_support_explosion_does_not_clone_or_re
         let seed = fixtures(temple)["oSapphireBig"];
         let (mut world, rng, parent) = one_parent(seed, temple, temple);
         let child = world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oSapphireBig")
+            .first_live("oSapphireBig")
             .expect("live child before ordinary removal")
             .clone();
         world
@@ -657,9 +651,7 @@ fn live_terrain_create_template_normal_destroy_adds_own_ruby_without_recreating_
     let seed = fixtures(true)["oSapphireBig"];
     let (world, rng, _) = one_parent(seed, true, true);
     let child = world
-        .entities
-        .iter()
-        .find(|e| e.alive && e.object == "oSapphireBig")
+        .first_live("oSapphireBig")
         .expect("live independent Create child")
         .clone();
     let mut game = Game::shell(0, RulesPreset::Classic);
@@ -690,9 +682,7 @@ fn custom_live_terrain_create_child_survives_destroy_without_duplication() {
     initialize_custom(&mut world, &mut rng);
     let parent = metadata(&mut world, 6, 6);
     let child = world
-        .entities
-        .iter()
-        .find(|e| e.alive && e.object == "oSapphireBig")
+        .first_live("oSapphireBig")
         .expect("custom terrain Create spawns its selected child immediately");
     let child_id = child.id;
     assert_eq!(child.pos, world.entity(parent).unwrap().pos);

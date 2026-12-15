@@ -154,14 +154,7 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
     // The source tests the current image_index during Step. Endframe advances
     // it later; rebuilding a phase from elapsed ticks would animate twice.
     game.player.attack_timer = 12_u32.saturating_sub(age).max(1);
-    if active
-        && game.player.animation < 2.0
-        && !game
-            .world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oMattockPre")
-    {
+    if active && game.player.animation < 2.0 && !game.world.has_live("oMattockPre") {
         swing_part(game, false);
     }
     if game.player.animation > 4.0
@@ -261,7 +254,7 @@ mod tests {
         assert!((game.player.animation - 4.6).abs() < 1e-9);
         assert!(!game.world.has_stored("oMattockHit"));
         game.step(&InputFrame::default());
-        let hit = game.world.stored_named("oMattockHit").next().unwrap();
+        let hit = game.world.first_stored("oMattockHit").unwrap();
         assert_eq!(hit.sprite, "sMattockHitR");
         assert_eq!(hit.pos.x, game.player.pos.x + 16.0);
         assert_eq!(hit.value("damage"), 2.0);

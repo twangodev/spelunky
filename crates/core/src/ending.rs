@@ -107,6 +107,23 @@ impl EndingState {
         self.level_time_ms = source_time(counters, "xtime");
     }
 
+    fn advance_fade_out(&mut self) -> bool {
+        if !self.fade_out {
+            return false;
+        }
+        if self.fade_level < 1. {
+            self.fade_level += 0.1;
+            return false;
+        }
+        true
+    }
+
+    fn play_once(&mut self, game: &mut Game, track: &str) {
+        self.music = track.into();
+        self.music_looping = false;
+        crate::music::play(game, track, false);
+    }
+
     pub fn new(game: &Game, kind: EndingKind, stage: EndingStage) -> Self {
         Self {
             kind,
@@ -142,7 +159,7 @@ impl EndingState {
             animation_order: Vec::new(),
             bonus_scheduled: false,
             hurry_up: false,
-            draw_pos: Vec2::new(100., 83.),
+            draw_pos: transition::LOOT_START,
             level_money: game.data.get("xmoney").copied().unwrap_or(0.).max(0.) as u32,
             pickup_item: game
                 .player

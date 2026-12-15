@@ -365,17 +365,10 @@ fn gold_intro_city_block_and_strict_bounds_follow_own_literal_guards() {
 fn real_frozen_child_inherits_drawn_create_and_releases_once_on_support_loss() {
     for clean in [false, true] {
         let (world, _) = direct("oIce", 0, "Ice Caves", 9, 6, 6, false);
-        let frozen = world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oFrozenCaveman")
-            .unwrap()
-            .id;
+        let frozen = world.first_live("oFrozenCaveman").unwrap().id;
         assert!(
             world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oTerrainMetadata")
+                .stored_named("oTerrainMetadata")
                 .all(|e| e.value("frozen_caveman") == 0.)
         );
         let mut game = Game::shell(1, RulesPreset::Classic);
@@ -459,11 +452,7 @@ fn room_terrain_callers_finish_create_before_following_births() {
                         assert!(world.entity(child.id).is_some());
                     }
                     if glyph == b'9' {
-                        let door = world
-                            .entities
-                            .iter()
-                            .find(|e| e.alive && e.object == "oExit")
-                            .unwrap();
+                        let door = world.first_live("oExit").unwrap();
                         if area == Area::Boss {
                             assert!(door.creation_serial < parent.creation_serial);
                         } else {

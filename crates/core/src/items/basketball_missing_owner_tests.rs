@@ -101,7 +101,7 @@ fn missing_basket_keeps_prefix_and_stops_before_moon_credit_held_and_sprite_tail
                             "later error is not reached"
                         );
                         if let Some(id) = basket {
-                            let e = game.world.entities.iter().find(|e| e.id == id).unwrap();
+                            let e = game.world.stored_entity(id).unwrap();
                             assert_eq!(e.sprite, "sBasket");
                         }
                         assert_eq!(game.rng.state_bits(), rng);

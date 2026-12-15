@@ -963,7 +963,7 @@ mod tests {
         let pos = g.player.pos;
         g.spawn("oChest", pos);
         assert!(interact(&mut g, &frame!(up, attack_pressed)));
-        let bomb = g.world.live_named("oBomb").next().unwrap();
+        let bomb = g.world.first_live("oBomb").unwrap();
         let bomb_id = bomb.id;
         assert_eq!(bomb.value("armed"), 0.);
         assert_eq!(bomb.timer, 40);

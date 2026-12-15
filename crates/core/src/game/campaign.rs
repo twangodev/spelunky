@@ -355,13 +355,7 @@ impl Game {
         // scrLevelGen sets global.madeMoai as soon as it schedules a Moai
         // room. Persist that source side effect with the generated room so a
         // hub start at level 9 suppresses another Moai on level 10.
-        if !historical
-            && self
-                .world
-                .entities
-                .iter()
-                .any(|entity| entity.alive && entity.object == "oMoai")
-        {
+        if !historical && self.world.has_live("oMoai") {
             self.flags.insert("made_moai".into());
         }
         // `moai` only forces the room being generated. Once that request has

@@ -2297,10 +2297,10 @@ mod tests {
             game.step(&InputFrame::default());
 
             assert!(game.world.entity(ufo).is_none());
-            let explosion = game.world.stored_named("oExplosion").next().unwrap();
+            let explosion = game.world.first_stored("oExplosion").unwrap();
             assert_eq!(explosion.value("announced"), 1.);
             assert_eq!(explosion.age, 0, "earlier resource has no newborn Step");
-            let eject = game.world.stored_named("oAlienEject").next().unwrap();
+            let eject = game.world.first_stored("oAlienEject").unwrap();
             assert_eq!(eject.value("ice_context_created"), 1.);
             assert_eq!(eject.facing, expected_facing);
             assert_eq!(

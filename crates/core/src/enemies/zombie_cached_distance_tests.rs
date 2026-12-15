@@ -76,7 +76,7 @@ fn zombie_distance_uses_active_player1_family_without_a_dead_receiver_gate() {
                 let (mut g, mut e) = fixture(rules, legacy, 47.0, 5);
                 g.player.engine_active = false;
                 let id = g.world.spawn(object, g.player.pos);
-                let t = g.world.entities.iter_mut().find(|t| t.id == id).unwrap();
+                let t = g.world.stored_entity_mut(id).unwrap();
                 t.set_sprite("sStandLeft");
                 t.data.insert("image_xscale".into(), -1.0);
                 t.engine_active = active;

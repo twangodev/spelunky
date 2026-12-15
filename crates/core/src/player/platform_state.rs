@@ -4,49 +4,29 @@ use crate::{Game, GenerationRevision, Player, PlayerState};
 
 const KEY: &str = "source_platform_state";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::FromRepr)]
+#[repr(u8)]
 pub(crate) enum State {
-    Standing,
-    Running,
-    Ducking,
-    LookingUp,
-    Climbing,
-    Jumping,
-    Falling,
-    Dying,
-    Hanging,
-    DuckToHang,
+    Standing = 10,
+    Running = 11,
+    Ducking = 12,
+    LookingUp = 13,
+    Climbing = 14,
+    Jumping = 15,
+    Falling = 16,
+    Dying = 17,
+    Hanging = 23,
+    DuckToHang = 24,
 }
 impl State {
     fn code(self) -> f64 {
-        match self {
-            Self::Standing => 10.0,
-            Self::Running => 11.0,
-            Self::Ducking => 12.0,
-            Self::LookingUp => 13.0,
-            Self::Climbing => 14.0,
-            Self::Jumping => 15.0,
-            Self::Falling => 16.0,
-            Self::Dying => 17.0,
-            Self::Hanging => 23.0,
-            Self::DuckToHang => 24.0,
-        }
+        f64::from(self as u8)
     }
+
     fn decode(code: f64) -> Option<Self> {
-        Some(match code {
-            10.0 => Self::Standing,
-            11.0 => Self::Running,
-            12.0 => Self::Ducking,
-            13.0 => Self::LookingUp,
-            14.0 => Self::Climbing,
-            15.0 => Self::Jumping,
-            16.0 => Self::Falling,
-            17.0 => Self::Dying,
-            23.0 => Self::Hanging,
-            24.0 => Self::DuckToHang,
-            _ => return None,
-        })
+        Self::from_repr(code as u8).filter(|state| state.code() == code)
     }
+
     fn from_host(state: PlayerState) -> Option<Self> {
         Some(match state {
             PlayerState::Standing => Self::Standing,
@@ -250,3 +230,14 @@ pub(crate) fn revive(game: &mut Game) {
 #[cfg(test)]
 #[path = "platform_state_tests.rs"]
 mod tests;
+
+#[test]
+fn platform_codes_preserve_the_gap_and_reject_fractional_states() {
+    for code in 0..=u8::MAX {
+        let decoded = State::decode(f64::from(code));
+        assert_eq!(decoded.is_some(), matches!(code, 10..=17 | 23 | 24));
+    }
+    for invalid in [10.5, 23.25, -1.0, 266.0, f64::NAN, f64::INFINITY] {
+        assert_eq!(State::decode(invalid), None);
+    }
+}

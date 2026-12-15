@@ -386,7 +386,7 @@ fn actual_bomb_alarm_emitter_destroy_removes_barrier_before_same_frame_fired_bul
             game.step(&InputFrame::default());
         }
         game.step(&attack()); // First gun RNG gives vx6; born bullet moves now.
-        let bullet = game.world.stored_named("oBullet").next().unwrap().id;
+        let bullet = game.world.first_stored("oBullet").unwrap().id;
         assert_eq!(game.world.entity(bullet).unwrap().vel.x, 6.0);
         while game.tick < 119 {
             game.step(&InputFrame::default());
@@ -401,7 +401,7 @@ fn actual_bomb_alarm_emitter_destroy_removes_barrier_before_same_frame_fired_bul
             game.world.entity(bullet).unwrap().pos,
             Vec2::new(156.0, 134.0)
         );
-        let barrier = game.world.stored_named("oBarrier").next().unwrap();
+        let barrier = game.world.first_stored("oBarrier").unwrap();
         assert_eq!(
             barrier.animation.floor(),
             2.0,

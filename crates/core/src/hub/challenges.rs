@@ -261,12 +261,7 @@ fn sun_alarm0(game: &mut Game) {
     }
     let score = value(game, "points");
     if score >= 80.0 {
-        if !game
-            .world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oGhost")
-        {
+        if !game.world.has_live("oGhost") {
             game.spawn(
                 "oGhost",
                 Vec2::new(

@@ -38,9 +38,7 @@ impl<'de> Deserialize<'de> for SimulationView {
         }
         match Policy::deserialize(deserializer)? {
             Policy::Original => Ok(Self::Original),
-            Policy::Adaptive(extent) => {
-                Self::from_extent(extent.width, extent.height).map_err(serde::de::Error::custom)
-            }
+            Policy::Adaptive(extent) => Ok(extent.into()),
         }
     }
 }
@@ -80,20 +78,28 @@ impl SimulationViewExtent {
             Err(SimulationViewError)
         }
     }
+
+    pub(crate) fn dimensions(self) -> [f64; 2] {
+        [self.width, self.height]
+    }
+}
+impl From<SimulationViewExtent> for SimulationView {
+    fn from(extent: SimulationViewExtent) -> Self {
+        if extent.dimensions() == [VIEW_WIDTH, VIEW_HEIGHT] {
+            Self::Original
+        } else {
+            Self::Adaptive(extent)
+        }
+    }
 }
 impl SimulationView {
     pub fn from_extent(width: f64, height: f64) -> Result<Self, SimulationViewError> {
-        let extent = SimulationViewExtent::new(width, height)?;
-        if width == VIEW_WIDTH && height == VIEW_HEIGHT {
-            Ok(Self::Original)
-        } else {
-            Ok(Self::Adaptive(extent))
-        }
+        SimulationViewExtent::new(width, height).map(Self::from)
     }
     pub fn is_original(&self) -> bool {
         match self {
             Self::Original => true,
-            Self::Adaptive(extent) => extent.width == VIEW_WIDTH && extent.height == VIEW_HEIGHT,
+            Self::Adaptive(extent) => extent.dimensions() == [VIEW_WIDTH, VIEW_HEIGHT],
         }
     }
     pub fn rect(self, camera: Vec2, room_width: f64, room_height: f64) -> Rect {

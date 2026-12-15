@@ -5,7 +5,7 @@ use super::{
     registry::{source_name, sync_newborns},
 };
 use crate::{Entity, Game, catalog};
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CachedEntityIndex {
@@ -17,7 +17,7 @@ enum CachedEntityIndex {
 /// Entity indices for the current automatic collision pass.
 #[derive(Default)]
 struct CollisionEntityIndex {
-    by_id: HashMap<u64, CachedEntityIndex>,
+    by_id: FxHashMap<u64, CachedEntityIndex>,
     entity_len: usize,
     next_id: u64,
 }
@@ -165,9 +165,7 @@ fn intersects(game: &Game, a: Instance, b: Instance) -> bool {
                     .intersects_mask(&e.collision_mask())
             }),
         (Instance::Terrain(n), other) | (other, Instance::Terrain(n)) => {
-            let mask = game
-                .world
-                .tile_collision_mask((n % game.world.width) as i32, (n / game.world.width) as i32);
+            let mask = game.world.tile_mask_at_index(n);
             match other {
                 Instance::Player => mask.intersects_mask(&game.player.collision_mask()),
                 Instance::Entity(id) => game
@@ -176,10 +174,7 @@ fn intersects(game: &Game, a: Instance, b: Instance) -> bool {
                     .iter()
                     .find(|e| e.id == id)
                     .is_some_and(|e| mask.intersects_mask(&e.collision_mask())),
-                Instance::Terrain(m) => mask.intersects_mask(&game.world.tile_collision_mask(
-                    (m % game.world.width) as i32,
-                    (m / game.world.width) as i32,
-                )),
+                Instance::Terrain(m) => mask.intersects_mask(&game.world.tile_mask_at_index(m)),
             }
         }
         _ => false,
@@ -204,20 +199,14 @@ fn intersects_cached(
             })
         }
         (Instance::Terrain(index), other) | (other, Instance::Terrain(index)) => {
-            let mask = game.world.tile_collision_mask(
-                (index % game.world.width) as i32,
-                (index / game.world.width) as i32,
-            );
+            let mask = game.world.tile_mask_at_index(index);
             match other {
                 Instance::Player => mask.intersects_mask(&game.player.collision_mask()),
                 Instance::Entity(id) => cache
                     .entity(&game.world, id)
                     .is_some_and(|entity| mask.intersects_mask(&entity.collision_mask())),
                 Instance::Terrain(other_index) => {
-                    mask.intersects_mask(&game.world.tile_collision_mask(
-                        (other_index % game.world.width) as i32,
-                        (other_index / game.world.width) as i32,
-                    ))
+                    mask.intersects_mask(&game.world.tile_mask_at_index(other_index))
                 }
             }
         }

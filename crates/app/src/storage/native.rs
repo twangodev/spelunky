@@ -3,14 +3,6 @@
 use std::path::{Path, PathBuf};
 
 pub(super) fn profile_path() -> Result<PathBuf, String> {
-    let env_path = |name: &str| std::env::var_os(name).map(PathBuf::from);
-    let environment = NativeDataEnvironment {
-        xdg_data_home: env_path("XDG_DATA_HOME"),
-        home: env_path("HOME"),
-        appdata: env_path("APPDATA"),
-        local_appdata: env_path("LOCALAPPDATA"),
-        user_profile: env_path("USERPROFILE"),
-    };
     let platform = if cfg!(target_os = "windows") {
         NativePlatform::Windows
     } else if cfg!(target_os = "macos") {
@@ -18,7 +10,9 @@ pub(super) fn profile_path() -> Result<PathBuf, String> {
     } else {
         NativePlatform::Unix
     };
-    Ok(native_data_directory(platform, &environment)?.join("spelunky-rust/save.json"))
+    let directory =
+        native_data_directory(platform, |name| std::env::var_os(name).map(PathBuf::from))?;
+    Ok(directory.join("spelunky-rust/save.json"))
 }
 
 #[derive(Clone, Copy)]
@@ -28,64 +22,35 @@ pub(super) enum NativePlatform {
     Unix,
 }
 
-#[derive(Clone, Default)]
-pub(super) struct NativeDataEnvironment {
-    pub(super) xdg_data_home: Option<PathBuf>,
-    pub(super) home: Option<PathBuf>,
-    pub(super) appdata: Option<PathBuf>,
-    pub(super) local_appdata: Option<PathBuf>,
-    pub(super) user_profile: Option<PathBuf>,
-}
-
 pub(super) fn native_data_directory(
     platform: NativePlatform,
-    environment: &NativeDataEnvironment,
+    lookup: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<PathBuf, String> {
-    fn require_absolute(path: &Path, name: &str) -> Result<PathBuf, String> {
+    let locations: &[(&str, &[&str])] = match platform {
+        NativePlatform::Windows => &[
+            ("APPDATA", &[]),
+            ("LOCALAPPDATA", &[]),
+            ("USERPROFILE", &["AppData", "Roaming"]),
+            ("HOME", &[".local/share"]),
+        ],
+        NativePlatform::MacOs => &[("HOME", &["Library", "Application Support"])],
+        NativePlatform::Unix => &[("XDG_DATA_HOME", &[]), ("HOME", &[".local/share"])],
+    };
+    for &(name, suffix) in locations {
+        let Some(mut path) = lookup(name).filter(|path| !path.as_os_str().is_empty()) else {
+            continue;
+        };
         if !path.is_absolute() {
             return Err(format!("{name} must be an absolute path"));
         }
-        Ok(path.to_owned())
+        path.extend(suffix);
+        return Ok(path);
     }
-
-    fn present(path: &Option<PathBuf>) -> Option<&Path> {
-        path.as_deref().filter(|path| !path.as_os_str().is_empty())
+    Err(match platform {
+        NativePlatform::Windows => "No Windows user data directory available for save data",
+        _ => "No home directory available for save data",
     }
-
-    match platform {
-        NativePlatform::Windows => {
-            if let Some(path) = present(&environment.appdata) {
-                return require_absolute(path, "APPDATA");
-            }
-            if let Some(path) = present(&environment.local_appdata) {
-                return require_absolute(path, "LOCALAPPDATA");
-            }
-            if let Some(path) = present(&environment.user_profile) {
-                return Ok(require_absolute(path, "USERPROFILE")?
-                    .join("AppData")
-                    .join("Roaming"));
-            }
-            if let Some(path) = present(&environment.home) {
-                return Ok(require_absolute(path, "HOME")?.join(".local/share"));
-            }
-            Err("No Windows user data directory available for save data".into())
-        }
-        NativePlatform::MacOs => {
-            let home =
-                present(&environment.home).ok_or("No home directory available for save data")?;
-            Ok(require_absolute(home, "HOME")?
-                .join("Library")
-                .join("Application Support"))
-        }
-        NativePlatform::Unix => {
-            if let Some(path) = present(&environment.xdg_data_home) {
-                return require_absolute(path, "XDG_DATA_HOME");
-            }
-            let home =
-                present(&environment.home).ok_or("No home directory available for save data")?;
-            Ok(require_absolute(home, "HOME")?.join(".local/share"))
-        }
-    }
+    .into())
 }
 
 /// Before this host used OS-specific user data directories it wrote to

@@ -14,12 +14,7 @@ fn enemy_destroy_preserves_receiver_held_and_releases_backlinks_only_once() {
             .unwrap()
             .data
             .insert("attached_id".into(), actor_id as f64);
-        let index = game
-            .world
-            .entities
-            .iter()
-            .position(|e| e.id == actor_id)
-            .unwrap();
+        let index = game.world.stored_entity_index(actor_id).unwrap();
         let mut actor = game.world.entities.remove(index);
         actor.held = true;
         actor.alive = false;
@@ -74,12 +69,7 @@ fn inherited_top_lava_finishes_destroy_before_the_following_parent_statements() 
         .unwrap()
         .data
         .insert("attached_id".into(), actor_id as f64);
-    let index = game
-        .world
-        .entities
-        .iter()
-        .position(|e| e.id == actor_id)
-        .unwrap();
+    let index = game.world.stored_entity_index(actor_id).unwrap();
     let mut actor = game.world.entities.remove(index);
     actor.held = true;
     actor.state = 98;
@@ -115,7 +105,7 @@ fn inherited_top_lava_finishes_destroy_before_the_following_parent_statements() 
 fn scarab_destroy_override_does_not_run_inherited_enemy_held_cleanup() {
     let mut game = Game::shell(7, RulesPreset::Classic);
     let id = game.spawn("oScarab", Vec2::new(80.0, 80.0));
-    let index = game.world.entities.iter().position(|e| e.id == id).unwrap();
+    let index = game.world.stored_entity_index(id).unwrap();
     let mut scarab = game.world.entities.remove(index);
     scarab.alive = false;
     scarab.held = true;
@@ -153,7 +143,7 @@ fn inherited_sacrifice_finishes_destroy_before_parent_returns_with_countdown_con
                 .unwrap()
                 .data
                 .insert("attached_id".into(), id as f64);
-            let index = game.world.entities.iter().position(|e| e.id == id).unwrap();
+            let index = game.world.stored_entity_index(id).unwrap();
             let mut actor = game.world.entities.remove(index);
             // Explicit direct-parent callback input, not a natural sacrifice trajectory.
             actor.state = 98;

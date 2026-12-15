@@ -48,8 +48,7 @@ fn source_big_treasure_create_and_chest_alarm_keep_source_motion_fields() {
 
     let treasure_id = game
         .world
-        .live_named("oBigTreasure")
-        .next()
+        .first_live("oBigTreasure")
         .expect("the chest alarm creates its treasure")
         .id;
     let treasure = game.world.entity(treasure_id).unwrap();
@@ -132,13 +131,12 @@ fn source_volcano_lava_spray_carries_authored_platform_and_treasure_motion() {
     load_room(&mut game, "rEnd");
     let mut ending = EndingState::new(&game, EndingKind::Campaign, EndingStage::Volcano);
 
-    let platform = game.world.live_named("oEndPlat").next().unwrap().clone();
-    let dummy_id = game.world.live_named("oPDummy").next().unwrap().id;
+    let platform = game.world.first_live("oEndPlat").unwrap().clone();
+    let dummy_id = game.world.first_live("oPDummy").unwrap().id;
     actor_alarm(&mut game, &mut ending, dummy_id, 1);
     let treasure_id = game
         .world
-        .live_named("oBigTreasure")
-        .next()
+        .first_live("oBigTreasure")
         .expect("the rEnd Big Chest alarm creates the carried treasure")
         .id;
     {
@@ -182,13 +180,12 @@ fn source_lava_carry_motion_survives_the_live_game_step_dispatcher() {
     let mut ending = EndingState::new(&game, EndingKind::Campaign, EndingStage::Chamber);
     enter(&mut game, &mut ending, EndingStage::Chamber, "rEnd");
 
-    let platform = game.world.live_named("oEndPlat").next().unwrap().clone();
-    let dummy_id = game.world.live_named("oPDummy").next().unwrap().id;
+    let platform = game.world.first_live("oEndPlat").unwrap().clone();
+    let dummy_id = game.world.first_live("oPDummy").unwrap().id;
     actor_alarm(&mut game, &mut ending, dummy_id, 1);
     let treasure_id = game
         .world
-        .live_named("oBigTreasure")
-        .next()
+        .first_live("oBigTreasure")
         .expect("the chamber chest alarm creates the treasure")
         .id;
     {
@@ -200,8 +197,7 @@ fn source_lava_carry_motion_survives_the_live_game_step_dispatcher() {
     actor_alarm(&mut game, &mut ending, dummy_id, 3);
     let spray_id = game
         .world
-        .live_named("oLavaSpray")
-        .next()
+        .first_live("oLavaSpray")
         .expect("the chamber alarm creates the lava spray")
         .id;
     let bounds = platform.sprite_bounds();
@@ -246,8 +242,7 @@ fn source_kali_ball_birth_projects_inherited_and_child_create_fields() {
 
     let ball = game
         .world
-        .live_named("oBall2")
-        .next()
+        .first_live("oBall2")
         .expect("Kali punishment creates the carried Ball")
         .clone();
     assert_eq!(ball.text.get("type").map(String::as_str), Some("Ball"));
@@ -396,11 +391,11 @@ fn natural_campaign_chamber_volcano_landing_bonus_and_credits_record_boundary() 
             break;
         }
     }
-    let treasure = g.world.stored_named("oBigTreasure").next().unwrap();
+    let treasure = g.world.first_stored("oBigTreasure").unwrap();
     assert_eq!(treasure.pos.y, -32.);
     assert_eq!(treasure.vel.y, 0.6);
     assert_eq!(
-        g.world.stored_named("oPDummy2").next().unwrap().state,
+        g.world.first_stored("oPDummy2").unwrap().state,
         2,
         "the dummy waits for the treasure to land instead of jumping on its birth frame"
     );
@@ -608,8 +603,7 @@ fn title_rope_ascent_fade_night_credits_and_quit_never_record_a_win() {
     begin_title_credits(&mut g);
     let dummy = g
         .world
-        .stored_named("oPDummy5")
-        .next()
+        .first_stored("oPDummy5")
         .expect("title exit creates its ascent actor");
     assert_eq!(dummy.pos.y, 30.);
     assert_eq!(dummy.vel.y, -1.);
@@ -665,7 +659,7 @@ fn credits_controller_interleaves_with_scroll_and_camel_resources() {
         s.fade_in = false;
         s.alarms = [-1; 12];
         let camel = spawn(&mut g, &mut s, "oCamel", Vec2::new(161., 144.));
-        let desert = g.world.stored_named("oDesertScroll").next().unwrap().id;
+        let desert = g.world.first_stored("oDesertScroll").unwrap().id;
         let x = g.world.entity(desert).unwrap().pos.x;
         let upper_layers: Vec<_> = ["oDesertScroll2", "oDesertTopScroll"]
             .into_iter()
@@ -772,8 +766,7 @@ fn title_credits_intro_backdrop_runs_its_authored_step() {
     s.alarms[0] = 1;
     let backdrop = g
         .world
-        .stored_named("oIntroBG")
-        .next()
+        .first_stored("oIntroBG")
         .expect("oCredits1 Create adds the authored intro backdrop")
         .id;
     assert_eq!(g.world.entity(backdrop).unwrap().pos.x, -120.);
@@ -879,8 +872,7 @@ fn authored_chamber_lava_uses_its_source_create_animation_speed() {
     enter(&mut g, &mut s, EndingStage::Chamber, "rEnd");
     let lava = g
         .world
-        .stored_named("oLava")
-        .next()
+        .first_stored("oLava")
         .expect("rEnd has animated lava instances")
         .id;
     let lava_entity = g.world.entity(lava).unwrap();
@@ -940,7 +932,7 @@ fn higher_resource_newborn_steps_and_animation_follow_the_source_phases() {
     actor.animation = 7.;
     g.ending = Some(s);
     g.step(&InputFrame::default());
-    let heart = g.world.stored_named("oHeart").next().unwrap();
+    let heart = g.world.first_stored("oHeart").unwrap();
     assert_eq!(
         heart.pos,
         Vec2::new(176., 175.),
@@ -952,7 +944,7 @@ fn higher_resource_newborn_steps_and_animation_follow_the_source_phases() {
     g.player.equipment.insert("Cape".into());
     begin_exit(&mut g, EndingKind::Transition);
     until(&mut g, 100, |s| s.stage == EndingStage::Transition);
-    let dummy = g.world.stored_named("oPDummy").next().unwrap().id;
+    let dummy = g.world.first_stored("oPDummy").unwrap().id;
     let actor = g.world.entity_mut(dummy).unwrap();
     actor.state = 99;
     actor.sprite = "sPExit".into();
@@ -961,7 +953,7 @@ fn higher_resource_newborn_steps_and_animation_follow_the_source_phases() {
     g.step(&InputFrame::default());
     assert!(g.world.entity(dummy).is_none());
     assert_eq!(
-        g.world.stored_named("oCape").next().unwrap().pos,
+        g.world.first_stored("oCape").unwrap().pos,
         expected,
         "Cape Step runs before the later global AnimationEnd phase destroys Dummy"
     );
@@ -1143,7 +1135,7 @@ fn cinematic_draw_view_precedes_actor_animation() {
     let mut g = game();
     begin_exit(&mut g, EndingKind::Campaign);
     until(&mut g, 100, |s| s.stage == EndingStage::Chamber);
-    let id = g.world.stored_named("oPDummy").next().unwrap().id;
+    let id = g.world.first_stored("oPDummy").unwrap().id;
     let before = g.world.entity(id).unwrap().animation;
     g.step(&InputFrame::default());
     assert_eq!(g.presentation().world.entity(id).unwrap().animation, before);
@@ -1191,7 +1183,7 @@ fn tunnel_first_visit_sentinel_and_dialogue_hold_repeat_and_payment() {
         .insert("tunnel1_remaining".into(), first.data["tunnel1_remaining"]);
     activate_fixture_exit(&mut g);
     until(&mut g, 100, |s| s.stage == EndingStage::Transition);
-    let tunnel = g.world.stored_named("oTunnelMan").next().unwrap().id;
+    let tunnel = g.world.first_stored("oTunnelMan").unwrap().id;
     for _ in 0..60 {
         if g.world.entity(tunnel).unwrap().value("talk") == 1. {
             break;
@@ -1667,13 +1659,13 @@ fn transition_cape_and_punishment_ball_chain_follow_the_running_dummy() {
     g.data.insert("kali_punish".into(), 2.);
     begin_exit(&mut g, EndingKind::Transition);
     until(&mut g, 100, |s| s.stage == EndingStage::Transition);
-    let ball = g.world.stored_named("oBall2").next().unwrap().id;
+    let ball = g.world.first_stored("oBall2").unwrap().id;
     let start = g.world.entity(ball).unwrap().pos;
     for _ in 0..40 {
         g.step(&InputFrame::default());
     }
-    let dummy = g.world.stored_named("oPDummy").next().unwrap();
-    let cape = g.world.stored_named("oCape").next().unwrap();
+    let dummy = g.world.first_stored("oPDummy").unwrap();
+    let cape = g.world.first_stored("oCape").unwrap();
     assert_eq!(cape.pos, Vec2::new(dummy.pos.x - 4., dummy.pos.y - 2.));
     assert_eq!(cape.sprite, "sCapeRight");
     assert_eq!(cape.value("depth"), 100.);

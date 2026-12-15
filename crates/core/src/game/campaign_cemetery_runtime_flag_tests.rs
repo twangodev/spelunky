@@ -19,10 +19,5 @@ fn naturally_selected_cemetery_reaches_runtime_create_and_idol_callbacks() {
     // cemetery ghost response.
     let idol = game.spawn("oGoldIdol", Vec2::new(320.0, 320.0));
     crate::traps::altar::idol_pickup(&mut game, idol);
-    assert!(
-        game.world
-            .entities
-            .iter()
-            .any(|entity| { entity.alive && entity.object == "oGhost" })
-    );
+    assert!(game.world.has_live("oGhost"));
 }

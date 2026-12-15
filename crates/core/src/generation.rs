@@ -1204,12 +1204,7 @@ pub(crate) fn initialize_authored_setup_walls(
     if revision != crate::GenerationRevision::SourceClassicV2 {
         return false;
     }
-    let Some(bricks_id) = world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oBricks")
-        .map(|entity| entity.id)
-    else {
+    let Some(bricks_id) = world.first_live("oBricks").map(|entity| entity.id) else {
         return false;
     };
     terrain::setup_loaded_source_walls(
@@ -1612,14 +1607,7 @@ mod tests {
             false,
             false,
         ));
-        assert!(
-            !world
-                .entities
-                .iter()
-                .find(|entity| entity.id == bricks)
-                .unwrap()
-                .alive
-        );
+        assert!(!world.stored_entity(bricks).unwrap().alive);
         assert!(!super::initialize_authored_setup_walls(
             &mut world,
             &mut rng,
@@ -2080,8 +2068,7 @@ mod tests {
             );
             let chest = generated
                 .world
-                .live_named("oChest")
-                .next()
+                .first_live("oChest")
                 .expect("seed-zero Mines level has a generated chest");
             assert_eq!(chest.data.get("depth"), Some(&expected_depth));
         }
@@ -2171,8 +2158,7 @@ mod tests {
         assert!(game.world.has_stored("oMoai"));
         let inside = game
             .world
-            .stored_named("oMoaiInside")
-            .next()
+            .first_stored("oMoaiInside")
             .expect("natural level-nine Moai room");
         let decorations: Vec<_> = game
             .world
@@ -2213,11 +2199,7 @@ mod tests {
                         .is_some_and(|kind| kind == "Moai Exit")
             })
             .expect("Moai room's authored exit");
-        let crown = game
-            .world
-            .stored_named("oCrown")
-            .next()
-            .expect("Moai room crown");
+        let crown = game.world.first_stored("oCrown").expect("Moai room crown");
         assert!(inside.creation_serial < decorations[0].creation_serial);
         assert!(decorations[0].creation_serial < decorations[1].creation_serial);
         assert!(decorations[1].creation_serial < thin_ice.creation_serial);
@@ -2388,7 +2370,7 @@ mod tests {
         assert!(path.start < 4 && path.end < 4);
         let world = tutorial();
         assert_eq!((world.width, world.height), (42, 19));
-        assert!(world.entities.iter().any(|e| e.object == "oExit"));
+        assert!(world.has_stored("oExit"));
     }
     #[test]
     fn campaign_perimeters_have_concrete_source_masks_and_invincible_metadata() {

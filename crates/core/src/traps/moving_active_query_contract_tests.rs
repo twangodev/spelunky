@@ -25,23 +25,8 @@ fn boulder_collision_selects_active_spike_in_source_instance_order() {
         Instance::Entity(solid),
     );
 
-    assert!(
-        game.world
-            .entities
-            .iter()
-            .find(|entity| entity.id == inactive)
-            .unwrap()
-            .alive
-    );
-    assert!(
-        !game
-            .world
-            .entities
-            .iter()
-            .find(|entity| entity.id == active)
-            .unwrap()
-            .alive
-    );
+    assert!(game.world.stored_entity(inactive).unwrap().alive);
+    assert!(!game.world.stored_entity(active).unwrap().alive);
 }
 
 #[test]

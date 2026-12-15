@@ -1,9 +1,13 @@
 use crate::{
+    characters::{Character, selected},
     model::{Area, Entity, Game, InputFrame, Vec2},
     progression::{TunnelStage, campaign_shortcuts_allowed},
 };
 
 use super::{EndingState, action, actors::spawn, finish, selected_sprite};
+
+pub(super) const LOOT_START: Vec2 = Vec2::new(100., 83.);
+const KILLS_START: Vec2 = Vec2::new(96., 91.);
 
 pub(super) fn transition_room(game: &Game) -> &'static str {
     let next = game
@@ -43,9 +47,7 @@ pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &Inpu
     }
     let gate = game
         .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oTunnelMan")
+        .first_stored("oTunnelMan")
         .is_none_or(|e| e.value("talk") >= 3.);
     // Classic's oTransition Step queues room_goto in the confirmation
     // branch, then still processes checkUpPressed/checkDownPressed in
@@ -60,12 +62,7 @@ pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &Inpu
     // oTransition handles fresh direction presses independently from
     // oTunnelMan's held-key repeat. This also lets the player preselect
     // an amount during the donor's introductory dialogue.
-    if let Some(tunnel) = game
-        .world
-        .entities
-        .iter_mut()
-        .find(|entity| entity.alive && entity.object == "oTunnelMan")
-    {
+    if let Some(tunnel) = game.world.first_live_mut("oTunnelMan") {
         let remaining = TunnelStage::from_actor(tunnel).raw_remaining(&game.data);
         let mut donate = tunnel.value("donate");
         if input.up_pressed {
@@ -86,38 +83,30 @@ pub(super) fn controller_step(game: &mut Game, s: &mut EndingState, input: &Inpu
 
 fn consume_icon(game: &mut Game, categories: &[(&str, &str)]) -> Option<String> {
     for &(key, sprite) in categories {
-        if let Some(count) = game.data.get_mut(key).filter(|n| **n > 0.) {
-            *count -= 1.;
-            return Some(
-                if crate::characters::selected(game) == crate::characters::Character::Damsel {
-                    match key {
-                        "xdamsels" => "sStandLeft",
-                        "damselsKilled" => "sStandLeftIco",
-                        _ => sprite,
-                    }
-                } else {
-                    sprite
-                }
-                .into(),
-            );
-        }
+        let Some(count) = game.data.get_mut(key).filter(|n| **n > 0.) else {
+            continue;
+        };
+        *count -= 1.;
+        let sprite = match (selected(game), key) {
+            (Character::Damsel, "xdamsels") => "sStandLeft",
+            (Character::Damsel, "damselsKilled") => "sStandLeftIco",
+            _ => sprite,
+        };
+        return Some(sprite.into());
     }
     None
 }
 fn transition_icon(game: &mut Game, s: &mut EndingState) {
-    if s.draw_loot == 0 {
-        if s.draw_pos.x > 272. {
-            s.draw_pos.x = 100.;
-            s.draw_pos.y += 2.;
-            if s.draw_pos.y > 87. {
-                s.draw_pos.y = 83.;
-            }
-        }
-    } else if s.draw_pos.x > 232. {
-        s.draw_pos.x = 96.;
+    let (start, right_edge) = if s.draw_loot == 0 {
+        (LOOT_START, 272.)
+    } else {
+        (KILLS_START, 232.)
+    };
+    if s.draw_pos.x > right_edge {
+        s.draw_pos.x = start.x;
         s.draw_pos.y += 2.;
-        if s.draw_pos.y > 95. {
-            s.draw_pos.y = 91.;
+        if s.draw_pos.y > start.y + 4. {
+            s.draw_pos.y = start.y;
         }
     }
     let mut icon = None;
@@ -128,7 +117,7 @@ fn transition_icon(game: &mut Game, s: &mut EndingState) {
         } else {
             if s.draw_loot == 0 {
                 s.draw_loot = 1;
-                s.draw_pos = Vec2::new(96., 91.);
+                s.draw_pos = KILLS_START;
             }
             icon = consume_icon(game, crate::game::run_globals::TALLY_KILLS);
             if icon.is_some() {
@@ -203,65 +192,29 @@ pub(super) fn tunnel_step(game: &mut Game, e: &mut Entity, input: &InputFrame) {
                 );
             }
             let sprite = selected_sprite(game, "sRunLeft", "sDamselRunL", "sRunLeft").to_owned();
-            if let Some(dummy) = game
-                .world
-                .entities
-                .iter_mut()
-                .find(|a| a.object == "oPDummy")
-            {
+            if let Some(dummy) = game.world.first_stored_mut("oPDummy") {
                 dummy.state = 0;
                 dummy.sprite = sprite;
             }
         }
     }
     if e.value("talk") == 2. {
-        let direction = if input.up {
-            1.
-        } else if input.down {
-            -1.
-        } else {
-            0.
-        };
-        let counter_key = if direction > 0. {
-            "up_counter"
-        } else {
-            "down_counter"
-        };
-        let hold_key = if direction > 0. {
-            "up_held"
-        } else {
-            "down_held"
-        };
-        if direction != 0. {
+        for (pressed, step, counter_key, hold_key) in [
+            (input.up, 100., "up_counter", "up_held"),
+            (input.down && !input.up, -100., "down_counter", "down_held"),
+        ] {
+            if !pressed {
+                e.data.insert(counter_key.into(), 0.);
+                e.data.insert(hold_key.into(), 0.);
+                continue;
+            }
             let held = e.value(hold_key) + 1.;
             let counter = e.value(counter_key);
             e.data.insert(hold_key.into(), held);
             if counter < 20. {
                 e.data.insert(counter_key.into(), counter + 1.);
             } else {
-                donate += direction * if held > 100. { 1000. } else { 100. };
-            }
-            e.data.insert(
-                if direction > 0. {
-                    "down_counter"
-                } else {
-                    "up_counter"
-                }
-                .into(),
-                0.,
-            );
-            e.data.insert(
-                if direction > 0. {
-                    "down_held"
-                } else {
-                    "up_held"
-                }
-                .into(),
-                0.,
-            );
-        } else {
-            for key in ["up_counter", "down_counter", "up_held", "down_held"] {
-                e.data.insert(key.into(), 0.);
+                donate += if held > 100. { step * 10. } else { step };
             }
         }
     }

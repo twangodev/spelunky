@@ -1,6 +1,7 @@
 //! Moon target actors and the legacy basketball adapter.
 
 use super::{record, value};
+use crate::items::utility::{deflect_from_rim, score_basket, tick_rim_bounces};
 use crate::{CollisionPrecision, Entity, Game, GameEvent, PlayerState, Rect, RunState, Vec2};
 
 fn spawn_target(game: &mut Game, x: f64, y: f64) {
@@ -196,9 +197,7 @@ pub(super) fn moon_alarm11(game: &mut Game) {
     }
     let mut doors: Vec<_> = game
         .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.object == "oEntrance")
+        .live_named("oEntrance")
         .map(|e| (e.creation_serial, e.id, e.pos))
         .collect();
     doors.sort_by_key(|(serial, _, _)| *serial);
@@ -275,20 +274,8 @@ fn swept(e: &Entity) -> Rect {
 /// Legacy basketball objects are supported even though Classic 1.1's Moon room
 /// has no basketball instances (its spawning controller code is commented out).
 pub(in crate::hub) fn basketball(game: &mut Game) {
-    let rims: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.object == "oRim")
-        .map(Entity::bounds)
-        .collect();
-    let deflectors: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.object == "oRimDeflect")
-        .cloned()
-        .collect();
+    let rims: Vec<_> = game.world.live_named("oRim").map(Entity::bounds).collect();
+    let deflectors: Vec<_> = game.world.live_named("oRimDeflect").cloned().collect();
     for index in 0..game.world.entities.len() {
         let mut ball = game.world.entities[index].clone();
         if !ball.alive || ball.object != "oBasketball" {
@@ -320,36 +307,16 @@ pub(in crate::hub) fn basketball(game: &mut Game) {
                 })
             {
                 ball.vel.y *= -0.8;
-                let center = rim.pos.x + 8.0;
-                let distance = (center - ball.pos.x).abs();
-                if ball.pos.x < center && distance > 7.0 {
-                    ball.vel = Vec2::new(-2.0, -0.5);
-                } else if ball.pos.x > center && distance > 7.0 {
-                    ball.vel = Vec2::new(2.0, -0.5);
-                } else if distance < 4.0 {
-                    ball.vel = Vec2::new(if ball.pos.x < center { 1.0 } else { -0.2 }, -0.5);
-                }
-                ball.data
-                    .insert("bounces".into(), ball.value("bounces") + 10.0);
+                deflect_from_rim(&mut ball, rim.pos.x);
             }
         }
-        if ball.value("bounces") > 0.0 {
-            ball.data
-                .insert("bounces".into(), ball.value("bounces") - 1.0);
-        }
+        tick_rim_bounces(&mut ball);
         let inside = rims.iter().any(|r| r.contains(ball.pos));
         if inside
             && ball.value("goingIn") == 0.0
             && (ball.vel.y > 0.0 || ball.held && crate::player::source_falling(game))
         {
-            let points = if ball.held {
-                1.0
-            } else if ball.value("wallBounce") != 0.0 {
-                3.0
-            } else {
-                2.0
-            };
-            *game.data.entry("baskets".into()).or_default() += points;
+            score_basket(game, &ball);
             ball.data.insert("goingIn".into(), 1.0);
             ball.vel = Vec2::default();
             ball.held = false;

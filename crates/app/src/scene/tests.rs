@@ -11,7 +11,8 @@ use spelunky_core::RulesPreset;
 
 fn opaque_sprite_quad_overlaps_rect(
     quad: &DrawQuad,
-    atlas: &image::RgbaImage,
+    atlas: &Atlas,
+    pixels: &[[u8; 4]],
     obstacle: [f32; 4],
 ) -> bool {
     let width = quad.rect[2].round() as usize;
@@ -20,10 +21,10 @@ fn opaque_sprite_quad_overlaps_rect(
         for x in 0..width {
             let u = quad.uv[0] + (x as f32 + 0.5) / width as f32 * quad.uv[2];
             let v = quad.uv[1] + (y as f32 + 0.5) / height as f32 * quad.uv[3];
-            let atlas_x = (u * atlas.width() as f32).floor() as usize;
-            let atlas_y = (v * atlas.height() as f32).floor() as usize;
-            let offset = (atlas_y * atlas.width() as usize + atlas_x) * 4 + 3;
-            if atlas.as_raw().get(offset).copied().unwrap_or(0) == 0 {
+            let atlas_x = (u * atlas.width as f32).floor() as usize;
+            let atlas_y = (v * atlas.height as f32).floor() as usize;
+            let index = atlas_y * atlas.width as usize + atlas_x;
+            if pixels.get(index).is_none_or(|pixel| pixel[3] == 0) {
                 continue;
             }
             let left = quad.rect[0] + x as f32 * quad.rect[2] / width as f32;
@@ -1622,8 +1623,7 @@ fn actual_snake_whip_kill_draws_opaque_blood_at_fractional_refresh() {
             let mut red_texels = 0;
             for y in atlas_y..atlas_y + frame.size[1] as usize {
                 for x in atlas_x..atlas_x + frame.size[0] as usize {
-                    let offset = (y * atlas.width as usize + x) * 4;
-                    let pixel = &pixels.as_raw()[offset..offset + 4];
+                    let pixel = pixels[y * atlas.width as usize + x];
                     if pixel[3] != 0 {
                         assert_eq!(pixel[3], 255);
                         assert!(pixel[0] > pixel[1] && pixel[0] > pixel[2]);
@@ -4931,7 +4931,7 @@ fn high_refresh_player_interpolation_follows_collision_safe_axis_order() {
             .find(|quad| quad.uv == mirrored_uv)
             .expect("falling player sprite");
         assert!(
-            !opaque_sprite_quad_overlaps_rect(player, &pixels, [112.0, 96.0, 16.0, 16.0]),
+            !opaque_sprite_quad_overlaps_rect(player, &atlas, &pixels, [112.0, 96.0, 16.0, 16.0]),
             "player sprite clips the block at alpha {alpha}: {:?}",
             player.rect
         );
@@ -4981,6 +4981,7 @@ fn move_to_entity_families_follow_source_axis_order_around_block_corners() {
     );
     assert!(opaque_sprite_quad_overlaps_rect(
         &linear_quads[0],
+        &atlas,
         &pixels,
         [112.0, 96.0, 16.0, 16.0]
     ));
@@ -4994,6 +4995,7 @@ fn move_to_entity_families_follow_source_axis_order_around_block_corners() {
     assert_eq!(caveman.rect, [132.0, 80.0, 16.0, 16.0]);
     assert!(!opaque_sprite_quad_overlaps_rect(
         caveman,
+        &atlas,
         &pixels,
         [112.0, 96.0, 16.0, 16.0]
     ));

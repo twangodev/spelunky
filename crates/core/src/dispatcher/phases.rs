@@ -4,12 +4,10 @@ use super::{
     membership::can_receive_events, normal_instance, source_name, sync_newborns,
 };
 use crate::{Game, InputFrame, PlayerState, RunState, catalog};
-use std::{
-    collections::HashMap,
-    ops::{
-        Bound::{Excluded, Unbounded},
-        ControlFlow,
-    },
+use rustc_hash::FxHashMap;
+use std::ops::{
+    Bound::{Excluded, Unbounded},
+    ControlFlow,
 };
 
 const GAME_CONTROLLER: i32 = 318;
@@ -56,8 +54,9 @@ struct AlarmReceiver {
     any_active: bool,
 }
 
-fn alarm_receivers(game: &Game) -> HashMap<u64, AlarmReceiver> {
-    let mut receivers = HashMap::with_capacity(game.world.entities.len());
+fn alarm_receivers(game: &Game) -> FxHashMap<u64, AlarmReceiver> {
+    let mut receivers =
+        FxHashMap::with_capacity_and_hasher(game.world.entities.len(), Default::default());
     for (position, entity) in game.world.entities.iter().enumerate() {
         let entry = receivers.entry(entity.id).or_insert(AlarmReceiver {
             first_index: position,
@@ -75,7 +74,7 @@ fn alarm_slots<'a>(
     game: &'a mut Game,
     instance: Instance,
     singleton: bool,
-    indices: &mut Option<HashMap<u64, AlarmReceiver>>,
+    indices: &mut Option<FxHashMap<u64, AlarmReceiver>>,
 ) -> Option<&'a mut [i32; 12]> {
     if !singleton && let Instance::Entity(id) = instance {
         let entry = indices

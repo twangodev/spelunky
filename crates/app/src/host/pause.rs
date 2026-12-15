@@ -1,18 +1,10 @@
 use super::{
-    App, CustomLevelSources, Screen, SourceHostControl,
-    clock::{HostFrame, ui_tick_clock_running},
-    custom_level_source, source_host_control, truncate,
+    App, CustomLevelSources, MenuAction, MenuRow, Screen, SettingsOrigin, SourceHostControl,
+    UiFrame, custom_level_source, source_host_control, truncate,
 };
 use crate::input::{InputState, SourceScreenActionEdges, UiButton};
 use spelunky_core::{Game, InputFrame};
 use winit::keyboard::KeyCode;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PauseFrame {
-    ContinueUpdate,
-    ResumeSourceTick,
-    ExitUpdate,
-}
 
 #[derive(Default)]
 pub(super) struct PauseInput {
@@ -200,49 +192,21 @@ pub(super) enum SourcePausedControl {
     Resume,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PauseMenuAction {
-    Resume,
-    Settings,
-    Editor,
-    Title,
-    Cheats,
-}
-
-impl PauseMenuAction {
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            Self::Resume => "RESUME",
-            Self::Settings => "SETTINGS",
-            Self::Editor => "RETURN TO EDITOR",
-            Self::Title => "TITLE",
-            Self::Cheats => "CHEATS",
-        }
-    }
-}
-
-pub(super) fn pause_menu_actions(editor_play: bool) -> &'static [PauseMenuAction] {
-    use PauseMenuAction::*;
+pub(super) fn pause_menu(editor_play: bool) -> &'static [MenuRow] {
+    const RESUME: MenuRow = ("RESUME", MenuAction::Open(Screen::Playing));
+    const SETTINGS: MenuRow = (
+        "SETTINGS",
+        MenuAction::Open(Screen::Settings(SettingsOrigin::Pause)),
+    );
+    const EDITOR: MenuRow = ("RETURN TO EDITOR", MenuAction::Open(Screen::Editor));
+    const TITLE: MenuRow = ("TITLE", MenuAction::Open(Screen::Title));
+    const END_RUN: MenuRow = ("TITLE", MenuAction::EndRun);
+    const CHEATS: MenuRow = ("CHEATS", MenuAction::Cheats);
     if editor_play {
-        &[Resume, Settings, Editor, Title, Cheats]
+        &[RESUME, SETTINGS, EDITOR, TITLE, CHEATS]
     } else {
-        &[Resume, Settings, Title, Cheats]
+        &[RESUME, SETTINGS, END_RUN, CHEATS]
     }
-}
-
-pub(super) fn pause_menu_action(
-    selection: usize,
-    editor_play: bool,
-    game: &mut Game,
-) -> PauseMenuAction {
-    let action = pause_menu_actions(editor_play)
-        .get(selection)
-        .copied()
-        .unwrap_or(PauseMenuAction::Cheats);
-    if action == PauseMenuAction::Title && !editor_play {
-        game.flags.insert("reset_run_on_hub".into());
-    }
-    action
 }
 
 pub(super) fn configured_pause_key(
@@ -505,111 +469,78 @@ impl App {
         self.menu_key(key, None, self.control);
     }
 
-    pub(super) fn advance_paused_frame(&mut self, host_frame: HostFrame) -> PauseFrame {
-        if self.screen != Screen::Pause
-            || !ui_tick_clock_running(self.screen, self.focused, self.occluded)
-        {
-            return PauseFrame::ContinueUpdate;
-        }
-
-        let frame = self
-            .timing
-            .advance_with_presentation_cap(host_frame, self.store.data.settings.frame_cap);
-        for _ in 0..frame.ticks {
-            let (tick_input, keyboard_edges, controller_edges) =
-                self.input.take_source_tick_phased();
-            let controller = self.pause_input.controller.advance(controller_edges);
-            let source_input = source_screen_control_input(keyboard_edges, controller);
-            let start = source_screen_start_pressed(
-                std::mem::take(&mut self.pause_input.start_requested),
-                controller,
-            );
-            if let Some(control) = source_paused_control(&self.game, &source_input, start) {
-                // Any source pause-control branch consumes the parallel
-                // port-menu edge, including Bomb when its suicide guard
-                // blocks the actual action.
-                self.pause_input.port_actions.clear();
-                // Bomb's branch consumes Rope/Start even if its room/life guard fails.
-                match control {
-                    SourcePausedControl::Blocked => {}
-                    SourcePausedControl::Suicide => {
-                        self.pause_input.resumed_input = Some(tick_input);
-                        let stop_music = apply_source_pause_suicide(&mut self.game);
-                        self.screen(Screen::Playing);
-                        if stop_music {
-                            self.audio.stop_all_music();
-                        }
-                        return PauseFrame::ResumeSourceTick;
-                    }
-                    SourcePausedControl::Quit => {
-                        self.request_app_exit();
-                        return PauseFrame::ExitUpdate;
-                    }
-                    SourcePausedControl::Resume => {
-                        // Classic resumes in oScreen Begin Step, then the
-                        // later player Step still sees this frame's action
-                        // edges, including newly sampled gamepad edges.
-                        self.pause_input.resumed_input = Some(tick_input);
-                        self.screen(Screen::Playing);
-                        return PauseFrame::ResumeSourceTick;
-                    }
+    pub(super) fn paused_tick(&mut self) -> UiFrame {
+        let (tick_input, keyboard_edges, controller_edges) = self.input.take_source_tick_phased();
+        let controller = self.pause_input.controller.advance(controller_edges);
+        let source_input = source_screen_control_input(keyboard_edges, controller);
+        let start = source_screen_start_pressed(
+            std::mem::take(&mut self.pause_input.start_requested),
+            controller,
+        );
+        if let Some(control) = source_paused_control(&self.game, &source_input, start) {
+            // Even a blocked Bomb consumes the parallel menu edge.
+            self.pause_input.port_actions.clear();
+            match control {
+                SourcePausedControl::Blocked => {}
+                SourcePausedControl::Quit => {
+                    self.request_app_exit();
+                    return UiFrame::ExitUpdate;
                 }
-                if self.screen != Screen::Pause {
-                    break;
+                SourcePausedControl::Suicide | SourcePausedControl::Resume => {
+                    // The player Step resumes with this same Begin Step's input.
+                    self.pause_input.resumed_input = Some(tick_input);
+                    let stop_music = control == SourcePausedControl::Suicide
+                        && apply_source_pause_suicide(&mut self.game);
+                    self.screen(Screen::Playing);
+                    if stop_music {
+                        self.audio.stop_all_music();
+                    }
+                    return UiFrame::ResumeSourceTick;
                 }
             }
+        }
 
-            // Classic's Begin Step resolves Bomb, Rope, and Start before
-            // the object's F1/F10 key events. Keep the host shortcuts
-            // queued across the controller's one-tick source latch, then
-            // dispatch them in their original keydown order.
-            let ready_host_keys = take_ready_pause_actions(
-                self.screen,
-                &self.input,
-                &self.pause_input.controller,
-                self.pause_input.start_requested,
-                &mut self.pause_input.host_keys,
-            );
-            for key in ready_host_keys {
-                if self.screen != Screen::Pause || self.exit_requested {
-                    break;
+        // Classic's Begin Step precedes F1/F10, which precede port menu actions.
+        let ready_host_keys = take_ready_pause_actions(
+            self.screen,
+            &self.input,
+            &self.pause_input.controller,
+            self.pause_input.start_requested,
+            &mut self.pause_input.host_keys,
+        );
+        for key in ready_host_keys {
+            self.flush_source_music();
+            if let Some(control) = source_host_control(self.screen, &self.game, key) {
+                let resumes_source_tick = control == SourceHostControl::Suicide;
+                if resumes_source_tick {
+                    self.pause_input.resumed_input = Some(tick_input);
                 }
-                self.flush_source_music();
-                if let Some(control) = source_host_control(self.screen, &self.game, key) {
-                    let resumes_source_tick = control == SourceHostControl::Suicide;
-                    if resumes_source_tick {
-                        self.pause_input.resumed_input = Some(tick_input);
-                    }
-                    self.dispatch_source_host_control(control);
-                    if resumes_source_tick {
-                        return PauseFrame::ResumeSourceTick;
-                    }
+                self.dispatch_source_host_control(control);
+                if resumes_source_tick {
+                    return UiFrame::ResumeSourceTick;
                 }
             }
             if self.screen != Screen::Pause || self.exit_requested {
-                break;
+                return UiFrame::ContinueUpdate;
             }
+        }
 
-            let ready_port_actions = take_ready_pause_actions(
-                self.screen,
-                &self.input,
-                &self.pause_input.controller,
-                self.pause_input.start_requested,
-                &mut self.pause_input.port_actions,
-            );
-            for action in ready_port_actions {
-                if self.screen != Screen::Pause || self.exit_requested {
-                    break;
-                }
-                match action {
-                    PausePortAction::Cheats => self.open_cheats(),
-                    PausePortAction::MenuKey(key) => self.menu_key(key, None, false),
-                }
+        let ready_port_actions = take_ready_pause_actions(
+            self.screen,
+            &self.input,
+            &self.pause_input.controller,
+            self.pause_input.start_requested,
+            &mut self.pause_input.port_actions,
+        );
+        for action in ready_port_actions {
+            match action {
+                PausePortAction::Cheats => self.open_cheats(),
+                PausePortAction::MenuKey(key) => self.menu_key(key, None, false),
             }
             if self.screen != Screen::Pause || self.exit_requested {
                 break;
             }
         }
-        PauseFrame::ContinueUpdate
+        UiFrame::ContinueUpdate
     }
 }
