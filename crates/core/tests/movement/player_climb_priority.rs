@@ -43,10 +43,7 @@ fn room(rules: RulesPreset, character: characters::Character) -> Game {
 fn top(rules: RulesPreset, character: characters::Character) -> Game {
     let mut game = room(rules, character);
     for _ in 0..240 {
-        game.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up));
         if game.player.state == PlayerState::Climbing
             && game.player.vel == Vec2::default()
             && (64.0..72.0).contains(&game.player.pos.y)
@@ -76,15 +73,8 @@ fn natural_up_and_down_at_ladder_top_retains_up_priority() {
         let origin = both.player.pos;
         let health = both.player.health;
         for _ in 0..12 {
-            both.step(&InputFrame {
-                up: true,
-                down: true,
-                ..Default::default()
-            });
-            up_only.step(&InputFrame {
-                up: true,
-                ..Default::default()
-            });
+            both.step(&frame!(up, down));
+            up_only.step(&frame!(up));
             assert_eq!(
                 both.player.vel,
                 Vec2::default(),
@@ -106,10 +96,7 @@ fn natural_down_alone_from_ladder_top_still_descends() {
         let origin = down.player.pos;
         let health = down.player.health;
         for _ in 0..12 {
-            down.step(&InputFrame {
-                down: true,
-                ..Default::default()
-            });
+            down.step(&frame!(down));
             quiet(&down, health);
         }
         assert_eq!(down.player.pos.x, origin.x);
@@ -123,10 +110,7 @@ fn natural_up_and_down_inside_ladder_retains_ordinary_ascent() {
     matrix(|rules, character| {
         let mut both = room(rules, character);
         for _ in 0..20 {
-            both.step(&InputFrame {
-                up: true,
-                ..Default::default()
-            });
+            both.step(&frame!(up));
         }
         assert_eq!(both.player.state, PlayerState::Climbing);
         assert!(both.player.pos.y > 96.0 && both.player.pos.y < 144.0);
@@ -134,15 +118,8 @@ fn natural_up_and_down_inside_ladder_retains_ordinary_ascent() {
         let mut up_only = both.clone();
         let health = both.player.health;
         for _ in 0..12 {
-            both.step(&InputFrame {
-                up: true,
-                down: true,
-                ..Default::default()
-            });
-            up_only.step(&InputFrame {
-                up: true,
-                ..Default::default()
-            });
+            both.step(&frame!(up, down));
+            up_only.step(&frame!(up));
             assert_eq!(both.player.pos, up_only.player.pos);
             assert_eq!(both.player.vel, up_only.player.vel);
             quiet(&both, health);

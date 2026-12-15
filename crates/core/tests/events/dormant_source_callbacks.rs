@@ -346,12 +346,7 @@ fn rope_bag_deliberate_pickup_grants_bombs_with_source_display() {
         let id = game.spawn("oRopeBag", Vec2::new(80.0, 76.0));
         let (bombs, ropes) = (game.player.bombs, game.player.ropes);
         let rng = game.rng.clone();
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.bombs, bombs + 3.0, "ROPE_BAG_SELECTED_PICKUP");
         assert_eq!(game.player.ropes, ropes);
         assert!(game.world.entity(id).is_none());

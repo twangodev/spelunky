@@ -32,12 +32,7 @@ fn room(rules: RulesPreset) -> (Game, u64) {
 }
 
 fn pickup() -> InputFrame {
-    InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    }
+    frame!(down, attack, attack_pressed)
 }
 
 #[test]
@@ -67,10 +62,7 @@ fn walking_into_source_rectangle_still_picks_up_the_same_rock() {
             if game.player.pos.x + 8.0 >= 129.0 {
                 break;
             }
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
         }
         assert!(
             game.player.pos.x + 8.0 >= 129.0,

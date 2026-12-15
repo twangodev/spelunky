@@ -32,11 +32,7 @@ fn begin_crawl(game: &mut Game) {
     }
     assert!(game.player.grounded);
     for _ in 0..80 {
-        game.step(&InputFrame {
-            down: true,
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, right));
         if game.player.data.get("duck_to_hang") == Some(&1.0) {
             assert!(duck_to_hang(game));
             return;
@@ -173,11 +169,7 @@ fn natural_equipment_pickup_and_held_rock_receive_end_step_ladder_depth() {
             for _ in 0..4 {
                 game.step(&InputFrame::default());
             }
-            let pickup = InputFrame {
-                down: true,
-                attack_pressed: true,
-                ..Default::default()
-            };
+            let pickup = frame!(down, attack_pressed);
             game.step(&pickup);
             assert!(game.player.has(equipment));
             game.step(&InputFrame::default());
@@ -185,10 +177,7 @@ fn natural_equipment_pickup_and_held_rock_receive_end_step_ladder_depth() {
             assert_eq!(game.player.held, Some(rock));
             assert_eq!(game.world.entity(rock).unwrap().value("depth"), 0.0);
             for _ in 0..8 {
-                game.step(&InputFrame {
-                    up: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(up));
                 if game.player.state == PlayerState::Climbing {
                     break;
                 }
@@ -204,12 +193,7 @@ fn natural_equipment_pickup_and_held_rock_receive_end_step_ladder_depth() {
                     .value("depth"),
                 51.0
             );
-            game.step(&InputFrame {
-                jump: true,
-                jump_pressed: true,
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(jump, jump_pressed, right));
             assert_ne!(game.player.state, PlayerState::Climbing);
             assert_eq!(game.player.held, Some(rock));
             assert_eq!(game.world.entity(rock).unwrap().value("depth"), 0.0);

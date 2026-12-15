@@ -153,10 +153,7 @@ fn ordinary_walk_into_late_explosion_uses_same_aggregate_bbox() {
         let mut hit = false;
         for _ in 0..6 {
             let frame = game.world.entity(id).unwrap().animation;
-            game.step(&InputFrame {
-                left: true,
-                ..Default::default()
-            });
+            game.step(&frame!(left));
             if let Some(e) = game.world.entity(id).filter(|e| e.alive) {
                 if source_overlap(e, game.player.pos) {
                     assert!(frame >= 4.0, "late-frame premise");
@@ -178,11 +175,7 @@ fn ordinary_walk_into_late_explosion_uses_same_aggregate_bbox() {
 fn inventory_bomb_natural_fuse_hits_player_at_first_blast_margin() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = room(rules, 124.0, true);
-        game.step(&InputFrame {
-            down: true,
-            bomb_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, bomb_pressed));
         assert_eq!(game.player.bombs, 3.0);
         let id = game
             .world

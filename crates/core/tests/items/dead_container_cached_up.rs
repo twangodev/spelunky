@@ -92,11 +92,7 @@ fn real_ghost_death_retains_cached_up_and_opens_chest_on_first_attack_edge() {
             .unwrap();
         // Physical Up is now released, but dead Player does not run the
         // controller that overwrites kUp. Its fresh Attack edge is sampled.
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         assert_eq!(game.state, RunState::Dead);
         assert!(!game.game_over.acknowledged);
         assert_eq!(game.game_over.draw_status, 3);
@@ -131,12 +127,7 @@ fn real_ghost_death_does_not_refresh_up_from_the_new_attack_frame() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let (mut game, chest) = ready(rules, true);
         real_hidden_death(&mut game, chest, false);
-        game.step(&InputFrame {
-            up: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up, attack, attack_pressed));
         assert_eq!(game.state, RunState::Dead);
         assert!(!game.game_over.acknowledged);
         assert_eq!(game.game_over.draw_status, 3);
@@ -157,12 +148,7 @@ fn real_ghost_death_does_not_refresh_up_from_the_new_attack_frame() {
 fn ordinary_live_up_attack_still_opens_the_same_default_chest() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let (mut game, chest) = ready(rules, false);
-        game.step(&InputFrame {
-            up: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up, attack, attack_pressed));
         assert_eq!(game.player.health, 4.0);
         assert_eq!(game.state, RunState::Playing);
         assert_eq!(game.world.entity(chest).unwrap().sprite, "sChestOpen");

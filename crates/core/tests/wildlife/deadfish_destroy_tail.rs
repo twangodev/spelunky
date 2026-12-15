@@ -194,26 +194,12 @@ fn ordinary_pistol_pause_zero_case(mode: Mode) {
         for _ in 0..4 {
             game.step(&InputFrame::default());
         }
-        game.step(&InputFrame {
-            down: true,
-            ..Default::default()
-        });
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down));
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.held, Some(pistol), "ACTUAL_PISTOL_PICKUP");
-        game.step(&InputFrame {
-            attack_released: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_released));
         for _ in 0..24 {
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
         }
         assert_eq!(game.player.data.get("swimming"), Some(&1.0));
         assert_eq!(
@@ -222,15 +208,9 @@ fn ordinary_pistol_pause_zero_case(mode: Mode) {
             "ORDINARY_WATER_ENTRY_PRODUCES_ATTACK"
         );
         for _ in 0..12 {
-            game.step(&InputFrame {
-                left: true,
-                ..Default::default()
-            });
+            game.step(&frame!(left));
         }
-        game.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right));
         assert_eq!(game.player.data.get("swimming"), Some(&0.0));
         assert_eq!(
             game.world.entity(fish).unwrap().state,
@@ -256,11 +236,7 @@ fn ordinary_pistol_pause_zero_case(mode: Mode) {
             game.step(&InputFrame::default());
         }
         let (speed, flight) = firing.expect("PAUSE_ALARM_GEOMETRY_FIRE_WINDOW");
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         let bullet = game
             .world
             .entities

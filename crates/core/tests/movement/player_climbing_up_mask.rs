@@ -28,10 +28,7 @@ fn source_up_gate(rules: RulesPreset, aligned: bool) {
     assert_eq!(game.player.state, PlayerState::Standing);
     assert!(game.player.grounded);
     assert_eq!(game.player.pos, Vec2::new(center, 184.));
-    let up = InputFrame {
-        up: true,
-        ..Default::default()
-    };
+    let up = frame!(up);
     healthy_step(&mut game, up);
     assert_eq!(
         game.player.state,

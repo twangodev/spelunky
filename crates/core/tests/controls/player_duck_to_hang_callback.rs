@@ -59,11 +59,7 @@ fn run_case(
     assert!(game.player.grounded, "FIXTURE_TIMING: initial support");
     let mut started = false;
     for _ in 0..80 {
-        game.step(&InputFrame {
-            down: true,
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, right));
         assert!(!game.player.is_stunned(), "FIXTURE_TIMING: crawl stun");
         assert_eq!(game.player.health, health, "FIXTURE_TIMING: crawl damage");
         if game.player.data.get("duck_to_hang") == Some(&1.0) {

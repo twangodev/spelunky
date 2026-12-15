@@ -31,11 +31,7 @@ fn recovery(rules: RulesPreset, historical: bool, keep_down: bool) {
     let trap = game.spawn("oArrowTrapRight", Vec2::new(48., 144.));
     game.player.pos = Vec2::new(104., 152.);
     game.player.previous_pos = game.player.pos;
-    let held = InputFrame {
-        right: true,
-        down: true,
-        ..Default::default()
-    };
+    let held = frame!(right, down);
     let mut saw_arrow = false;
     let mut hit = false;
     for _ in 0..120 {

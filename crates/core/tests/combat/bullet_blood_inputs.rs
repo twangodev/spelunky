@@ -25,12 +25,7 @@ fn neutral(game: &mut Game, ticks: usize) {
 
 fn pickup(game: &mut Game, id: u64) {
     assert!(game.player.grounded);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(id),
@@ -180,11 +175,7 @@ fn pistol_damsel_blood_uses_negative_width_after_ordinary_carry_and_throw() {
             -1.0,
             "ordinary held-facing then Draw produces signed scale"
         );
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         assert_eq!(game.player.held, None);
         assert_eq!(game.world.entity(damsel).unwrap().state, 2);
         neutral(&mut game, 8);

@@ -26,16 +26,10 @@ fn climbing(rules: RulesPreset, character: characters::Character, vine: bool) ->
     assert_eq!(game.player.pos, Vec2::new(104.0, 152.0));
     assert!(game.player.grounded);
 
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
     assert_eq!(game.player.state, PlayerState::Climbing);
     for _ in 0..10 {
-        game.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up));
         assert_eq!(game.player.state, PlayerState::Climbing);
         assert_eq!(game.player.health, 4.0);
         assert!(!game.player.is_stunned());
@@ -99,11 +93,7 @@ fn natural_vertical_ladder_jump_cannot_reattach_during_source_timer() {
         ] {
             for vine in [false, true] {
                 let mut game = climbing(rules, character, vine);
-                game.step(&InputFrame {
-                    jump: true,
-                    jump_pressed: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(jump, jump_pressed));
                 assert_eq!(game.player.state, PlayerState::Jumping);
                 assert_eq!(game.player.data.get("ladder_timer"), Some(&5.0));
 
@@ -111,10 +101,7 @@ fn natural_vertical_ladder_jump_cannot_reattach_during_source_timer() {
                 // another ladder attach. The first four Up samples must stay
                 // airborne even while the player's mask still crosses a rung.
                 for expected_timer in [4.0, 3.0, 2.0, 1.0] {
-                    game.step(&InputFrame {
-                        up: true,
-                        ..Default::default()
-                    });
+                    game.step(&frame!(up));
                     assert_eq!(game.player.state, PlayerState::Jumping);
                     assert_eq!(game.player.data.get("ladder_timer"), Some(&expected_timer));
                     assert!(game.player.vel.y < 0.0);
@@ -151,10 +138,7 @@ fn natural_down_leaves_the_bottom_ladder_and_falls_to_the_next_solid_floor() {
 
             let mut attached = false;
             for _ in 0..24 {
-                game.step(&InputFrame {
-                    up: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(up));
                 assert_eq!(game.player.health, 4.0);
                 assert!(!game.player.is_stunned());
                 if game.player.state == PlayerState::Climbing {
@@ -169,10 +153,7 @@ fn natural_down_leaves_the_bottom_ladder_and_falls_to_the_next_solid_floor() {
 
             let mut left_bottom = false;
             for _ in 0..100 {
-                game.step(&InputFrame {
-                    down: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(down));
                 assert_eq!(game.player.health, 4.0);
                 assert!(!game.player.is_stunned());
                 if game.player.state == PlayerState::Falling {

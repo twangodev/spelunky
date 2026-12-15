@@ -71,6 +71,44 @@ pub(crate) fn gated_registered_overlap(
     })
 }
 
+fn nearest_below<'a>(
+    candidates: impl IntoIterator<Item = &'a Entity>,
+    mut limit: f64,
+    distance: impl Fn(&Entity) -> f64,
+) -> Option<&'a Entity> {
+    let mut nearest = None;
+    for entity in candidates {
+        let candidate = distance(entity);
+        if candidate < limit {
+            nearest = Some(entity);
+            limit = candidate;
+        }
+    }
+    nearest
+}
+
+pub(crate) fn nearest_by_origin<'a>(
+    origin: Vec2,
+    candidates: impl IntoIterator<Item = &'a Entity>,
+) -> Option<&'a Entity> {
+    nearest_below(candidates, f64::INFINITY, |entity| {
+        entity.pos.distance(origin)
+    })
+}
+
+pub(crate) fn source_instance_nearest<'a>(
+    origin: Vec2,
+    candidates: impl IntoIterator<Item = &'a Entity>,
+) -> Option<u64> {
+    const INITIAL_SQUARED_DISTANCE: f64 = 10_000_000_000.0;
+    nearest_below(candidates, INITIAL_SQUARED_DISTANCE, |entity| {
+        let dx = entity.pos.x - origin.x;
+        let dy = entity.pos.y - origin.y;
+        dx * dx + dy * dy
+    })
+    .map(|entity| entity.id)
+}
+
 pub(crate) fn ordered_family_candidates(game: &Game, family: &str) -> Vec<Instance> {
     let mut candidates = descendant_instances(game, family);
     if !game.dispatcher.running {
@@ -126,16 +164,16 @@ pub(crate) fn any_active_family_mask(
         .any(matches)
 }
 
-pub(crate) struct PlayerDoorContact<'a> {
-    doors: Vec<&'a Entity>,
+pub(crate) struct PlayerContact<'a> {
+    candidates: Vec<&'a Entity>,
     pub(crate) origin: Vec2,
     pub(crate) receiver: Option<&'a Entity>,
 }
 
-impl PlayerDoorContact<'_> {
+impl PlayerContact<'_> {
     pub(crate) fn contains_subtype(&self, point: Vec2, object: &str) -> bool {
-        self.doors.iter().any(|door| {
-            door.object == object && door.mask_contains(point, CollisionPrecision::BoundingBox)
+        self.candidates.iter().any(|entity| {
+            entity.object == object && entity.mask_contains(point, CollisionPrecision::BoundingBox)
         })
     }
 }
@@ -145,30 +183,30 @@ impl PlayerDoorContact<'_> {
 pub(crate) fn player_door_contact<'a>(
     game: &'a mut Game,
     family: &str,
-) -> Option<PlayerDoorContact<'a>> {
+) -> Option<PlayerContact<'a>> {
     register_instances(game);
-    let doors: Vec<_> = descendant_instances(game, family)
-        .into_iter()
-        .filter_map(|instance| match instance {
-            Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
-        .filter(|door| door.engine_active)
-        .collect();
+    registered_player_contact(game, family)
+}
+
+pub(crate) fn registered_player_contact<'a>(
+    game: &'a Game,
+    family: &str,
+) -> Option<PlayerContact<'a>> {
+    let candidates: Vec<_> = crate::dispatcher::active_descendant_entities(game, family).collect();
     let origin = game.player.pos;
-    if !doors
+    if !candidates
         .iter()
-        .any(|door| door.mask_contains(origin, CollisionPrecision::BoundingBox))
+        .any(|entity| entity.mask_contains(origin, CollisionPrecision::BoundingBox))
     {
         return None;
     }
     let player_mask = game.player.collision_mask();
-    let receiver = doors
+    let receiver = candidates
         .iter()
         .copied()
-        .find(|door| player_mask.intersects_mask(&door.collision_mask()));
-    Some(PlayerDoorContact {
-        doors,
+        .find(|entity| player_mask.intersects_mask(&entity.collision_mask()));
+    Some(PlayerContact {
+        candidates,
         origin,
         receiver,
     })

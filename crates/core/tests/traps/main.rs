@@ -1,3 +1,8 @@
+#[macro_use]
+#[path = "../../src/test_fixtures/frame.rs"]
+mod frame;
+use spelunky_core::InputFrame;
+
 mod altar_message_order;
 mod arrow_repeater_initial_delay;
 mod arrow_trap_deadfish_velocity_gate;

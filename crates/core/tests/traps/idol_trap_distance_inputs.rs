@@ -150,12 +150,7 @@ fn neutral_then_pickup(s: &mut Scene) {
     assert_eq!(thumps(&s.game), 0);
     assert!(rubble(&s.game).is_empty());
 
-    s.game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    s.game.step(&frame!(down, attack, attack_pressed));
     // Establish actual producer prerequisites BEFORE interpreting any target effect.
     assert_eq!(s.game.player.pos, Vec2::new(s.player_x, 152.0));
     assert_eq!(s.game.player.state, PlayerState::Ducking);

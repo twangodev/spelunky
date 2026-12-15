@@ -47,10 +47,7 @@ fn character_change_doors_match_classic_toggle_matrix_through_game_step() {
             game.player.bombs = 1.0;
             game.player.ropes = 1.0;
 
-            game.step(&InputFrame {
-                up: true,
-                ..Default::default()
-            });
+            game.step(&frame!(up));
             assert!(game.player.is_exiting(), "{room:?} {initial:?}");
             assert_eq!(game.state, RunState::Ending, "{room:?} {initial:?}");
 

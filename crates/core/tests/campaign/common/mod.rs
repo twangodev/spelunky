@@ -103,10 +103,7 @@ pub fn complete_source_exit(game: &mut Game) {
     // Start accelerates the tally; it cannot immediately advance a freshly
     // entered transition. Subsequent distinct Attack presses also progress
     // any source Tunnel Man conversation before allowing room continuation.
-    game.step(&InputFrame {
-        start_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(start_pressed));
     assert_eq!(game.state, RunState::Ending);
     assert_eq!(game.ending.as_ref().unwrap().stage, EndingStage::Transition);
     for tick in 0..600 {

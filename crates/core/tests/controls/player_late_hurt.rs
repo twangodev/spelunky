@@ -149,11 +149,7 @@ fn trap_produced_arrow_changes_hanging_art_on_its_own_player_step_then_controls_
             }
             assert!(!game.player.is_stunned(), "recovery: {}", diagnostic(&game));
             assert!(game.player.grounded);
-            game.step(&InputFrame {
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(jump, jump_pressed));
             assert!(
                 game.player.vel.y < 0.0,
                 "real jump after recovery: {}",
@@ -294,11 +290,7 @@ fn controlled_initial_bullet_retains_attack_art_then_next_step_births_pre_before
                 Vec2::new(game.player.pos.x - 8.0, game.player.pos.y),
             );
             game.world.entity_mut(bullet).unwrap().vel.x = 8.0;
-            game.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack, attack_pressed));
             assert_eq!(
                 game.player.stun,
                 20,

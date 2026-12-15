@@ -59,10 +59,7 @@ fn real_spike_death(seed: u32, rules: RulesPreset) -> Game {
             reached = true;
             break;
         }
-        g.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        g.step(&frame!(right));
     }
     assert!(
         reached,

@@ -48,12 +48,7 @@ fn free_actor(game: &mut Game, object: &str, pos: Vec2) -> u64 {
 }
 
 fn pickup(game: &mut Game) {
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
 }
 
 fn popup_ids(game: &Game) -> Vec<u64> {
@@ -228,15 +223,9 @@ fn paid_equipment_creates_display_at_held_stock_before_consumption() {
             assert_eq!(game.player.held, Some(stock));
             assert!(!game.player.has("Compass"));
             assert!(popup_ids(&game).is_empty());
-            game.step(&InputFrame {
-                attack_released: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack_released));
             let pos = game.world.entity(stock).unwrap().pos;
-            game.step(&InputFrame {
-                pay_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(pay_pressed));
             assert_eq!(game.player.money, 2000);
             assert!(game.player.has("Compass"));
             assert_eq!(game.player.held, None);
@@ -269,17 +258,11 @@ fn native_price_no_sale_prize_theft_creates_display_when_player_leaves_shop() {
             assert_eq!(game.world.entity(stock).unwrap().value("forSale"), 0.0);
             pickup(&mut game);
             assert_eq!(game.player.held, Some(stock));
-            game.step(&InputFrame {
-                attack_released: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack_released));
             let mut witnessed = false;
             for _ in 0..24 {
                 let pos = game.world.entity(stock).unwrap().pos;
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
                 if game.player.has("Compass") {
                     assert!(
                         game.player.pos.x >= 176.0,
@@ -330,10 +313,7 @@ fn natural_back_slot_swaps_create_display_before_replacement_gear() {
                 assert!(game.world.entity(old_stock).is_none());
                 assert!(game.world.entity(next_stock).is_some());
                 assert_eq!(popup_ids(&game).len(), 1);
-                game.step(&InputFrame {
-                    attack_released: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(attack_released));
                 let birth_stock_pos = game.world.entity(next_stock).unwrap().pos;
                 pickup(&mut game);
                 assert!(game.player.has(second_flag));
@@ -387,14 +367,8 @@ fn paid_weapon_and_damsel_branches_retain_hand_without_display_controls() {
                 assert_eq!(item.value("cost"), price);
                 pickup(&mut game);
                 assert_eq!(game.player.held, Some(stock));
-                game.step(&InputFrame {
-                    attack_released: true,
-                    ..Default::default()
-                });
-                game.step(&InputFrame {
-                    pay_pressed: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(attack_released));
+                game.step(&frame!(pay_pressed));
                 assert_eq!(game.player.money, 20000 - price as u32);
                 assert_eq!(game.player.held, Some(stock));
                 assert_eq!(game.world.entity(stock).unwrap().value("cost"), 0.0);
@@ -427,17 +401,11 @@ fn free_resource_auto_collection_preserves_a_naturally_held_rock() {
             assert_eq!(game.player.bombs, 4.0);
             assert!(game.world.entity(bag).is_some());
             assert!(popup_ids(&game).is_empty());
-            game.step(&InputFrame {
-                attack_released: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack_released));
             let mut witnessed = false;
             for _ in 0..16 {
                 let pos = game.world.entity(bag).unwrap().pos;
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
                 if game.world.entity(bag).is_none() {
                     assert_eq!(game.player.bombs, 7.0);
                     assert_eq!(

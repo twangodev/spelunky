@@ -135,22 +135,14 @@ fn acquire_blade(game: &mut Game, blade: u64, target: u64, keeper: Option<u64>, 
         game.step(&InputFrame::default());
     }
     assert!(game.player.grounded);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(blade),
         "ordinary Machete acquisition is required"
     );
     assert!(game.world.entity(blade).unwrap().held);
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
     assert_eq!(game.player.held, Some(blade));
     assert_eq!(game.world.entity(target).unwrap().health, 4);
     assert_eq!(

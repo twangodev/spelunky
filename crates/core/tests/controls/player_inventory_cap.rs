@@ -35,10 +35,7 @@ fn acquire_supply(game: &mut Game, object: &str) {
     assert_eq!(supply.value("forSale"), 0.0);
     assert!(!supply.held);
     for _ in 0..48 {
-        game.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right));
         if game.world.entity(id).is_none() {
             assert!(game.player.held.is_none());
             assert_eq!(game.state, RunState::Playing);
@@ -60,10 +57,7 @@ fn bomb_box_grant_precedes_next_player_cap_and_real_bomb_use() {
                 "CAP_GRANT_MUST_NOT_BE_EARLY"
             );
             let first_birth = game.world.next_id;
-            game.step(&InputFrame {
-                bomb_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(bomb_pressed));
             assert_eq!(
                 game.player.bombs,
                 (f64::from(initial) + 12.0).min(99.0) - 1.0,
@@ -93,10 +87,7 @@ fn rope_pile_grant_precedes_next_player_cap_and_real_rope_use() {
                 "CAP_ROPE_GRANT_MUST_NOT_BE_EARLY"
             );
             let first_birth = game.world.next_id;
-            game.step(&InputFrame {
-                rope_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(rope_pressed));
             assert_eq!(
                 game.player.ropes,
                 (f64::from(initial) + 3.0).min(99.0) - 1.0,
@@ -159,10 +150,7 @@ fn fractional_editor_bombs_are_consumed_as_real_inventory_values() {
     game.player.bombs = 1.5;
 
     for expected in [0.5, -0.5] {
-        game.step(&InputFrame {
-            bomb_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(bomb_pressed));
         assert_eq!(game.player.bombs, expected);
     }
     assert_eq!(

@@ -33,15 +33,7 @@ fn real_arrow_stun_at_generated_perimeter_recovers_for_running_and_jumping() {
     let mut saw_arrow = false;
     let mut hit = false;
     for _ in 0..32 {
-        step(
-            &mut game,
-            InputFrame {
-                left: true,
-                jump: true,
-                ..Default::default()
-            },
-            &mut previous,
-        );
+        step(&mut game, frame!(left, jump), &mut previous);
         saw_arrow |= game
             .world
             .entities
@@ -79,15 +71,7 @@ fn real_arrow_stun_at_generated_perimeter_recovers_for_running_and_jumping() {
 
     let recovered_x = game.player.pos.x;
     for _ in 0..20 {
-        step(
-            &mut game,
-            InputFrame {
-                right: true,
-                run: true,
-                ..Default::default()
-            },
-            &mut previous,
-        );
+        step(&mut game, frame!(right, run), &mut previous);
     }
     assert!(
         game.player.pos.x >= recovered_x + 8.0,
@@ -102,14 +86,7 @@ fn real_arrow_stun_at_generated_perimeter_recovers_for_running_and_jumping() {
         if game.player.pos.x <= entrance.x - 8.0 {
             break;
         }
-        step(
-            &mut game,
-            InputFrame {
-                left: true,
-                ..Default::default()
-            },
-            &mut previous,
-        );
+        step(&mut game, frame!(left), &mut previous);
     }
     assert!(game.player.pos.x <= entrance.x - 8.0);
     for _ in 0..12 {
@@ -117,15 +94,7 @@ fn real_arrow_stun_at_generated_perimeter_recovers_for_running_and_jumping() {
     }
     assert!(game.player.grounded && !game.player.is_stunned());
     let before_jump = game.player.pos.y;
-    step(
-        &mut game,
-        InputFrame {
-            left: true,
-            jump: true,
-            ..Default::default()
-        },
-        &mut previous,
-    );
+    step(&mut game, frame!(left, jump), &mut previous);
     assert!(
         game.player.vel.y < 0.0 && game.player.pos.y < before_jump,
         "jumping must resume"

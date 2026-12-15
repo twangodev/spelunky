@@ -1,6 +1,6 @@
 //! Treasure and pickup effects translated from Classic 1.1's collectible Create
 //! events, oPlayer1 Step, and scrStealItem. Ordinary item motion belongs to items.
-use crate::collision_queries::source_point_bbox;
+use crate::collision_queries::{registered_player_contact, source_point_bbox};
 use crate::economy::classic_pickup_price;
 #[cfg(test)]
 use crate::model::Area;
@@ -426,18 +426,12 @@ pub fn player_step(game: &mut Game) {
     for object in ["oBombBag", "oBombBox", "oRopePile"] {
         // Source selects the first current active family hit before checking
         // that receiver's eligibility. An ineligible first hit blocks later hits.
-        let id = crate::dispatcher::descendant_instances(game, object)
-            .into_iter()
-            .filter_map(|instance| match instance {
-                crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-                _ => None,
-            })
+        let id = crate::dispatcher::active_descendant_entities(game, object)
             .find(|e| {
-                e.engine_active
-                    && e.collision_mask().intersects_rectangle_bbox(
-                        Vec2::new(game.player.pos.x - 8., game.player.pos.y - 8.),
-                        Vec2::new(game.player.pos.x + 8., game.player.pos.y + 8.),
-                    )
+                e.collision_mask().intersects_rectangle_bbox(
+                    Vec2::new(game.player.pos.x - 8., game.player.pos.y - 8.),
+                    Vec2::new(game.player.pos.x + 8., game.player.pos.y + 8.),
+                )
             })
             .filter(|e| !e.held && e.value("cost") == 0. && !origin_is_solid(game, e))
             .map(|e| e.id);
@@ -542,32 +536,6 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Inst
     }
 }
 
-// Player Step gates each family with collision_point, then independently
-// selects instance_place using the player's full mask and current family order.
-// Birth registration belongs to the caller's synchronous Create/dispatcher.
-fn container_query(game: &Game, family: &str) -> (bool, Option<u64>) {
-    let targets: Vec<_> = crate::dispatcher::descendant_instances(game, family)
-        .into_iter()
-        .filter_map(|instance| match instance {
-            crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
-        .filter(|entity| entity.engine_active)
-        .collect();
-    let point_hit = targets.iter().any(|entity| {
-        entity.mask_contains(game.player.pos, crate::CollisionPrecision::BoundingBox)
-    });
-    if !point_hit {
-        return (false, None);
-    }
-    let player_mask = game.player.collision_mask();
-    let receiver = targets
-        .into_iter()
-        .find(|entity| player_mask.intersects_mask(&entity.collision_mask()))
-        .map(|entity| entity.id);
-    (true, receiver)
-}
-
 /// Returns true when the attack edge was consumed by a container.
 pub fn interact(game: &mut Game, input: &InputFrame) -> bool {
     if !input.attack_pressed {
@@ -580,26 +548,24 @@ pub fn interact(game: &mut Game, input: &InputFrame) -> bool {
         // Player Step checks Chest before Crate, and counts the point-hit even
         // when the chest is already open. An open chest leaves Attack pressed
         // for the subsequent source branches.
-        let (point_hit, chest) = container_query(game, "oChest");
-        if point_hit {
+        if let Some(contact) = registered_player_contact(game, "oChest") {
+            let chest = contact
+                .receiver
+                .filter(|entity| entity.sprite == "sChest")
+                .map(|entity| (entity.id, entity.pos));
             if crate::statistics::is_real_level(game) {
                 game.lifetime_stats
                     .increment(crate::statistics::LifetimeCounter::TotalChests);
                 *game.data.entry("totalChests".into()).or_default() += 1.;
             }
-            if let Some((id, pos)) = chest
-                .and_then(|id| game.world.entity(id))
-                .filter(|entity| entity.sprite == "sChest")
-                .map(|entity| (entity.id, entity.pos))
-            {
+            if let Some((id, pos)) = chest {
                 open_chest(game, id, pos);
                 return true;
             }
         }
         let container = ["oCrate", "oFlareCrate"]
             .into_iter()
-            .find_map(|family| container_query(game, family).1)
-            .and_then(|id| game.world.entity(id))
+            .find_map(|family| registered_player_contact(game, family)?.receiver)
             .map(|e| (e.id, e.object.clone(), e.pos));
         if let Some((id, object, pos)) = container {
             if object == "oCrate" && crate::statistics::is_real_level(game) {

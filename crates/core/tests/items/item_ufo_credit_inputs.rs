@@ -65,26 +65,13 @@ fn ordinary_rock_route(rules: RulesPreset, policy: CreditPolicy) {
     }
     assert!(game.player.grounded);
     assert_eq!(game.player.facing, 1);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     healthy(&game);
     assert_eq!(game.player.held, Some(rock), "ordinary Down+Attack pickup");
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
     healthy(&game);
     assert_eq!(game.player.held, Some(rock));
-    game.step(&InputFrame {
-        up: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up, attack, attack_pressed));
     healthy(&game);
     assert_eq!(game.player.held, None, "ordinary Up+Attack throw");
     let thrown = game.world.entity(rock).unwrap();

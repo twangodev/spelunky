@@ -39,12 +39,7 @@ fn pickup(game: &mut Game, object: &str) -> u64 {
         Vec2::new(game.player.pos.x, 154.0)
     };
     let id = game.spawn(object, pos);
-    game.step(&InputFrame {
-        down: true,
-        attack_pressed: true,
-        attack: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack_pressed, attack));
     assert_eq!(
         game.player.held,
         Some(id),
@@ -131,18 +126,11 @@ fn natural_charging_bow_fires_before_same_actor_balance_release() {
                 let mut game = scene(preset, character, facing, true);
                 let bow = pickup(&mut game, "oBow");
                 assert_eq!(game.data["arrows"], 6.0);
-                game.step(&InputFrame {
-                    attack_pressed: true,
-                    attack: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(attack_pressed, attack));
                 assert_eq!(game.player.data["bow_armed"], 1.0);
                 let mut trace = vec![game.player.data["whoaTimer"]];
                 for _ in 0..29 {
-                    game.step(&InputFrame {
-                        attack: true,
-                        ..Default::default()
-                    });
+                    game.step(&frame!(attack));
                     assert!(whoa(&game));
                     trace.push(game.player.data["whoaTimer"]);
                     assert_eq!(game.player.held, Some(bow));
@@ -152,10 +140,7 @@ fn natural_charging_bow_fires_before_same_actor_balance_release() {
                     game.player.data["bow_strength"] > 0.0,
                     "charging is produced by held Attack"
                 );
-                game.step(&InputFrame {
-                    attack: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(attack));
                 assert!(game.player.held.is_none());
                 assert!(game.player.pickup_item_type.is_empty());
                 assert!(!game.world.entity(bow).unwrap().held);
@@ -189,20 +174,14 @@ fn natural_reserved_bomb_and_rope_balance_release_restore_fresh_remembered_rock(
                 for rope in [false, true] {
                     let mut game = scene(preset, character, facing, true);
                     let original = pickup(&mut game, "oRock");
-                    game.step(&InputFrame {
-                        cycle_pressed: true,
-                        ..Default::default()
-                    });
+                    game.step(&frame!(cycle_pressed));
                     assert!(
                         game.world.entity(original).is_none(),
                         "cycle destroys the original Rock"
                     );
                     if rope {
                         game.step(&InputFrame::default());
-                        game.step(&InputFrame {
-                            cycle_pressed: true,
-                            ..Default::default()
-                        });
+                        game.step(&frame!(cycle_pressed));
                     }
                     let reserved = game.player.held.unwrap();
                     assert_eq!(

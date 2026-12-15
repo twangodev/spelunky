@@ -129,17 +129,10 @@ fn naturally_thrown_status2_damsel_rejects_fast_die_without_blood() {
             let mut game = room(preset, Vec2::new(152.0, 152.0), 10, facing);
             let damsel = game.spawn("oDamsel", game.player.pos);
             let die = game.spawn("oDice", Vec2::new(152.0 + f64::from(facing) * 24.0, 130.0));
-            game.step(&InputFrame {
-                down: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down, attack_pressed));
             assert_eq!(game.player.held, Some(damsel));
             game.step(&InputFrame::default());
-            game.step(&InputFrame {
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack_pressed));
             assert!(game.player.held.is_none());
             assert_eq!(
                 game.world.entity(damsel).unwrap().state,
@@ -273,10 +266,7 @@ fn ordinary_paid_wager_reroll_calls_anger_before_keeper_latches_next_step() {
         let untouched = game.spawn("oDice", Vec2::new(300.0, 152.0));
         let source_row = |id| ((game.world.entity(id).unwrap().pos.y - 16.0) / 128.0).floor();
         assert_eq!(source_row(die), source_row(keeper));
-        game.step(&InputFrame {
-            pay_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(pay_pressed));
         assert_eq!(game.player.data.get("bet").copied(), Some(1500.0));
         for _ in 0..128 {
             if game.world.entity(die).unwrap().value("rolled") != 0.0 {
@@ -289,17 +279,10 @@ fn ordinary_paid_wager_reroll_calls_anger_before_keeper_latches_next_step() {
         assert_eq!(game.player.data.get("bet").copied(), Some(1500.0));
         assert_eq!(game.data.get("thiefLevel").copied().unwrap_or(0.0), 0.0);
         assert_eq!(game.world.entity(keeper).unwrap().value("angered"), 0.0);
-        game.step(&InputFrame {
-            down: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack_pressed));
         assert_eq!(game.player.held, Some(die));
         game.step(&InputFrame::default());
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_pressed));
         assert!(game.player.held.is_none());
         let mut was_rolling = game.world.entity(die).unwrap().value("rolling") != 0.0;
         let mut rerolled = false;

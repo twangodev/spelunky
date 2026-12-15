@@ -65,12 +65,7 @@ fn generated_key_chest_and_udjat_eye_interactions_use_game_step_inputs() {
     // dispatch. Physical traversal is intentionally covered by the separate
     // fresh-hang and Market route regressions.
     stage_player(&mut game, key_pos);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(game.player.held, Some(key_id));
     assert!(
         game.world
@@ -93,12 +88,7 @@ fn generated_key_chest_and_udjat_eye_interactions_use_game_step_inputs() {
         .expect("opening the chest creates its Udjat Eye")
         .pos;
     stage_player(&mut game, eye_pos);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert!(game.player.has("UdjatEye"));
 }
 
@@ -162,21 +152,10 @@ fn generated_seed_three_wall_hang_jumps_up_on_the_source_fresh_press() {
     // characterStepEvent.gml:495-532 consumes a fresh jump press while
     // HANGING. With facing left, left+jump launches upward and shifts away
     // from the edge before normal movement continues.
-    game.step(&InputFrame {
-        left: true,
-        run: true,
-        jump: true,
-        jump_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(left, run, jump, jump_pressed));
     assert!(game.player.pos.y < hanging_y, "fresh jump must move upward");
     let first_y = game.player.pos.y;
-    game.step(&InputFrame {
-        left: true,
-        run: true,
-        jump: true,
-        ..Default::default()
-    });
+    game.step(&frame!(left, run, jump));
     assert!(
         game.player.pos.y < first_y,
         "held jump continues the release arc"
@@ -190,12 +169,7 @@ fn generated_seed_three_wall_hang_jumps_up_on_the_source_fresh_press() {
     let mut cleared_wall = false;
     let mut landed = false;
     for _ in 0..30 {
-        game.step(&InputFrame {
-            left: true,
-            run: true,
-            jump: true,
-            ..Default::default()
-        });
+        game.step(&frame!(left, run, jump));
         cleared_wall |= game.player.pos.y + 8.0 < upper_surface_y;
         if game.player.grounded {
             assert!(cleared_wall, "jump must clear the wall's upper edge");
@@ -217,12 +191,7 @@ fn generated_seed_three_wall_hang_jumps_up_on_the_source_fresh_press() {
 
     // Keep the same natural directional input for one more source tick. This
     // catches a one-frame landing that immediately loses support.
-    game.step(&InputFrame {
-        left: true,
-        run: true,
-        jump: true,
-        ..Default::default()
-    });
+    game.step(&frame!(left, run, jump));
     assert!(
         game.player.grounded,
         "upper surface must support the next tick"

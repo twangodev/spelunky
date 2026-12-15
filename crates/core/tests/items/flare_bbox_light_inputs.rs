@@ -113,12 +113,7 @@ fn open(game: &mut Game, crate_id: u64) -> Vec<u64> {
         let _ = expected_rng.range(4);
         let _ = expected_rng.range(3);
     }
-    game.step(&InputFrame {
-        up: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up, attack, attack_pressed));
     assert!(game.world.entity(crate_id).is_none());
     assert_eq!(game.player.held, None);
     assert_eq!(game.player.health, 4.0);
@@ -174,11 +169,7 @@ fn ordinary_flare_crate_open_and_left_motion_cache_integer_aggregate_bbox_distan
         let mut integer_witness = check_after_flare_step(&game, &ids);
         let mut separate_witness = false;
         for _ in 0..20 {
-            game.step(&InputFrame {
-                left: true,
-                run: true,
-                ..Default::default()
-            });
+            game.step(&frame!(left, run));
             integer_witness |= check_after_flare_step(&game, &ids);
             separate_witness |= ids
                 .iter()
@@ -214,11 +205,7 @@ fn ordinary_flare_crate_darkness_consumes_prior_cache_selected_before_flare_moti
                     }
                 }
             }
-            game.step(&InputFrame {
-                left: true,
-                run: true,
-                ..Default::default()
-            });
+            game.step(&frame!(left, run));
             // Player319 has moved when Level553 chooses nearest ORIGIN. Flare629
             // has not moved yet; its distance cache is still from the prior Step.
             let mut selected = None;

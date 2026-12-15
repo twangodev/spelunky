@@ -20,21 +20,13 @@ fn pickup_flare(rules: RulesPreset, facing: i8, fluid: Option<&str>) -> (Game, u
     game.player.facing = facing;
     game.world.entrance = game.player.pos;
     let flare = game.spawn("oFlare", game.player.pos);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(flare),
         "ordinary input picks up Flare"
     );
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
     assert_eq!(game.player.state, PlayerState::Standing);
     assert_eq!(game.player.vel, Vec2::default());
     assert_eq!(game.player.health, 4.0);
@@ -68,11 +60,7 @@ fn splash_events(game: &Game) -> usize {
 }
 
 fn throw_flare(game: &mut Game) {
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     assert_eq!(game.player.held, None);
     assert!(game.player.pickup_item_type.is_empty());
     assert_eq!(game.player.health, 4.0);

@@ -34,27 +34,16 @@ fn stationary_up_then_horizontal_input_uses_the_looking_up_character_branch() {
             assert_eq!(game.player.state, PlayerState::Standing);
             assert!(game.player.grounded);
             assert_eq!(game.player.vel, Vec2::default());
-            game.step(&InputFrame {
-                up: true,
-                ..Default::default()
-            });
+            game.step(&frame!(up));
             assert_eq!(game.player.state, PlayerState::LookingUp);
             assert_eq!(game.player.sprite, stationary);
             for _ in 0..2 {
-                game.step(&InputFrame {
-                    up: true,
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(up, right));
                 assert_eq!(game.player.state, PlayerState::LookingUp);
                 assert_eq!(game.player.vel.x, 0.0);
                 assert_eq!(game.player.sprite, stationary);
             }
-            game.step(&InputFrame {
-                up: true,
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(up, right));
             assert_eq!(game.player.state, PlayerState::LookingUp);
             assert!((game.player.vel.x - 1.8).abs() < 1e-12);
             assert_eq!(game.player.vel.y, 0.0);
@@ -69,16 +58,9 @@ fn stationary_up_then_horizontal_input_uses_the_looking_up_character_branch() {
 
             // Releasing Up returns to the ordinary running branch. Reapplying
             // Up while already Running intentionally selects Tunnel LookRun.
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
             assert_eq!(game.player.state, PlayerState::Running);
-            game.step(&InputFrame {
-                up: true,
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(up, right));
             assert_eq!(game.player.state, PlayerState::Running);
             assert_eq!(
                 game.player.sprite,

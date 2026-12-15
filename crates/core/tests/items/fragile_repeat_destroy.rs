@@ -195,22 +195,12 @@ fn ready(preset: RulesPreset, object: &str, face: i8, wall: bool, lava: bool) ->
     // The ordinary inherited Mitt Step clears its source cost without a keeper.
     f.step(InputFrame::default());
     assert_eq!(f.game.world.entity(mitt).unwrap().value("cost"), 0.0);
-    f.step(InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    f.step(frame!(down, attack, attack_pressed));
     assert!(f.game.player.has("Mitt"), "FIXTURE actual equipment pickup");
     assert!(f.game.player.held.is_none());
     assert!(f.game.world.entity(mitt).is_none());
     f.step(InputFrame::default());
-    f.step(InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    f.step(frame!(down, attack, attack_pressed));
     assert_eq!(
         f.game.player.held,
         Some(fragile),
@@ -241,11 +231,7 @@ fn run(preset: RulesPreset, object: &str, face: i8, wall: bool, lava: bool) {
     let mut f = ready(preset, object, face, wall, lava);
     let last_id = f.game.world.entities.iter().map(|e| e.id).max().unwrap();
     let mut rng = LiteralRng::snapshot(&f.game.rng);
-    f.step(InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    f.step(frame!(attack, attack_pressed));
     assert!(
         f.game.player.held.is_none(),
         "ordinary throw releases the item"

@@ -57,10 +57,7 @@ fn first_contact(game: &mut Game, platform_top: u32) {
     assert_eq!(fall(game), 0.0);
     // Source solid-floor Down remains a crouch, without starting a platform
     // drop. Release before walking, so only the later contact gets freshDown.
-    game.step(&InputFrame {
-        down: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down));
     assert_eq!(
         game.player.state,
         PlayerState::Ducking,
@@ -71,10 +68,7 @@ fn first_contact(game: &mut Game, platform_top: u32) {
     game.step(&InputFrame::default());
     let mut left_support = false;
     for _ in 0..30 {
-        game.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right));
         if !game.player.grounded && game.player.state == PlayerState::Falling {
             left_support = true;
             break;
@@ -131,10 +125,7 @@ fn first_contact(game: &mut Game, platform_top: u32) {
 }
 
 fn fresh_down(game: &mut Game, platform_top: u32) {
-    game.step(&InputFrame {
-        down: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down));
     assert_eq!(
         game.player.state,
         PlayerState::Falling,
@@ -182,11 +173,7 @@ fn lower_landing(game: &mut Game, platform_top: u32) {
     );
     assert_eq!(fall(game), 0.0, "LOWER_SETTLED: {}", diagnostic(game));
     let y = game.player.pos.y;
-    game.step(&InputFrame {
-        jump: true,
-        jump_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(jump, jump_pressed));
     assert!(
         game.player.vel.y < 0.0 && game.player.pos.y < y,
         "FRESH_JUMP: {}",

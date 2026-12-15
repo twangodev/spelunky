@@ -171,14 +171,8 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
     // the entire current active parent array, including non-overlapping spears.
     // This enemy is detached during its Step and is not a member of that family.
     crate::dispatcher::register_instances(game);
-    let spears: Vec<_> = crate::dispatcher::descendant_instances(game, "oSpearsLeft")
-        .into_iter()
-        .filter_map(|instance| match instance {
-            crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
-        .filter(|other| other.engine_active)
-        .collect();
+    let spears: Vec<_> =
+        crate::dispatcher::active_descendant_entities(game, "oSpearsLeft").collect();
     let spear = if spears.iter().any(|other| {
         other.collision_mask().intersects_rectangle_bbox(
             Vec2::new(e.pos.x + 2.0, e.pos.y + 2.0),
@@ -353,16 +347,9 @@ fn body_projectile(game: &mut Game, e: &Entity) {
     // oEnemy Step selects the first active family rectangle hit, using
     // raw inclusive corners and cached aggregate bounds (false,true).
     crate::dispatcher::register_instances(game);
-    let Some(id) = crate::dispatcher::descendant_instances(game, "oEnemy")
-        .into_iter()
-        .filter_map(|instance| match instance {
-            Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
+    let Some(id) = crate::dispatcher::active_descendant_entities(game, "oEnemy")
         .find(|other| {
-            other.alive
-                && other.id != e.id
-                && other.engine_active
+            other.id != e.id
                 && other
                     .collision_mask()
                     .intersects_rectangle_bbox(e.pos, Vec2::new(e.pos.x + 16.0, e.pos.y + 16.0))

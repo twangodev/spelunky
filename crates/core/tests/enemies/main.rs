@@ -1,3 +1,8 @@
+#[macro_use]
+#[path = "../../src/test_fixtures/frame.rs"]
+mod frame;
+use spelunky_core::InputFrame;
+
 mod alien_death_eject_followup;
 mod alien_eject_stomp_blood;
 mod alien_own_destroy;
@@ -32,6 +37,7 @@ mod vampire_own_destroy;
 mod vampire_water_family;
 mod yeti_contact_inputs;
 mod yeti_crush_inputs;
+mod yeti_encounter;
 mod yeti_idle_ceiling;
 mod yeti_own_melee;
 mod yeti_recovery_inputs;

@@ -135,10 +135,7 @@ fn naturally_swimming_player_crosses_bat_without_changing_its_flight_sprite() {
                 && before.sprite == "sBatLeft"
                 && before.vel.x < 0.0
                 && !was_swimming;
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
             let after = game.world.entity(bat).unwrap();
             let swimming = game.player.data.get("swimming").copied().unwrap_or(0.0) != 0.0;
             if before.state == 1
@@ -178,10 +175,7 @@ fn naturally_swimming_bat_returns_under_ceiling_then_keeps_hang_displacement() {
             let before = game.world.entity(bat).unwrap().clone();
             let was_swimming = game.player.data.get("swimming").copied().unwrap_or(0.0) != 0.0;
             saw_live_chase |= before.state == 1 && before.vel.y > 0.0 && !was_swimming;
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
             let after = game.world.entity(bat).unwrap();
             if before.state == 1 && after.state == 0 && was_swimming {
                 assert!(

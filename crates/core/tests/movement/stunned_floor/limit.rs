@@ -205,10 +205,7 @@ fn recover_and_land_without_ground_idle_reset(game: &mut Game, trace: &mut Vec<S
         }
         let stationary = matches!(game.player.sprite.as_str(), "sStunL" | "sDamselStunL");
         let expires = first_recovery_limit.is_none() && game.player.stun == 1 && stationary;
-        game.step(&InputFrame {
-            run: true,
-            ..Default::default()
-        });
+        game.step(&frame!(run));
         trace.push(diagnostic(game));
         assert_eq!(game.state, RunState::Playing, "FIXTURE_TIMING: {trace:#?}");
         assert_eq!(

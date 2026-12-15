@@ -39,22 +39,14 @@ fn picked_up(rules: RulesPreset, facing: i8, glyph: char, object: &str) -> (Game
         Vec2::new(152.0, if object == "oDamsel" { 152.0 } else { 156.0 })
     );
     assert_eq!(game.world.entity(id).unwrap().value("heavy"), 1.0);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(id),
         "SETUP: ordinary Down+Attack pickup"
     );
     assert!(game.world.entity(id).unwrap().held);
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
     assert_eq!(game.player.held, Some(id));
     assert!(game.world.entity(id).unwrap().held);
     assert_eq!(game.player.state, PlayerState::Standing);

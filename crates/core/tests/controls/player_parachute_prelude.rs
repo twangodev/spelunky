@@ -61,12 +61,7 @@ fn acquired_before_natural_drop(rules: RulesPreset, exits: bool) -> Game {
         diagnostic(&game)
     );
     assert!(!game.player.has("Parachute"));
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert!(
         game.player.has("Parachute"),
         "ACTUAL_PICKUP: {}",
@@ -75,10 +70,7 @@ fn acquired_before_natural_drop(rules: RulesPreset, exits: bool) -> Game {
     assert!(game.world.entity(pickup).is_none());
     game.step(&InputFrame::default());
     for _ in 0..90 {
-        game.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right));
         if !game.player.grounded && game.player.state == PlayerState::Falling {
             break;
         }
@@ -158,11 +150,7 @@ fn natural_acquisition_fall_landing_and_fresh_jump_leave_used_canopy_at_pre_move
         assert_eq!(count(&game, "oParachute"), 1);
         assert_eq!(count(&game, "oParaUsed"), 0);
         let origin = game.player.pos;
-        game.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(jump, jump_pressed));
         assert!(
             game.player.pos.y < origin.y,
             "FRESH_JUMP: {}",
@@ -270,18 +258,11 @@ fn natural_deployment_with_controlled_arriving_yeti_removes_before_throw_motion_
         assert!(game.world.entity(yeti).is_some(), "thrower remains live");
         let before = game.player.pos;
         for _ in 0..8 {
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
         }
         assert!(game.player.pos.x > before.x);
         let before = game.player.pos;
-        game.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(jump, jump_pressed));
         assert!(game.player.pos.y < before.y && game.player.vel.y < 0.0);
     }
 }
@@ -324,10 +305,7 @@ fn natural_deployment_landing_and_actual_exit_keep_canopy_while_controller_inact
         let mut game = acquired_before_natural_drop(rules, true);
         deploy(&mut game);
         for _ in 0..700 {
-            game.step(&InputFrame {
-                up: true,
-                ..Default::default()
-            });
+            game.step(&frame!(up));
             if game.player.is_exiting() {
                 break;
             }

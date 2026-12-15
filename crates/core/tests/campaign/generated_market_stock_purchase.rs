@@ -116,12 +116,7 @@ fn generated_market_bomb_bag_is_paid_for_and_removed_from_stock() {
 
     // Down+Attack picks up the live generated item without spending money or
     // closing its sale markers. Pay is a separate Player input edge.
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..InputFrame::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(game.player.held, Some(stock_id));
     assert_eq!(game.player.money, money_before);
     let held_stock = game
@@ -131,10 +126,7 @@ fn generated_market_bomb_bag_is_paid_for_and_removed_from_stock() {
     assert_eq!(held_stock.value("cost"), original_price);
     assert_eq!(held_stock.value("forSale"), 1.0);
 
-    game.step(&InputFrame {
-        pay_pressed: true,
-        ..InputFrame::default()
-    });
+    game.step(&frame!(pay_pressed));
 
     assert_eq!(game.player.money, money_before - price);
     assert_eq!(game.player.bombs, bombs_before + 3.0);

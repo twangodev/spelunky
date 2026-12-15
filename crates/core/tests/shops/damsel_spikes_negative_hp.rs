@@ -75,13 +75,7 @@ fn released_throw_into_spikes(g: &mut Game, id: u64, expected_hp: i32) {
     // let neutral inputs settle walking momentum before the heavy throw.
     let mut edge = false;
     for _ in 0..16 {
-        safe_step(
-            g,
-            &InputFrame {
-                left: true,
-                ..Default::default()
-            },
-        );
+        safe_step(g, &frame!(left));
         assert!(g.player.pos.x >= 160.0, "FIXTURE_HERO_OUTSIDE_SPIKES");
         assert_eq!(g.player.held, Some(id));
         assert_eq!(g.world.entity(id).unwrap().health, expected_hp);
@@ -107,13 +101,7 @@ fn released_throw_into_spikes(g: &mut Game, id: u64, expected_hp: i32) {
     assert!(!g.player.has("Mitt"));
     assert_eq!(spike_stains(g), 0);
     assert_eq!(g.lifetime_stats.damsels_killed_total, kills_before);
-    safe_step(
-        g,
-        &InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        },
-    );
+    safe_step(g, &frame!(attack_pressed));
     assert_eq!(g.player.held, None, "FIXTURE_REAL_THROW_RELEASE");
     assert!(
         g.events
@@ -217,27 +205,14 @@ fn real_machete_negative_hp_then_released_spikes_preserves_nonpositive_source_hp
             .unwrap()
             .data
             .insert("cost".into(), 0.0);
-        safe_step(
-            &mut g,
-            &InputFrame {
-                down: true,
-                attack_pressed: true,
-                ..Default::default()
-            },
-        );
+        safe_step(&mut g, &frame!(down, attack_pressed));
         assert_eq!(g.player.held, Some(blade), "real Machete pickup");
         safe_step(&mut g, &InputFrame::default());
         // Fixed ordinary attacks, not a seed/outcome search. Each reached
         // Machete collision subtracts native damage2 with hit cooldown10.
         for _ in 0..3 {
             let hp = g.world.entity(damsel).unwrap().health;
-            safe_step(
-                &mut g,
-                &InputFrame {
-                    attack_pressed: true,
-                    ..Default::default()
-                },
-            );
+            safe_step(&mut g, &frame!(attack_pressed));
             for _ in 0..20 {
                 safe_step(&mut g, &InputFrame::default());
             }
@@ -260,31 +235,12 @@ fn real_machete_negative_hp_then_released_spikes_preserves_nonpositive_source_hp
         // blade, then approach the target using input so it beats the blade
         // in the source nearest-item query. No hand/pose fields are rewritten.
         for _ in 0..2 {
-            safe_step(
-                &mut g,
-                &InputFrame {
-                    right: true,
-                    ..Default::default()
-                },
-            );
+            safe_step(&mut g, &frame!(right));
         }
-        safe_step(
-            &mut g,
-            &InputFrame {
-                left: true,
-                ..Default::default()
-            },
-        );
+        safe_step(&mut g, &frame!(left));
         assert_eq!(g.player.facing, -1);
         assert_eq!(g.player.health, 4.0);
-        safe_step(
-            &mut g,
-            &InputFrame {
-                down: true,
-                attack_pressed: true,
-                ..Default::default()
-            },
-        );
+        safe_step(&mut g, &frame!(down, attack_pressed));
         assert_eq!(g.player.held, None, "real Down weapon drop");
         for _ in 0..8 {
             safe_step(&mut g, &InputFrame::default());
@@ -296,25 +252,12 @@ fn real_machete_negative_hp_then_released_spikes_preserves_nonpositive_source_hp
                 near = true;
                 break;
             }
-            safe_step(
-                &mut g,
-                &InputFrame {
-                    right: true,
-                    ..Default::default()
-                },
-            );
+            safe_step(&mut g, &frame!(right));
             assert_eq!(g.player.health, 4.0);
         }
         assert!(near, "real walking must reach a nearer Damsel pickup pose");
         assert!(g.player.pos.x <= 184.0);
-        safe_step(
-            &mut g,
-            &InputFrame {
-                down: true,
-                attack_pressed: true,
-                ..Default::default()
-            },
-        );
+        safe_step(&mut g, &frame!(down, attack_pressed));
         assert_eq!(g.player.held, Some(damsel), "real negative Damsel pickup");
         safe_step(&mut g, &InputFrame::default());
         let hp = g.world.entity(damsel).unwrap().health;
@@ -326,14 +269,7 @@ fn real_machete_negative_hp_then_released_spikes_preserves_nonpositive_source_hp
 fn real_positive_damsel_pickup_then_released_spikes_still_zeroes_hp_control() {
     for (rules, algorithm) in modes() {
         let (mut g, damsel) = scene(rules, algorithm);
-        safe_step(
-            &mut g,
-            &InputFrame {
-                down: true,
-                attack_pressed: true,
-                ..Default::default()
-            },
-        );
+        safe_step(&mut g, &frame!(down, attack_pressed));
         assert_eq!(g.player.held, Some(damsel));
         safe_step(&mut g, &InputFrame::default());
         assert_eq!(g.world.entity(damsel).unwrap().health, 4);

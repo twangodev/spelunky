@@ -65,15 +65,8 @@ fn fractional_head_route(rules: RulesPreset) {
                     ..Default::default()
                 }
             }
-            2 => InputFrame {
-                down: true,
-                ..Default::default()
-            },
-            3 => InputFrame {
-                down: true,
-                right: true,
-                ..Default::default()
-            },
+            2 => frame!(down),
+            3 => frame!(down, right),
             _ => InputFrame::default(),
         };
         game.step(&input);

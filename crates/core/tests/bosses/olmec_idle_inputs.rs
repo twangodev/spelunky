@@ -12,10 +12,7 @@ fn modes() -> impl Iterator<Item = (RulesPreset, RngAlgorithm)> {
         })
 }
 fn right() -> InputFrame {
-    InputFrame {
-        right: true,
-        ..Default::default()
-    }
+    frame!(right)
 }
 fn natural_intro(rules: RulesPreset, algorithm: RngAlgorithm) -> (Game, u64) {
     let mut game = Game::new_with_algorithm(42, rules, algorithm).unwrap();

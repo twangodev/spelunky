@@ -53,11 +53,7 @@ fn room(start: usize, target: char, object: &str, rules: RulesPreset) -> (Game, 
 }
 
 fn whip_without_walking(game: &mut Game, target: u64, expected_contact: bool) {
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     let mut saw_forward = false;
     let mut saw_post_step_mask_overlap = false;
     for _ in 0..12 {
@@ -114,10 +110,7 @@ fn source_free_supply_bags_survive_front_whip_then_collect_by_walking() {
                 if game.world.entity(id).is_none() {
                     break;
                 }
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
             }
             assert!(game.world.entity(id).is_none());
             assert_eq!(game.player.bombs, before.0 + f64::from(bombs));
@@ -146,10 +139,7 @@ fn source_loose_money_and_gems_survive_whip_then_collect_without_container_loot(
                 if game.world.entity(id).is_none() {
                     break;
                 }
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
                 for event in &game.events {
                     if let GameEvent::Collected { object, value } = event {
                         collected.push((object.clone(), *value));

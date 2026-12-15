@@ -209,10 +209,7 @@ fn actual_step_container_receiver_follows_natural_reactivation_order() {
                 if game.player.pos.x >= 493.0 {
                     break;
                 }
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
                 saw_inactive |= !game.world.entity(older).unwrap().engine_active
                     && !game.world.entity(newer).unwrap().engine_active;
             }

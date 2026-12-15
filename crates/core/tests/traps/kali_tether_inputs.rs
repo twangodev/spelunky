@@ -23,11 +23,7 @@ fn room(rules: RulesPreset) -> (Game, u64, u64) {
 
 fn defile_with_bomb(g: &mut Game, altar: u64, expected: f64) {
     let bombs = g.player.bombs;
-    g.step(&InputFrame {
-        down: true,
-        bomb_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(down, bomb_pressed));
     assert_eq!(g.player.bombs, bombs - 1.0, "ORDINARY_BOMB_BUTTON_PRODUCER");
     let mut destroyed = false;
     for tick in 0..180 {
@@ -86,10 +82,7 @@ fn ordinary_two_altar_bombs_then_right_walk_preserves_native_tether_threshold() 
             if g.player.pos.x >= 550. {
                 break;
             }
-            g.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            g.step(&frame!(right));
             assert!(g.player.health > 0.0);
         }
         assert!(
@@ -126,10 +119,7 @@ fn ordinary_two_altar_bombs_then_right_walk_preserves_native_tether_threshold() 
             let before_ball = g.world.entity(ball).unwrap().clone();
             let before_scale = g.player.data.get("image_xscale").copied().unwrap_or(1.);
             let before_player = g.player.pos;
-            g.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            g.step(&frame!(right));
             let view = g.presentation();
             let current = view.world.entity(ball).expect("LIVE_CURSE_BALL");
             // A stopped, supported Ball has no horizontal inherited motion;

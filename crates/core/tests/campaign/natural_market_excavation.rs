@@ -30,11 +30,7 @@ fn generated_market_cover_is_bombed_and_entered_with_real_inputs() {
     assert!(game.player.health > 0.0);
 
     let bombs = game.player.bombs;
-    game.step(&InputFrame {
-        down: true,
-        bomb_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, bomb_pressed));
     assert_eq!(game.player.bombs, bombs - 1.0);
     let bomb_id = game
         .world

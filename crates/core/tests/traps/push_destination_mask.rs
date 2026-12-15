@@ -69,10 +69,7 @@ fn exercise(rules: RulesPreset, lava: bool, obstruction_y: f64, blocked: bool) {
         game.step(&InputFrame::default());
         quiet(&game);
     }
-    let right = InputFrame {
-        right: true,
-        ..Default::default()
-    };
+    let right = frame!(right);
     let mut reached = false;
     for _ in 0..8 {
         quiet(&game);

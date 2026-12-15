@@ -1,3 +1,8 @@
+#[macro_use]
+#[path = "../../src/test_fixtures/frame.rs"]
+mod frame;
+use spelunky_core::InputFrame;
+
 mod arrow_player_blood;
 mod arrow_recovery_order;
 mod arrow_rectangle_queries;

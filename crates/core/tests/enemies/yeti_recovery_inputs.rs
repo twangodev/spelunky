@@ -1,77 +1,6 @@
 //! Authored room, source-default Yeti/Pistol, ordinary pickup/fire, no mid-run writes.
-use spelunky_core::{catalog, level::Level, *};
-
-fn room(rules: RulesPreset, algorithm: RngAlgorithm) -> (Game, u64, u64) {
-    let mut level = Level::default();
-    level.set_tile(6, 8, '@').unwrap();
-    level.set_tile(34, 8, 'X').unwrap();
-    level.set_tile(9, 8, 'y').unwrap();
-    // The supported ledge stops WALK and establishes a real positive IDLE counter.
-    for x in 0..=10 {
-        level.set_tile(x, 9, '1').unwrap();
-    }
-    // A lower platform catches ordinary shot knockback beyond the upper ledge.
-    for x in 0..=20 {
-        level.set_tile(x, 11, '1').unwrap();
-    }
-    // Keep the real Pistol Bullet knockback and first landing inside
-    // the player's active viewport; the wall is beyond the IDLE ledge.
-    for y in 7..=10 {
-        level.set_tile(18, y, '1').unwrap();
-    }
-    // Select only initial source preconditions, never a hit/result or later route.
-    for seed in 0..128 {
-        let mut game = Game::shell_with_algorithm(seed, rules, algorithm).unwrap();
-        game.load_custom(&level, "yeti-stun-landing", "");
-        if game.rng.clone().range(2) != 1 {
-            continue;
-        }
-        let enemies: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.alive && catalog::is_a(&e.object, "oEnemy"))
-            .collect();
-        if enemies.len() != 1 || enemies[0].object != "oYeti" {
-            continue;
-        }
-        let yeti = enemies[0].id;
-        let source = game.world.entity(yeti).unwrap();
-        assert_eq!(source.health, 5);
-        assert_eq!(source.state, 0);
-        assert_eq!(source.vel, Vec2::new(2.5, 0.0));
-        assert_eq!(source.value("counter"), 0.0);
-        assert_eq!(source.value("bounced"), 0.0);
-        let pistol = game.spawn("oPistol", game.player.pos);
-        return (game, yeti, pistol);
-    }
-    panic!("bounded initial-only quiet/right-facing source fixture must exist");
-}
-
-fn pickup_and_wait_for_idle(game: &mut Game, yeti: u64, pistol: u64) {
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
-    assert_eq!(game.player.held, Some(pistol), "actual pickup input");
-    let mut saw_walk = false;
-    for _ in 0..100 {
-        let actor = game.world.entity(yeti).unwrap();
-        saw_walk |= actor.state == 1;
-        assert_eq!(actor.health, 5);
-        assert_eq!(game.player.health, 4.0);
-        assert!(!game.world.entities.iter().any(|e| e.object == "oBlood"));
-        if actor.state == 0 && actor.value("counter") >= 20.0 {
-            assert!(saw_walk);
-            assert_eq!(actor.vel.x, 0.0);
-            return;
-        }
-        game.step(&InputFrame::default());
-    }
-    panic!("ordinary default Yeti must naturally enter a positive-counter IDLE pause");
-}
+use super::yeti_encounter::*;
+use spelunky_core::*;
 
 // Independent arithmetic over one raw draw, not production range()/unit().
 // Canonical mapping follows frozen EXE-derived math; Legacy retains historical
@@ -101,55 +30,12 @@ fn literal_blood(rng: &mut Rng) -> (Vec2, f64) {
     (Vec2::new(x, y), gravity)
 }
 
-fn shoot_paused_yeti(game: &mut Game, yeti: u64, pistol: u64) {
-    pickup_and_wait_for_idle(game, yeti, pistol);
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
-    let mut saw_bullet = game
-        .world
-        .entities
-        .iter()
-        .any(|e| e.object == "oBullet" && e.vel.x > 0.0);
-    let mut hit = false;
-    for _ in 0..24 {
-        let actor = game.world.entity(yeti).unwrap();
-        if actor.health < 5 {
-            assert_eq!(
-                actor.health, 1,
-                "one actual pistol Bullet deals source four damage"
-            );
-            assert_eq!(actor.state, 98);
-            assert_eq!(actor.timer, 20);
-            assert!(
-                actor.value("counter") > 0.0,
-                "real pre-hit idle pause remains in port alias"
-            );
-            assert_eq!(actor.value("bounced"), 0.0);
-            assert!(saw_bullet);
-            hit = true;
-            break;
-        }
-        game.step(&InputFrame::default());
-        saw_bullet |= game
-            .world
-            .entities
-            .iter()
-            .any(|e| e.object == "oBullet" && e.vel.x > 0.0);
-    }
-    assert!(
-        hit,
-        "ordinary pickup/fire must genuinely hit the naturally paused Yeti"
-    );
-}
-
 #[test]
 fn ordinary_pistol_stun_recovers_to_source_normal_art_and_velocity_before_following_idle() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         for algorithm in [RngAlgorithm::Gm8Lcg32V1, RngAlgorithm::LegacySplitMix64V1] {
-            let (mut game, yeti, pistol) = room(rules, algorithm);
+            let (mut game, yeti, pistol) =
+                room(|seed| Game::shell_with_algorithm(u64::from(seed), rules, algorithm).unwrap());
             shoot_paused_yeti(&mut game, yeti, pistol);
             let mut landings = 0;
             let mut recovered = false;

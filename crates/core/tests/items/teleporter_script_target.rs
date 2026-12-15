@@ -31,17 +31,10 @@ fn healthy(game: &Game) -> i32 {
     }
 }
 fn attack() -> InputFrame {
-    InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    }
+    frame!(attack, attack_pressed)
 }
 fn release() -> InputFrame {
-    InputFrame {
-        attack_released: true,
-        ..Default::default()
-    }
+    frame!(attack_released)
 }
 fn down_attack() -> InputFrame {
     InputFrame {
@@ -200,16 +193,10 @@ fn natural_pay_outside_shop_establishes_first_blocked_teleporter_target() {
         for character in CHARACTERS {
             let (mut game, teleporter, _) =
                 fresh_teleporter_during_gun_cooldown(preset, character, false);
-            game.step(&InputFrame {
-                pay_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(pay_pressed));
             let sampled = game.player.pos;
             for _ in 0..3 {
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
             }
             assert!(
                 game.player.pos.x > sampled.x,
@@ -227,10 +214,7 @@ fn natural_priced_held_room_query_establishes_first_blocked_teleporter_target() 
             let (mut game, teleporter, keeper_id) =
                 fresh_teleporter_during_gun_cooldown(preset, character, true);
             for _ in 0..3 {
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
             }
             // Held-cost check runs after movement and immediately before scrUseItem;
             // no previous activation or Pay is needed, and its target is current x/y.
@@ -325,10 +309,7 @@ fn natural_unblocked_teleporter_replaces_pay_scratch_with_distance_target() {
             game.step(&down_attack());
             assert_eq!(game.player.held, Some(teleporter));
             game.step(&release());
-            game.step(&InputFrame {
-                pay_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(pay_pressed));
             let origin = game.player.pos;
             let mut expected = game.rng.clone();
             let distance = 16.0 * f64::from(4 + expected.range(5));
@@ -372,26 +353,16 @@ fn natural_bomb_arrow_shop_prefix_updates_scratch_and_angers_only_local_keeper()
                 if game.player.data["bow_strength"] >= 12.0 {
                     break;
                 }
-                game.step(&InputFrame {
-                    attack: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(attack));
             }
             assert!(game.player.data["bow_strength"] >= 12.0);
             let resources = (game.player.bombs, game.player.ropes);
-            game.step(&InputFrame {
-                attack: true,
-                bomb_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack, bomb_pressed));
             assert_eq!(game.player.data["bow_bomb_armed"], 1.0);
             assert_eq!(game.player.data["bow_bomb_fuse"], 80.0);
             assert_eq!(game.data.get("thiefLevel").copied().unwrap_or(0.0), 0.0);
             let early_origin = game.player.pos;
-            game.step(&InputFrame {
-                attack: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack));
             assert_eq!(game.player.data["bow_bomb_fuse"], 79.0);
             assert_eq!(
                 (
@@ -434,16 +405,9 @@ fn natural_pay_overwrites_an_earlier_teleporter_target_before_cooldown_reuse() {
             );
             game.step(&release());
             for _ in 0..3 {
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
             }
-            game.step(&InputFrame {
-                pay_pressed: true,
-                right_released: true,
-                ..Default::default()
-            });
+            game.step(&frame!(pay_pressed, right_released));
             let sampled = game.player.pos;
             assert_ne!(
                 sampled, earlier,

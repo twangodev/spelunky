@@ -123,31 +123,15 @@ fn ordinary_pickup_throw_ground_decay_clamps_before_epsilon_band() {
             game.world.entity(arrow).unwrap().pos,
             Vec2::new(200.0, 123.0)
         );
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.held, Some(arrow));
-        game.step(&InputFrame {
-            left: true,
-            attack_released: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(left, attack_released));
         assert_eq!(game.player.facing, -1);
         assert_eq!(game.player.held, Some(arrow));
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         assert_eq!(game.player.held, None);
         assert!(game.world.entity(arrow).unwrap().vel.x < -1.0);
-        game.step(&InputFrame {
-            attack_released: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(attack_released));
         let mut clamped = false;
         for _ in 0..96 {
             healthy(&game);

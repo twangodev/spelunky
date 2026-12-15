@@ -23,18 +23,11 @@ fn room(preset: RulesPreset, character: Character, facing: i8) -> Game {
 }
 
 fn attack() -> InputFrame {
-    InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    }
+    frame!(attack, attack_pressed)
 }
 
 fn release() -> InputFrame {
-    InputFrame {
-        attack_released: true,
-        ..Default::default()
-    }
+    frame!(attack_released)
 }
 
 fn down_attack() -> InputFrame {
@@ -96,10 +89,7 @@ fn down_attack_repress_picks_up_while_whipping_without_restarting_attack() {
                     assert_eq!(game.player.held, Some(rock));
                 }
                 assert_eq!(game.player.attack_timer, 0, "real Animation End required");
-                game.step(&InputFrame {
-                    down: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(down));
                 assert_eq!(game.player.state, PlayerState::Ducking);
                 assert_eq!(game.player.held, Some(rock));
                 assert_eq!(game.state, RunState::Playing);
@@ -118,17 +108,10 @@ fn down_without_a_new_attack_edge_does_not_pick_up_during_whipping() {
                 game.step(&InputFrame::default());
                 game.step(&attack());
                 assert!(game.player.attack_timer > 0);
-                game.step(&InputFrame {
-                    attack: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(attack));
                 assert!(game.player.attack_timer > 0);
                 let timer = game.player.attack_timer;
-                game.step(&InputFrame {
-                    down: true,
-                    attack: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(down, attack));
                 assert!(game.player.held.is_none());
                 assert!(!game.world.entity(rock).unwrap().held);
                 assert_eq!(game.player.attack_timer, timer);

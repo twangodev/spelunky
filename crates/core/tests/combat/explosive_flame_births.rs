@@ -144,11 +144,7 @@ fn assert_flames(
 }
 
 fn drop_inventory_bomb(game: &mut Game) -> u64 {
-    game.step(&InputFrame {
-        down: true,
-        bomb_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, bomb_pressed));
     let bomb = live(game, "oBomb")[0];
     assert_eq!(bomb.alarms[0], 80);
     assert_eq!(game.player.bombs, 3.0);
@@ -157,12 +153,7 @@ fn drop_inventory_bomb(game: &mut Game) -> u64 {
 
 fn draw_and_arm_bow(game: &mut Game) -> u64 {
     let bow = game.spawn("oBow", game.player.pos);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(bow),
@@ -170,21 +161,14 @@ fn draw_and_arm_bow(game: &mut Game) -> u64 {
     );
     assert_eq!(game.data["arrows"], 6.0);
     game.step(&InputFrame::default());
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     // The drawing onset already executed one literal +.2 charge. With
     // stored IEEE doubles, addition60 is still just below12; addition61
     // crosses it. Fully charge BEFORE arming: Player Step1505–1515 assigns
     // holdArrow=NORM on every held charging Step, including the crossing one.
     assert_eq!(game.player.data["bow_strength"], 0.2);
     for _ in 0..60 {
-        game.step(&InputFrame {
-            attack: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack));
     }
     assert!(game.player.data["bow_strength"] >= 12.0);
     assert!(game.player.data["bow_strength"] < 12.21);
@@ -195,11 +179,7 @@ fn draw_and_arm_bow(game: &mut Game) -> u64 {
     assert_eq!(game.player.facing, 1);
     assert_eq!(game.player.health, 20.0);
     assert_eq!(game.data["arrows"], 6.0);
-    game.step(&InputFrame {
-        attack: true,
-        bomb_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, bomb_pressed));
     assert_eq!(game.player.data["bow_bomb_fuse"], 80.0);
     assert_eq!(game.player.bombs, 4.0);
     assert_eq!(game.player.data["bow_bomb_armed"], 1.0);
@@ -211,13 +191,7 @@ fn natural_inventory_bomb_alarm_births_and_graphics_gate_match_literal_rng() {
     for low_graphics in [false, true] {
         let mut game = room(low_graphics);
         let bomb = drop_inventory_bomb(&mut game);
-        let (mut oracle, explosion) = wait_for_burst(
-            &mut game,
-            InputFrame {
-                right: true,
-                ..Default::default()
-            },
-        );
+        let (mut oracle, explosion) = wait_for_burst(&mut game, frame!(right));
         assert!(game.world.entity(bomb).is_none());
         assert_eq!(
             game.player.health, 20.0,
@@ -243,13 +217,7 @@ fn natural_fired_bomb_arrow_alarm_births_and_graphics_gate_match_literal_rng() {
         game.step(&InputFrame::default());
         let arrow = live(&game, "oArrow")[0].id;
         assert_eq!(game.world.entity(arrow).unwrap().value("bomb_arrow"), 1.0);
-        let (mut oracle, explosion) = wait_for_burst(
-            &mut game,
-            InputFrame {
-                left: true,
-                ..Default::default()
-            },
-        );
+        let (mut oracle, explosion) = wait_for_burst(&mut game, frame!(left));
         assert!(game.world.entity(arrow).is_none());
         assert_eq!(game.player.health, 20.0);
         // Arrow465 creates Flame456 after that Alarm1 resource has been visited.
@@ -270,13 +238,7 @@ fn natural_held_cooking_expiry_births_precede_player_knockback_rng() {
     for low_graphics in [false, true] {
         let mut game = room(low_graphics);
         let bow = draw_and_arm_bow(&mut game);
-        let (mut oracle, explosion) = wait_for_burst(
-            &mut game,
-            InputFrame {
-                attack: true,
-                ..Default::default()
-            },
-        );
+        let (mut oracle, explosion) = wait_for_burst(&mut game, frame!(attack));
         assert_eq!(game.player.data["bow_bomb_armed"], 0.0);
         assert_eq!(game.player.health, 10.0);
         assert_flames(
@@ -320,13 +282,7 @@ fn natural_fire_frog_stomp_and_delayed_alarm_emit_blood_before_guarded_flames() 
     for low_graphics in [false, true] {
         let mut game = room(low_graphics);
         let bomb = stomp_fire_frog(&mut game);
-        let (mut oracle, explosion) = wait_for_burst(
-            &mut game,
-            InputFrame {
-                right: true,
-                ..Default::default()
-            },
-        );
+        let (mut oracle, explosion) = wait_for_burst(&mut game, frame!(right));
         assert!(game.world.entity(bomb).is_none());
         let blood = live(&game, "oBlood");
         assert_eq!(blood.len(), 3, "Blood3 is outside graphicsHigh");

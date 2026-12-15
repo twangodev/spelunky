@@ -16,12 +16,7 @@ fn producer(dark: bool, rules: RulesPreset) -> Game {
     let item = game.world.entity_mut(item).unwrap();
     item.data.insert("cost".into(), 0.);
     item.data.insert("forSale".into(), 0.);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert!(game.player.has("Spectacles"));
     assert!(game.events.iter().any(|e| matches!(e, GameEvent::Dialogue(m) if m.ticks==120 && m.second=="YOUR EYESIGHT SEEMS IMPROVED...")));
     game

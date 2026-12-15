@@ -315,12 +315,7 @@ fn run(mut scene: Scene) {
         0.0,
         "FIXTURE ordinary free stock after inherited Item policy"
     );
-    scene.game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    scene.game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         scene.game.player.held,
         Some(scene.mattock),
@@ -330,11 +325,7 @@ fn run(mut scene: Scene) {
     scene.game.step(&InputFrame::default());
     assert_eq!(scene.game.player.pos, scene.hero);
     assert_eq!(scene.game.player.state, PlayerState::Standing);
-    scene.game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    scene.game.step(&frame!(attack, attack_pressed));
     assert!(
         scene.game.player.attack_timer > 0,
         "FIXTURE actual Mattock use"

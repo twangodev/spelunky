@@ -73,12 +73,7 @@ fn fixture(legacy: bool, rules: RulesPreset, weapon: &str, facing: i8) -> (Game,
     for _ in 0..8 {
         game.step(&InputFrame::default());
     }
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(game.player.held, Some(item), "REAL_WEAPON_PICKUP");
     assert!(game.world.entity(item).unwrap().held);
     game.step(&InputFrame::default());
@@ -225,10 +220,7 @@ fn normal_descendant_swing_away_keeps_default_bat_healthy_and_blood_absent() {
         for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
             for (weapon, hitbox) in [("oMachete", "oSlash"), ("oMattock", "oMattockHit")] {
                 let (mut game, bat, _) = fixture(legacy, rules, weapon, 1);
-                game.step(&InputFrame {
-                    left: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(left));
                 let mut saw_front = false;
                 for frame in 0..12 {
                     game.step(&InputFrame {

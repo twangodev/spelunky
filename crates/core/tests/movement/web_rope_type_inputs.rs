@@ -23,10 +23,7 @@ fn ordinary_rope_launch_keeps_rising_through_web_contact() {
                 None
             };
             let rope = game.world.next_id;
-            game.step(&InputFrame {
-                rope_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(rope_pressed));
             assert_eq!(game.player.health, 4.0);
             assert_eq!(game.player.ropes, 3.0);
             let rope = game

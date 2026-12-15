@@ -27,28 +27,16 @@ fn pickup_and_draw(rules: RulesPreset, character: Character, facing: i8) -> (Gam
     game.camera = Vec2::new(64.0, 0.0);
     game.previous_camera = game.camera;
     let bow = game.spawn("oBow", game.player.pos);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(bow),
         "ordinary Down+Attack picks up Bow"
     );
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
     assert_eq!(game.player.state, PlayerState::Standing);
     assert_eq!(game.data["arrows"], 6.0);
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     assert_eq!(game.player.held, Some(bow));
     assert_eq!(game.player.data["bow_armed"], 1.0);
     assert!(game.player.data["bow_strength"] > 0.0);

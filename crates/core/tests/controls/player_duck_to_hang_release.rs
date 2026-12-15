@@ -53,16 +53,9 @@ fn check_natural_item_release(object: &str) {
                 game.step(&InputFrame::default());
             }
             assert!(game.player.grounded);
-            game.step(&InputFrame {
-                down: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down, attack_pressed));
             assert_eq!(game.player.held, Some(item), "{object}");
-            game.step(&InputFrame {
-                down: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down));
             let mut released = false;
             for _ in 0..80 {
                 let before = game.world.entity(item).unwrap().clone();

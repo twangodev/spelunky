@@ -59,12 +59,7 @@ fn scene(
     (g, k, item)
 }
 fn pickup(g: &mut Game, item: Option<u64>) {
-    g.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(down, attack, attack_pressed));
     if let Some(id) = item {
         assert!(g.world.entity(id).is_none());
         assert!(g.player.has("SpikeShoes"));
@@ -120,10 +115,7 @@ fn stomp(mut g: Game, k: u64, item: Option<u64>) -> (Game, u64, Rng) {
         let serial = g.world.creation_serial;
         let expected = g.rng.clone();
         falling |= before.vel.y > 0.0;
-        g.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        g.step(&frame!(right));
         let king = g.world.entity(k).unwrap();
         assert_eq!(g.player.health, 4.0);
         if king.health != 30 {
@@ -251,10 +243,7 @@ fn ordinary_ground_contact_hurts_twice_with_or_without_low_roof_and_has_no_stomp
                 let state = g.player.state;
                 let serial = g.world.creation_serial;
                 let mut expected = g.rng.clone();
-                g.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                g.step(&frame!(right));
                 if g.player.health == 4.0 {
                     continue;
                 }
@@ -292,10 +281,7 @@ fn ordinary_ground_contact_hurts_twice_with_or_without_low_roof_and_has_no_stomp
                         .any(|e| matches!(e,GameEvent::Sound{name,..}if name=="sndHurt"))
                 );
                 for _ in 0..5 {
-                    g.step(&InputFrame {
-                        right: true,
-                        ..Default::default()
-                    });
+                    g.step(&frame!(right));
                     assert_eq!(g.player.health, 2.0);
                 }
                 contacted = true;
@@ -317,10 +303,7 @@ fn authored_custom_room_contact_keeps_knockback_and_hurt_sound_without_life_subt
         pickup(&mut g, item);
         let mut contacted = false;
         for _ in 0..40 {
-            g.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            g.step(&frame!(right));
             if g.player.invincible == 0 {
                 continue;
             }

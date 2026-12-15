@@ -221,17 +221,10 @@ pub(super) fn animation_end(game: &mut Game, e: &mut Entity, ended_sprite: &str)
             e.set_sprite("sAlienBossDead");
             // Source with(oBarrierEmitter) follows the current active family
             // array, which reactivation may reorder independently of storage.
-            let emitters: Vec<_> = crate::dispatcher::descendant_instances(game, "oBarrierEmitter")
-                .into_iter()
-                .filter_map(|instance| match instance {
-                    crate::dispatcher::Instance::Entity(id) => game
-                        .world
-                        .entity(id)
-                        .filter(|emitter| emitter.engine_active)
-                        .map(|_| id),
-                    _ => None,
-                })
-                .collect();
+            let emitters: Vec<_> =
+                crate::dispatcher::active_descendant_entities(game, "oBarrierEmitter")
+                    .map(|emitter| emitter.id)
+                    .collect();
             for id in emitters {
                 super::destroy_barrier_emitter(game, id);
             }

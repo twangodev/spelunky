@@ -269,26 +269,14 @@ pub(super) fn source_rectangle_bbox(game: &Game, first: Vec2, second: Vec2, fami
 // Basketball's target families are root, entity-backed objects. The nearest
 // lookup is independent of the preceding collision gate and preserves ties.
 fn nearest_basketball_target(game: &Game, origin: Vec2, family: &str) -> Option<u64> {
-    // Native 4E434C initializes squared distance to finite 1e10; only
-    // strictly smaller replaces the incumbent (first family entry wins ties).
-    let mut best_squared = 1e10;
-    let mut nearest = None;
-    for instance in ordered_family_candidates(game, family) {
-        let crate::dispatcher::Instance::Entity(id) = instance else {
-            continue;
-        };
-        let Some(target) = game.world.entity(id).filter(|target| target.engine_active) else {
-            continue;
-        };
-        let dx = target.pos.x - origin.x;
-        let dy = target.pos.y - origin.y;
-        let squared = dx * dx + dy * dy;
-        if squared < best_squared {
-            best_squared = squared;
-            nearest = Some(id);
-        }
-    }
-    nearest
+    let candidates = ordered_family_candidates(game, family)
+        .into_iter()
+        .filter_map(|instance| match instance {
+            crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
+            _ => None,
+        })
+        .filter(|target| target.engine_active);
+    crate::collision_queries::source_instance_nearest(origin, candidates)
 }
 
 // Stable port error record, not a claim about the native dialog's exact text.

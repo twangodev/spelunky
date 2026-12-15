@@ -43,11 +43,7 @@ fn authored_flying_bat_is_hit_by_normal_delayed_forward_whip() {
         assert!(flying.vel.x < 0.0);
         assert_eq!(flying.health, 1);
         assert!(flying.engine_active);
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         assert_eq!(game.player.sprite, "sAttackLeft");
         let mut saw_forward = false;
         let mut saw_hit = false;
@@ -95,11 +91,7 @@ fn authored_flying_bat_is_hit_by_normal_delayed_forward_whip() {
 fn authored_distant_flying_bat_survives_same_normal_whip_input() {
     let (mut game, bat) = authored_room('b', 13, RulesPreset::Classic);
     assert_eq!(game.world.entity(bat).unwrap().sprite, "sBatLeft");
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     let mut saw_forward = false;
     for _ in 0..12 {
         game.step(&InputFrame::default());
@@ -118,11 +110,7 @@ fn authored_bomb_bag_and_rope_pile_have_no_source_whip_collision() {
         // while remaining outside the stationary player's pickup/contact mask.
         let (mut game, bag) = authored_room(symbol, 7, RulesPreset::Classic);
         let inventory = (game.player.bombs, game.player.ropes);
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         let mut saw_forward = false;
         let mut saw_mask_contact = false;
         for _ in 0..12 {

@@ -18,11 +18,7 @@ fn attack_room(object: &str, facing: i8, rules: RulesPreset) -> (Game, u64) {
 }
 
 fn create_front_whip(game: &mut Game) -> u64 {
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     for _ in 0..4 {
         game.step(&InputFrame::default());
         assert!(

@@ -996,14 +996,7 @@ fn nearest_after_family_contact<'a>(
     first: Vec2,
     second: Vec2,
 ) -> Option<&'a Entity> {
-    let candidates: Vec<_> = crate::dispatcher::descendant_instances(game, family)
-        .into_iter()
-        .filter_map(|instance| match instance {
-            crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
-            _ => None,
-        })
-        .filter(|entity| entity.engine_active)
-        .collect();
+    let candidates: Vec<_> = crate::dispatcher::active_descendant_entities(game, family).collect();
     if !candidates.iter().any(|entity| {
         entity
             .collision_mask()

@@ -73,10 +73,7 @@ fn pickup(game: &mut Game) -> u64 {
         if game.player.pos.x >= target {
             break;
         }
-        game.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right));
         assert_eq!(
             game.player.health,
             4.0,
@@ -95,12 +92,7 @@ fn pickup(game: &mut Game) -> u64 {
     assert_eq!(game.player.state, PlayerState::Standing);
     assert!(game.player.grounded);
     assert_eq!(game.player.vel, Vec2::default());
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(bow),
@@ -318,11 +310,7 @@ fn natural_charged_bow_real_trap_hurt_keeps_one_shot_not_two() {
         for facing in [-1, 1] {
             let mut game = room(rules, facing, true);
             let bow = pickup(&mut game);
-            game.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack, attack_pressed));
             assert_eq!(game.player.data["bow_armed"], 1.0);
             face(&mut game, facing, true);
             let trap_arrow = enter_detector(&mut game, true);
@@ -345,24 +333,14 @@ fn natural_exhausted_six_shots_then_trap_hurt_spends_zero_to_negative_one() {
             // Six actual standing shots stay below the raised detector. They
             // start beyond the collection rectangle and travel away before settling.
             for remaining in (0..6).rev() {
-                game.step(&InputFrame {
-                    attack: true,
-                    attack_pressed: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(attack, attack_pressed));
                 assert_eq!(game.player.data["bow_armed"], 1.0);
                 for _ in 0..49 {
-                    game.step(&InputFrame {
-                        attack: true,
-                        ..Default::default()
-                    });
+                    game.step(&frame!(attack));
                     assert_eq!(game.player.health, 4.0, "trap not yet triggered");
                 }
                 assert!(game.player.data["bow_strength"] >= 9.0);
-                game.step(&InputFrame {
-                    attack_released: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(attack_released));
                 assert_eq!(
                     game.data["arrows"],
                     f64::from(remaining),
@@ -396,10 +374,7 @@ fn natural_reserved_bomb_hurt_arms_original_then_restores_fresh_bow_without_firi
         for facing in [-1, 1] {
             let mut game = room(rules, facing, true);
             let bow = pickup(&mut game);
-            game.step(&InputFrame {
-                cycle_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(cycle_pressed));
             let bomb = game.player.held.expect("ordinary cycle reserves Bomb");
             assert_eq!(game.world.entity(bomb).unwrap().object, "oBomb");
             assert!(game.world.entity(bow).is_none());

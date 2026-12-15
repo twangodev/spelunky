@@ -53,11 +53,7 @@ fn room(rules: RulesPreset, extra: Option<&str>) -> (Game, Option<u64>) {
 }
 
 fn up(game: &mut Game) {
-    game.step(&InputFrame {
-        up: true,
-        up_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up, up_pressed));
     assert_eq!(game.state, RunState::Playing);
     assert_eq!(game.player.health, 4.0);
     assert_eq!(game.player.stun, 0);

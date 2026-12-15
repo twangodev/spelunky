@@ -21,20 +21,13 @@ fn walking_into_exit_retains_source_velocity_and_historical_control() {
         game.set_simulation_view_extent(480.0, 320.0).unwrap();
         game.spawn("oExit", Vec2::new(232.0, 144.0));
         for _ in 0..80 {
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
             if game.player.pos.x >= 232.0 {
                 break;
             }
         }
         assert!(game.player.vel.x > 0.0, "walking must establish momentum");
-        game.step(&InputFrame {
-            right: true,
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right, up));
         assert!(game.player.is_exiting());
         if revision == GenerationRevision::SourceClassicV2 {
             assert!(
@@ -44,10 +37,7 @@ fn walking_into_exit_retains_source_velocity_and_historical_control() {
             let snapped_pos = game.player.pos;
             assert_eq!(snapped_pos, Vec2::new(240.0, 152.0));
             for _ in 0..8 {
-                game.step(&InputFrame {
-                    right: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right));
                 assert!(game.player.is_exiting(), "exit animation remains live");
                 assert!(!game.player.is_stunned());
                 assert_eq!(game.player.pos, snapped_pos, "inactive exit must not drift");

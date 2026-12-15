@@ -31,24 +31,12 @@ fn natural_down_on_vine_top_releases_to_standing_and_accepts_walking() {
         assert_eq!(game.player.state, PlayerState::Standing);
         assert!(game.player.grounded);
         assert_eq!(game.player.pos, Vec2::new(88., 152.));
-        healthy_step(
-            &mut game,
-            InputFrame {
-                down: true,
-                ..Default::default()
-            },
-        );
+        healthy_step(&mut game, frame!(down));
         let down_state = game.player.state;
         healthy_step(&mut game, InputFrame::default());
         let released_state = game.player.state;
         for _ in 0..3 {
-            healthy_step(
-                &mut game,
-                InputFrame {
-                    right: true,
-                    ..Default::default()
-                },
-            );
+            healthy_step(&mut game, frame!(right));
         }
         // Do not assert the intermediate wrong state before exercising the
         // legal release/walk sequence: the baseline must expose its lost walk.
@@ -73,13 +61,7 @@ fn natural_down_on_real_ladder_top_retains_the_source_climbing_attachment() {
         assert_eq!(game.player.state, PlayerState::Standing);
         assert!(game.player.grounded);
         assert_eq!(game.player.pos, Vec2::new(88., 152.));
-        healthy_step(
-            &mut game,
-            InputFrame {
-                down: true,
-                ..Default::default()
-            },
-        );
+        healthy_step(&mut game, frame!(down));
         assert_eq!(game.player.state, PlayerState::Climbing);
         assert_eq!(game.player.pos, Vec2::new(88., 152.));
         healthy_step(&mut game, InputFrame::default());

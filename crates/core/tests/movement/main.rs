@@ -1,3 +1,8 @@
+#[macro_use]
+#[path = "../../src/test_fixtures/frame.rs"]
+mod frame;
+use spelunky_core::InputFrame;
+
 mod cached_ladder_looking_up;
 mod dth_x_snap;
 mod ground_item_walk_whip;

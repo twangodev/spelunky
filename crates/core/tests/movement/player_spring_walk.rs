@@ -15,10 +15,7 @@ fn ice_spring() -> (Game, u64) {
 fn walking_onto_ice_spring_launches_player_and_clamps_on_next_step() {
     let (mut game, spring) = ice_spring();
     game.player.pos = Vec2::new(48.0, 88.0);
-    let right = InputFrame {
-        right: true,
-        ..Default::default()
-    };
+    let right = frame!(right);
     for _ in 0..13 {
         game.step(&right);
         assert_eq!(game.world.entity(spring).unwrap().state, 0);

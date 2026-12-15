@@ -74,16 +74,10 @@ fn vine_and_vine_top_retain_ladder_controls_in_actual_game_steps() {
         game.player.pos = Vec2::new(89.0, 152.0);
         game.player.previous_pos = game.player.pos;
 
-        game.step(&InputFrame {
-            up: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(up));
         assert_eq!(game.player.state, PlayerState::Climbing, "{object}");
         assert_eq!(game.player.pos.x, 88.0, "{object}");
-        game.step(&InputFrame {
-            up: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(up));
         assert!((game.player.vel.y + 0.36).abs() < 1e-12, "{object}");
     }
 }

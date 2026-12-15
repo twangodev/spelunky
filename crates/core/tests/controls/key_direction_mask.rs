@@ -37,24 +37,12 @@ fn ordinary_key_pickup_turn_and_throw_preserve_source_directional_sprites() {
         assert_eq!(game.player.facing, -1, "ordinary Left input turns player");
         assert_eq!(game.player.held, Some(key), "ordinary Down+Attack pickup");
         assert_eq!(game.world.entity(key).unwrap().sprite, "sKeyLeft");
-        game.step(&InputFrame {
-            right: true,
-            down: true,
-            attack_released: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right, down, attack_released));
         assert_eq!(game.player.held, Some(key));
         assert_eq!(game.world.entity(key).unwrap().sprite, "sKeyRight");
-        game.step(&InputFrame {
-            left: true,
-            ..Default::default()
-        });
+        game.step(&frame!(left));
         assert_eq!(game.world.entity(key).unwrap().sprite, "sKeyLeft");
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         assert_eq!(game.player.held, None, "ordinary Attack throws held key");
         let key = game.world.entity(key).expect("thrown key survives");
         assert!(!key.held);

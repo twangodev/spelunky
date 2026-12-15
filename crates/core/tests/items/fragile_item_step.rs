@@ -54,11 +54,7 @@ impl Sounds {
 
 fn pickup_and_stand(game: &mut Game, object: &str) -> u64 {
     let id = game.spawn(object, game.player.pos);
-    game.step(&InputFrame {
-        down: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack_pressed));
     assert_eq!(game.player.held, Some(id), "ordinary {object} pickup");
     game.step(&InputFrame::default());
     assert_eq!(game.player.held, Some(id));

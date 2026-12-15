@@ -207,16 +207,8 @@ pub(super) fn move_body(world: &World, e: &mut Entity) -> bool {
 fn active_family_positions(game: &Game, family: &str) -> Vec<(u64, Vec2)> {
     // A source with statement uses its current active family array. Storage
     // returns to its original order at frame end, unlike reactivated members.
-    crate::dispatcher::descendant_instances(game, family)
-        .into_iter()
-        .filter_map(|instance| match instance {
-            Instance::Entity(id) => game
-                .world
-                .entity(id)
-                .filter(|entity| entity.engine_active)
-                .map(|entity| (id, entity.pos)),
-            _ => None,
-        })
+    crate::dispatcher::active_descendant_entities(game, family)
+        .map(|entity| (entity.id, entity.pos))
         .collect()
 }
 

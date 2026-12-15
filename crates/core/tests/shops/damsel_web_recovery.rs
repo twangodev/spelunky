@@ -64,23 +64,10 @@ fn throw_at_web(rules: RulesPreset, web_x: f64, expected_timer: u32, source_insi
     assert_eq!(target_web.value("dying"), 0.0);
     assert!(!target_web.solid);
     assert!(target_web.engine_active);
-    safe_step(
-        &mut g,
-        &InputFrame {
-            down: true,
-            attack_pressed: true,
-            ..Default::default()
-        },
-    );
+    safe_step(&mut g, &frame!(down, attack_pressed));
     assert_eq!(g.player.held, Some(damsel), "FIXTURE_REAL_HEALTHY_PICKUP");
     assert!(g.world.entity(damsel).unwrap().held);
-    safe_step(
-        &mut g,
-        &InputFrame {
-            left: true,
-            ..Default::default()
-        },
-    );
+    safe_step(&mut g, &frame!(left));
     for _ in 0..8 {
         safe_step(&mut g, &InputFrame::default());
         assert_eq!(g.player.held, Some(damsel));
@@ -119,13 +106,7 @@ fn throw_at_web(rules: RulesPreset, web_x: f64, expected_timer: u32, source_insi
     let grabbed = g.lifetime_stats.damsels_grabbed;
     let body_tick = g.level_tick;
     let rng = g.rng.state_bits();
-    safe_step(
-        &mut g,
-        &InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        },
-    );
+    safe_step(&mut g, &frame!(attack_pressed));
     assert_eq!(
         g.level_tick,
         body_tick + 1,

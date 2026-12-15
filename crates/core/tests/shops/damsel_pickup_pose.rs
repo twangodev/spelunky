@@ -89,12 +89,7 @@ fn prepared(rules: RulesPreset, avatar: Character, facing: i8, historical: bool)
 }
 
 fn actual_pickup(game: &mut Game, id: u64) {
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(id),

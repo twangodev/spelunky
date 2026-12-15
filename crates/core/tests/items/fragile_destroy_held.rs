@@ -107,27 +107,16 @@ fn ordinary_jar_skull_pickup_and_clean_inventory_cycle_keep_the_source_type() {
             assert_eq!(game.player.invincible, 0);
             assert!(!game.player.is_stunned());
             assert_eq!(game.player.pos, Vec2::new(64.0, 152.0));
-            game.step(&InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down, attack, attack_pressed));
             assert_eq!(game.player.held, Some(old));
             assert!(game.world.entity(old).unwrap().held);
-            game.step(&InputFrame {
-                attack_released: true,
-                ..Default::default()
-            });
+            game.step(&frame!(attack_released));
             assert_eq!(game.player.held, Some(old));
             assert!(game.world.entity(old).unwrap().held);
             assert_eq!(game.world.entity(old).unwrap().value("breakPieces"), 1.0);
             let rng = game.rng.state_bits();
             let first_birth = game.world.next_id;
-            game.step(&InputFrame {
-                cycle_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(cycle_pressed));
             assert!(game.world.entity(old).is_none());
             // Public Step purges retired storage after End Step. The live
             // pre-cycle held receiver and literal Player cycle producer
@@ -154,10 +143,7 @@ fn ordinary_jar_skull_pickup_and_clean_inventory_cycle_keep_the_source_type() {
             assert!(!game.events.iter().any(|event| matches!(event,
                 GameEvent::Sound { name, .. } if name == "sndBreak")));
             for _ in 0..2 {
-                game.step(&InputFrame {
-                    cycle_pressed: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(cycle_pressed));
             }
             let fresh = game.player.held.unwrap();
             assert_ne!(fresh, old);

@@ -42,12 +42,7 @@ fn room(rules: RulesPreset, algorithm: RngAlgorithm) -> (Game, u64, u64) {
     panic!("initial-only source-default right-facing fixture unavailable");
 }
 fn pickup_rock_and_pause(g: &mut Game, yeti: u64, rock: u64) {
-    g.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(down, attack, attack_pressed));
     assert_eq!(g.player.held, Some(rock), "SOURCE_ROCK_PICKUP");
     let mut walked = false;
     for _ in 0..100 {
@@ -78,18 +73,10 @@ fn throw_rock_and_stun(g: &mut Game, yeti: u64, rock: u64) {
             near = true;
             break;
         }
-        g.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        g.step(&frame!(right));
     }
     assert!(near, "SOURCE_ORDINARY_APPROACH_BEFORE_THROW");
-    g.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(down, attack, attack_pressed));
     assert_eq!(g.player.held, None, "ordinary crouch throw frees hand");
     assert!(!g.world.entity(rock).unwrap().held);
     let mut hit = false;
@@ -134,12 +121,7 @@ fn ordinary_rock_stun_then_enemy_pickup_carry_and_release_applies_gravity_only_u
                 let dx = e.pos.x + 8.0 - g.player.pos.x;
                 let near = dx.abs() <= 7.0 && (g.player.pos.y - (e.pos.y + 8.0)).abs() <= 10.0;
                 let input = if near {
-                    InputFrame {
-                        down: true,
-                        attack: true,
-                        attack_pressed: true,
-                        ..Default::default()
-                    }
+                    frame!(down, attack, attack_pressed)
                 } else {
                     InputFrame {
                         left: dx < -3.0,
@@ -164,16 +146,9 @@ fn ordinary_rock_stun_then_enemy_pickup_carry_and_release_applies_gravity_only_u
                     cleared_rock = true;
                     // Item pickup precedes Enemy pickup. Face away from the stunned
                     // Yeti, then use the ordinary standing throw to clear that Item.
-                    g.step(&InputFrame {
-                        right: true,
-                        ..Default::default()
-                    });
+                    g.step(&frame!(right));
                     assert_eq!(g.player.facing, 1);
-                    g.step(&InputFrame {
-                        attack: true,
-                        attack_pressed: true,
-                        ..Default::default()
-                    });
+                    g.step(&frame!(attack, attack_pressed));
                     assert_eq!(g.player.held, None);
                     assert!(g.world.entity(rock).unwrap().vel.x > 2.0);
                     assert_eq!(g.world.entity(yeti).unwrap().health, 4);
@@ -223,11 +198,7 @@ fn ordinary_rock_stun_then_enemy_pickup_carry_and_release_applies_gravity_only_u
                 g.player.vel.y < 0.0,
                 "ordinary carry jump is genuinely airborne"
             );
-            g.step(&InputFrame {
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            g.step(&frame!(attack, attack_pressed));
             let e = g.world.entity(yeti).unwrap();
             assert!(!e.held);
             assert_eq!(g.player.held, None);

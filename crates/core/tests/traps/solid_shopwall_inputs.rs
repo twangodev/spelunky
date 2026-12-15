@@ -137,11 +137,7 @@ fn vandal_messages(game: &Game) -> Vec<&SourceMessage> {
 }
 
 fn drive_to_dig(s: &mut Scene) -> Rng {
-    s.game.step(&InputFrame {
-        down: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    s.game.step(&frame!(down, attack_pressed));
     assert_eq!(s.game.player.held, Some(s.mattock), "actual Mattock pickup");
     s.game.step(&InputFrame::default());
     assert_eq!(s.game.player.state, PlayerState::Standing);
@@ -152,11 +148,7 @@ fn drive_to_dig(s: &mut Scene) -> Rng {
         assert!(s.game.world.entity(*id).unwrap().engine_active);
     }
     assert_eq!(s.game.data.get("thiefLevel").copied().unwrap_or(0.0), 0.0);
-    s.game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    s.game.step(&frame!(attack, attack_pressed));
     for _ in 0..40 {
         let hit = s
             .game

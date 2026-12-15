@@ -20,21 +20,13 @@ fn pickup_weapon(rules: RulesPreset, facing: i8, object: &str) -> (Game, u64) {
         game.step(&InputFrame::default());
     }
     assert!(game.player.grounded, "SETUP: natural floor settlement");
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(weapon),
         "SETUP: real Down+Attack pickup"
     );
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
     assert_eq!(game.player.held, Some(weapon));
     assert_eq!(game.player.facing, facing);
     assert_eq!(game.player.health, 4.0);
@@ -51,11 +43,7 @@ fn pickup_weapon(rules: RulesPreset, facing: i8, object: &str) -> (Game, u64) {
 }
 
 fn attack_edge(game: &mut Game) {
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
 }
 
 fn sound_count(game: &Game, expected: &str) -> usize {
@@ -74,10 +62,7 @@ fn ordinary_bow_redraw_observes_early_cooldown_boundary_and_controls() {
                 assert_eq!(game.data["arrows"], 6.0);
                 attack_edge(&mut game);
                 assert_eq!(game.player.data["bow_armed"], 1.0, "SETUP: first draw");
-                game.step(&InputFrame {
-                    attack_released: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(attack_released));
                 assert_eq!(game.player.data["bow_armed"], 0.0);
                 assert_eq!(game.data["arrows"], 5.0);
                 assert_eq!(

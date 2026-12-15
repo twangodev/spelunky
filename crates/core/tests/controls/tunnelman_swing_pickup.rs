@@ -27,23 +27,14 @@ fn grounded_tunnelman() -> Game {
 }
 
 fn start_swing_and_pick_up(game: &mut Game, object: &str) -> u64 {
-    game.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..InputFrame::default()
-    });
+    game.step(&frame!(attack, attack_pressed));
     assert_eq!(game.player.sprite, "sTunnelAttackL");
     assert_eq!(game.player.data.get("character_attack_active"), Some(&1.0));
 
     // Release Attack for one tick so the next Down+Attack is a new edge.
     game.step(&InputFrame::default());
     let item = game.spawn(object, game.player.pos);
-    game.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..InputFrame::default()
-    });
+    game.step(&frame!(down, attack, attack_pressed));
 
     // In Classic, holdItem==0 selects the pickup branch before the pickup
     // mutates holdItem. The same tick must not re-enter scrUseItem.
@@ -77,11 +68,7 @@ fn tunnelman_can_pick_up_then_use_items_during_innate_swing() {
         // keeps `whipping` true until Animation End; it does not block these
         // item actions while the Tunnel Man attack sprite is still active.
         game.step(&InputFrame::default());
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         assert_eq!(game.player.sprite, "sTunnelAttackL");
         assert_eq!(game.player.data.get("character_attack_active"), Some(&1.0));
 

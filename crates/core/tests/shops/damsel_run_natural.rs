@@ -29,18 +29,11 @@ fn real_pickup_throw_and_grounded_recovery_reaches_source_run_wall_turns() {
                 .insert("cost".into(), 0.0);
             assert_eq!(g.world.entity(id).unwrap().state, 0);
             assert_eq!(g.world.entity(id).unwrap().health, 4);
-            g.step(&InputFrame {
-                down: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            g.step(&frame!(down, attack_pressed));
             assert_eq!(g.player.held, Some(id), "real pickup prerequisite");
             assert!(g.world.entity(id).unwrap().held);
             g.step(&InputFrame::default());
-            g.step(&InputFrame {
-                attack_pressed: true,
-                ..Default::default()
-            });
+            g.step(&frame!(attack_pressed));
             assert_eq!(g.player.held, None, "real throw prerequisite");
             assert_eq!(g.world.entity(id).unwrap().state, 2);
             assert_eq!(g.world.entity(id).unwrap().timer, 120);

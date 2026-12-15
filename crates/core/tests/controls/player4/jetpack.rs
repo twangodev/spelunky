@@ -45,12 +45,7 @@ fn natural_grounded_jetpack_pickup_refills_on_the_following_step() {
         let mut game = initial_floor_and_pack(rules);
         // The old controller precharged every unequipped grounded player.
         assert_eq!(fuel(&game), 0.0);
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert!(game.player.has("Jetpack"));
         assert!(source_grounded(game.player.state));
         // scrStealItem runs later than this Step's owned-Jetpack refuel test.
@@ -69,36 +64,20 @@ fn naturally_owned_jetpack_consumes_fuel_in_air_and_refills_after_landing() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = initial_floor_and_pack(rules);
         assert_eq!(fuel(&game), 0.0);
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert!(game.player.has("Jetpack"));
         assert_eq!(fuel(&game), 0.0);
         game.step(&InputFrame::default());
         assert_eq!(fuel(&game), 50.0);
-        game.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(jump, jump_pressed));
         assert!(!source_grounded(game.player.state));
         assert_eq!(
             fuel(&game),
             50.0,
             "a fresh ground jump does not activate thrust"
         );
-        game.step(&InputFrame {
-            jump_released: true,
-            ..Default::default()
-        });
-        game.step(&InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(jump_released));
+        game.step(&frame!(jump, jump_pressed));
         assert_eq!(fuel(&game), 49.0);
         let mut landed = false;
         for _ in 0..60 {

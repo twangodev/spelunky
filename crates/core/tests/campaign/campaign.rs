@@ -25,14 +25,7 @@ fn finish_natural_level_transition(game: &mut Game, frames: &mut Vec<InputFrame>
         record_step(game, frames, InputFrame::default());
     }
     assert_eq!(game.ending.as_ref().unwrap().stage, EndingStage::Transition);
-    record_step(
-        game,
-        frames,
-        InputFrame {
-            start_pressed: true,
-            ..InputFrame::default()
-        },
-    );
+    record_step(game, frames, frame!(start_pressed));
     for tick in 0..600 {
         if game.state == RunState::Transition {
             break;
@@ -518,10 +511,7 @@ fn positioned_exit(game: &mut Game) {
         // Let the live controller settle before requesting the actual exit.
         game.step(&InputFrame::default());
         assert_eq!(game.state, RunState::Playing);
-        game.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up));
     }
     complete_source_exit(game);
 }
@@ -564,12 +554,7 @@ fn actual_pickups_and_walking_open_gold_door_without_entering_its_solid() {
             let item = game.world.entity_mut(id).unwrap();
             item.data.insert("cost".into(), 0.);
             item.data.insert("forSale".into(), 0.);
-            game.step(&InputFrame {
-                down: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down, attack, attack_pressed));
             game.step(&InputFrame::default());
         }
         assert_eq!(game.player.has("Crown"), crown);
@@ -578,10 +563,7 @@ fn actual_pickups_and_walking_open_gold_door_without_entering_its_solid() {
         let p = game.player.pos;
         let door = game.spawn("oGoldDoor", Vec2::new(p.x + 32., p.y - 8.));
         for _ in 0..20 {
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
             assert_eq!(game.state, RunState::Playing);
             assert_eq!(game.player.health, 4.0);
             if game.world.entity(door).is_none() {
@@ -623,10 +605,7 @@ fn generated_market_ankh_moai_chain_to_temple(seed: u32) -> Game {
         "",
     );
     position_player(&mut game, Vec2::new(market_pos.x + 8.0, market_pos.y + 8.0));
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
     complete_source_exit(&mut game);
     game.next_level();
     assert_eq!(game.world.name, "Black Market");
@@ -664,10 +643,7 @@ fn generated_market_ankh_moai_chain_to_temple(seed: u32) -> Game {
     ankh.held = true;
     game.player.held = Some(ankh_id);
     game.player.money = 1_000_000; // Purchase affordability is not this scenario's target.
-    game.step(&InputFrame {
-        pay_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(pay_pressed));
     assert!(game.player.has("Ankh"));
     assert!(game.world.entity(ankh_id).is_none());
     assert_eq!(game.player.money, 950_000);
@@ -708,11 +684,7 @@ fn generated_market_ankh_moai_chain_to_temple(seed: u32) -> Game {
         .unwrap()
         .pos;
     position_player(&mut game, crown_pos);
-    game.step(&InputFrame {
-        down: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack_pressed));
     assert!(game.player.has("Crown"));
 
     while game.world.level < 13 {
@@ -826,10 +798,7 @@ fn exposed_generated_market_ankh_moai_and_gold_door_form_a_reachable_state_chain
     position_player(&mut game, staging);
     assert!(!game.world.solid_at(game.player.pos.x, game.player.pos.y));
     for _ in 0..8 {
-        game.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right));
         assert_eq!(game.state, RunState::Playing);
         assert!(game.player.health > 0.0);
         if game.world.entity(door_id).is_none() {
@@ -848,10 +817,7 @@ fn exposed_generated_market_ankh_moai_and_gold_door_form_a_reachable_state_chain
     position_player(&mut game, Vec2::new(gold_pos.x + 8.0, gold_pos.y + 8.0));
     game.step(&InputFrame::default());
     assert_eq!(game.state, RunState::Playing);
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
     complete_source_exit(&mut game);
     game.next_level();
     assert_eq!(game.world.name, "City of Gold");

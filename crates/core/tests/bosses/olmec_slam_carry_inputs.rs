@@ -13,10 +13,7 @@ fn modes() -> impl Iterator<Item = (RulesPreset, RngAlgorithm)> {
         })
 }
 fn right() -> InputFrame {
-    InputFrame {
-        right: true,
-        ..Default::default()
-    }
+    frame!(right)
 }
 fn healthy(game: &Game, boss: u64) {
     let e = game.world.entity(boss).unwrap();

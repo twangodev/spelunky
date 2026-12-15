@@ -1,3 +1,8 @@
+#[macro_use]
+#[path = "../../src/test_fixtures/frame.rs"]
+mod frame;
+use spelunky_core::InputFrame;
+
 mod bag_jar_ordinary_routes;
 mod container_queries;
 mod crate_open_poof;

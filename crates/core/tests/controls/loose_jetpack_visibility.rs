@@ -33,12 +33,7 @@ fn room(rules: RulesPreset, owned: bool, with_ghost: bool) -> (Game, u64, Option
     }
     if let Some(pickup) = pickup {
         assert_eq!(game.world.entity(pickup).unwrap().value("cost"), 0.0);
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert!(
             game.player.has("Jetpack"),
             "fixture prerequisite: natural equipment pickup"

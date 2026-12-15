@@ -103,12 +103,7 @@ fn ordinary_up_attack_chest_trap_retains_create_armed_flag_and_alarm_fuse() {
             if shop {
                 expected.range(32); // peaceful keeper's later first welcome
             }
-            game.step(&InputFrame {
-                up: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(up, attack, attack_pressed));
             assert_completed_step(&game);
             assert_eq!(game.tick, 1);
             assert_eq!(game.world.entity(chest).unwrap().sprite, "sChestOpen");
@@ -216,11 +211,7 @@ fn ordinary_bomb_button_still_arms_and_warns_only_with_nearby_shop_keeper() {
         for shop in [false, true] {
             let (mut game, keeper) = scene(rules, shop);
             let inventory = game.player.bombs;
-            game.step(&InputFrame {
-                down: true,
-                bomb_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(down, bomb_pressed));
             assert_completed_step(&game);
             let live = bombs(&game);
             assert_eq!(live.len(), 1);

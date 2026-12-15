@@ -41,11 +41,7 @@ fn leave_with_inputs(game: &mut Game, neutral_ticks: usize, disabled: bool, mark
         "source door needs genuine standing support"
     );
     for _ in 0..40 {
-        game.step(&InputFrame {
-            right: true,
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(right, up));
         if game.state == RunState::Ending {
             break;
         }

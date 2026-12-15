@@ -433,10 +433,7 @@ fn ordinary_case(rules: RulesPreset, character: characters::Character) {
     }
     let mut air = false;
     for _ in 0..80 {
-        g.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        g.step(&frame!(right));
         assert!(
             !g.player.is_stunned(),
             "CONTRACT no-trap ordinary control {}",
