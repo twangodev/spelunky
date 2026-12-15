@@ -2,7 +2,7 @@
 
 use crate::model::{Entity, Game, InputFrame, Player, PlayerState, Vec2, World};
 
-use super::animation::character_sprite;
+use super::animation::play_duck_to_hang;
 use super::injury::record_fall_time;
 use super::ladders::duck_to_hang_ladder;
 use super::probes::{ControllerContacts, ledge_point, solid_point};
@@ -72,9 +72,9 @@ pub(super) fn arrow_ledge(w: &World, point: Vec2, arrow_order: &[u64]) -> bool {
         .filter(|entity| {
             entity.alive && entity.engine_active && crate::catalog::is_a(&entity.object, "oArrow")
         })
-        .fold(None, |nearest: Option<&Entity>, entity| {
-            if nearest.is_none_or(|current| squared_distance(entity) < squared_distance(current)) {
-                Some(entity)
+        .reduce(|nearest, candidate| {
+            if squared_distance(candidate) < squared_distance(nearest) {
+                candidate
             } else {
                 nearest
             }
@@ -123,20 +123,15 @@ pub(super) fn grab_ledge(
             || directions.any(ordinary)
     };
     if grab {
-        p.state = PlayerState::Hanging;
-        p.pos.x = gm_round(p.pos.x);
-        p.pos.y = gm_round(p.pos.y / 8.0) * 8.0;
-        p.previous_pos = p.pos;
-        p.vel.y = 0.0;
-        return true;
-    }
-    if p.state == PlayerState::Falling && arrow_ledge(w, p.pos, arrows) {
-        p.state = PlayerState::Hanging;
-        p.vel.y = 0.0;
+        p.place_at(Vec2::new(gm_round(p.pos.x), gm_round(p.pos.y / 8.0) * 8.0));
+    } else if p.state == PlayerState::Falling && arrow_ledge(w, p.pos, arrows) {
         set(p, "hanging_arrow", 1.0);
-        return true;
+    } else {
+        return false;
     }
-    false
+    p.state = PlayerState::Hanging;
+    p.vel.y = 0.0;
+    true
 }
 
 pub(super) fn can_duck_to_hang(w: &World, p: &Player, input: &InputFrame) -> bool {
@@ -156,10 +151,7 @@ pub(super) fn begin_duck_to_hang(game: &mut Game) {
     let p = &mut game.player;
     set(p, "duck_to_hang", 1.0);
     p.vel = Vec2::default();
-    let sprite = character_sprite(p, "sDuckToHangL");
-    p.set_sprite(sprite);
-    p.animation = 0.0;
-    p.set_image_speed(0.8);
+    play_duck_to_hang(p);
     platform_state::cache_traits(p, false, false);
     let direction = f64::from(p.facing);
     if let Some(id) = p.held {

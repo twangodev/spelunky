@@ -29,17 +29,12 @@ pub(super) fn initialize_room_terrain_creates(game: &mut Game, instances: &[Auth
         let object = instance.object;
         if object == "oLava" {
             let position = instance.position();
-            if let Some(id) = game
+            let lava = game
                 .world
-                .entities
-                .iter()
-                .find(|entity| {
-                    entity.object == "oLava"
-                        && entity.pos == position
-                        && entity.value("lava_initialized") == 0.0
-                })
-                .map(|entity| entity.id)
-            {
+                .stored_named("oLava")
+                .find(|lava| lava.pos == position && lava.value("lava_initialized") == 0.)
+                .map(|entity| entity.id);
+            if let Some(id) = lava {
                 crate::world_events::initialize_source_lava_create(game, id);
             }
             continue;
@@ -127,8 +122,7 @@ pub(super) fn enter(game: &mut Game, s: &mut EndingState, stage: EndingStage, ro
     s.actor_alarms.clear();
     s.animation_order.clear();
     s.music.clear();
-    let ids: Vec<_> = game.world.entities.iter().map(|e| e.id).collect();
-    for id in ids {
+    for id in game.world.snapshot_entity_ids(|_| true) {
         init_actor(game, s, id);
     }
     if matches!(
@@ -199,7 +193,7 @@ pub(super) fn enter(game: &mut Game, s: &mut EndingState, stage: EndingStage, ro
             s.draw_loot = -2;
             s.money_count = 0;
             s.hurry_up = false;
-            s.draw_pos = Vec2::new(100., 83.);
+            s.draw_pos = transition::LOOT_START;
             s.alarms[0] = 10;
             s.alarms[1] = 30;
             if game

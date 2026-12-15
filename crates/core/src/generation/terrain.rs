@@ -165,14 +165,6 @@ fn wall_family(object: &str) -> Option<&'static str> {
     WALL_FAMILIES.into_iter().find(|&family| family == object)
 }
 
-fn initialize_solid(entity: &mut Entity) {
-    for name in ["blinkToggle", "invincible", "shopWall", "cleanDeath"] {
-        entity.data.insert(name.into(), 0.);
-    }
-    entity.text.insert("type".into(), "None".into());
-    entity.text.insert("treasure".into(), String::new());
-}
-
 pub(super) fn metadata(world: &mut World, x: usize, y: usize) -> u64 {
     let p = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
     if let Some(index) = world.terrain_metadata_index_in_cell(x, y) {
@@ -272,7 +264,7 @@ fn create_source_boundary_with_storage(
     };
     let entity = world.entity_mut(id).unwrap();
     // oDrawnSprite Create, then oSolid Create, before own Create.
-    initialize_solid(entity);
+    crate::world_events::initialize_solid(entity, "None");
     #[cfg(test)]
     let rng_before = rng.state_bits();
     let (roll, mut surface) = GroundSurface::roll(rng, object, city);
@@ -338,14 +330,7 @@ pub(super) fn initialize_source_lava_create(entity: &mut Entity, time: f64) {
 }
 
 fn source_is_level(world: &World) -> bool {
-    if world.name.starts_with('r') {
-        matches!(
-            world.name.as_str(),
-            "rTutorial" | "rLoadLevel" | "rLevel" | "rLevel2" | "rLevel3" | "rOlmec"
-        )
-    } else {
-        (1..=16).contains(&world.level) || world.name == "Tutorial Cave"
-    }
+    world.is_level_room() || world.name == "Tutorial Cave"
 }
 
 pub(super) fn create_source_room_terrain(
@@ -376,7 +361,7 @@ pub(super) fn create_source_room_terrain_for_object(
         }
     }
     let id = metadata(world, x, y);
-    initialize_solid(world.entity_mut(id).unwrap());
+    crate::world_events::initialize_solid(world.entity_mut(id).unwrap(), "None");
     let is_lush = object == "oLush";
     #[cfg(test)]
     let trace = if is_lush {

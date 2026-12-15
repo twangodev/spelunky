@@ -75,22 +75,22 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
             e.held = false;
         }
     }
-    // Retain the existing fallback for an unknown sprite. Canonical sprites
-    // below resolve their current canvas dimensions for the fluid probes.
-    let dimensions: (f64, f64) = if matches!(e.object.as_str(), "oYetiKing" | "oTombLord") {
-        (32.0, 32.0)
-    } else {
-        (16.0, 16.0)
-    };
     e.data
         .insert("depth".into(), if e.held { 1.0 } else { 60.0 });
-    // Source sprite_width/height describe the current image canvas; neither
-    // the object default nor the origin-adjusted collision mask is its center.
-    let fluid_dimensions = crate::catalog::sprite_dimensions(&e.sprite)
-        .map_or(dimensions, |(w, h)| (f64::from(w), f64::from(h)));
+    // Source probes use the unscaled image canvas. Fluid checks round down
+    // half-pixels, but spear and spike blood uses the exact midpoint.
+    let fallback = match e.object.as_str() {
+        "oYetiKing" | "oTombLord" => (32, 32),
+        _ => (16, 16),
+    };
+    let (width, height) = crate::catalog::sprite_dimensions(&e.sprite).unwrap_or(fallback);
     let center = Vec2::new(
-        e.pos.x + (fluid_dimensions.0 / 2.0).floor(),
-        e.pos.y + (fluid_dimensions.1 / 2.0).floor(),
+        e.pos.x + f64::from(width / 2),
+        e.pos.y + f64::from(height / 2),
+    );
+    let blood_center = Vec2::new(
+        e.pos.x + f64::from(width) / 2.0,
+        e.pos.y + f64::from(height) / 2.0,
     );
     let swimming = swimming_point(&game.world, center);
     if swimming && e.value("swimming") == 0.0 {
@@ -133,13 +133,9 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
     }
     if e.value("burning") > 0.0 {
         if game.rng.chance(1, 5) {
-            // Source sprite_width/height are the current image canvas, not
-            // collision bounds, and rand's upper endpoints are inclusive.
-            let (width, height) = crate::catalog::sprite_dimensions(&e.sprite)
-                .map_or(dimensions, |(w, h)| (f64::from(w), f64::from(h)));
             let pos = Vec2::new(
-                e.pos.x + f64::from(game.rng.range(width as u32 + 1)),
-                e.pos.y + f64::from(game.rng.range(height as u32 + 1)),
+                e.pos.x + f64::from(game.rng.range(width + 1)),
+                e.pos.y + f64::from(game.rng.range(height + 1)),
             );
             game.spawn("oBurn", pos);
         }
@@ -155,7 +151,7 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
     }
     if lava_point_bbox(
         &game.world,
-        Vec2::new(center.x, e.pos.y + fluid_dimensions.1 - 2.0),
+        Vec2::new(center.x, e.pos.y + f64::from(height) - 2.0),
     ) {
         e.health = 0;
         set_counts_as_kill(e, false);
@@ -167,55 +163,23 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
         }
         e.vel = Vec2::new(0.0, 0.1);
     }
-    // The source rectangle gates the branch; instance_nearest then searches
-    // the entire current active parent array, including non-overlapping spears.
-    // This enemy is detached during its Step and is not a member of that family.
-    crate::dispatcher::register_instances(game);
-    let spears: Vec<_> =
-        crate::dispatcher::active_descendant_entities(game, "oSpearsLeft").collect();
-    let spear = if spears.iter().any(|other| {
-        other.collision_mask().intersects_rectangle_bbox(
-            Vec2::new(e.pos.x + 2.0, e.pos.y + 2.0),
-            Vec2::new(e.pos.x + 14.0, e.pos.y + 14.0),
-        )
-    }) {
-        let mut nearest = None;
-        let mut distance = f64::INFINITY;
-        for other in spears {
-            let dx = other.pos.x - e.pos.x;
-            let dy = other.pos.y - e.pos.y;
-            let candidate = dx * dx + dy * dy;
-            if candidate < distance {
-                nearest = Some((other.pos, other.animation));
-                distance = candidate;
-            }
+    let stunned_body = matches!(
+        e.object.as_str(),
+        "oCaveman" | "oManTrap" | "oYeti" | "oHawkman" | "oShopkeeper" | "oShopkeeper2"
+    );
+    if let Some(pos) = extended_spear(game, e.pos)
+        && (!stunned_body || e.health > 0)
+    {
+        e.health -= 2;
+        set_counts_as_kill(e, false);
+        if stunned_body {
+            e.state = 98;
+            e.timer = e.value("stun_time") as u32;
+            e.vel = Vec2::new(if pos.x < e.pos.x { 4.0 } else { -4.0 }, -6.0);
+            e.data.insert("animation_speed".into(), 0.5);
         }
-        nearest
-    } else {
-        None
-    };
-    if let Some((pos, _)) = spear.filter(|(_, frame)| *frame >= 20.0 && *frame < 24.0) {
-        let stunned_body = matches!(
-            e.object.as_str(),
-            "oCaveman" | "oManTrap" | "oYeti" | "oHawkman" | "oShopkeeper" | "oShopkeeper2"
-        );
-        if !stunned_body || e.health > 0 {
-            e.health -= 2;
-            set_counts_as_kill(e, false);
-            if stunned_body {
-                e.state = 98;
-                e.timer = e.value("stun_time") as u32;
-                e.vel = Vec2::new(if pos.x < e.pos.x { 4.0 } else { -4.0 }, -6.0);
-                e.data.insert("animation_speed".into(), 0.5);
-            }
-            game.sound("sndHit", e.pos);
-            create_blood(
-                game,
-                e,
-                blood_center(e, dimensions),
-                if stunned_body { 2 } else { 1 },
-            );
-        }
+        game.sound("sndHit", e.pos);
+        create_blood(game, e, blood_center, if stunned_body { 2 } else { 1 });
     }
     if e.vel.y > 2.0
         && game
@@ -228,11 +192,8 @@ pub(super) fn tick(game: &mut Game, e: &mut Entity) {
         if e.health > 0 {
             e.health = 0;
             set_counts_as_kill(e, false);
-            create_blood(game, e, blood_center(e, dimensions), 3);
-            if matches!(
-                e.object.as_str(),
-                "oCaveman" | "oManTrap" | "oYeti" | "oHawkman" | "oShopkeeper" | "oShopkeeper2"
-            ) {
+            create_blood(game, e, blood_center, 3);
+            if stunned_body {
                 e.state = 99;
             }
         }
@@ -273,13 +234,31 @@ mod active_flag_tests {
     }
 }
 
-fn blood_center(e: &Entity, fallback: (f64, f64)) -> Vec2 {
-    // sprite_width/height are the image canvas, not its collision rectangle.
-    let (width, height) = crate::catalog::sprite_dimensions(&e.sprite)
-        .map_or(fallback, |(width, height)| {
-            (f64::from(width), f64::from(height))
-        });
-    Vec2::new(e.pos.x + width / 2.0, e.pos.y + height / 2.0)
+fn extended_spear(game: &mut Game, pos: Vec2) -> Option<Vec2> {
+    // Any overlapping spear opens the gate, but the nearest origin across
+    // the entire active family supplies the animation, even outside the gate.
+    crate::dispatcher::register_instances(game);
+    let first = Vec2::new(pos.x + 2.0, pos.y + 2.0);
+    let last = Vec2::new(pos.x + 14.0, pos.y + 14.0);
+    let mut overlaps = false;
+    let mut nearest = None;
+    let mut distance = f64::INFINITY;
+    for spear in crate::dispatcher::active_descendant_entities(game, "oSpearsLeft") {
+        overlaps = overlaps
+            || spear
+                .collision_mask()
+                .intersects_rectangle_bbox(first, last);
+        let dx = spear.pos.x - pos.x;
+        let dy = spear.pos.y - pos.y;
+        let candidate = dx * dx + dy * dy;
+        if candidate < distance {
+            distance = candidate;
+            nearest = Some(spear);
+        }
+    }
+    nearest
+        .filter(|spear| overlaps && (20.0..24.0).contains(&spear.animation))
+        .map(|spear| spear.pos)
 }
 
 fn stain_spike(game: &mut Game, e: &Entity) {
@@ -289,23 +268,17 @@ fn stain_spike(game: &mut Game, e: &Entity) {
 pub(super) fn stain_spike_at(game: &mut Game, e: &Entity, origin: Vec2) {
     // instance_place translates the receiver to the requested origin. The
     // preceding feet point only gates this separate first-instance query.
-    let mut probe = e.clone();
-    probe.pos = origin;
+    let mask = e.collision_mask_at(origin);
     crate::dispatcher::register_instances(game);
     let spike = crate::dispatcher::descendant_instances(game, "oSpikes")
         .into_iter()
         .find(|instance| match *instance {
-            Instance::Entity(id) => game
-                .world
-                .entity(id)
-                .is_some_and(|spike| spike.engine_active && probe.event_intersects(spike)),
+            Instance::Entity(id) => game.world.entity(id).is_some_and(|spike| {
+                spike.engine_active && mask.intersects_mask(&spike.collision_mask())
+            }),
             Instance::Terrain(index) => {
-                let x = (index % game.world.width) as i32;
-                let y = (index / game.world.width) as i32;
                 game.world.tiles[index].engine_active
-                    && probe
-                        .collision_mask()
-                        .intersects_mask(&game.world.tile_collision_mask(x, y))
+                    && mask.intersects_mask(&game.world.tile_mask_at_index(index))
             }
             Instance::Player => false,
         });
@@ -318,26 +291,18 @@ pub(super) fn stain_spike_at(game: &mut Game, e: &Entity, origin: Vec2) {
         Some(Instance::Terrain(index)) => {
             let origin = Instance::Terrain(index).position(game);
             let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
-            let id = game
+            let existing = game
                 .world
-                .entities
-                .iter()
+                .live_named("oTerrainMetadata")
                 .find(|metadata| {
-                    metadata.alive
-                        && metadata.object == "oTerrainMetadata"
-                        && (metadata.pos.x / 16.0).floor() == (origin.x / 16.0).floor()
+                    (metadata.pos.x / 16.0).floor() == (origin.x / 16.0).floor()
                         && (metadata.pos.y / 16.0).floor() == (origin.y / 16.0).floor()
                 })
-                .map(|metadata| metadata.id)
-                .unwrap_or_else(|| game.world.spawn("oTerrainMetadata", center));
+                .map(|metadata| metadata.id);
+            let id = existing.unwrap_or_else(|| game.world.spawn("oTerrainMetadata", center));
             let metadata = game.world.entity_mut(id).unwrap();
-            let mut sprite = metadata
-                .text
-                .get("terrain_sprite")
-                .cloned()
-                .unwrap_or_default();
-            crate::animation::assign(&mut sprite, &mut metadata.animation, "sSpikesBlood");
-            metadata.text.insert("terrain_sprite".into(), sprite);
+            let sprite = metadata.text.entry("terrain_sprite".into()).or_default();
+            crate::animation::assign(sprite, &mut metadata.animation, "sSpikesBlood");
         }
         _ => {}
     }
@@ -365,72 +330,63 @@ fn body_projectile(game: &mut Game, e: &Entity) {
         if target.state < 98 {
             target.vel.x = e.vel.x;
         }
-        let blood_pos = match target.object.as_str() {
-            "oCaveman" | "oVampire" | "oYeti" | "oHawkman" if target.state < 98 => {
-                Some(Vec2::new(target.pos.x + 8.0, target.pos.y + 8.0))
-            }
-            "oShopkeeper" | "oShopkeeper2" if target.state < 98 => Some(target.pos),
-            "oGiantSpider" if target.value("hit_cooldown") == 0.0 => {
-                Some(Vec2::new(target.pos.x + 16.0, target.pos.y + 24.0))
-            }
-            "oTombLord" if target.value("hit_cooldown") == 0.0 => {
-                Some(Vec2::new(target.pos.x + 16.0, target.pos.y + 16.0))
-            }
-            "oAlienBoss" if target.state != 99 && target.sprite != "sAlienBossHurt" => {
-                Some(Vec2::new(target.pos.x + 8.0, target.pos.y + 8.0))
-            }
-            "oManTrap" | "oCaveman" | "oVampire" | "oYeti" | "oHawkman" | "oShopkeeper"
-            | "oShopkeeper2" | "oGiantSpider" | "oTombLord" | "oAlienBoss" | "oUFO" => None,
-            _ => Some(Vec2::new(target.pos.x + 8.0, target.pos.y + 8.0)),
-        };
-        if let Some(pos) = blood_pos {
-            create_blood(game, target, pos, 1);
-        }
-        let hit = match target.object.as_str() {
-            "oCaveman" | "oManTrap" | "oVampire" | "oYeti" | "oHawkman" if target.state < 98 => {
+        let center = Vec2::new(target.pos.x + 8.0, target.pos.y + 8.0);
+        match target.object.as_str() {
+            "oCaveman" | "oManTrap" | "oVampire" | "oYeti" | "oHawkman" => {
+                if target.state >= 98 {
+                    return;
+                }
                 if target.object == "oManTrap" {
                     let pos = Vec2::new(
                         target.pos.x + f64::from(game.rng.range(17)),
                         target.pos.y - 8.0 + f64::from(game.rng.range(17)),
                     );
                     game.spawn("oLeaf", pos);
+                } else {
+                    create_blood(game, target, center, 1);
                 }
                 target.health -= 1;
                 target.state = 98;
                 target.timer = target.value("stun_time") as u32;
                 target.vel.y = -6.0;
-                true
             }
-            "oShopkeeper" | "oShopkeeper2" if target.state < 98 => {
+            "oShopkeeper" | "oShopkeeper2" => {
+                if target.state >= 98 {
+                    return;
+                }
+                create_blood(game, target, target.pos, 1);
                 target.health -= 1;
                 target.state = 2;
                 target.vel.y = -6.0;
-                true
             }
-            "oGiantSpider" | "oTombLord" if target.value("hit_cooldown") == 0.0 => {
+            "oGiantSpider" | "oTombLord" => {
+                if target.value("hit_cooldown") != 0.0 {
+                    return;
+                }
+                let (offset, cooldown) = if target.object == "oTombLord" {
+                    (16.0, 20.0)
+                } else {
+                    (24.0, 10.0)
+                };
+                let wound = Vec2::new(target.pos.x + 16.0, target.pos.y + offset);
+                create_blood(game, target, wound, 1);
                 target.health -= 1;
-                target.data.insert(
-                    "hit_cooldown".into(),
-                    if target.object == "oTombLord" {
-                        20.0
-                    } else {
-                        10.0
-                    },
-                );
-                true
+                target.data.insert("hit_cooldown".into(), cooldown);
             }
-            "oAlienBoss" if target.state != 99 && target.sprite != "sAlienBossHurt" => {
+            "oAlienBoss" => {
+                if target.state == 99 || target.sprite == "sAlienBossHurt" {
+                    return;
+                }
+                create_blood(game, target, center, 1);
                 target.health -= 1;
                 target.set_sprite("sAlienBossHurt");
                 target.set_image_speed(0.8);
-                true
             }
             "oUFO" => {
-                let pos = Vec2::new(target.pos.x + 8.0, target.pos.y + 8.0);
-                game.spawn("oExplosion", pos);
+                game.spawn("oExplosion", center);
                 game.sound("sndExplosion", target.pos);
                 if game.rng.range(3) == 0 {
-                    game.spawn("oAlienEject", pos);
+                    game.spawn("oAlienEject", center);
                 }
                 // Unlike the oItem branch, source credits run totals only and
                 // does not write receiver hp or add the common hit sound.
@@ -439,20 +395,16 @@ fn body_projectile(game: &mut Game, e: &Entity) {
                 *game.data.entry("kills".into()).or_default() += 1.0;
                 target.alive = false;
                 super::destroyed(game, target);
-                false
+                return;
             }
-            "oCaveman" | "oManTrap" | "oVampire" | "oYeti" | "oHawkman" | "oShopkeeper"
-            | "oShopkeeper2" | "oGiantSpider" | "oTombLord" | "oAlienBoss" => false,
             _ => {
+                create_blood(game, target, center, 1);
                 target.health -= 1;
                 target.data.insert("origX".into(), target.pos.x);
                 target.data.insert("origY".into(), target.pos.y);
-                true
             }
-        };
-        if hit {
-            game.sound("sndHit", target.pos);
         }
+        game.sound("sndHit", target.pos);
     });
 }
 

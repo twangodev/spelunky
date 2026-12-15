@@ -61,7 +61,7 @@ pub(crate) fn retire_solid_terrain(game: &mut Game, index: usize, serial: u64) {
 pub(super) fn alive(game: &Game, instance: Instance) -> bool {
     match instance {
         Instance::Player => true,
-        Instance::Entity(id) => game.world.entities.iter().any(|e| e.id == id && e.alive),
+        Instance::Entity(id) => game.world.entity(id).is_some(),
         Instance::Terrain(i) => game
             .world
             .tiles
@@ -315,38 +315,27 @@ pub(super) fn deactivate_region_for_test(game: &mut Game, region: Rect) {
     change_region(game, region, RegionUpdate::DeactivateInside);
 }
 
-pub fn activate_object(game: &mut Game, object: &str) {
+fn activate_matching(game: &mut Game, included: impl Fn(&str) -> bool) {
     restore_and_register(game);
-    if catalog::is_a("oPlayer1", object) {
-        game.player.engine_active = true;
+    game.player.engine_active |= included("oPlayer1");
+    for entity in &mut game.world.entities {
+        entity.engine_active |= included(&entity.object);
     }
-    for e in &mut game.world.entities {
-        if catalog::is_a(&e.object, object) {
-            e.engine_active = true;
-        }
-    }
-    for t in &mut game.world.tiles {
-        if catalog::is_a(&t.object, object) {
-            t.engine_active = true;
-        }
+    for tile in &mut game.world.tiles {
+        tile.engine_active |= !tile.object.is_empty() && included(&tile.object);
     }
     update_membership(game);
 }
+
+pub fn activate_object(game: &mut Game, object: &str) {
+    activate_matching(game, |name| catalog::is_a(name, object));
+}
+
 /// Reactivate every room instance, matching GameMaker's `instance_activate_all`.
 /// Pause resume calls this before the next Alarm phase; the level controller
 /// can cull offscreen instances again later in that same tick.
 pub fn activate_all(game: &mut Game) {
-    restore_and_register(game);
-    game.player.engine_active = true;
-    for entity in &mut game.world.entities {
-        entity.engine_active = true;
-    }
-    for tile in &mut game.world.tiles {
-        if !tile.object.is_empty() {
-            tile.engine_active = true;
-        }
-    }
-    update_membership(game);
+    activate_matching(game, |_| true);
 }
 
 #[cfg(test)]

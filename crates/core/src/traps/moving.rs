@@ -5,6 +5,7 @@ use crate::dispatcher::Instance;
 use crate::model::GameEvent;
 use crate::model::{CollisionPrecision, Entity, Game, PlayerState, Rect, Vec2};
 use crate::movement::scheduled_delta;
+use crate::world_events::mask_distance;
 
 /// The global oGame platform pass precedes character input and object AI.
 pub fn pre_tick(game: &mut Game) {
@@ -143,7 +144,7 @@ pub(super) fn init_entity(entity: &mut Entity) {
             // DrawnSprite → Solid → MoveableSolid → PushBlock Create.
             // All defaults are fixed; the city sprite needs local context.
             entity.vel = Vec2::default();
-            super::init_solid_trap(entity, "None");
+            crate::world_events::initialize_solid(entity, "None");
             entity.data.insert("push_gravity".into(), 0.6);
             entity.set_movement_bounds([0.0, 0.0, 16.0, 16.0]);
         }
@@ -779,30 +780,20 @@ fn thwomp(game: &mut Game, entity: &mut Entity) {
     // distance_to_object scans the active Character family and retains its
     // native million-pixel cap. The subsequent coordinates still read Player1.
     let mut distance = 1_000_000.0_f64;
+    let world = &game.world;
+    let mut include_character = |mask: crate::catalog::CollisionMask| {
+        distance = distance.min(mask_distance(source, mask.point_bounds()));
+    };
     if game.player.engine_active {
-        distance = distance.min(crate::world_events::mask_distance(
-            source,
-            game.player.collision_mask().point_bounds(),
-        ));
+        include_character(game.player.collision_mask());
     }
-    for target in game.world.entities.iter().filter(|target| {
-        target.id != entity.id
-            && target.alive
-            && target.engine_active
-            && crate::catalog::is_a(&target.object, "oCharacter")
-    }) {
-        distance = distance.min(crate::world_events::mask_distance(
-            source,
-            target.collision_mask().point_bounds(),
-        ));
+    for target in world.active_family_entities("oCharacter", Some(entity.id)) {
+        include_character(target.collision_mask());
     }
-    for (index, _) in game.world.tiles.iter().enumerate().filter(|(_, target)| {
+    for (index, _) in world.tiles.iter().enumerate().filter(|(_, target)| {
         target.engine_active && crate::catalog::is_a(&target.object, "oCharacter")
     }) {
-        distance = distance.min(crate::world_events::mask_distance(
-            source,
-            game.world.tile_mask_at_index(index).point_bounds(),
-        ));
+        include_character(world.tile_mask_at_index(index));
     }
     entity.data.insert("dist".into(), distance);
     match entity.state {
@@ -812,18 +803,9 @@ fn thwomp(game: &mut Game, entity: &mut Entity) {
         {
             entity.state = 1
         }
-        1 => {
-            entity.vel.y = (entity.vel.y + 1.0).min(6.0);
-            if edge_blocked(game, entity, 1, 1.0) {
-                entity.state = 2;
-                entity.vel.y = 0.0;
-                entity.timer = 100;
-            }
-        }
+        1 => descend_to_floor(game, entity),
         2 => {
-            if edge_blocked(game, entity, 1, 1.0) {
-                entity.pos.y -= 1.0;
-            }
+            clear_floor_overlap(game, entity);
             if entity.timer > 0 {
                 entity.timer -= 1;
             } else {
@@ -839,22 +821,30 @@ fn thwomp(game: &mut Game, entity: &mut Entity) {
     }
 }
 
-fn door(game: &mut Game, entity: &mut Entity) {
+fn descend_to_floor(game: &Game, entity: &mut Entity) {
+    entity.vel.y = (entity.vel.y + 1.0).min(6.0);
+    if edge_blocked(game, entity, 1, 1.0) {
+        entity.state = 2;
+        entity.vel.y = 0.0;
+        entity.timer = 100;
+    }
+}
+
+fn clear_floor_overlap(game: &Game, entity: &mut Entity) {
+    if edge_blocked(game, entity, 1, 1.0) {
+        entity.pos.y -= 1.0;
+    }
+}
+
+fn door(game: &Game, entity: &mut Entity) {
     match entity.state {
         1 => {
-            entity.vel.y = (entity.vel.y + 1.0).min(6.0);
-            if edge_blocked(game, entity, 1, 1.0) {
-                entity.state = 2;
-                entity.vel.y = 0.0;
-                entity.timer = 100;
+            descend_to_floor(game, entity);
+            if entity.state == 2 {
                 entity.data.insert("depth".into(), 100.0);
             }
         }
-        2 => {
-            if edge_blocked(game, entity, 1, 1.0) {
-                entity.pos.y -= 1.0;
-            }
-        }
+        2 => clear_floor_overlap(game, entity),
         _ => {}
     }
 }
@@ -888,9 +878,7 @@ fn ceiling(game: &mut Game, entity: &mut Entity) {
         }
     } else if entity.state == 2 {
         entity.vel.y = 0.0;
-        if edge_blocked(game, entity, 1, 1.0) {
-            entity.pos.y -= 1.0;
-        }
+        clear_floor_overlap(game, entity);
     }
 }
 

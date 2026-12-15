@@ -1,6 +1,6 @@
 use crate::{
     characters::{Character, selected},
-    model::{CollisionPrecision, Entity, Game, InputFrame, Rect, Vec2, World},
+    model::{CollisionPrecision, Entity, Game, GenerationRevision, InputFrame, Rect, Vec2, World},
 };
 
 use super::{
@@ -11,53 +11,35 @@ use super::{
     selected_sprite, transition,
 };
 
-fn running_sprite(game: &Game) -> &'static str {
-    selected_sprite(game, "sRunLeft", "sDamselRunL", "sTunnelRunL")
-}
-
-fn standing_sprite(game: &Game) -> &'static str {
-    selected_sprite(game, "sStandLeft", "sDamselLeft", "sTunnelLeft")
+fn running_sprite(character: Character) -> &'static str {
+    match character {
+        Character::Explorer => "sRunLeft",
+        Character::Damsel => "sDamselRunL",
+        Character::TunnelMan => "sTunnelRunL",
+    }
 }
 
 pub(super) fn init_actor(game: &mut Game, s: &mut EndingState, id: u64) {
-    let run = running_sprite(game);
-    let standing = standing_sprite(game);
     let character = selected(game);
     let damsel = character == Character::Damsel;
-    let tunnel = character == Character::TunnelMan;
-    let has_damsels = game.data.get("damsels").copied().unwrap_or(0.) > 0.;
-    let flame = game
-        .world
-        .entity(id)
-        .is_some_and(|e| e.object == "oVolcanoFlame");
-    let flame_velocity = if flame {
-        Some((
-            Vec2::new(
-                game.rng.unit() * 4. - game.rng.unit() * 4.,
-                -1. - game.rng.unit() * 2.,
-            ),
-            (1 + game.rng.range(6)) as f64 * 0.1,
-        ))
-    } else {
-        None
-    };
+    let source = game.generation_revision == GenerationRevision::SourceClassicV2;
     let Some(e) = game.world.entity_mut(id) else {
         return;
     };
-    e.data.insert("animation_speed".into(), 1.);
+    // Authored lava keeps its room Create speed through ending initialization.
+    e.set_image_speed(match e.object.as_str() {
+        "oSprite" => 0.,
+        "oVolcanoFlame" => 0.3,
+        "oLava" | "oPoof" | "oBurn" => 0.4,
+        "oDamselKiss" | "oCamel" | "oCaravan" | "oWalDamsel" => 0.5,
+        _ => 1.,
+    });
     match e.object.as_str() {
-        // rEnd's authored lava Create sets image_speed to 0.4. `enter` also
-        // initializes these static instances through this cinematic adapter,
-        // so preserve that room object's animation rate instead of the
-        // generic ending-actor default.
-        "oLava" => {
-            e.data.insert("animation_speed".into(), 0.4);
-        }
         "oPDummy" | "oPDummy2" | "oPDummy6" => {
             let sprite = if e.object == "oPDummy6" {
-                standing
+                character.idle_sprite()
             } else {
-                run
+                running_sprite(character)
             };
             e.sprite = sprite.into();
             e.facing = if e.object == "oPDummy" { 1 } else { -1 };
@@ -66,10 +48,9 @@ pub(super) fn init_actor(game: &mut Game, s: &mut EndingState, id: u64) {
         "oDamselKiss" => {
             e.sprite = if damsel { "sStandLeft" } else { "sDamselLeft" }.into();
             e.facing = -1;
-            e.data.insert("animation_speed".into(), 0.5);
         }
         "oBigTreasure" => {
-            if game.generation_revision == crate::model::GenerationRevision::SourceClassicV2 {
+            if source {
                 crate::world_events::initialize_source_big_treasure_create(e);
             }
             e.data.insert("gravity".into(), 0.6);
@@ -87,52 +68,38 @@ pub(super) fn init_actor(game: &mut Game, s: &mut EndingState, id: u64) {
             ] {
                 e.data.insert(key.into(), value);
             }
-            if game.generation_revision == crate::model::GenerationRevision::SourceClassicV2 {
+            if source {
                 crate::world_events::initialize_source_ball_create(e);
             }
         }
         "oPlayerSil" | "oTreasureSil" => {
             e.vel = Vec2::new(-6., -8.);
             e.data.insert("gravity".into(), 0.6);
-            if game.generation_revision == crate::model::GenerationRevision::SourceClassicV2 {
+            if source {
                 crate::world_events::initialize_source_ending_silhouette_create(e);
             }
         }
         "oCamel" => {
             if damsel {
                 e.sprite = "sCamelDamsel".into();
-            } else if tunnel {
+            } else if character == Character::TunnelMan {
                 e.sprite = "sCamelTunnel".into();
             }
-            e.data.insert("animation_speed".into(), 0.5);
         }
-        "oCaravan" => {
-            if has_damsels {
-                e.sprite = if damsel { "sCaravan3" } else { "sCaravan2" }.into();
-            }
-            e.data.insert("animation_speed".into(), 0.5);
-        }
-        "oWalDamsel" => {
-            e.data.insert("animation_speed".into(), 0.5);
+        "oCaravan" if game.data.get("damsels").copied().unwrap_or(0.) > 0. => {
+            e.sprite = if damsel { "sCaravan3" } else { "sCaravan2" }.into();
         }
         "oVolcanoFlame" => {
-            e.data.insert("animation_speed".into(), 0.3);
-            let (velocity, gravity) = flame_velocity.unwrap();
-            e.vel = velocity;
+            e.vel = Vec2::new(
+                game.rng.unit() * 4. - game.rng.unit() * 4.,
+                -1. - game.rng.unit() * 2.,
+            );
+            let gravity = f64::from(1 + game.rng.range(6)) * 0.1;
             e.data.insert("gravity".into(), gravity);
         }
-        "oPoof" | "oBurn" => {
-            e.data.insert("animation_speed".into(), 0.4);
-            if e.object == "oBurn" {
-                e.vel.y = -0.1;
-            }
-        }
+        "oBurn" => e.vel.y = -0.1,
         "oHeart" => {
             alarm(s, id, 0, 30);
-        }
-        "oDesertScroll" | "oDesertScroll2" | "oDesertTopScroll" | "oShrubScroll"
-        | "oPalmTreeScroll" => {
-            e.data.insert("scroll".into(), 0.0);
         }
         "oBGEnd3" => {
             e.pos.x -= 64.;
@@ -145,9 +112,6 @@ pub(super) fn init_actor(game: &mut Game, s: &mut EndingState, id: u64) {
             // its first source Step moves it to view_xview + xOff (zero).
             e.data.insert("x_off".into(), 0.);
         }
-        "oSprite" => {
-            e.data.insert("animation_speed".into(), 0.);
-        }
         "oLavaSpray" => {
             e.data.insert("y_acc".into(), 0.);
         }
@@ -157,17 +121,10 @@ pub(super) fn init_actor(game: &mut Game, s: &mut EndingState, id: u64) {
         }
         _ => {}
     }
-    if s.kind == EndingKind::TitleCredits {
-        let night = match e.object.as_str() {
-            "oDesertScroll" => Some("sDesertNight"),
-            "oDesertScroll2" => Some("sDesertNight2"),
-            "oDesertTopScroll" => Some("sDesertTopNight"),
-            "oPalmTreeScroll" => Some("sPalmTreeDark"),
-            "oShrubScroll" => Some("sShrubDark"),
-            _ => None,
-        };
-        if let Some(sprite) = night {
-            e.sprite = sprite.into();
+    if let Some(night) = credits::scenery_night_sprite(&e.object) {
+        e.data.insert("scroll".into(), 0.);
+        if s.kind == EndingKind::TitleCredits {
+            e.sprite = night.into();
         }
     }
     if e.object.starts_with("oPDummy") {
@@ -177,21 +134,19 @@ pub(super) fn init_actor(game: &mut Game, s: &mut EndingState, id: u64) {
 }
 pub(super) fn spawn(game: &mut Game, s: &mut EndingState, object: &str, pos: Vec2) -> u64 {
     let id = game.world.spawn(object, pos);
-    if game.generation_revision == crate::model::GenerationRevision::SourceClassicV2 {
+    if game.generation_revision == GenerationRevision::SourceClassicV2
+        && let Some(actor) = game.world.entity_mut(id)
+    {
         match object {
             "oPDummy5" | "oCape" | "oDamselKiss" | "oHeart" | "oPoof" | "oPDummy2" | "oBurn"
             | "oSprite" | "oDesertScroll" | "oDesertScroll2" => {
-                if let Some(actor) = game.world.entity_mut(id) {
-                    crate::world_events::initialize_source_drawn_sprite_create(actor);
-                }
+                crate::world_events::initialize_source_drawn_sprite_create(actor);
             }
             "oChain2" => {
                 // The producer replaces linkVal after instance_create, but
                 // the source object's own Create starts it at two.
-                if let Some(actor) = game.world.entity_mut(id) {
-                    actor.text.insert("type".into(), "Chain".into());
-                    actor.data.insert("linkVal".into(), 2.);
-                }
+                actor.text.insert("type".into(), "Chain".into());
+                actor.data.insert("linkVal".into(), 2.);
             }
             _ => {}
         }
@@ -224,10 +179,12 @@ fn alarm(s: &mut EndingState, id: u64, index: usize, value: i32) {
 }
 
 pub(super) fn actor_alarm(game: &mut Game, s: &mut EndingState, id: u64, i: usize) {
-    let Some((object, pos)) = game.world.entity(id).map(|e| (e.object.clone(), e.pos)) else {
+    let character = selected(game);
+    let Some(actor) = game.world.entity_mut(id) else {
         return;
     };
-    match object.as_str() {
+    let pos = actor.pos;
+    match actor.object.as_str() {
         "oPDummy" => match i {
             0 => alarm(s, id, 1, 100),
             1 => {
@@ -237,8 +194,7 @@ pub(super) fn actor_alarm(game: &mut Game, s: &mut EndingState, id: u64, i: usiz
                     let treasure = spawn(game, s, "oBigTreasure", pos);
                     let treasure = game.world.entity_mut(treasure).unwrap();
                     treasure.vel = Vec2::new(-3., -4.);
-                    if game.generation_revision == crate::model::GenerationRevision::SourceClassicV2
-                    {
+                    if game.generation_revision == GenerationRevision::SourceClassicV2 {
                         treasure.data.insert("xVel".into(), -3.0);
                         treasure.data.insert("yVel".into(), -4.0);
                     }
@@ -246,11 +202,7 @@ pub(super) fn actor_alarm(game: &mut Game, s: &mut EndingState, id: u64, i: usiz
                 game.sound("sndClick", pos);
                 alarm(s, id, 2, 20);
             }
-            2 => {
-                if let Some(e) = game.world.entity_mut(id) {
-                    e.state = 3;
-                }
-            }
+            2 => actor.state = 3,
             3 => {
                 if let Some(pos) = game.world.first_stored("oEndPlat").map(|e| e.pos) {
                     spawn(game, s, "oLavaSpray", Vec2::new(pos.x, pos.y + 30.));
@@ -264,25 +216,18 @@ pub(super) fn actor_alarm(game: &mut Game, s: &mut EndingState, id: u64, i: usiz
                 }
             }
             5 => {
-                let run = running_sprite(game).to_owned();
-                if let Some(e) = game.world.entity_mut(id) {
-                    e.state = 0;
-                    e.sprite = run;
-                }
+                actor.state = 0;
+                actor.sprite = running_sprite(character).into();
             }
             _ => {}
         },
         "oPDummy2" => match i {
             0 => {
-                spawn(game, s, "oBigTreasure", Vec2::new(160., -32.));
-                game.sound("sndTFall", Vec2::new(160., -32.));
+                let drop = Vec2::new(160., -32.);
+                spawn(game, s, "oBigTreasure", drop);
+                game.sound("sndTFall", drop);
             }
-            1 => {
-                let sprite = standing_sprite(game).to_owned();
-                if let Some(e) = game.world.entity_mut(id) {
-                    e.sprite = sprite;
-                }
-            }
+            1 => actor.sprite = character.idle_sprite().into(),
             2 => {
                 s.stage = EndingStage::Summary;
                 reveal_summary(game, s);
@@ -290,11 +235,7 @@ pub(super) fn actor_alarm(game: &mut Game, s: &mut EndingState, id: u64, i: usiz
             _ => {}
         },
         "oLavaSpray" if i == 0 => enter(game, s, EndingStage::Volcano, "rEnd2"),
-        "oHeart" if i == 0 => {
-            if let Some(e) = game.world.entity_mut(id) {
-                e.alive = false;
-            }
-        }
+        "oHeart" if i == 0 => actor.alive = false,
         _ => {}
     }
 }
@@ -327,47 +268,23 @@ pub(super) fn actor_step(game: &mut Game, s: &mut EndingState, e: &mut Entity, i
                 e.data.insert("xVel".into(), e.vel.x);
                 e.data.insert("yVel".into(), e.vel.y);
             }
-            let family = crate::dispatcher::descendant_instances(game, "oPDummy");
-            let mut targets: Vec<_> = game
+            let Some(dummy) = crate::collision_queries::first_active_family_entity(game, "oPDummy")
+            else {
+                return;
+            };
+            // Distance checks every active dummy, but the leash anchors to the first.
+            let source = e.collision_mask().point_bounds();
+            let within_reach = game
                 .world
-                .entities
-                .iter()
-                .enumerate()
-                .filter(|(_, target)| {
-                    target.alive
-                        && target.engine_active
-                        && crate::catalog::is_a(&target.object, "oPDummy")
-                })
-                .collect();
-            // Match the first current-family qualified getter. Raw pending
-            // births follow registered entries by creation serial; the query
-            // never registers or reactivates instances. Storage only breaks
-            // synthetic equal-serial ties, as in moai_revival_anchor.
-            targets.sort_by_key(|(storage, target)| {
-                family
-                    .iter()
-                    .position(|instance| {
-                        *instance == crate::dispatcher::Instance::Entity(target.id)
-                    })
-                    .map_or((1_u8, target.creation_serial, *storage), |rank| {
-                        (0, rank as u64, *storage)
-                    })
-            });
-            if let Some((_, dummy)) = targets.first() {
-                let source = e.collision_mask().point_bounds();
-                let distance = targets
-                    .iter()
-                    .fold(1_000_000.0_f64, |distance, (_, target)| {
-                        distance.min(crate::world_events::mask_distance(
-                            source,
-                            target.collision_mask().point_bounds(),
-                        ))
-                    });
-                if distance >= 24. {
-                    // Qualified x uses the first active dummy, independently
-                    // of which family member minimized the bounding-box gap.
-                    e.pos.x = dummy.pos.x - 24.;
-                }
+                .active_family_entities("oPDummy", None)
+                .any(|target| {
+                    crate::world_events::mask_distance(
+                        source,
+                        target.collision_mask().point_bounds(),
+                    ) < 24.
+                });
+            if !within_reach {
+                e.pos.x = dummy.pos.x - 24.;
             }
         }
         "oLavaSpray" => {
@@ -376,24 +293,22 @@ pub(super) fn actor_step(game: &mut Game, s: &mut EndingState, e: &mut Entity, i
                 e.vel.y += e.value("y_acc");
             }
             if object_at(game, Vec2::new(e.pos.x, e.pos.y - 1.), "oEndPlat") {
+                let source = game.generation_revision == GenerationRevision::SourceClassicV2;
                 for carried in &mut game.world.entities {
-                    if matches!(
+                    if !matches!(
                         carried.object.as_str(),
                         "oEndPlat" | "oPDummy" | "oBigTreasure"
                     ) {
-                        carried.vel.y = e.vel.y;
-                        if game.generation_revision
-                            == crate::model::GenerationRevision::SourceClassicV2
-                        {
-                            carried.data.insert("yVel".into(), e.vel.y);
-                        }
-                        if carried.object == "oBigTreasure" {
-                            carried.data.insert("gravity".into(), 0.);
-                            if game.generation_revision
-                                == crate::model::GenerationRevision::SourceClassicV2
-                            {
-                                carried.data.insert("myGrav".into(), 0.);
-                            }
+                        continue;
+                    }
+                    carried.vel.y = e.vel.y;
+                    if source {
+                        carried.data.insert("yVel".into(), e.vel.y);
+                    }
+                    if carried.object == "oBigTreasure" {
+                        carried.data.insert("gravity".into(), 0.);
+                        if source {
+                            carried.data.insert("myGrav".into(), 0.);
                         }
                     }
                 }
@@ -446,8 +361,7 @@ pub(super) fn actor_step(game: &mut Game, s: &mut EndingState, e: &mut Entity, i
         "oCamel" | "oCaravan" => credits::step_caravan_member(game, s, e),
         "oBGEnd3" => credits::step_end_backdrop(game, s, e),
         "oIntroBG" => credits::step_intro_backdrop(game, e),
-        "oDesertScroll" | "oDesertScroll2" | "oDesertTopScroll" | "oShrubScroll"
-        | "oPalmTreeScroll" => credits::step_scenery(e),
+        object if credits::scenery_night_sprite(object).is_some() => credits::step_scenery(e),
         "oTunnelMan" if s.stage == EndingStage::Transition => {
             transition::tunnel_step(game, e, input)
         }
@@ -504,7 +418,7 @@ pub(super) fn actor_step(game: &mut Game, s: &mut EndingState, e: &mut Entity, i
     }
 }
 pub(super) fn animate(e: &mut Entity) {
-    let speed = e.data.get("animation_speed").copied().unwrap_or(0.);
+    let speed = e.value("animation_speed");
     if speed <= 0. {
         return;
     }
@@ -534,79 +448,55 @@ pub(super) fn animate(e: &mut Entity) {
 
 pub(super) fn dummy_step(game: &mut Game, s: &mut EndingState, e: &mut Entity) {
     e.pos.y += e.vel.y;
-    if e.state != 99 {
-        let target = game
+    if e.state == 99 {
+        return;
+    }
+    let ahead = Vec2::new(e.pos.x + 8., e.pos.y);
+    for (object, flag) in [("oDamselKiss", "kissed"), ("oTunnelMan", "talk")] {
+        let Some(id) = game
             .world
-            .entities
-            .iter()
-            .find(|person| {
-                person.object == "oDamselKiss"
-                    && person.value("kissed") == 0.
-                    && person
-                        .sprite_bounds()
-                        .contains(Vec2::new(e.pos.x + 8., e.pos.y))
-            })
-            .map(|p| p.id);
-        if let Some(id) = target {
-            e.state = 99;
-            e.vel = Vec2::default();
-            e.sprite = standing_sprite(game).into();
-            let sprite =
-                if crate::characters::selected(game) == crate::characters::Character::Damsel {
-                    "sPKissL"
-                } else {
-                    "sDamselKissL"
-                };
-            game.world.entity_mut(id).unwrap().sprite = sprite.into();
-            alarm(s, e.id, 5, 30);
-        }
-        if e.state != 99 {
-            let target = game
-                .world
-                .entities
-                .iter()
-                .find(|person| {
-                    person.object == "oTunnelMan"
-                        && person.value("talk") == 0.
-                        && person
-                            .sprite_bounds()
-                            .contains(Vec2::new(e.pos.x + 8., e.pos.y))
-                })
-                .map(|p| p.id);
-            if let Some(id) = target {
-                e.state = 99;
-                e.vel = Vec2::default();
-                e.sprite = standing_sprite(game).into();
-                game.world
-                    .entity_mut(id)
-                    .unwrap()
-                    .data
-                    .insert("talk".into(), 1.);
+            .stored_named(object)
+            .find(|actor| actor.value(flag) == 0. && actor.sprite_bounds().contains(ahead))
+            .map(|actor| actor.id)
+        else {
+            continue;
+        };
+        let character = selected(game);
+        e.state = 99;
+        e.vel = Vec2::default();
+        e.sprite = character.idle_sprite().into();
+        let actor = game.world.entity_mut(id).unwrap();
+        if object == "oDamselKiss" {
+            actor.sprite = if character == Character::Damsel {
+                "sPKissL"
+            } else {
+                "sDamselKissL"
             }
+            .into();
+            alarm(s, e.id, 5, 30);
+        } else {
+            actor.data.insert("talk".into(), 1.);
         }
+        return;
     }
     match e.state {
-        0 => {
-            if e.pos.x >= 280. {
-                if !matches!(e.sprite.as_str(), "sPExit" | "sDamselExit" | "sTunnelExit") {
-                    e.sprite = selected_sprite(game, "sPExit", "sDamselExit", "sTunnelExit").into();
-                    game.sound("sndSteps", e.pos);
-                }
-            } else {
-                e.pos.x += 2.;
+        0 if e.pos.x >= 280. => {
+            if !matches!(e.sprite.as_str(), "sPExit" | "sDamselExit" | "sTunnelExit") {
+                e.sprite = selected_sprite(game, "sPExit", "sDamselExit", "sTunnelExit").into();
+                game.sound("sndSteps", e.pos);
             }
         }
-        2 => {
-            if !matches!(
-                e.sprite.as_str(),
-                "sStandLeft" | "sDamselLeft" | "sTunnelLeft"
-            ) {
-                if e.pos.x >= 456. {
-                    e.sprite = standing_sprite(game).into();
-                    alarm(s, e.id, 0, 20);
-                } else {
-                    e.pos.x += 2.;
-                }
+        0 => e.pos.x += 2.,
+        2 if !matches!(
+            e.sprite.as_str(),
+            "sStandLeft" | "sDamselLeft" | "sTunnelLeft"
+        ) =>
+        {
+            if e.pos.x >= 456. {
+                e.sprite = selected(game).idle_sprite().into();
+                alarm(s, e.id, 0, 20);
+            } else {
+                e.pos.x += 2.;
             }
         }
         3 => {
@@ -664,7 +554,7 @@ fn landing_step(game: &mut Game, s: &mut EndingState, e: &mut Entity) {
                 e.vel.y = 0.;
                 e.state = 4;
                 alarm(s, e.id, 2, 50);
-                e.sprite = standing_sprite(game).into();
+                e.sprite = selected(game).idle_sprite().into();
                 e.facing = 1;
                 e.data.insert("image_xscale".into(), -1.);
                 set_menu(game, true);
@@ -695,18 +585,12 @@ pub(super) fn treasure_step(game: &mut Game, s: &mut EndingState, e: &mut Entity
     if e.vel.y < 6. {
         e.vel.y += gravity;
     }
-    let top = solid_edge(&game.world, Rect::new(e.pos.x, e.pos.y - 1., 32., 1.), e.id);
-    let left = solid_edge(&game.world, Rect::new(e.pos.x - 1., e.pos.y, 1., 32.), e.id);
-    let right = solid_edge(
-        &game.world,
-        Rect::new(e.pos.x + 32., e.pos.y, 1., 32.),
-        e.id,
-    );
-    let bottom = solid_edge(
-        &game.world,
-        Rect::new(e.pos.x, e.pos.y + 32., 32., 1.),
-        e.id,
-    );
+    let row = |y| Rect::new(e.pos.x, y, 32., 1.);
+    let column = |x| Rect::new(x, e.pos.y, 1., 32.);
+    let top = solid_edge(&game.world, row(e.pos.y - 1.), e.id);
+    let left = solid_edge(&game.world, column(e.pos.x - 1.), e.id);
+    let right = solid_edge(&game.world, column(e.pos.x + 32.), e.id);
+    let bottom = solid_edge(&game.world, row(e.pos.y + 32.), e.id);
     if top && e.vel.y < 0. {
         e.vel.y = -e.vel.y * 0.8;
     }
@@ -728,12 +612,7 @@ pub(super) fn treasure_step(game: &mut Game, s: &mut EndingState, e: &mut Entity
             e.vel.x * 0.3
         };
     }
-    if solid_edge(
-        &game.world,
-        Rect::new(e.pos.x, e.pos.y + 31., 32., 1.),
-        e.id,
-    ) && e.vel.y.abs() < 1.
-    {
+    if solid_edge(&game.world, row(e.pos.y + 31.), e.id) && e.vel.y.abs() < 1. {
         e.pos.y -= 1.;
         e.vel.y = 0.;
     }

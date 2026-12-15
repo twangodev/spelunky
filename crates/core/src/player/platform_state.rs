@@ -71,12 +71,11 @@ pub(super) fn read(player: &Player, canonical: bool) -> Option<State> {
         return Some(State::DuckToHang);
     }
     State::from_host(player.state).or_else(|| {
-        if canonical {
-            // The legacy class bits cannot distinguish exact platform states.
-            player.data.get(KEY).copied().and_then(State::decode)
-        } else {
-            None
+        // Legacy class bits cannot distinguish exact platform states.
+        if !canonical {
+            return None;
         }
+        State::decode(*player.data.get(KEY)?)
     })
 }
 
@@ -91,10 +90,8 @@ pub(super) fn cache_traits(player: &mut Player, grounded: bool, climbing: bool) 
 }
 
 pub(super) fn capture(player: &mut Player, canonical: bool) {
-    if canonical {
-        if let Some(state) = read(player, true) {
-            remember(player, state);
-        }
+    if canonical && let Some(state) = read(player, true) {
+        remember(player, state);
     }
 }
 
@@ -134,10 +131,8 @@ pub(super) fn recovered(player: &mut Player, canonical: bool) {
 }
 
 pub(super) fn grounded(player: &Player, canonical: bool) -> bool {
-    if canonical {
-        if let Some(state) = read(player, true) {
-            return state.grounded();
-        }
+    if canonical && let Some(state) = read(player, true) {
+        return state.grounded();
     }
     // Compatibility fallback: only the known class, never an invented subtype.
     super::source_grounded(player)
@@ -164,15 +159,24 @@ pub(crate) fn source_airborne(game: &Game) -> bool {
         Some(State::Jumping | State::Falling)
     )
 }
-/// Source platform CLIMBING, independent of the dead/stunned presentation enum.
-/// Used by character attachments as well as the physical source callbacks.
-pub fn source_climbing(game: &Game) -> bool {
-    let canonical = canonical(game);
-    match read(&game.player, canonical) {
+/// Fall timing and held-item depth both honor the legacy climbing bit
+/// when the stunned/dead presentation hides the platform state.
+pub(super) fn prelude_climbing(player: &Player, canonical: bool) -> bool {
+    match read(player, canonical) {
         Some(state) => state == State::Climbing,
-        None => canonical && super::value(&game.player, "source_platform_climbing", 0.0) != 0.0,
+        None => super::value(player, "source_platform_climbing", 0.0) != 0.0,
     }
 }
+
+/// Historical character attachments read only the exposed platform state.
+pub fn source_climbing(game: &Game) -> bool {
+    if canonical(game) {
+        prelude_climbing(&game.player, true)
+    } else {
+        game.player.state == PlayerState::Climbing
+    }
+}
+
 pub(crate) fn source_ducking(game: &Game) -> bool {
     matches!(read(&game.player, canonical(game)), Some(State::Ducking))
 }
@@ -213,11 +217,9 @@ pub(crate) fn revive(game: &mut Game) {
     }
     let canonical = canonical(game);
     let player = &mut game.player;
-    if canonical {
-        if let Some(state) = read(player, true).and_then(State::host) {
-            player.state = state;
-            return;
-        }
+    if canonical && let Some(state) = read(player, true).and_then(State::host) {
+        player.state = state;
+        return;
     }
     // Existing historical/old-save adapter when no exact state was retained.
     player.state = if player.stun > 0 {

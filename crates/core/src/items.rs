@@ -2,17 +2,12 @@
 use crate::collision_queries::source_point_bbox;
 use crate::model::*;
 use crate::movement::displacement;
-#[path = "items/buried_create.rs"]
 mod buried_create;
-#[path = "items/collectibles.rs"]
 pub mod collectibles;
-#[path = "items/explosives.rs"]
 pub mod explosives;
 mod inventory;
 pub use inventory::{carried_object, inventory_object};
-#[path = "items/utility.rs"]
 pub mod utility;
-#[path = "items/weapons.rs"]
 pub mod weapons;
 pub(crate) use utility::initialize_dice;
 

@@ -52,15 +52,6 @@ fn write_records(path: PathBuf, records: &impl Serialize) {
 }
 
 fn main() {
-    for path in [
-        "src/atlas_metadata/records.rs",
-        "src/catalog/objects.rs",
-        "src/generation/templates.rs",
-        "src/room_data.rs",
-        "build.rs",
-    ] {
-        println!("cargo:rerun-if-changed={path}");
-    }
     let Catalog { objects } = read_export("catalog");
     for (key, object) in &objects {
         assert_eq!(key, &object.name, "catalog object name mismatch");
@@ -122,9 +113,10 @@ fn write_classes(
     // contains classes with no participating ancestor.
     let receivers = groups(declarations.iter().map(|&(owner, _)| owner));
     let targets = groups(declarations.iter().map(|&(_, target)| target));
-    let index_of = |groups: &[&str], name: &str| {
-        object_lineage(objects, name)
-            .find_map(|(key, _)| groups.binary_search(&key).ok())
+    let nearest_group = |groups: &[&str], ancestors: &[&str]| {
+        ancestors
+            .iter()
+            .find_map(|name| groups.binary_search(name).ok())
             .unwrap_or(0)
     };
     let mut grid = Vec::new();
@@ -155,8 +147,8 @@ fn write_classes(
     for object in &by_id {
         let key = &object.name;
         let ancestors = ancestor_names(objects, key);
-        let receiver = index_of(&receivers, key);
-        let target = index_of(&targets, key);
+        let receiver = nearest_group(&receivers, &ancestors);
+        let target = nearest_group(&targets, &ancestors);
         writeln!(out, "Class {{ id: {}, ancestors: &{ancestors:?}, receiver: {receiver}, target: {target}, create: {:?} }},", object.id, creates[key]).unwrap();
     }
     out.push_str(
@@ -205,17 +197,13 @@ fn authored_rooms(dir: &Path) -> String {
             "pub(crate) fn {function}(name:&str) -> Room {{ match name {{"
         )
         .unwrap();
-        for (
-            name,
-            Room {
-                width,
-                height,
-                instances,
-                tiles,
-            },
-        ) in rooms
-        {
-            writeln!(out, "{name:?} => Room {{ width:{width}, height:{height}, instances:&{instances:?}, tiles:&{tiles:?} }},").unwrap();
+        for (name, room) in rooms {
+            writeln!(
+                out,
+                "{name:?} => Room {{ width:{}, height:{}, instances:&{:?}, tiles:&{:?} }},",
+                room.width, room.height, room.instances, room.tiles
+            )
+            .unwrap();
         }
         out.push_str(r#"_ => panic!("unknown room {name}"), } }"#);
     }

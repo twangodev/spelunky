@@ -109,6 +109,26 @@ pub(crate) fn source_instance_nearest<'a>(
     .map(|entity| entity.id)
 }
 
+/// A qualified source read sees registered actors first. Pending births follow
+/// by creation serial, with storage order breaking ties in either group.
+pub(crate) fn first_active_family_entity<'a>(
+    game: &'a Game,
+    family: &'a str,
+) -> Option<&'a Entity> {
+    let registered = descendant_instances(game, family);
+    game.world
+        .active_family_entities(family, None)
+        .min_by_key(|entity| {
+            match registered
+                .iter()
+                .position(|&instance| instance == Instance::Entity(entity.id))
+            {
+                Some(rank) => (false, rank as u64),
+                None => (true, entity.creation_serial),
+            }
+        })
+}
+
 pub(crate) fn ordered_family_candidates(game: &Game, family: &str) -> Vec<Instance> {
     let mut candidates = descendant_instances(game, family);
     if !game.dispatcher.running {

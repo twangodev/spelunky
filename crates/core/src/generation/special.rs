@@ -60,18 +60,13 @@ pub(super) fn create_source_boss_tape(
 
 /// A Temple created later by oFinalBoss runs its Create event immediately,
 /// using the live room RNG rather than the room-entry tape.
-pub(super) fn create_source_runtime_boss_temple(
-    world: &mut World,
-    rng: &mut Rng,
-    x: usize,
-    y: usize,
-    city_of_gold: bool,
-    has_spectacles: bool,
-) {
-    let create = create_boss_temple(rng, city_of_gold);
+pub(crate) fn create_runtime_boss_temple(game: &mut crate::Game, x: usize, y: usize) {
+    let city_of_gold = game.world.name == "City of Gold" || game.has_city_of_gold_flag();
+    let has_spectacles = game.player.has("Spectacles");
+    let create = create_boss_temple(&mut game.rng, city_of_gold);
     super::terrain::create_authored_boss_temple(
-        world,
-        rng,
+        &mut game.world,
+        &mut game.rng,
         x,
         y,
         create,

@@ -1,8 +1,7 @@
 //! Player environment effects, fall damage and the separate stunned/dead controller.
 
 use crate::model::{
-    CollisionPrecision, Game, GameEvent, Player, PlayerState, Rect, RunState, TILE_SIZE, Vec2,
-    World,
+    CollisionPrecision, Game, GameEvent, Player, PlayerState, Rect, TILE_SIZE, Vec2, World,
 };
 
 use super::animation::character_sprite;
@@ -70,7 +69,7 @@ pub(super) fn environmental_prelude(game: &mut Game) {
     }
     // oPlayer1 Step78-86 resets hidden corpses before environmental and
     // dead/stunned motion. The later bounced branch still adds one pixel.
-    let dead = game.player.state == PlayerState::Dead || game.state == RunState::Dead;
+    let dead = crate::items::player_dead(game);
     let invisible =
         value(&game.player, "hidden", 0.0) != 0.0 || value(&game.player, "visible", 1.0) == 0.0;
     if dead && invisible {
@@ -94,20 +93,18 @@ pub(super) fn environmental_prelude(game: &mut Game) {
 }
 
 fn swimming_effects(game: &mut Game) {
-    let pos = game.player.pos;
     let bubble_max = value(&game.player, "bubble_timer_max", 20.0);
     if swimming_without_lava(&game.world, &game.player) {
         record_fall_time(&mut game.player, 0.0);
         let bubble = value(&game.player, "bubble_timer", 0.0);
         if bubble > 0.0 {
             set(&mut game.player, "bubble_timer", bubble - 1.0);
-        } else {
-            crate::world_events::spawn_effect(game, "oBubble", Vec2::new(pos.x, pos.y - 4.0));
-            set(&mut game.player, "bubble_timer", bubble_max);
+            return;
         }
-    } else {
-        set(&mut game.player, "bubble_timer", bubble_max);
+        let pos = game.player.pos;
+        crate::world_events::spawn_effect(game, "oBubble", Vec2::new(pos.x, pos.y - 4.0));
     }
+    set(&mut game.player, "bubble_timer", bubble_max);
 }
 
 /// The active Player Step prelude runs even when characterStepEvent is skipped
@@ -115,25 +112,22 @@ fn swimming_effects(game: &mut Game) {
 /// synchronous Create events precede the swimming/bubble branch.
 pub(super) fn active_prelude(game: &mut Game) {
     let canonical = platform_state::canonical(game);
-    let parachute_exists = game
-        .world
-        .entities
-        .iter()
-        .any(|entity| entity.alive && entity.engine_active && entity.object == "oParachute");
+    let parachute_exists = active_parachute(&game.world);
     let p = &mut game.player;
-    let stationary = matches!(
+    if matches!(
         p.sprite.as_str(),
         "sStunL" | "sDamselStunL" | "sTunnelStunL"
-    );
-    if p.stun > 0 && stationary {
-        p.set_image_speed(0.4);
-        p.stun -= 1;
-    }
-    if p.stun == 0 && stationary {
-        // Source clears its independent stunned flag only on the stationary
-        // stun sprite, including a zero-timer throw completed during Animation End.
-        p.data.remove("source_stunned");
-        platform_state::recovered(p, canonical);
+    ) {
+        if p.stun > 0 {
+            p.set_image_speed(0.4);
+            p.stun -= 1;
+        }
+        // Only this sprite clears the independent stunned flag. A throw can
+        // reach it with a zero timer at Animation End.
+        if p.stun == 0 {
+            p.data.remove("source_stunned");
+            platform_state::recovered(p, canonical);
+        }
     }
     let mut fall = value(p, "fall_timer", 0.0);
     // This is a derived controller cache, not the source existence predicate.
@@ -144,17 +138,7 @@ pub(super) fn active_prelude(game: &mut Game) {
     let mut deploy_parachute = false;
     let mut remove_parachute = false;
     let mut injury = 0;
-    let hidden_state = matches!(p.state, PlayerState::Stunned | PlayerState::Dead);
-    let climbing = if canonical {
-        match platform_state::read(p, true) {
-            Some(state) => state == platform_state::State::Climbing,
-            None => hidden_state && value(p, "source_platform_climbing", 0.0) != 0.0,
-        }
-    } else {
-        p.state == PlayerState::Climbing
-            || (hidden_state && value(p, "source_platform_climbing", 0.0) != 0.0)
-    };
-    if p.vel.y > 0.0 && !climbing {
+    if p.vel.y > 0.0 && !platform_state::prelude_climbing(p, canonical) {
         fall += 1.0;
         if fall > 16.0 {
             set(p, "wall_hurt", 0.0);
@@ -209,13 +193,7 @@ pub(super) fn active_prelude(game: &mut Game) {
         game.player.lose_health(injury);
         game.events.push(GameEvent::Damage { amount: injury });
         if game.player.health < 1.0 {
-            for _ in 0..3 {
-                if value(&game.player, "bloodless", 0.0) == 0.0
-                    && crate::world_events::detritus_instance_count(game) < 16
-                {
-                    game.spawn("oBlood", game.player.pos);
-                }
-            }
+            script_player_blood(game, 3);
             if crate::statistics::is_real_level(game) {
                 game.lifetime_stats
                     .misc_death(crate::statistics::MiscDeath::LongFall);
@@ -239,8 +217,7 @@ pub(super) fn active_prelude(game: &mut Game) {
 
 fn pit_prelude(game: &mut Game) {
     if game.player.pos.y <= game.world.height as f64 * 16.0 + 16.0
-        || game.state == RunState::Dead
-        || game.player.state == PlayerState::Dead
+        || crate::items::player_dead(game)
     {
         return;
     }
@@ -319,9 +296,8 @@ pub(super) fn stunned_tick(
     }
     // Source Step376 uses the pure platform-bottom line here. The separate
     // downward moveTo query still rejects platforms overlapping the body.
-    if edge(w, p, Side::Bottom, 1.0)
-        || precise_line(w, edge_rect(p, Side::Bottom, 1.0, false), "oPlatform")
-    {
+    let bottom = edge_rect(p.bounds(), Side::Bottom, 1.0, false);
+    if precise_line(w, bottom, "oSolid") || precise_line(w, bottom, "oPlatform") {
         p.vel.y = if p.vel.y > 1.0 { -p.vel.y * 0.5 } else { 0.0 };
         // Source Step384 tests the incoming speed before floor friction.
         if p.vel.x.abs() < 0.1 {
@@ -403,27 +379,28 @@ fn player_origin_on_spikes(world: &World, pos: Vec2) -> bool {
     })
 }
 
+fn wall_hits_remaining(player: &Player) -> f64 {
+    value(player, "wall_hurt", value(player, "wallHurt", 0.0))
+}
+
 fn wall_injury(game: &mut Game) {
     game.player.lose_health(1);
-    let remaining = value(
-        &game.player,
-        "wall_hurt",
-        value(&game.player, "wallHurt", 0.0),
-    ) - 1.0;
+    let remaining = wall_hits_remaining(&game.player) - 1.0;
     set(&mut game.player, "wall_hurt", remaining);
     set(&mut game.player, "wallHurt", remaining);
     game.events.push(GameEvent::Damage { amount: 1 });
 }
 
+fn active_parachute(world: &World) -> bool {
+    world
+        .live_named("oParachute")
+        .any(|entity| entity.engine_active)
+}
+
 /// Both source canopy cleanup sites create one used canopy before retiring all
 /// active parachutes. The caller supplies the exact phase and Player origin.
 fn remove_player_parachutes(game: &mut Game) {
-    if game
-        .world
-        .entities
-        .iter()
-        .any(|entity| entity.alive && entity.engine_active && entity.object == "oParachute")
-    {
+    if active_parachute(&game.world) {
         game.spawn(
             "oParaUsed",
             Vec2::new(game.player.pos.x - 8.0, game.player.pos.y - 24.0),
@@ -441,7 +418,7 @@ fn remove_player_parachutes(game: &mut Game) {
 /// Automatic Collision has not run, so its newly assigned stun belongs to the
 /// following Player Step. The prior dead flag is independent of current HP.
 pub(crate) fn late_hurt_step(game: &mut Game) {
-    let dead = game.player.state == PlayerState::Dead || game.state == RunState::Dead;
+    let dead = crate::items::player_dead(game);
     if !dead && !game.player.is_stunned() {
         return;
     }
@@ -477,11 +454,7 @@ pub(crate) fn late_hurt_step(game: &mut Game) {
     if (edge(&game.world, &game.player, Side::Right, 1.0)
         || edge(&game.world, &game.player, Side::Left, 1.0)
         || edge(&game.world, &game.player, Side::Bottom, 1.0))
-        && value(
-            &game.player,
-            "wall_hurt",
-            value(&game.player, "wallHurt", 0.0),
-        ) > 0.0
+        && wall_hits_remaining(&game.player) > 0.0
     {
         // Direct births deliberately bypass scrCreateBlood's bloodless/16 gate.
         for _ in 0..3 {
@@ -496,12 +469,7 @@ pub(crate) fn late_hurt_step(game: &mut Game) {
     {
         set(&mut game.player, "bounced", 1.0);
         script_player_blood(game, 3);
-        if value(
-            &game.player,
-            "wall_hurt",
-            value(&game.player, "wallHurt", 0.0),
-        ) > 0.0
-        {
+        if wall_hits_remaining(&game.player) > 0.0 {
             wall_injury(game);
         }
     }

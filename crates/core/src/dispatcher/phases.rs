@@ -1,7 +1,8 @@
 //! Resource-ordered phase runners. Births are reconciled between resource lists.
 use super::{
     EntityHandler, Instance, ItemTrapPrecedence, Phase, advance_alarm, level_step,
-    membership::can_receive_events, normal_instance, source_name, sync_newborns,
+    membership::can_receive_events, normal_instance, registry::registration_revision, source_name,
+    sync_newborns,
 };
 use crate::{Game, InputFrame, PlayerState, RunState, catalog};
 use rustc_hash::FxHashMap;
@@ -13,10 +14,10 @@ use std::ops::{
 const GAME_CONTROLLER: i32 = 318;
 const LEVEL_CONTROLLER: i32 = 553;
 
-fn next_resource(
+fn next_resource<const N: usize>(
     game: &mut Game,
     after: i32,
-    pending: impl IntoIterator<Item = i32>,
+    controllers: [Option<i32>; N],
 ) -> Option<i32> {
     sync_newborns(game);
     let next = game
@@ -25,21 +26,14 @@ fn next_resource(
         .range((Excluded(after), Unbounded))
         .next()
         .map(|(&resource, _)| resource);
+    let pending = controllers.into_iter().flatten().filter(|&id| id > after);
     next.into_iter().chain(pending).min()
-}
-
-fn receivers(game: &Game, resource: i32) -> Vec<Instance> {
-    game.dispatcher
-        .resource_order
-        .get(&resource)
-        .cloned()
-        .unwrap_or_default()
 }
 
 pub(super) fn visit_resources(game: &mut Game, mut callback: impl FnMut(&mut Game, Instance)) {
     let mut last = i32::MIN;
     while let Some(resource) = next_resource(game, last, []) {
-        for instance in receivers(game, resource) {
+        for instance in game.dispatcher.resource_instances(resource).to_vec() {
             if can_receive_events(game, instance) {
                 callback(game, instance);
             }
@@ -73,10 +67,10 @@ fn alarm_receivers(game: &Game) -> FxHashMap<u64, AlarmReceiver> {
 fn alarm_slots<'a>(
     game: &'a mut Game,
     instance: Instance,
-    singleton: bool,
+    linear: bool,
     indices: &mut Option<FxHashMap<u64, AlarmReceiver>>,
 ) -> Option<&'a mut [i32; 12]> {
-    if !singleton && let Instance::Entity(id) = instance {
+    if !linear && let Instance::Entity(id) = instance {
         let entry = indices
             .get_or_insert_with(|| alarm_receivers(game))
             .get(&id)
@@ -94,43 +88,35 @@ fn alarm_slots<'a>(
 }
 
 pub(super) fn alarms(game: &mut Game) {
+    // Timer writes preserve storage. Any callback or pending Create ends that guarantee.
+    let mut indices = None;
     for index in 0..12u8 {
         game.dispatcher.phase = Phase::Alarm(index);
         let mut last = i32::MIN;
-        let mut controller_pending = true;
-        let mut challenge_pending = crate::hub::challenge_alarm_resource(game);
-        while let Some(resource) = next_resource(
-            game,
-            last,
-            controller_pending
-                .then_some(GAME_CONTROLLER)
-                .into_iter()
-                .chain(challenge_pending),
-        ) {
-            if resource == GAME_CONTROLLER && controller_pending {
-                controller_pending = false;
-                if advance_alarm(&mut game.alarms[index as usize]) {
-                    crate::progression::game_alarm(game, index as usize);
-                }
+        let challenge = crate::hub::challenge_alarm_resource(game);
+        let controllers = [Some(GAME_CONTROLLER), challenge];
+        while let Some(resource) = next_resource(game, last, controllers) {
+            if resource == GAME_CONTROLLER && advance_alarm(&mut game.alarms[index as usize]) {
+                indices = None;
+                crate::progression::game_alarm(game, index as usize);
             }
-            if challenge_pending == Some(resource) {
-                challenge_pending = None;
+            if challenge == Some(resource) {
+                indices = None;
                 crate::hub::challenge_alarm(game, index);
             }
 
-            let instances = receivers(game, resource);
-            // A singleton keeps the linear path. Only timer writes can occur
-            // between callbacks, so larger batches can index the visible vector.
-            let singleton = instances.len() == 1;
-            let mut indices = None;
+            let instances = game.dispatcher.resource_instances(resource).to_vec();
+            let linear = instances.len() == 1 && indices.is_none();
             for instance in instances {
-                let due = alarm_slots(game, instance, singleton, &mut indices)
+                let due = alarm_slots(game, instance, linear, &mut indices)
                     .is_some_and(|slots| advance_alarm(&mut slots[index as usize]));
                 if due {
-                    // Callbacks can repartition storage or invalidate this index.
                     indices = None;
                     dispatch_alarm(game, instance, index);
                 }
+            }
+            if game.dispatcher.synced_revision != Some(registration_revision(game)) {
+                indices = None;
             }
             last = resource;
         }
@@ -178,25 +164,16 @@ pub(super) fn normal_step(game: &mut Game, input: &InputFrame) -> ControlFlow<()
     game.dispatcher.phase = Phase::NormalStep;
     // Controllers participate in resource order alongside actual instances.
     let mut last = i32::MIN;
-    let mut game_pending = true;
-    let mut level_pending = game.is_level();
-    while let Some(resource) = next_resource(
-        game,
-        last,
-        game_pending
-            .then_some(GAME_CONTROLLER)
-            .into_iter()
-            .chain(level_pending.then_some(LEVEL_CONTROLLER)),
-    ) {
-        if resource == GAME_CONTROLLER && game_pending {
-            game_pending = false;
+    let level = game.is_level().then_some(LEVEL_CONTROLLER);
+    let controllers = [Some(GAME_CONTROLLER), level];
+    while let Some(resource) = next_resource(game, last, controllers) {
+        if resource == GAME_CONTROLLER {
             game_controller_step(game, input);
         }
-        if resource == LEVEL_CONTROLLER && level_pending {
-            level_pending = false;
+        if level == Some(resource) {
             level_step(game);
         }
-        for instance in receivers(game, resource) {
+        for instance in game.dispatcher.resource_instances(resource).to_vec() {
             if can_receive_events(game, instance) {
                 normal_instance(game, instance, input);
                 if matches!(game.state, RunState::Transition | RunState::Won) {

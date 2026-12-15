@@ -425,12 +425,6 @@ fn ground(area: Area, yeti: bool, certain: bool, rng: &mut Rng) -> &'static str 
     }
 }
 
-fn roll_object(rng: &mut Rng, choices: &[(u32, &'static str)]) -> Option<&'static str> {
-    choices
-        .iter()
-        .find_map(|&(denominator, object)| rng.chance(1, denominator).then_some(object))
-}
-
 fn place_treasure(world: &mut World, rng: &mut Rng, object: &str, origin: Vec2) {
     let dy = match object {
         "oRubyBig" | "oSapphireBig" | "oEmeraldBig" => 12.0,
@@ -617,11 +611,13 @@ fn stamp_biome(
             spawn(world, rng, object, offset(origin, 8.0, 8.0));
         }
         (Temple, b't') => {
-            let object = roll_object(
-                rng,
-                &[(120, "oRubyBig"), (80, "oSapphireBig"), (60, "oEmeraldBig")],
-            )
-            .unwrap_or("oGoldBars");
+            let object = rng
+                .first_successful_roll(&[
+                    ("oRubyBig", 120),
+                    ("oSapphireBig", 80),
+                    ("oEmeraldBig", 60),
+                ])
+                .unwrap_or("oGoldBars");
             place_treasure(world, rng, object, origin);
         }
         (Temple, b'X') => xoc(world, rng, x, y, origin),
@@ -642,17 +638,14 @@ fn stamp_biome(
         }
         (Temple, b'T') => tree(world, rng, x, y, origin, false),
         (Boss, b'T') => {
-            let treasure = roll_object(
-                rng,
-                &[
-                    (15, "oChest"),
-                    (6, "oGoldBars"),
-                    (6, "oEmeraldBig"),
-                    (8, "oSapphireBig"),
-                    (10, "oRubyBig"),
-                    (10, "oCrate"),
-                ],
-            );
+            let treasure = rng.first_successful_roll(&[
+                ("oChest", 15),
+                ("oGoldBars", 6),
+                ("oEmeraldBig", 6),
+                ("oSapphireBig", 8),
+                ("oRubyBig", 10),
+                ("oCrate", 10),
+            ]);
             if let Some(object) = treasure {
                 place_treasure(world, rng, object, origin);
             } else {
@@ -933,11 +926,15 @@ fn tree(w: &mut World, r: &mut Rng, x: usize, y: usize, p: Vec2, cemetery: bool)
 
 fn shop_candidate(rng: &mut Rng, style: &str, attempts: u32) -> &'static str {
     let retry_odds = attempts.max(1);
-    let (stock, overrides): (&[&str], &[(u32, &str)]) = match style {
-        "Bomb" => return roll_object(rng, &[(5, "oPaste"), (4, "oBombBox")]).unwrap_or("oBombBag"),
+    let (stock, overrides): (&[&str], &[(&str, u32)]) = match style {
+        "Bomb" => {
+            return rng
+                .first_successful_roll(&[("oPaste", 5), ("oBombBox", 4)])
+                .unwrap_or("oBombBag");
+        }
         "Weapon" => (
             &["oPistol", "oMachete", "oBombBag", "oBow"],
-            &[(12, "oWebCannon"), (10, "oShotgun"), (6, "oBombBox")],
+            &[("oWebCannon", 12), ("oShotgun", 10), ("oBombBox", 6)],
         ),
         "Clothing" => (
             &[
@@ -948,7 +945,7 @@ fn shop_candidate(rng: &mut Rng, style: &str, attempts: u32) -> &'static str {
                 "oCapePickup",
                 "oSpikeShoes",
             ],
-            &[(retry_odds, "oRopePile")],
+            &[("oRopePile", retry_odds)],
         ),
         "Rare" => (
             &[
@@ -964,18 +961,18 @@ fn shop_candidate(rng: &mut Rng, style: &str, attempts: u32) -> &'static str {
                 "oTeleporter",
                 "oSpikeShoes",
             ],
-            &[(retry_odds, "oBombBox")],
+            &[("oBombBox", retry_odds)],
         ),
         _ => (
             &["oBombBag", "oRopePile", "oParaPickup"],
-            &[(20, "oMattock"), (10, "oGloves"), (10, "oCompass")],
+            &[("oMattock", 20), ("oGloves", 10), ("oCompass", 10)],
         ),
     };
     let index = rng.range(stock.len() as u32) as usize;
     if style == "Weapon" && attempts == 0 {
         return "oBombBag";
     }
-    roll_object(rng, overrides).unwrap_or(stock[index])
+    rng.first_successful_roll(overrides).unwrap_or(stock[index])
 }
 
 fn shop_item(w: &mut World, r: &mut Rng, p: Vec2, style: &str) {

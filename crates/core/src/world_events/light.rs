@@ -1,10 +1,8 @@
 //! Source lighting queries share one ordered scan of the visible room.
 use super::mask_distance;
 use crate::{Entity, Game, Rect, Vec2, catalog};
-use std::{
-    collections::{BTreeMap, HashMap},
-    sync::OnceLock,
-};
+use rustc_hash::FxHashMap;
+use std::sync::LazyLock;
 
 pub(super) fn initialize_emitter(e: &mut Entity) {
     let torch = e.object == "oTikiTorch";
@@ -32,9 +30,10 @@ const FAMILIES: [&str; 13] = [
     "oShotgunBlastRight",
     "oFlare",
 ];
-const BEFORE_PLAYER: u16 = (1 << 12) - 1;
-const FLARE: u16 = 1 << 12;
-const PENALTIES: [f64; 12] = [0., 0., 0., 0., 0., 48., 48., 48., 48., 48., 0., 0.];
+const FLARE_INDEX: usize = FAMILIES.len() - 1;
+const FLARE: u16 = 1 << FLARE_INDEX;
+const BEFORE_PLAYER: u16 = FLARE - 1;
+const PENALTIES: [f64; FLARE_INDEX] = [0., 0., 0., 0., 0., 48., 48., 48., 48., 48., 0., 0.];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct LightSource {
@@ -44,28 +43,18 @@ struct LightSource {
 }
 
 fn family_bits(object: &str) -> u16 {
-    static MEMBERS: OnceLock<BTreeMap<&'static str, u16>> = OnceLock::new();
-    MEMBERS
-        .get_or_init(|| {
-            catalog::object_names()
-                .filter_map(|object| {
-                    let bits = FAMILIES
-                        .iter()
-                        .enumerate()
-                        .fold(0, |bits, (index, family)| {
-                            bits | if catalog::is_a(object, family) {
-                                1 << index
-                            } else {
-                                0
-                            }
-                        });
-                    (bits != 0).then_some((object, bits))
-                })
-                .collect()
-        })
-        .get(object)
-        .copied()
-        .unwrap_or(0)
+    static MEMBERS: LazyLock<FxHashMap<&'static str, u16>> = LazyLock::new(|| {
+        let mut members = FxHashMap::default();
+        for name in catalog::object_names() {
+            for (index, family) in FAMILIES.iter().enumerate() {
+                if catalog::is_a(name, family) {
+                    *members.entry(name).or_default() |= 1 << index;
+                }
+            }
+        }
+        members
+    });
+    MEMBERS.get(object).copied().unwrap_or(0)
 }
 
 #[derive(Clone, Copy)]
@@ -84,10 +73,7 @@ fn resolve(game: &Game, source: SourceRef) -> LightSource {
                 .terrain_metadata_index_in_cell(x, y)
                 .map_or(0., |index| game.world.entities[index].animation);
             LightSource {
-                mask: game
-                    .world
-                    .tile_collision_mask(x as i32, y as i32)
-                    .point_bounds(),
+                mask: game.world.tile_mask_at_index(index).point_bounds(),
                 animation,
                 flare_distance: 0.,
             }
@@ -95,21 +81,18 @@ fn resolve(game: &Game, source: SourceRef) -> LightSource {
         SourceRef::Entity(index) => {
             let entity = &game.world.entities[index];
             LightSource {
-                mask: entity.collision_mask().point_bounds(),
+                mask: entity.collision_point_bounds(),
                 animation: entity.animation,
-                flare_distance: entity.data.get("dist_to_player").copied().unwrap_or(0.),
+                flare_distance: entity.value("dist_to_player"),
             }
         }
     }
 }
 
-fn nearest_sources(game: &Game, requested: u16) -> [Option<LightSource>; 13] {
-    let mut sources = [None; 13];
-    let mut distances = [f64::INFINITY; 13];
+fn nearest_sources(game: &Game, requested: u16) -> [Option<LightSource>; FAMILIES.len()] {
+    let mut sources = [None; FAMILIES.len()];
+    let mut distances = [f64::INFINITY; FAMILIES.len()];
     let mut consider = |mut bits: u16, position: Vec2, source: SourceRef| {
-        if bits == 0 {
-            return;
-        }
         let dx = position.x - game.player.pos.x;
         let dy = position.y - game.player.pos.y;
         let distance = dx * dx + dy * dy;
@@ -128,7 +111,7 @@ fn nearest_sources(game: &Game, requested: u16) -> [Option<LightSource>; 13] {
     // reactivated instance appended behind previously active instances.
     // Index only requested emitters so this remains one family scan rather
     // than repeating entity lookups for all thirteen source queries.
-    let entities: HashMap<_, _> = game
+    let entities: FxHashMap<_, _> = game
         .world
         .entities
         .iter()
@@ -179,9 +162,9 @@ pub(crate) fn sample_light_distances(game: &mut Game) {
             distance += (source.animation - 3.) * 16.;
         }
     }
-    for (index, source) in sources[..12].iter().enumerate().skip(1) {
+    for (source, penalty) in sources.iter().zip(PENALTIES).skip(1) {
         if let Some(source) = source {
-            distance = distance.min(mask_distance(player, source.mask) + PENALTIES[index]);
+            distance = distance.min(mask_distance(player, source.mask) + penalty);
         }
     }
     game.player
@@ -198,7 +181,7 @@ pub(crate) fn lighting_tick(game: &mut Game) {
     let mut distance = if game.player.has("Crown") {
         0.
     } else {
-        nearest_sources(game, FLARE)[12].map_or(160., |source| source.flare_distance)
+        nearest_sources(game, FLARE)[FLARE_INDEX].map_or(160., |source| source.flare_distance)
     };
     let nearest = game
         .player
@@ -232,21 +215,20 @@ fn current_red_lamp_distances(game: &Game) -> [Option<f64>; 2] {
     }
     let player = game.player.collision_mask().point_bounds();
     ["oLampRed", "oLampRedItem"].map(|family| {
-        game.world
-            .entities
+        let actors = game
+            .world
+            .active_family_entities(family, None)
+            .map(Entity::collision_point_bounds);
+        let terrain = game
+            .world
+            .tiles
             .iter()
-            .filter(|e| e.alive && e.engine_active && catalog::is_a(&e.object, family))
-            .map(|e| mask_distance(player, e.collision_mask().point_bounds()))
-            .chain(
-                game.world
-                    .tiles
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, t)| t.engine_active && catalog::is_a(&t.object, family))
-                    .map(|(index, _)| {
-                        mask_distance(player, game.world.tile_mask_at_index(index).point_bounds())
-                    }),
-            )
+            .enumerate()
+            .filter(|(_, tile)| tile.engine_active && catalog::is_a(&tile.object, family))
+            .map(|(index, _)| game.world.tile_mask_at_index(index).point_bounds());
+        actors
+            .chain(terrain)
+            .map(|bounds| mask_distance(player, bounds))
             .min_by(f64::total_cmp)
             .map(|distance| distance.min(1_000_000.0))
     })

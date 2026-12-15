@@ -539,12 +539,6 @@ fn source_udjat_key(world: &mut World, rng: &mut Rng) -> bool {
     created
 }
 
-fn first_successful_roll(rng: &mut Rng, choices: &[(&'static str, u32)]) -> Option<&'static str> {
-    choices
-        .iter()
-        .find_map(|&(object, one_in)| rng.chance(1, one_in).then_some(object))
-}
-
 const GRAVE_LOOT: &[(&str, u32)] = &[
     ("oGoldNugget", 2),
     ("oSapphireBig", 4),
@@ -593,7 +587,7 @@ fn cemetery_prepass(world: &mut World, rng: &mut Rng, context: super::Generation
             set_receiver_data(world, instance, "obj", shotgun as f64);
             set_receiver_data(world, instance, "ashGrave", 1.0);
         } else if !source_point_family(world, center, "oTreasure")
-            && let Some(object) = first_successful_roll(rng, GRAVE_LOOT)
+            && let Some(object) = rng.first_successful_roll(GRAVE_LOOT)
         {
             crate::creation::spawn_generated_jungle_child(
                 world,
@@ -649,11 +643,11 @@ enum JungleFloor {
 impl JungleFloor {
     fn roll_enemy(self, rng: &mut Rng) -> Option<&'static str> {
         match self {
-            Self::Cemetery => first_successful_roll(rng, &[("oZombie", 25), ("oVampire", 160)]),
+            Self::Cemetery => rng.first_successful_roll(&[("oZombie", 25), ("oVampire", 160)]),
             Self::Dry if rng.chance(1, 60) => Some("oManTrap"),
             Self::Dry | Self::MarketRow if rng.chance(1, 60) => Some("oCaveman"),
             Self::Water | Self::MarketRow | Self::Dry => {
-                first_successful_roll(rng, &[("oFireFrog", 120), ("oFrog", 30)])
+                rng.first_successful_roll(&[("oFireFrog", 120), ("oFrog", 30)])
             }
         }
     }
@@ -775,7 +769,7 @@ fn treasure_at(
         return;
     }
     let no_treasure = !source_point_family(world, Vec2::new(origin.x, origin.y - 1.0), "oTreasure");
-    if no_treasure && let Some(object) = first_successful_roll(rng, &[("oRock", 100), ("oJar", 40)])
+    if no_treasure && let Some(object) = rng.first_successful_roll(&[("oRock", 100), ("oJar", 40)])
     {
         spawn_at(world, rng, object, above);
         return;
@@ -809,7 +803,7 @@ fn treasure_at(
             } else {
                 state.chest_chance = state.chest_chance.saturating_sub(1).max(1);
             }
-        } else if let Some(object) = first_successful_roll(rng, &[("oCrate", 10), ("oChest", 15)]) {
+        } else if let Some(object) = rng.first_successful_roll(&[("oCrate", 10), ("oChest", 15)]) {
             spawn_at(world, rng, object, above);
         } else if damsel_chance(rng, state.damsel)
             && !if receiver_bounds.is_some() {
@@ -822,7 +816,7 @@ fn treasure_at(
             state.damsel = true;
         } else if rng.chance(1 + bonus, 40_u32.saturating_sub(2 * level).max(1)) {
             bones_at(world, rng, above, source_classic);
-        } else if let Some(object) = first_successful_roll(rng, ALCOVE_LOOT) {
+        } else if let Some(object) = rng.first_successful_roll(ALCOVE_LOOT) {
             spawn_at(world, rng, object, above);
         }
     } else if no_treasure
@@ -833,15 +827,14 @@ fn treasure_at(
         let web_roll = rng.chance(1, 10);
         if world.area != Area::Ice && web_roll {
             spawn_at(world, rng, "oWeb", above);
-        } else if let Some(gold) = first_successful_roll(rng, &[("oGoldBar", 4), ("oGoldBars", 8)])
-        {
+        } else if let Some(gold) = rng.first_successful_roll(&[("oGoldBar", 4), ("oGoldBars", 8)]) {
             spawn_at(world, rng, gold, above);
         } else if rng.chance(1 + bonus, 80_u32.saturating_sub(level).max(1)) {
             bones_at(world, rng, above, source_classic);
-        } else if let Some(gem) = first_successful_roll(rng, TUNNEL_GEMS) {
+        } else if let Some(gem) = rng.first_successful_roll(TUNNEL_GEMS) {
             spawn_at(world, rng, gem, above);
         }
-    } else if let Some(gold) = first_successful_roll(rng, &[("oGoldBar", 40), ("oGoldBars", 50)]) {
+    } else if let Some(gold) = rng.first_successful_roll(&[("oGoldBar", 40), ("oGoldBars", 50)]) {
         spawn_at(world, rng, gold, above);
     } else if rng.chance(1 + bonus, 140_u32.saturating_sub(2 * level).max(1)) {
         bones_at(world, rng, above, source_classic);
@@ -1127,10 +1120,11 @@ fn temple_population(
                 } else {
                     "oSmashTrap"
                 };
-                if let Some(enemy) = first_successful_roll(
-                    rng,
-                    &[("oCaveman", 40), ("oHawkman", 40), (smash_trap, 60)],
-                ) {
+                if let Some(enemy) = rng.first_successful_roll(&[
+                    ("oCaveman", 40),
+                    ("oHawkman", 40),
+                    (smash_trap, 60),
+                ]) {
                     spawn_at(world, rng, enemy, above);
                 }
             }
@@ -1182,7 +1176,7 @@ fn mines_ceiling(world: &mut World, rng: &mut Rng, giant_spider: bool, x: i32, y
         } else if rng.chance(1, 40) && world.dark {
             Some("oScarab")
         } else {
-            first_successful_roll(rng, &[("oBat", 60), ("oSpiderHang", 80)])
+            rng.first_successful_roll(&[("oBat", 60), ("oSpiderHang", 80)])
         };
     if let Some(object) = occupant {
         spawn(world, rng, object, x, y + 1);
@@ -1366,7 +1360,7 @@ fn populate_internal(
                 );
                 if mines_floor_clear(world, source_classic, floor, x, y)
                     && let Some(enemy) =
-                        first_successful_roll(rng, &[("oSnake", 60), ("oCaveman", 800)])
+                        rng.first_successful_roll(&[("oSnake", 60), ("oCaveman", 800)])
                 {
                     spawn(world, rng, enemy, x, y - 1);
                 }
@@ -1400,7 +1394,7 @@ fn populate_internal(
                             grave.sprite = "sGraveAsh".into();
                         }
                         spawn(world, rng, "oShotgun", x, y);
-                    } else if let Some(object) = first_successful_roll(rng, GRAVE_LOOT) {
+                    } else if let Some(object) = rng.first_successful_roll(GRAVE_LOOT) {
                         if object == "oGoldNugget" {
                             spawn(world, rng, object, x, y);
                         } else {

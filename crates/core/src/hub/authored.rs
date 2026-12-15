@@ -1,11 +1,13 @@
 //! Geometry and Create callbacks for exported Classic rooms.
 
-use super::{HubKind, scores, start_flag};
+use super::{HubKind, scores};
 use crate::generation::GroundSurface;
 pub(crate) use crate::room_data::AuthoredInstance;
 use crate::room_data::RoomTile;
-use crate::{Area, Entity, Game, GeneratedGraphicTileSpec, GenerationRevision, Vec2, World};
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use crate::{Area, Entity, Game, GeneratedGraphicTileSpec, Tile, Vec2, World, catalog};
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::borrow::Cow;
+use std::collections::{BTreeSet, VecDeque};
 use std::hash::Hash;
 
 impl AuthoredInstance {
@@ -40,18 +42,14 @@ pub(crate) fn authored_world(name: &str) -> World {
     );
     world.name = name.into();
     world.entrance = Vec2::new(600., 184.);
+    let challenge = matches!(name, "rSun" | "rMoon" | "rStars");
     for instance in room.instances {
         let pos = instance.position();
         if instance.object == "oPlayer1" {
             world.entrance = pos;
             continue;
         }
-        add_instance(
-            &mut world,
-            instance.object,
-            pos,
-            matches!(name, "rSun" | "rMoon" | "rStars"),
-        );
+        add_instance(&mut world, instance.object, pos, challenge);
     }
     for tile in room.tiles {
         world
@@ -75,11 +73,14 @@ pub(crate) fn authored_world(name: &str) -> World {
     world
 }
 
+const FIRST_TIME_BRICKS: [(f64, f64); 3] = [(320.0, 160.0), (336.0, 160.0), (336.0, 176.0)];
+const LADDER_BRICKS: [(f64, f64); 2] = [(320.0, 96.0), (336.0, 96.0)];
+
 /// Build authored geometry without consuming gameplay randomness.
 pub fn world(kind: HubKind, unlocks: &BTreeSet<String>) -> World {
     let mut world = authored_world(kind.room());
     if kind == HubKind::Title {
-        let title_start = start_flag(unlocks, "title_start:").unwrap_or(2);
+        let title_start = kind.start_slot(unlocks);
         // Start zero has no source Flare/player until the introduction alarms.
         if title_start != 0 {
             world.spawn("oFlare", Vec2::new(600.0, 188.0));
@@ -94,21 +95,19 @@ pub fn world(kind: HubKind, unlocks: &BTreeSet<String>) -> World {
                     .data
                     .insert("animation_speed".into(), 0.5);
             }
-            for (x, y) in [(320.0, 160.0), (336.0, 160.0), (336.0, 176.0)] {
+            for (x, y) in FIRST_TIME_BRICKS {
                 add_instance(&mut world, "oBrick", Vec2::new(x, y), false);
             }
         }
         let shortcuts = ShortcutUnlocks::from_flags(unlocks);
         if shortcuts.ladder {
-            for (object, y) in [
-                ("oLadderOrange", 96.0),
-                ("oLadderTop", 112.0),
-                ("oLadderOrange", 128.0),
-                ("oLadderOrange", 144.0),
-                ("oLadderOrange", 160.0),
-                ("oLadderOrange", 176.0),
-            ] {
-                add_instance(&mut world, object, Vec2::new(352.0, y), false);
+            for y in (96..=176).step_by(16) {
+                let object = if y == 112 {
+                    "oLadderTop"
+                } else {
+                    "oLadderOrange"
+                };
+                add_instance(&mut world, object, Vec2::new(352.0, f64::from(y)), false);
             }
             if shortcuts.level_nine {
                 world.spawn("oLevel9Sign", Vec2::new(128.0, 112.0));
@@ -119,8 +118,8 @@ pub fn world(kind: HubKind, unlocks: &BTreeSet<String>) -> World {
                 }
             }
         } else {
-            for x in [320.0, 336.0] {
-                add_instance(&mut world, "oBrick", Vec2::new(x, 96.0), false);
+            for (x, y) in LADDER_BRICKS {
+                add_instance(&mut world, "oBrick", Vec2::new(x, y), false);
             }
         }
         if unlocks.contains("unlock_tunnel_man") || scores::all_gold(unlocks) {
@@ -162,72 +161,72 @@ impl ShortcutUnlocks {
 }
 
 pub(crate) fn add_instance(world: &mut World, object: &str, pos: Vec2, challenge: bool) {
-    let static_tile = (crate::catalog::is_solid(object)
-        && !crate::catalog::is_a(object, "oMovingSolid")
-        && !crate::catalog::is_a(object, "oMoveableSolid"))
-        || crate::catalog::is_a(object, "oLadder");
-    if static_tile && pos.x >= 0.0 && pos.y >= 0.0 && pos.x % 16.0 == 0.0 && pos.y % 16.0 == 0.0 {
-        let x = pos.x as usize / 16;
-        let y = pos.y as usize / 16;
-        // Some authored rooms layer rope and masonry at the same origin.
-        if world.tile(x as i32, y as i32).is_some_and(|t| t.is_solid())
-            && !crate::catalog::is_solid(object)
-        {
-            world.spawn(object, pos);
-            return;
-        }
-        world.set_tile(x, y, object);
-        if crate::catalog::is_solid(object) {
-            let id = world.spawn("oTerrainMetadata", Vec2::new(pos.x + 8.0, pos.y + 8.0));
-            let meta = world.entity_mut(id).unwrap();
-            if matches!(object, "oHardBlock" | "oLavaSolid")
-                || challenge
-                    && object == "oBrick"
-                    && (pos.x <= 16.0 || pos.x >= 288.0 || pos.y <= 16.0 || pos.y >= 208.0)
-            {
-                meta.data.insert("invincible".into(), 1.0);
-            }
-        }
-    } else {
+    let solid = catalog::is_solid(object);
+    let static_solid = solid && !catalog::is_any_a(object, &["oMovingSolid", "oMoveableSolid"]);
+    let on_grid = |coordinate: f64| coordinate >= 0.0 && coordinate % 16.0 == 0.0;
+    let static_tile = static_solid || catalog::is_a(object, "oLadder");
+    let aligned = on_grid(pos.x) && on_grid(pos.y);
+    let x = pos.x as usize / 16;
+    let y = pos.y as usize / 16;
+    // Some authored rooms layer rope and masonry at the same origin.
+    if !static_tile
+        || !aligned
+        || (!solid && world.tile(x as i32, y as i32).is_some_and(Tile::is_solid))
+    {
         world.spawn(object, pos);
+        return;
+    }
+    world.set_tile(x, y, object);
+    if solid {
+        let id = world.spawn("oTerrainMetadata", Vec2::new(pos.x + 8.0, pos.y + 8.0));
+        let metadata = world.entity_mut(id).unwrap();
+        let border = pos.x <= 16.0 || pos.x >= 288.0 || pos.y <= 16.0 || pos.y >= 208.0;
+        if matches!(object, "oHardBlock" | "oLavaSolid")
+            || challenge && object == "oBrick" && border
+        {
+            metadata.data.insert("invincible".into(), 1.0);
+        }
     }
 }
+
 pub(crate) fn setup_wall_sprites(world: &mut World) {
-    let overrides: Vec<_> = world
-        .tiles
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| t.object == "oBrick")
-        .map(|(i, _)| {
-            let x = (i % world.width) as i32;
-            let y = (i / world.width) as i32;
-            let brick = |dy| {
-                world
-                    .tile(x, y + dy)
-                    .is_some_and(|t| matches!(t.object.as_str(), "oBrick" | "oHardBlock"))
-            };
-            let up = y == 0 || brick(-1);
-            let down = y * 16 >= 224 || brick(1);
-            (
-                Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0),
-                match (up, down) {
-                    (false, false) => "sCaveUp2",
-                    (false, true) => "sCaveUp",
-                    (true, false) => "sBrickDown",
-                    _ => "sBrick",
-                },
-            )
-        })
-        .collect();
-    for (pos, sprite) in overrides {
-        if let Some(meta) = world
-            .entities
-            .iter_mut()
-            .find(|e| e.object == "oTerrainMetadata" && e.pos == pos)
+    let mut overrides = FxHashMap::default();
+    for (index, tile) in world.tiles.iter().enumerate() {
+        if tile.object != "oBrick" {
+            continue;
+        }
+        let x = (index % world.width) as i32;
+        let y = (index / world.width) as i32;
+        let brick = |dy| {
+            world
+                .tile(x, y + dy)
+                .is_some_and(|t| matches!(t.object.as_str(), "oBrick" | "oHardBlock"))
+        };
+        let sprite = match (y == 0 || brick(-1), y * 16 >= 224 || brick(1)) {
+            (false, false) => "sCaveUp2",
+            (false, true) => "sCaveUp",
+            (true, false) => "sBrickDown",
+            _ => "sBrick",
+        };
+        let center = origin_key(f64::from(x) * 16.0 + 8.0, f64::from(y) * 16.0 + 8.0);
+        overrides.insert(center, sprite);
+    }
+    // Only the first provider at a shared origin receives the override.
+    for meta in &mut world.entities {
+        if meta.object == "oTerrainMetadata"
+            && let Some(sprite) = overrides.remove(&origin_key(meta.pos.x, meta.pos.y))
         {
             meta.text.insert("terrain_sprite".into(), sprite.into());
         }
     }
+}
+
+// scrSetupWalls replaces the default brick sprite on exposed edges, removing gold.
+fn brick_sprite_overridden(metadata: &Entity) -> bool {
+    metadata
+        .text
+        .get("terrain_sprite")
+        .is_some_and(|sprite| sprite != "sBrick")
 }
 
 pub(crate) fn initialize_brick_variants(game: &mut Game) {
@@ -241,17 +240,10 @@ pub(crate) fn initialize_brick_variants(game: &mut Game) {
     for id in ids {
         let (_, surface) = GroundSurface::roll(&mut game.rng, "oBrick", false);
         let metadata = game.world.entity_mut(id).unwrap();
-        // scrSetupWalls overwrites the sprite of exposed edges, removing gold.
-        if metadata
-            .text
-            .get("terrain_sprite")
-            .is_some_and(|s| s != "sBrick")
-        {
-            continue;
+        if !brick_sprite_overridden(metadata) {
+            // Hub Create runs outside isLevel(), so no embedded items are generated.
+            surface.apply(metadata, "oBrick");
         }
-        surface.apply(metadata, "oBrick");
-        // isLevel() is false in every hub and challenge room; no embedded gems
-        // or underground items are generated by these original Create events.
     }
 }
 
@@ -264,16 +256,16 @@ fn origin_key(x: f64, y: f64) -> Origin {
 // An authored position can have multiple instances. Assign each Create to
 // its earliest unclaimed instance, then initialize appended instances by birth.
 struct CreationQueue<Key> {
-    by_origin: HashMap<Key, VecDeque<u64>>,
+    by_origin: FxHashMap<Key, VecDeque<u64>>,
     birth_order: Vec<u64>,
-    initialized: HashSet<u64>,
+    initialized: FxHashSet<u64>,
 }
 
 impl<Key: Eq + Hash> CreationQueue<Key> {
     fn new<'a>(entities: impl Iterator<Item = &'a Entity>, key: impl Fn(&Entity) -> Key) -> Self {
         let mut entities: Vec<_> = entities.collect();
         entities.sort_unstable_by_key(|entity| (entity.creation_serial, entity.id));
-        let mut by_origin: HashMap<Key, VecDeque<u64>> = HashMap::new();
+        let mut by_origin: FxHashMap<Key, VecDeque<u64>> = FxHashMap::default();
         for entity in &entities {
             by_origin
                 .entry(key(entity))
@@ -283,7 +275,7 @@ impl<Key: Eq + Hash> CreationQueue<Key> {
         Self {
             by_origin,
             birth_order: entities.into_iter().map(|entity| entity.id).collect(),
-            initialized: HashSet::new(),
+            initialized: FxHashSet::default(),
         }
     }
 
@@ -296,14 +288,9 @@ impl<Key: Eq + Hash> CreationQueue<Key> {
     }
 
     fn remaining(self) -> impl Iterator<Item = u64> {
-        let Self {
-            birth_order,
-            initialized,
-            ..
-        } = self;
-        birth_order
+        self.birth_order
             .into_iter()
-            .filter(move |id| !initialized.contains(id))
+            .filter(move |id| !self.initialized.contains(id))
     }
 }
 
@@ -313,20 +300,19 @@ impl<Key: Eq + Hash> CreationQueue<Key> {
 /// room list pairs those proxies back to each original room instance.
 pub(super) fn initialize_authored_room_creates(game: &mut Game, kind: HubKind) -> bool {
     let room = authored_room(kind.room());
-    let live_entities = || game.world.entities.iter().filter(|entity| entity.alive);
+    let live_entities = game.world.entities.iter().filter(|entity| entity.alive);
     let mut entities = CreationQueue::new(
-        live_entities().filter(|entity| entity.object != "oTerrainMetadata"),
+        live_entities.filter(|entity| entity.object != "oTerrainMetadata"),
         |entity| {
             (
-                entity.object.clone(),
+                Cow::Owned(entity.object.clone()),
                 origin_key(entity.pos.x, entity.pos.y),
             )
         },
     );
-    let mut metadata = CreationQueue::new(
-        live_entities().filter(|entity| entity.object == "oTerrainMetadata"),
-        |entity| origin_key(entity.pos.x - 8.0, entity.pos.y - 8.0),
-    );
+    let mut metadata = CreationQueue::new(game.world.live_named("oTerrainMetadata"), |entity| {
+        origin_key(entity.pos.x - 8.0, entity.pos.y - 8.0)
+    });
 
     let mut authored_walls = false;
     for instance in room.instances {
@@ -335,32 +321,28 @@ pub(super) fn initialize_authored_room_creates(game: &mut Game, kind: HubKind) -
         }
         let Vec2 { x, y } = instance.position();
         let origin = origin_key(x, y);
-        if let Some(id) = entities.take(&(instance.object.to_owned(), origin)) {
+        if let Some(id) = entities.take(&(Cow::Borrowed(instance.object), origin)) {
             initialize_authored_entity_create(game, id);
             entities.mark_initialized(id);
-            if instance.object == "oTitle"
-                && kind == HubKind::Title
-                && game.generation_revision == GenerationRevision::SourceClassicV2
-            {
-                initialize_title_created_bricks(game, &mut metadata);
-            }
-            if instance.object == "oBricks"
-                && game.generation_revision == GenerationRevision::SourceClassicV2
-            {
-                authored_walls = crate::generation::initialize_authored_setup_walls(
-                    &mut game.world,
-                    &mut game.rng,
-                    game.generation_revision,
-                    !game.flags.contains("low_graphics"),
-                    false,
-                    false,
-                );
-            }
-            if instance.object == "oSunRoom"
-                && game.generation_revision == GenerationRevision::SourceClassicV2
-            {
-                game.data
-                    .insert("hub_alarm0".into(), f64::from(200 + game.rng.range(101)));
+            match instance.object {
+                "oTitle" if kind == HubKind::Title => {
+                    initialize_title_created_bricks(game, &mut metadata)
+                }
+                "oBricks" => {
+                    authored_walls = crate::generation::initialize_authored_setup_walls(
+                        &mut game.world,
+                        &mut game.rng,
+                        game.generation_revision,
+                        !game.flags.contains("low_graphics"),
+                        false,
+                        false,
+                    );
+                }
+                "oSunRoom" => {
+                    game.data
+                        .insert("hub_alarm0".into(), f64::from(200 + game.rng.range(101)));
+                }
+                _ => {}
             }
             continue;
         }
@@ -408,14 +390,12 @@ pub(super) fn initialize_authored_room_creates(game: &mut Game, kind: HubKind) -
 /// appended tile metadata in `hub::world`, so initialize them at the title
 /// controller's source-order slot rather than after the room loop.
 fn initialize_title_created_bricks(game: &mut Game, metadata: &mut CreationQueue<Origin>) {
-    let mut origins: Vec<(f64, f64)> = Vec::new();
-    if !ShortcutUnlocks::from_flags(&game.flags).ladder {
-        origins.extend([(320.0, 96.0), (336.0, 96.0)]);
-    }
-    if game.flags.contains("first_time") {
-        origins.extend([(320.0, 160.0), (336.0, 160.0), (336.0, 176.0)]);
-    }
-    for (x, y) in origins {
+    // The controller creates the ladder barrier before the onboarding barrier.
+    let ladder = ShortcutUnlocks::from_flags(&game.flags).ladder;
+    let first_time = game.flags.contains("first_time");
+    let blocked = LADDER_BRICKS.into_iter().filter(|_| !ladder);
+    let onboarding = FIRST_TIME_BRICKS.into_iter().filter(|_| first_time);
+    for (x, y) in blocked.chain(onboarding) {
         let Some(metadata_id) = metadata.take(&origin_key(x, y)) else {
             continue;
         };
@@ -446,10 +426,7 @@ pub(super) fn initialize_authored_tile_create(game: &mut Game, object: &str, met
             if let Some(metadata) = game.world.entity_mut(metadata_id) {
                 metadata.data.insert("n".into(), f64::from(roll));
                 let preserve = match object {
-                    "oBrick" => metadata
-                        .text
-                        .get("terrain_sprite")
-                        .is_some_and(|sprite| sprite != "sBrick"),
+                    "oBrick" => brick_sprite_overridden(metadata),
                     _ => in_intro,
                 };
                 if !preserve && surface != GroundSurface::Plain {

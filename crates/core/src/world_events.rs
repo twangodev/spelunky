@@ -41,7 +41,7 @@ pub(crate) use psychic::{
     spawn_psychic_create_2_without_owner, spawn_psychic_create_p,
 };
 pub(crate) use source_create::{
-    create_instance, create_local, init_entity, initialize_source_ball_create,
+    create_instance, create_local, init_entity, initialize_solid, initialize_source_ball_create,
     initialize_source_big_treasure_create, initialize_source_drawn_sprite_create,
     initialize_source_ending_silhouette_create, initialize_source_generated_create,
     spawn_runtime_object,
@@ -53,34 +53,48 @@ use particles::displacement;
 #[cfg(test)]
 use source_create::source_uses_make_active;
 
+fn in_cemetery(game: &Game) -> bool {
+    game.flags.contains("cemetery") || game.flags.contains("cemetary")
+}
+
 pub(crate) fn prepare_tick(game: &mut Game) {
     vegetation::register_raw_trees(game);
-    for e in &mut game.world.entities {
-        if e.object == "oIceBottom" && e.value("drip_alarm_adapted") == 0.0 {
-            if let Some(value) = e.data.get("drip_alarm") {
-                e.alarms[0] = *value as i32;
-                e.data.insert("drip_alarm_adapted".into(), 1.0);
+    for index in 0..game.world.entities.len() {
+        let e = &mut game.world.entities[index];
+        if e.object == "oIceBottom"
+            && e.value("drip_alarm_adapted") == 0.0
+            && let Some(value) = e.data.get("drip_alarm")
+        {
+            e.alarms[0] = *value as i32;
+            e.data.insert("drip_alarm_adapted".into(), 1.0);
+        }
+        if e.object != "oTerrainMetadata" {
+            continue;
+        }
+        let x = (e.pos.x / 16.0).floor() as i32;
+        let y = (e.pos.y / 16.0).floor() as i32;
+        if game
+            .world
+            .tile(x, y)
+            .is_some_and(|tile| tile.object == "oLava")
+        {
+            let metadata = &mut game.world.entities[index];
+            metadata.data.entry("animation_speed".into()).or_insert(0.4);
+            if let Some(object) = catalog::object("oLava") {
+                metadata
+                    .text
+                    .entry("terrain_sprite".into())
+                    .or_insert_with(|| object.sprite.clone());
             }
         }
-        if e.object == "oTerrainMetadata" {
-            let x = (e.pos.x / 16.0).floor() as i32;
-            let y = (e.pos.y / 16.0).floor() as i32;
-            let index = (x >= 0
-                && y >= 0
-                && (x as usize) < game.world.width
-                && (y as usize) < game.world.height)
-                .then_some(y.max(0) as usize * game.world.width + x.max(0) as usize);
-            if let Some(tile) = index.and_then(|index| game.world.tiles.get(index)) {
-                if tile.object == "oLava" {
-                    e.data.entry("animation_speed".into()).or_insert(0.4);
-                    if let Some(object) = catalog::object(&tile.object) {
-                        e.text
-                            .entry("terrain_sprite".into())
-                            .or_insert_with(|| object.sprite.clone());
-                    }
-                }
-            }
-        }
+    }
+}
+
+fn terrain_origin(actor: &Entity) -> Vec2 {
+    if actor.object == "oTerrainMetadata" {
+        Vec2::new(actor.pos.x - 8.0, actor.pos.y - 8.0)
+    } else {
+        actor.pos
     }
 }
 
@@ -197,11 +211,10 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
         return;
     };
     let mut e = game.world.entities[index].clone();
-    let Some(object) = crate::dispatcher::live_entity_source_name(game, id).map(str::to_owned)
-    else {
+    let Some(object) = crate::dispatcher::live_entity_source_name(game, id) else {
         return;
     };
-    match object.as_str() {
+    match object {
         "oCape" => step_cape(game, &mut e),
         "oEntranceCheck" => {
             // This parentless object has no Create default for dir.
@@ -232,20 +245,18 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
             // the pre-callback clone back over the marked/dead instance.
             return;
         }
-        "oTree" => {
-            let terrain = e.object == "oTerrainMetadata";
-            vegetation::tree(game, &mut e, terrain);
-        }
+        "oTree" => vegetation::tree(game, &mut e),
         "oLeaves" | "oTreeBranch" => {
             if object == "oLeaves" && e.value("leaves_initialized") == 0.0 {
-                let cemetery = game.flags.contains("cemetery") || game.flags.contains("cemetary");
-                initialize_leaves(&mut game.world, id, cemetery);
+                vegetation::create_runtime_leaves(game, id);
                 e = game.world.entities[index].clone();
             }
             vegetation::canopy(game, &mut e);
         }
         "oPsychicCreateP" | "oPsychicCreate2" => psychic::psychic_create(game, &mut e),
-        "oIceBottom" => ice_bottom(game, &mut e),
+        "oIceBottom" => {
+            e.alive = point_family(game, Vec2::new(e.pos.x + 8.0, e.pos.y - 1.0), "oSolid")
+        }
         "oFrozenCaveman" => {
             if !point_family(game, e.pos, "oIce") {
                 destroy_frozen_caveman(game, id);
@@ -268,10 +279,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
                 e.alive = false;
             }
         }
-        "oLava" => {
-            let terrain = e.object == "oTerrainMetadata";
-            fluid::lava(game, &mut e, terrain);
-        }
+        "oLava" => fluid::lava(game, &mut e),
         "oPoof" | "oSmokePuff" | "oBloodSpark" | "oBloodTrail" | "oBubble" | "oSplash"
         | "oBurn" | "oFlareSpark" | "oLaserExplode" | "oFlameTrail" | "oYellowTrail"
         | "oLaserTrail" => particles::effect(game, &mut e),
@@ -288,7 +296,7 @@ pub(crate) fn step_instance(game: &mut Game, id: u64) {
                 e.alive = false;
             }
         }
-        _ if catalog::is_a(&object, "oRubblePiece") => particles::rubble(game, &mut e),
+        _ if catalog::is_a(object, "oRubblePiece") => particles::rubble(game, &mut e),
         _ => {}
     }
     game.world.entities[index] = e;
@@ -315,9 +323,9 @@ pub(crate) fn alarm(game: &mut Game, id: u64, index: u8) {
                 let trail = if blood { "oBloodTrail" } else { "oFlameTrail" };
                 if game
                     .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.alive && e.engine_active && e.object == trail)
+                    .live_named(trail)
+                    .filter(|e| e.engine_active)
+                    .take(12)
                     .count()
                     < 12
                 {
@@ -355,54 +363,39 @@ pub(crate) fn animation_end(game: &mut Game, id: u64) {
 }
 
 fn entrance_check_arrow_type(game: &Game, other: crate::dispatcher::Instance) -> bool {
-    let object = other.object(game);
-    let explicit = match other {
-        crate::dispatcher::Instance::Entity(id) => game
-            .world
-            .entity(id)
-            .and_then(|entity| entity.text.get("type")),
+    let receiver = match other {
+        crate::dispatcher::Instance::Entity(id) => game.world.entity(id),
         crate::dispatcher::Instance::Terrain(index) => {
-            let pos = Vec2::new(
-                (index % game.world.width) as f64 * 16.0 + 8.0,
-                (index / game.world.width) as f64 * 16.0 + 8.0,
-            );
+            let origin = game.world.tile_origin(index);
+            let center = Vec2::new(origin.x + 8.0, origin.y + 8.0);
             let serial = game.world.tiles[index].creation_serial.to_string();
-            let at_receiver = |entity: &&Entity| {
-                entity.alive && entity.object == "oTerrainMetadata" && entity.pos == pos
+            let descriptors = || {
+                game.world
+                    .live_named("oTerrainMetadata")
+                    .filter(move |entity| entity.pos == center)
             };
-            // V3 producers bind this descriptor before the terrain Create.
-            // A matching receiver wins over any overlapping legacy descriptor;
-            // stale/invalid marked descriptors never become a legacy fallback.
-            // Unmarked imports retain the existing coordinate-only limitation.
-            game.world
-                .entities
-                .iter()
-                .filter(at_receiver)
+            // Prefer a bound descriptor to a legacy coordinate match. A stale
+            // binding must never become a legacy fallback.
+            descriptors()
                 .find(|entity| entity.text.get("source_terrain_serial") == Some(&serial))
                 .or_else(|| {
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(at_receiver)
-                        .find(|entity| !entity.text.contains_key("source_terrain_serial"))
+                    descriptors().find(|entity| !entity.text.contains_key("source_terrain_serial"))
                 })
-                .and_then(|entity| entity.text.get("type"))
         }
         crate::dispatcher::Instance::Player => None,
     };
-    explicit.map_or_else(
-        || {
-            [
-                "oArrowTrapLeft",
-                "oArrowTrapRight",
-                "oArrowRepeaterL",
-                "oArrowRepeaterR",
-                "oTemp",
-            ]
-            .iter()
-            .any(|family| catalog::is_a(object, family))
-        },
-        |kind| kind == "Arrow Trap",
+    if let Some(kind) = receiver.and_then(|entity| entity.text.get("type")) {
+        return kind == "Arrow Trap";
+    }
+    catalog::is_any_a(
+        other.object(game),
+        &[
+            "oArrowTrapLeft",
+            "oArrowTrapRight",
+            "oArrowRepeaterL",
+            "oArrowRepeaterR",
+            "oTemp",
+        ],
     )
 }
 
@@ -410,10 +403,10 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Inst
     let Some(mut e) = game.world.entity(id).cloned() else {
         return;
     };
-    let object = other.object(game).to_owned();
+    let families = catalog::object_ancestors(other.object(game)).unwrap_or_default();
     match e.object.as_str() {
-        "oWeb" => collide_web(game, &mut e, other, &object),
-        "oEntranceCheck" if catalog::is_a(&object, "oSolid") => {
+        "oWeb" => collide_web(game, &mut e, other, families),
+        "oEntranceCheck" if families.contains(&"oSolid") => {
             if entrance_check_arrow_type(game, other) {
                 match other {
                     crate::dispatcher::Instance::Entity(other_id) => {
@@ -431,23 +424,22 @@ pub(crate) fn collision(game: &mut Game, id: u64, other: crate::dispatcher::Inst
             }
             e.alive = false;
         }
-        "oPsychicCreateP" if catalog::is_a(&object, "oSolid") => e.alive = false,
-        "oFlame" if catalog::is_a(&object, "oWater") => {
+        "oPsychicCreateP" if families.contains(&"oSolid") => e.alive = false,
+        "oFlame" if families.contains(&"oWater") => {
             spawn_effect(game, "oSmokePuff", e.pos);
             particles::destroy_detritus(game, &mut e);
         }
-        "oMsgSign" if catalog::is_a(&object, "oCharacter") => messages::sign(game, &e),
-        "oParachute" if catalog::is_a(&object, "oItem") => {
-            if let crate::dispatcher::Instance::Entity(other_id) = other {
-                if game
+        "oMsgSign" if families.contains(&"oCharacter") => messages::sign(game, &e),
+        "oParachute" if families.contains(&"oItem") => {
+            if let crate::dispatcher::Instance::Entity(other_id) = other
+                && game
                     .world
                     .entity(other_id)
                     .is_some_and(|other| other.vel.x > 0.0 || other.vel.y > 0.0)
-                {
-                    spawn_runtime_object(game, "oParaUsed", e.pos);
-                    e.alive = false;
-                    game.player.data.insert("parachute_open".into(), 0.0);
-                }
+            {
+                spawn_runtime_object(game, "oParaUsed", e.pos);
+                e.alive = false;
+                game.player.data.insert("parachute_open".into(), 0.0);
             }
         }
         _ => {}
@@ -459,11 +451,11 @@ fn collide_web(
     game: &mut Game,
     web: &mut Entity,
     other: crate::dispatcher::Instance,
-    object: &str,
+    families: &[&str],
 ) {
     if ["oWater", "oLaser", "oSlash"]
-        .into_iter()
-        .any(|family| catalog::is_a(object, family))
+        .iter()
+        .any(|family| families.contains(family))
     {
         // These source handlers destroy the web instead of trapping a target.
         web.alive = false;
@@ -476,29 +468,27 @@ fn collide_web(
         return;
     };
 
-    if catalog::is_a(object, "oEnemy") {
-        let source_type = target.text.get("type").map(String::as_str).unwrap_or("");
-        let should_freeze = !matches!(source_type, "Spider" | "Giant Spider");
-        let is_magma_man = source_type == "Magma Man";
-        let is_living_shopkeeper = source_type == "Shopkeeper" && target.health > 0;
-        if should_freeze {
-            stop_source_motion(target);
+    let source_type = target
+        .text
+        .get("type")
+        .map(String::as_str)
+        .unwrap_or_default();
+    if families.contains(&"oEnemy") {
+        match source_type {
+            "Spider" | "Giant Spider" => return,
+            "Magma Man" => web.alive = false,
+            "Shopkeeper" if target.health > 0 => target.state = 2,
+            _ => {}
         }
-        if is_magma_man {
-            web.alive = false;
-        }
-        if is_living_shopkeeper {
-            target.state = 2;
-        }
-    } else if catalog::is_a(object, "oItem") {
-        let source_type = target.text.get("type").map(String::as_str).unwrap_or("");
+        stop_source_motion(target);
+    } else if families.contains(&"oItem") {
         if !target.held && source_type != "Rope" {
             stop_source_motion(target);
         }
-    } else if catalog::is_a(object, "oRubblePiece") {
+    } else if families.contains(&"oRubblePiece") {
         stop_source_motion(target);
         target.set_image_speed(0.0);
-    } else if catalog::is_a(object, "oTreasure") {
+    } else if families.contains(&"oTreasure") {
         stop_source_motion(target);
     }
 }
@@ -537,13 +527,6 @@ fn point_family(game: &Game, point: Vec2, family: &str) -> bool {
     game.world.point_family_active(point, family)
 }
 
-fn ice_bottom(game: &mut Game, e: &mut Entity) {
-    if !point_family(game, Vec2::new(e.pos.x + 8.0, e.pos.y - 1.0), "oSolid") {
-        e.alive = false;
-        return;
-    }
-}
-
 /// oFrozenCaveman own Destroy is synchronous and runs only once. Its local
 /// cleanDeath is irrelevant: the source guards only global.cleanSolids.
 pub(crate) fn destroy_frozen_caveman(game: &mut Game, id: u64) {
@@ -555,17 +538,16 @@ pub(crate) fn destroy_frozen_caveman(game: &mut Game, id: u64) {
     }
     stored.alive = false;
     stored.data.insert("destroy_done".into(), 1.0);
-    let e = stored.clone();
+    let pos = stored.pos;
     // Generated ice stores the frozen occupant on terrain metadata, whose
     // destruction adapter already owns its release. Explicit instances (e.g.
     // imported rooms) need the source Destroy event here instead.
-    let adapted = game.world.entities.iter().any(|other| {
-        other.object == "oTerrainMetadata"
-            && other.value("frozen_caveman") != 0.0
+    let adapted = game.world.stored_named("oTerrainMetadata").any(|other| {
+        other.value("frozen_caveman") != 0.0
             && (other.value("frozen_caveman_released") != 0.0
                 || other.value("frozen_caveman_release_pending") != 0.0)
-            && (other.pos.x / 16.0).floor() == (e.pos.x / 16.0).floor()
-            && (other.pos.y / 16.0).floor() == (e.pos.y / 16.0).floor()
+            && (other.pos.x / 16.0).floor() == (pos.x / 16.0).floor()
+            && (other.pos.y / 16.0).floor() == (pos.y / 16.0).floor()
     });
     if adapted
         || game.flags.contains("cleanSolids")
@@ -573,7 +555,7 @@ pub(crate) fn destroy_frozen_caveman(game: &mut Game, id: u64) {
     {
         return;
     }
-    let id = game.spawn("oCaveman", e.pos);
+    let id = game.spawn("oCaveman", pos);
     let caveman = game.world.entity_mut(id).unwrap();
     caveman.state = 98;
     caveman.timer = caveman.value("stun_time") as u32;

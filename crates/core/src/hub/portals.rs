@@ -1,7 +1,7 @@
 //! Source start-door selection and Animation End transitions.
 
 use super::{HubDestination, HubKind, authored::ShortcutUnlocks, scores_start_from_challenge};
-use crate::{Game, PlayerState, RunState, collision_queries::player_door_contact};
+use crate::{Game, PlayerState, RunState, characters, collision_queries::player_door_contact};
 use serde::{Deserialize, Serialize};
 
 /// Source oPlayer1 pExit values for authored start-door descendants.
@@ -44,21 +44,26 @@ pub(crate) fn begin_title_exit(game: &mut Game) -> bool {
     {
         return false;
     }
-    if let Some(id) = game.player.held.take() {
-        game.player.pickup_item_type.clear();
-        if let Some(item) = game.world.entity_mut(id) {
-            item.held = false;
-        }
+    if game.player.held.is_some() {
+        release_portal_item(game);
     }
     crate::ending::begin_title_credits(game);
     true
+}
+
+fn release_portal_item(game: &mut Game) {
+    game.player.pickup_item_type.clear();
+    if let Some(id) = game.player.held.take()
+        && let Some(item) = game.world.entity_mut(id)
+    {
+        item.held = false;
+    }
 }
 
 pub(super) fn activate_portal(game: &mut Game) {
     if !crate::player::source_platform_grounded(game)
         || game.player.health <= 0.0
         || game.player.state == PlayerState::Dead
-        || game.state == RunState::Dead
         || game.player.is_stunned()
         || game.player.attack_timer > 0
         || game.player.is_exiting()
@@ -70,9 +75,10 @@ pub(super) fn activate_portal(game: &mut Game) {
     let Some(contact) = player_door_contact(game, "oXStart") else {
         return;
     };
-    let snapped_x = contact.receiver.map(|door| door.pos.x + 8.0);
     let mut portal_point = contact.origin;
-    portal_point.x = snapped_x.unwrap_or(portal_point.x);
+    if let Some(door) = contact.receiver {
+        portal_point.x = door.pos.x + 8.0;
+    }
 
     // pExit is resolved at the snapped position, using the source's explicit
     // subtype precedence rather than assuming it is the same instance that
@@ -98,25 +104,18 @@ pub(super) fn activate_portal(game: &mut Game) {
             .then_some(portal)
     })
     .unwrap_or(HubPortal::Start);
-    if let Some(x) = snapped_x {
-        game.player.pos.x = x;
-    }
+    game.player.pos.x = portal_point.x;
     let shortcuts = ShortcutUnlocks::from_flags(&game.flags);
     // The level-five shortcut is authored into rTitle and the source player
     // accepts it unconditionally. Only the later doors appear after their
     // tunnel donations; those rooms are already guarded by their creation
     // conditions, with this check protecting stray/custom instances too.
-    if matches!(portal, HubPortal::Shortcut9) && !shortcuts.level_nine
-        || matches!(portal, HubPortal::Shortcut13) && !shortcuts.level_thirteen
+    if portal == HubPortal::Shortcut9 && !shortcuts.level_nine
+        || portal == HubPortal::Shortcut13 && !shortcuts.level_thirteen
     {
         return;
     }
-    if let Some(id) = game.player.held.take() {
-        if let Some(item) = game.world.entity_mut(id) {
-            item.held = false;
-        }
-    }
-    game.player.pickup_item_type.clear();
+    release_portal_item(game);
     crate::ending::begin_hub_exit(game, portal);
     if portal != HubPortal::Change2 {
         crate::music::stop_all(game);
@@ -127,18 +126,18 @@ pub(super) fn activate_portal(game: &mut Game) {
 /// Animation End commits the source pExit branch after common collect payout.
 pub fn complete_portal(game: &mut Game, portal: HubPortal) {
     if matches!(portal, HubPortal::Change | HubPortal::Change2) {
-        let (selected, other) = if portal == HubPortal::Change {
-            ("character_damsel", "character_tunnelman")
+        let (flag, target) = if portal == HubPortal::Change {
+            ("character_damsel", characters::Character::Damsel)
         } else {
-            ("character_tunnelman", "character_damsel")
+            ("character_tunnelman", characters::Character::TunnelMan)
         };
-        if !game.flags.remove(selected) {
-            game.flags.remove(other);
-            game.flags.insert(selected.into());
-        }
-        let character = crate::characters::selected(game);
+        let character = if game.flags.remove(flag) {
+            characters::selected(game)
+        } else {
+            target
+        };
         let image_index = game.player.animation;
-        crate::characters::apply(game, character);
+        characters::apply(game, character);
         // Source character switches mutate inventory, not image_index. Its
         // automatic animation pass has already wrapped the Exit index.
         game.player.animation = image_index;
@@ -148,7 +147,6 @@ pub fn complete_portal(game: &mut Game, portal: HubPortal) {
         game.player.data.insert("active".into(), 1.);
         game.player.data.insert("depth".into(), 50.);
         game.player.facing = if portal == HubPortal::Change { -1 } else { 1 };
-        game.player.set_sprite(character.idle_sprite());
         game.state = RunState::Playing;
         return;
     }

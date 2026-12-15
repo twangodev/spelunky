@@ -2,11 +2,11 @@
 use super::super::contact;
 use super::super::{
     BodyContacts, body_overlaps_solid, center, create_blood, finish_actor_destroy, init_entity,
-    move_body, player_alive, record_death, set_counts_as_kill, settle_body,
+    move_body, record_death, set_counts_as_kill, settle_body,
 };
 use super::{collision_offset, ground};
 use crate::dispatcher::Instance;
-use crate::{CollisionPrecision, Entity, Game, Vec2};
+use crate::{CollisionPrecision, Entity, Game, Vec2, catalog};
 
 const IDLE: i32 = 0;
 const WALK: i32 = 1;
@@ -27,22 +27,26 @@ pub(super) fn animation_end(e: &mut Entity, sprite: &str) {
 
 fn die(game: &mut Game, e: &mut Entity) {
     record_death(game, e);
-    mantrap_leaf_burst(game, e);
-    create_blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 1);
+    burst(game, e);
     if e.value("ate_shopkeeper") != 0.0 {
         release_shopkeeper(game, e);
     }
     e.alive = false;
 }
 
-fn mantrap_leaf_burst(game: &mut Game, e: &Entity) {
+fn leaf_position(game: &mut Game, e: &Entity) -> Vec2 {
+    Vec2::new(
+        e.pos.x + f64::from(game.rng.range(17)),
+        e.pos.y - 8.0 + f64::from(game.rng.range(17)),
+    )
+}
+
+fn burst(game: &mut Game, e: &Entity) {
     for _ in 0..3 {
-        let pos = Vec2::new(
-            e.pos.x + f64::from(game.rng.range(17)),
-            e.pos.y - 8.0 + f64::from(game.rng.range(17)),
-        );
+        let pos = leaf_position(game, e);
         crate::world_events::spawn_effect(game, "oLeaf", pos);
     }
+    create_blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 1);
 }
 
 fn release_shopkeeper(game: &mut Game, e: &Entity) {
@@ -53,61 +57,58 @@ fn release_shopkeeper(game: &mut Game, e: &Entity) {
         shopkeeper.state = 2;
         shopkeeper.data.insert("has_gun".into(), 0.0);
     }
-    mantrap_leaf_burst(game, e);
-    create_blood(game, e, Vec2::new(pos.x + 8.0, pos.y + 8.0), 1);
+    burst(game, e);
     game.sound("sndSmallExplode", pos);
 }
 
 pub(super) fn step(game: &mut Game, e: &mut Entity) {
-    let gravity = if e.value("swimming") > 0.0 { 0.2 } else { 0.6 };
-    let incoming_y = if e.held { 0.0 } else { e.vel.y };
     if e.held {
         e.vel = Vec2::default();
     } else {
+        // A blocked move still retains the incoming yVel for stunned-body bounce.
+        let gravity = if e.value("swimming") > 0.0 { 0.2 } else { 0.6 };
+        let impact_y = (e.vel.y + gravity).min(10.0);
         move_body(&game.world, e, gravity);
+        e.vel.y = impact_y;
     }
-    // moveTo does not clear source yVel at a collision. Preserve the incoming
-    // speed for scrCheckCollisions' stunned-body bounce.
-    e.vel.y = if e.held {
-        0.0
-    } else {
-        (incoming_y + gravity).min(10.0)
-    };
     if e.health <= 0 {
         // instance_destroy marks this receiver; the current GML event continues.
         die(game, e);
     }
-    let left = collision_offset(&game.world, e, -1.0, 0.0);
-    let right = collision_offset(&game.world, e, 1.0, 0.0);
-    let top = collision_offset(&game.world, e, 0.0, -1.0);
-    let grounded = ground(&game.world, e);
-    if grounded && e.state != STUNNED {
+    let contacts = BodyContacts {
+        left: collision_offset(&game.world, e, -1.0, 0.0),
+        right: collision_offset(&game.world, e, 1.0, 0.0),
+        top: collision_offset(&game.world, e, 0.0, -1.0),
+        bottom: ground(&game.world, e),
+    };
+    if contacts.bottom && e.state != STUNNED {
         e.vel.y = 0.0;
     }
     match e.state {
         IDLE => {
-            if e.timer > 0 {
-                e.timer -= 1;
-            }
+            e.timer = e.timer.saturating_sub(1);
             if e.timer == 0 {
                 e.state = WALK;
                 e.facing = if game.rng.chance(1, 2) { -1 } else { 1 };
             }
         }
         WALK => {
-            if left || right {
+            if contacts.left || contacts.right {
                 e.facing *= -1;
             }
             // Classic's registered collision_point handler at 0x55C044
             // compares both flags with 0.5, so the source -1,-1 probes use
             // bbox masks and do not exclude the calling instance.
-            let world = &game.world;
-            let left_top = world.point_family_active(Vec2::new(e.pos.x - 1.0, e.pos.y), "oSolid");
-            let left_floor =
-                world.point_family_active(Vec2::new(e.pos.x - 1.0, e.pos.y + 16.0), "oSolid");
-            let right_top = world.point_family_active(Vec2::new(e.pos.x + 16.0, e.pos.y), "oSolid");
-            let right_floor =
-                world.point_family_active(Vec2::new(e.pos.x + 16.0, e.pos.y + 16.0), "oSolid");
+            let support = |x| {
+                (
+                    game.world
+                        .point_family_active(Vec2::new(x, e.pos.y), "oSolid"),
+                    game.world
+                        .point_family_active(Vec2::new(x, e.pos.y + 16.0), "oSolid"),
+                )
+            };
+            let (left_top, left_floor) = support(e.pos.x - 1.0);
+            let (right_top, right_floor) = support(e.pos.x + 16.0);
             if e.facing < 0 && !left_top && !left_floor {
                 e.facing = 1;
             } else if e.facing > 0 && !right_top && !right_floor {
@@ -130,59 +131,27 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
         }
         STUNNED => {
             e.set_sprite("sManTrapStunL");
-            if grounded && e.value("bounced") == 0.0 {
+            if contacts.bottom && e.value("bounced") == 0.0 {
                 e.data.insert("bounced".into(), 1.0);
                 create_blood(game, e, Vec2::new(e.pos.x + 8.0, e.pos.y + 8.0), 1);
             }
-            if grounded || e.held {
+            if contacts.bottom || e.held {
                 if e.timer > 0 {
                     e.timer -= 1;
                 } else if e.value("ate_shopkeeper") != 0.0 {
                     release_shopkeeper(game, e);
                     e.alive = false;
                 } else if e.health > 0 {
-                    e.state = IDLE;
-                    e.timer = 20 + game.rng.range(31);
-                    if e.held {
-                        if game.world.solid_point_active(
-                            Vec2::new(e.pos.x + 16.0, e.pos.y + 8.0),
-                            CollisionPrecision::BoundingBox,
-                            None,
-                        ) {
-                            e.pos.x = game.player.pos.x - 12.0;
-                        } else if game.world.solid_point_active(
-                            Vec2::new(e.pos.x, e.pos.y + 8.0),
-                            CollisionPrecision::BoundingBox,
-                            None,
-                        ) {
-                            e.pos.x = game.player.pos.x - 4.0;
-                        }
-                        e.pos.y = game.player.pos.y - 8.0;
-                    }
-                    e.held = false;
-                    if game.player.held == Some(e.id) {
-                        game.player.held = None;
-                        game.player.pickup_item_type.clear();
-                    }
+                    wake_up(game, e);
                 }
             }
         }
         _ => {}
     }
     if e.state >= STUNNED {
-        let impact_y = e.vel.y;
-        settle_body(
-            e,
-            BodyContacts {
-                left,
-                right,
-                top,
-                bottom: grounded,
-            },
-            impact_y,
-        );
+        settle_body(e, contacts, e.vel.y);
     }
-    if grounded {
+    if contacts.bottom {
         if e.vel.x.abs() < 0.1 {
             e.vel.x = 0.0;
         } else {
@@ -213,29 +182,41 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
     }
 }
 
-// Both local Whip events replace Enemy's handler, including its invincibility
-// guard. Machete's two canonical children finish Create with type="Machete".
-fn mantrap_whip_collision(game: &mut Game, e: &mut Entity, attack: &Entity) {
-    if e.state == STUNNED {
-        return;
+fn wake_up(game: &mut Game, e: &mut Entity) {
+    e.state = IDLE;
+    e.timer = 20 + game.rng.range(31);
+    if e.held {
+        if game.world.solid_point_active(
+            Vec2::new(e.pos.x + 16.0, e.pos.y + 8.0),
+            CollisionPrecision::BoundingBox,
+            None,
+        ) {
+            e.pos.x = game.player.pos.x - 12.0;
+        } else if game.world.solid_point_active(
+            Vec2::new(e.pos.x, e.pos.y + 8.0),
+            CollisionPrecision::BoundingBox,
+            None,
+        ) {
+            e.pos.x = game.player.pos.x - 4.0;
+        }
+        e.pos.y = game.player.pos.y - 8.0;
     }
-    let machete = contact::is_machete(attack);
-    let damage = attack.value("damage") as i32;
-    e.health -= damage * if machete { 2 } else { 1 };
+    e.held = false;
+    if game.player.held == Some(e.id) {
+        game.player.held = None;
+        game.player.pickup_item_type.clear();
+    }
+}
+
+fn whip_hit(game: &mut Game, e: &mut Entity, attack_x: f64, damage: i32) {
+    e.health -= damage;
     set_counts_as_kill(e, true);
     e.state = STUNNED;
     e.timer = e.value("stun_time") as u32;
     e.vel.y = -3.0;
-    e.vel.x = if attack.pos.x < e.pos.x + 8.0 {
-        2.0
-    } else {
-        -2.0
-    };
+    e.vel.x = if attack_x < e.pos.x + 8.0 { 2.0 } else { -2.0 };
     e.set_image_speed(0.5);
-    let pos = Vec2::new(
-        e.pos.x + f64::from(game.rng.range(17)),
-        e.pos.y - 8.0 + f64::from(game.rng.range(17)),
-    );
+    let pos = leaf_position(game, e);
     game.spawn("oLeaf", pos);
     game.sound("sndHit", e.pos);
 }
@@ -245,16 +226,12 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
         if !e.alive || (game.player.pos.x - (e.pos.x + 8.0)).abs() > 8.0 {
             return true;
         }
-        let stomp = (game.player.has("SpikeShoes") || e.state == EATING)
-            && player_alive(game)
-            && if game.generation_revision == crate::GenerationRevision::SourceClassicV2 {
-                !game.player.is_stunned()
-            } else {
-                game.player.stun == 0
-            }
-            && contact::airborne_above(game, e.pos.y + 5.0);
-        if stomp {
-            let shoes = game.player.has("SpikeShoes");
+        let shoes = game.player.has("SpikeShoes");
+        let stunned = match game.generation_revision {
+            crate::GenerationRevision::SourceClassicV2 => game.player.is_stunned(),
+            crate::GenerationRevision::HistoricalV1 => game.player.stun != 0,
+        };
+        if (shoes || e.state == EATING) && !stunned && contact::jumping_on(game, e.pos.y + 5.0) {
             let falls = game.player.data.get("fall_timer").copied().unwrap_or(0.0);
             let damage = (falls / 16.0).floor() as i32 + 1;
             game.player.vel.y = -6.0 - 0.2 * game.player.vel.y;
@@ -283,7 +260,7 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
             } else {
                 "sManTrapEatL"
             };
-            eat(e, sprite, game.player.pos.x);
+            eat(e, sprite, game.player.pos.x > center(e).x);
             game.player.health = -99.0;
             game.player.invincible = 9999;
             game.player.data.insert("hidden".into(), 1.0);
@@ -312,39 +289,39 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
     let Some(victim) = game.world.entity(id) else {
         return false;
     };
-    if crate::catalog::is_a(&victim.object, "oWhip")
-        || crate::catalog::is_a(&victim.object, "oWhipPre")
-    {
-        let attack = victim.clone();
-        mantrap_whip_collision(game, e, &attack);
+    // Both Whip events bypass Enemy invincibility and read the raw damage field.
+    if catalog::is_any_a(&victim.object, &["oWhip", "oWhipPre"]) {
+        if e.state != STUNNED {
+            let damage =
+                victim.value("damage") as i32 * if contact::is_machete(victim) { 2 } else { 1 };
+            whip_hit(game, e, victim.pos.x, damage);
+        }
         return true;
     }
-    let (family, sprite) = if crate::catalog::is_a(&victim.object, "oCaveman") {
-        ("oCaveman", "sManTrapEatCavemanL")
-    } else if crate::catalog::is_a(&victim.object, "oDamsel") {
-        ("oDamsel", "sManTrapEatDamselL")
-    } else if crate::catalog::is_a(&victim.object, "oShopkeeper") {
-        ("oShopkeeper", "sManTrapEatShopkeeperL")
-    } else {
+    let Some((family, sprite)) = [
+        ("oCaveman", "sManTrapEatCavemanL"),
+        ("oDamsel", "sManTrapEatDamselL"),
+        ("oShopkeeper", "sManTrapEatShopkeeperL"),
+    ]
+    .into_iter()
+    .find(|(family, _)| catalog::is_a(&victim.object, family)) else {
         return false;
     };
     if !e.alive || matches!(e.state, EATING | STUNNED) {
         return true;
     }
-    let (pos, velocity_x, health, held, has_gun) = (
-        victim.pos,
-        victim.vel.x,
-        victim.health,
-        victim.held,
-        victim.data.get("has_gun").copied().unwrap_or(1.0) != 0.0,
-    );
-    eat(e, sprite, pos.x);
-    e.facing = if pos.x > e.pos.x { 1 } else { -1 };
+    eat(e, sprite, victim.pos.x > e.pos.x);
+    if family == "oDamsel" && victim.held {
+        game.player.held = None;
+        game.player.pickup_item_type.clear();
+    }
     if family == "oShopkeeper" {
-        if health > 0 {
+        if victim.health > 0 {
             e.data.insert("ate_shopkeeper".into(), 1.0);
         }
-        if has_gun {
+        if victim.data.get("has_gun").copied().unwrap_or(1.0) != 0.0 {
+            let pos = victim.pos;
+            let velocity_x = victim.vel.x;
             let gun = game.spawn("oShotgun", Vec2::new(pos.x + 8.0, pos.y + 8.0));
             let vertical = f64::from(4 + game.rng.range(3));
             let horizontal =
@@ -359,10 +336,6 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
             }
         }
     }
-    if family == "oDamsel" && held {
-        game.player.held = None;
-        game.player.pickup_item_type.clear();
-    }
     if let Some(victim) = game.world.entity_mut(id) {
         victim.alive = false;
         if family == "oShopkeeper" {
@@ -375,9 +348,9 @@ pub(super) fn collision(game: &mut Game, e: &mut Entity, other: Instance) -> boo
     true
 }
 
-fn eat(e: &mut Entity, sprite: &str, x: f64) {
+fn eat(e: &mut Entity, sprite: &str, face_right: bool) {
     e.state = EATING;
     e.vel.x = 0.0;
-    e.facing = if x > center(e).x { 1 } else { -1 };
+    e.facing = if face_right { 1 } else { -1 };
     e.set_sprite(sprite);
 }

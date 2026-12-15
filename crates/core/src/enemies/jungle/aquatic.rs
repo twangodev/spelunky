@@ -1,6 +1,7 @@
 //! Piranha and Jaws swimming, targeting, and animation callbacks.
 use super::super::{center, create_blood, destroyed, move_body, player_alive, record_death};
 use super::{collision_offset, countdown, water};
+use crate::dispatcher::Instance;
 use crate::{CollisionPrecision, Entity, Game, Vec2, World};
 
 const IDLE: i32 = 0;
@@ -29,8 +30,7 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
     // All Piranha states pass displacement directly to moveTo; they never
     // assign xVel/yVel. Preserve velocity supplied by external collisions.
     let stored_velocity = e.vel;
-    let target_swimming = player_swimming(game);
-    let near = center(e).distance(game.player.pos) < 90.0;
+    let hunting_player = player_swimming(game) && center(e).distance(game.player.pos) < 90.0;
     match e.state {
         IDLE => {
             e.vel = Vec2::new(e.facing as f64, 0.0);
@@ -41,7 +41,7 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
                 e.facing *= -1;
                 e.vel = Vec2::default();
             }
-            if target_swimming && near {
+            if hunting_player {
                 e.state = ATTACK;
             }
             // Source independently checks an NPC after selecting the player;
@@ -51,16 +51,11 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
                 e.data.insert("fish_target".into(), target as f64);
             }
         }
-        ATTACK => {
-            if target_swimming && near {
-                let target = game.player.pos;
-                aim_piranha(game, e, target);
-                swim_move(&game.world, e);
-            } else {
-                e.state = PAUSE;
-                e.timer = 20 + game.rng.range(21);
-            }
+        ATTACK if hunting_player => {
+            aim_piranha(game, e, game.player.pos);
+            swim_move(&game.world, e);
         }
+        ATTACK => pause_piranha(game, e),
         PAUSE => {
             e.data.insert("can_bite".into(), 1.0);
             e.vel = Vec2::default();
@@ -80,8 +75,7 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
                 e.data.insert("fish_target".into(), id as f64);
                 aim_piranha(game, e, pos);
                 if !swim_move(&game.world, e) {
-                    e.state = PAUSE;
-                    e.timer = 20 + game.rng.range(21);
+                    pause_piranha(game, e);
                 }
                 if center(e).distance(pos) < 4.0 {
                     let bite = e.value("can_bite") != 0.0;
@@ -98,20 +92,18 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
                     }
                 }
             } else {
-                e.state = PAUSE;
-                e.timer = 20 + game.rng.range(21);
+                pause_piranha(game, e);
             }
         }
         _ => {
             e.state = IDLE;
         }
     }
-    let sprite = if e.facing < 0 {
+    e.set_sprite(if e.facing < 0 {
         "sPiranhaLeft"
     } else {
         "sPiranhaRight"
-    };
-    e.set_sprite(sprite);
+    });
     bubbles(game, e);
     if !water(&game.world, Vec2::new(e.pos.x + 4.0, e.pos.y + 4.0)) {
         game.spawn("oFishBone", e.pos);
@@ -119,6 +111,11 @@ pub(super) fn piranha(game: &mut Game, e: &mut Entity) {
         destroyed(game, e);
     }
     e.vel = stored_velocity;
+}
+
+fn pause_piranha(game: &mut Game, e: &mut Entity) {
+    e.state = PAUSE;
+    e.timer = 20 + game.rng.range(21);
 }
 
 pub(super) fn aim_piranha(game: &mut Game, e: &mut Entity, target: Vec2) {
@@ -139,38 +136,23 @@ pub(super) fn aim_piranha(game: &mut Game, e: &mut Entity, target: Vec2) {
 pub(super) fn nearest_swimmer(game: &Game, pos: Vec2) -> Option<u64> {
     // Classic checks each family in this order, rather than choosing globally.
     for family in ["oCaveman", "oShopkeeper", "oHawkman", "oYeti"] {
-        // instance_nearest follows the active native family array, not the
-        // current storage vector. Preserve that tie-break even after an
-        // activation/compaction has reordered World.entities. Newborns that
-        // have not entered the array yet append in their source birth order.
-        let instances = crate::dispatcher::descendant_instances(game, family);
-        let mut known = std::collections::HashSet::with_capacity(instances.len());
-        let mut candidates: Vec<_> = instances
+        // Equal distances favor registered family order, then newborns in birth order.
+        let registered = crate::dispatcher::descendant_instances(game, family);
+        let known: rustc_hash::FxHashSet<_> = registered.iter().copied().collect();
+        let mut newborns: Vec<_> = game
+            .world
+            .active_family_entities(family, None)
+            .filter(|target| !known.contains(&Instance::Entity(target.id)))
+            .collect();
+        newborns.sort_by_key(|target| target.creation_serial);
+        let target = registered
             .into_iter()
             .filter_map(|instance| match instance {
-                crate::dispatcher::Instance::Entity(id) => {
-                    known.insert(id);
-                    game.world.entity(id)
-                }
+                Instance::Entity(id) => game.world.entity(id),
                 _ => None,
             })
             .filter(|target| target.engine_active && crate::catalog::is_a(&target.object, family))
-            .collect();
-        let mut newborns: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|target| {
-                target.alive
-                    && target.engine_active
-                    && !known.contains(&target.id)
-                    && crate::catalog::is_a(&target.object, family)
-            })
-            .collect();
-        newborns.sort_by_key(|target| target.creation_serial);
-        candidates.extend(newborns);
-        let target = candidates
-            .into_iter()
+            .chain(newborns)
             .min_by(|a, b| a.pos.distance(pos).total_cmp(&b.pos.distance(pos)));
         if let Some(target) = target
             && target.health > 0
@@ -205,7 +187,6 @@ pub(super) fn jaws(game: &mut Game, e: &mut Entity) {
         destroyed(game, e);
     }
     let swimming = player_swimming(game);
-    let turn_before = matches!(e.sprite.as_str(), "sJawsTurnL" | "sJawsTurnR");
     match e.state {
         IDLE => {
             let moving_right = e.value("dir") == 0.0;
@@ -217,11 +198,12 @@ pub(super) fn jaws(game: &mut Game, e: &mut Entity) {
                 e.vel = Vec2::new(if moving_right { 2.0 } else { -2.0 }, 0.0);
                 move_body(&game.world, e, 0.0);
             } else {
-                let free = if moving_right {
-                    crate::Rect::new(e.pos.x - 32.0, e.pos.y, 32.0, 32.0)
+                let turn_x = if moving_right {
+                    e.pos.x - 32.0
                 } else {
-                    crate::Rect::new(e.pos.x + 16.0, e.pos.y, 32.0, 32.0)
+                    e.pos.x + 16.0
                 };
+                let free = crate::Rect::new(turn_x, e.pos.y, 32.0, 32.0);
                 if !game.world.collides_except(free, e.id) {
                     begin_jaws_turn(e, moving_right);
                 }
@@ -235,62 +217,10 @@ pub(super) fn jaws(game: &mut Game, e: &mut Entity) {
                 e.state = ATTACK;
             }
         }
+        ATTACK if swimming => pursue_player(game, e),
         ATTACK => {
-            if !swimming {
-                e.state = IDLE;
-                snap_jaws_direction(e);
-            } else if turn_before {
-                // Turn sprites suppress re-aiming; source dir is the direction
-                // established when the turn began and remains independent of
-                // the sprite/facing bookkeeping.
-                let radians = e.value("dir").to_radians();
-                let direction = Vec2::new(radians.cos(), -radians.sin());
-                let probe = Vec2::new(e.pos.x + direction.x, e.pos.y + direction.y);
-                if open_water(&game.world, probe) {
-                    e.vel = Vec2::new(direction.x * 3.0, direction.y * 3.0);
-                    move_body(&game.world, e, 0.0);
-                }
-            } else {
-                let wants_left = game.player.pos.x < e.pos.x + 8.0;
-                let can_turn = if wants_left {
-                    !game.world.collides_except(
-                        crate::Rect::new(e.pos.x - 32.0, e.pos.y, 32.0, 32.0),
-                        e.id,
-                    )
-                } else {
-                    !game.world.solid_point_active(
-                        Vec2::new(e.pos.x - 2.0, e.pos.y + 16.0),
-                        CollisionPrecision::BoundingBox,
-                        None,
-                    )
-                };
-                if wants_left != (e.facing < 0) && can_turn {
-                    begin_jaws_turn(e, wants_left);
-                } else {
-                    let origin = Vec2::new(e.pos.x + 8.0, e.pos.y + 16.0);
-                    let target = Vec2::new(game.player.pos.x, game.player.pos.y - 8.0);
-                    let dist = origin.distance(target);
-                    // GameMaker point_direction returns 0 when both points
-                    // coincide, so its cos/sin movement still probes one
-                    // pixel right and advances three pixels if that point is
-                    // clear water. The normalized Rust vector needs this
-                    // explicit zero-length direction.
-                    let dir = if dist == 0.0 {
-                        Vec2::new(1.0, 0.0)
-                    } else {
-                        Vec2::new((target.x - origin.x) / dist, (target.y - origin.y) / dist)
-                    };
-                    e.data.insert(
-                        "dir".into(),
-                        (-dir.y).atan2(dir.x).to_degrees().rem_euclid(360.0),
-                    );
-                    let probe = Vec2::new(e.pos.x + dir.x, e.pos.y + dir.y);
-                    if open_water(&game.world, probe) {
-                        e.vel = Vec2::new(dir.x * 3.0, dir.y * 3.0);
-                        move_body(&game.world, e, 0.0);
-                    }
-                }
-            }
+            e.state = IDLE;
+            snap_jaws_direction(e);
         }
         PAUSE => {
             if e.timer > 0 {
@@ -307,7 +237,7 @@ pub(super) fn jaws(game: &mut Game, e: &mut Entity) {
     }
     // Source uses temporary moveTo arguments without assigning custom velocities.
     e.vel = stored_velocity;
-    let turning = matches!(e.sprite.as_str(), "sJawsTurnL" | "sJawsTurnR");
+    let turning = jaws_turning(e);
     let sprite = match (turning, e.facing < 0) {
         (true, true) => "sJawsTurnL",
         (true, false) => "sJawsTurnR",
@@ -322,6 +252,53 @@ pub(super) fn jaws(game: &mut Game, e: &mut Entity) {
     bubbles(game, e);
 }
 
+fn jaws_turning(e: &Entity) -> bool {
+    matches!(e.sprite.as_str(), "sJawsTurnL" | "sJawsTurnR")
+}
+
+fn pursue_player(game: &Game, e: &mut Entity) {
+    let direction = if jaws_turning(e) {
+        // Turn artwork locks the stored heading even after the state changes.
+        let radians = e.value("dir").to_radians();
+        Vec2::new(radians.cos(), -radians.sin())
+    } else {
+        let mouth = Vec2::new(e.pos.x + 8.0, e.pos.y + 16.0);
+        let wants_left = game.player.pos.x < mouth.x;
+        let can_turn = if wants_left {
+            !game
+                .world
+                .collides_except(crate::Rect::new(e.pos.x - 32.0, e.pos.y, 32.0, 32.0), e.id)
+        } else {
+            !game.world.solid_point_active(
+                Vec2::new(e.pos.x - 2.0, mouth.y),
+                CollisionPrecision::BoundingBox,
+                None,
+            )
+        };
+        if wants_left != (e.facing < 0) && can_turn {
+            return begin_jaws_turn(e, wants_left);
+        }
+        let target = Vec2::new(game.player.pos.x, game.player.pos.y - 8.0);
+        let dist = mouth.distance(target);
+        // Classic point_direction at coincident points is zero degrees.
+        let dir = if dist == 0.0 {
+            Vec2::new(1.0, 0.0)
+        } else {
+            Vec2::new((target.x - mouth.x) / dist, (target.y - mouth.y) / dist)
+        };
+        e.data.insert(
+            "dir".into(),
+            (-dir.y).atan2(dir.x).to_degrees().rem_euclid(360.0),
+        );
+        dir
+    };
+    let probe = Vec2::new(e.pos.x + direction.x, e.pos.y + direction.y);
+    if open_water(&game.world, probe) {
+        e.vel = Vec2::new(direction.x * 3.0, direction.y * 3.0);
+        move_body(&game.world, e, 0.0);
+    }
+}
+
 fn begin_jaws_turn(e: &mut Entity, turn_left: bool) {
     e.state = TURN;
     e.facing = if turn_left { -1 } else { 1 };
@@ -329,12 +306,11 @@ fn begin_jaws_turn(e: &mut Entity, turn_left: bool) {
         .insert("dir".into(), if turn_left { 180.0 } else { 0.0 });
     e.vel = Vec2::default();
     e.animation = 0.0;
-    let sprite = if turn_left {
+    e.set_sprite(if turn_left {
         "sJawsTurnL"
     } else {
         "sJawsTurnR"
-    };
-    e.set_sprite(sprite);
+    });
     if turn_left {
         e.pos.x -= 48.0;
         e.previous_pos = e.pos;
@@ -364,23 +340,20 @@ fn jaws_bounds(e: &mut Entity) {
 
 pub(super) fn bubbles(game: &mut Game, e: &mut Entity) {
     if e.value("bubble_timer") > 0.0 {
-        countdown(e, "bubble_timer");
-    } else {
-        let pos = if e.object == "oJaws" {
-            Vec2::new(e.pos.x, e.pos.y + 16.0)
-        } else {
-            e.pos
-        };
-        crate::world_events::spawn_effect(game, "oBubble", pos);
-        e.data.insert(
-            "bubble_timer".into(),
-            if e.object == "oPiranha" {
-                30.0 + game.rng.range(21) as f64
-            } else {
-                40.0
-            },
-        );
+        return countdown(e, "bubble_timer");
     }
+    let pos = if e.object == "oJaws" {
+        Vec2::new(e.pos.x, e.pos.y + 16.0)
+    } else {
+        e.pos
+    };
+    crate::world_events::spawn_effect(game, "oBubble", pos);
+    let interval = if e.object == "oPiranha" {
+        30 + game.rng.range(21)
+    } else {
+        40
+    };
+    e.data.insert("bubble_timer".into(), f64::from(interval));
 }
 
 /// Original Alarm 0 is an engine event, independently of Piranha's Step.

@@ -2,16 +2,15 @@
 
 use crate::catalog::CollisionMask;
 use crate::dispatcher::{Instance, descendant_instances};
-use crate::model::{CollisionPrecision, Game, Player, Vec2, World};
+use crate::model::{CollisionPrecision, Game, Player, Rect, Vec2, World};
 
-use super::probes::{bounds_at, ledge_point};
+use super::probes::{active_receiver, ledge_point};
 
 /// isCollisionLadder samples the cached controller bounds, before movement
 /// and the later falling-body update. Its precise rectangle allows reversed
 /// corners and equal endpoints; scan its rounded inclusive rows, retaining
 /// the source raw cached-bbox rejection before selected-mask rasterization.
-pub(super) fn cached_ladder_collision(w: &World, p: &Player) -> bool {
-    let bounds = bounds_at(p, p.pos);
+pub(super) fn cached_ladder_collision(w: &World, bounds: Rect) -> bool {
     let first = Vec2::new(bounds.x + 8.0, bounds.y + 8.0);
     let last = Vec2::new(bounds.x + bounds.w - 8.0, bounds.y + bounds.h - 8.0);
     ["oLadderTop", "oLadder"].into_iter().any(|family| {
@@ -65,53 +64,29 @@ fn first_ladder_anchor(
     family: Option<&str>,
     overlaps: impl Fn(&CollisionMask) -> bool,
 ) -> Option<Vec2> {
-    let matches_family =
-        |object: &str| family.is_none_or(|family| crate::catalog::is_a(object, family));
-    receivers.into_iter().find_map(|receiver| {
-        let (mask, origin) = match receiver {
-            Instance::Terrain(index) => {
-                let tile = world.tiles.get(index)?;
-                if !tile.engine_active || !matches_family(&tile.object) {
-                    return None;
-                }
-                let x = (index % world.width) as i32;
-                let y = (index / world.width) as i32;
-                (
-                    world.tile_collision_mask(x, y),
-                    Vec2::new(f64::from(x) * 16.0, f64::from(y) * 16.0),
-                )
-            }
-            Instance::Entity(id) => {
-                let entity = world.entity(id)?;
-                if !entity.alive || !entity.engine_active || !matches_family(&entity.object) {
-                    return None;
-                }
-                (entity.collision_mask(), entity.pos)
-            }
-            Instance::Player => return None,
-        };
-        overlaps(&mask).then_some(Vec2::new(origin.x + 8.0, origin.y))
-    })
+    receivers
+        .into_iter()
+        .filter_map(|instance| active_receiver(world, instance, family))
+        .find(|target| overlaps(&target.mask))
+        .map(|target| Vec2::new(target.origin.x + 8.0, target.origin.y))
 }
 
 fn ladder_match(w: &World, pos: Vec2, include_top: bool) -> Option<Vec2> {
     let tx = (pos.x / 16.0).floor() as i32;
     let ty = (pos.y / 16.0).floor() as i32;
-    if w.tile(tx, ty).is_some_and(|t| {
-        crate::catalog::is_a(&t.object, "oLadder")
-            || (include_top && crate::catalog::is_a(&t.object, "oLadderTop"))
-    }) {
+    let ladder = |name: &str| {
+        crate::catalog::is_a(name, "oLadder")
+            || (include_top && crate::catalog::is_a(name, "oLadderTop"))
+    };
+    if w.tile(tx, ty).is_some_and(|tile| ladder(&tile.object)) {
         return Some(Vec2::new(f64::from(tx) * 16.0 + 8.0, f64::from(ty) * 16.0));
     }
     w.entities
         .iter()
-        .find(|e| {
-            e.alive
-                && (crate::catalog::is_a(&e.object, "oLadder")
-                    || (include_top && crate::catalog::is_a(&e.object, "oLadderTop")))
-                && e.sprite_bounds().contains(pos)
+        .find(|entity| {
+            entity.alive && ladder(&entity.object) && entity.sprite_bounds().contains(pos)
         })
-        .map(|e| Vec2::new(e.pos.x + 8.0, e.pos.y))
+        .map(|entity| Vec2::new(entity.pos.x + 8.0, entity.pos.y))
 }
 
 /// Animation End queries oLadder first, then oLadderTop. Preserve each

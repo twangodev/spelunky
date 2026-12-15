@@ -75,18 +75,13 @@ pub(super) fn alarm(game: &mut Game, e: &mut Entity, index: u8) {
             e.data.insert("invincible".into(), 0.0);
         }
         ("oYellowBall", 1) => {
-            if game
+            const TRAIL_LIMIT: usize = 12;
+            let trails = game
                 .world
-                .entities
-                .iter()
-                .filter(|trail| {
-                    trail.alive
-                        && trail.engine_active
-                        && crate::catalog::is_a(&trail.object, "oYellowTrail")
-                })
-                .count()
-                < 12
-            {
+                .active_family_entities("oYellowTrail", None)
+                .take(TRAIL_LIMIT)
+                .count();
+            if trails < TRAIL_LIMIT {
                 crate::world_events::spawn_runtime_object(game, "oYellowTrail", e.pos);
             }
             e.alarms[1] = 4;
@@ -139,43 +134,28 @@ enum Edge {
     Right,
     Bottom,
 }
-fn solid_line(world: &World, e: &Entity, first: Vec2, last: Vec2) -> bool {
-    world.solid_line_except(
-        Vec2::new(first.x.round_ties_even(), first.y.round_ties_even()),
-        Vec2::new(last.x.round_ties_even(), last.y.round_ties_even()),
-        e.id,
-    )
-}
+
 fn contacts_edge(world: &World, e: &Entity, edge: Edge) -> bool {
-    let (left, top, right, bottom) = (e.pos.x + 2.0, e.pos.y, e.pos.x + 62.0, e.pos.y + 64.0);
-    let (first, last) = match edge {
-        Edge::Top => (
-            Vec2::new(left, top - 1.0),
-            Vec2::new(right - 1.0, top - 1.0),
-        ),
-        Edge::Left => (
-            Vec2::new(left - 1.0, top),
-            Vec2::new(left - 1.0, bottom - 1.0),
-        ),
-        Edge::Right => (
-            Vec2::new(right + 1.0 - 1.0, top),
-            Vec2::new(right + 1.0 - 1.0, bottom - 1.0),
-        ),
-        Edge::Bottom => (
-            Vec2::new(left, bottom + 1.0 - 1.0),
-            Vec2::new(right - 1.0, bottom + 1.0 - 1.0),
-        ),
-    };
-    solid_line(world, e, first, last)
+    let left = e.pos.x + 2.0;
+    let top = e.pos.y;
+    let right = e.pos.x + 62.0;
+    let bottom = e.pos.y + 64.0;
+    let point = |x: f64, y: f64| Vec2::new(x.round_ties_even(), y.round_ties_even());
+    let horizontal = |y| world.solid_line_except(point(left, y), point(right - 1.0, y), e.id);
+    let vertical = |x| world.solid_line_except(point(x, top), point(x, bottom - 1.0), e.id);
+    // The one-pixel offset precedes the conversion to inclusive coordinates.
+    match edge {
+        Edge::Top => horizontal(top - 1.0),
+        Edge::Left => vertical(left - 1.0),
+        Edge::Right => vertical(right + 1.0 - 1.0),
+        Edge::Bottom => horizontal(bottom + 1.0 - 1.0),
+    }
 }
-fn is_grounded(world: &World, e: &Entity) -> bool {
-    contacts_edge(world, e, Edge::Bottom)
-}
+
 pub(super) fn move_body(world: &World, e: &mut Entity) -> bool {
-    let mut ceiling = false;
-    for horizontal in [true, false] {
-        let v = if horizontal { e.vel.x } else { e.vel.y };
-        let n = displacement(v, e.value("simulation_tick") as u64);
+    let tick = e.value("simulation_tick") as u64;
+    for (horizontal, speed) in [(true, e.vel.x), (false, e.vel.y)] {
+        let n = displacement(speed, tick);
         for _ in 0..n.unsigned_abs() {
             let b = bounds(e);
             let edge = if horizontal {
@@ -189,8 +169,8 @@ pub(super) fn move_body(world: &World, e: &mut Entity) -> bool {
                 Rect::new(b.x, if n < 0 { b.y - 1.0 } else { b.y + b.h }, b.w, 1.0)
             };
             if solid_mask(world, edge, e.id) {
-                if !horizontal && v < 0.0 {
-                    ceiling = true;
+                if !horizontal {
+                    return speed < 0.0;
                 }
                 break;
             }
@@ -201,7 +181,7 @@ pub(super) fn move_body(world: &World, e: &mut Entity) -> bool {
             }
         }
     }
-    ceiling
+    false
 }
 
 fn active_family_positions(game: &Game, family: &str) -> Vec<(u64, Vec2)> {
@@ -213,79 +193,62 @@ fn active_family_positions(game: &Game, family: &str) -> Vec<(u64, Vec2)> {
 }
 
 pub(super) fn intro_alarm(game: &mut Game, boss: &mut Entity, index: u8) {
+    if (1..=4).contains(&index) {
+        boss.data.insert("intro_stage".into(), f64::from(index));
+    }
     match index {
-        1..=4 => {
-            let stage = u32::from(index - 1);
-            boss.data.insert("intro_stage".into(), f64::from(stage + 1));
-            if stage < 3 {
-                boss.set_sprite(match stage {
-                    0 => "sOlmecStart2",
-                    1 => "sOlmecStart3",
-                    _ => "sOlmec",
-                });
-                for _ in 0..if stage < 2 { 6 } else { 12 } {
-                    let pos = match stage {
-                        0 => Vec2::new(
-                            boss.pos.x + 32.0 + f64::from(game.rng.range(33)),
-                            boss.pos.y + f64::from(game.rng.range(33)),
-                        ),
-                        1 => Vec2::new(
-                            boss.pos.x + f64::from(game.rng.range(33)),
-                            boss.pos.y + f64::from(game.rng.range(33)),
-                        ),
-                        _ => Vec2::new(
-                            boss.pos.x + f64::from(game.rng.range(65)),
-                            boss.pos.y + 32.0 + f64::from(game.rng.range(33)),
-                        ),
-                    };
-                    let debris = spawn(game, "oOlmecDebris", pos);
-                    // instance_create consumes the debris Create RNG before
-                    // the caller writes either directional launch override.
-                    let velocity = match stage {
-                        0 => Vec2::new(
-                            1.0 + f64::from(game.rng.range(4)),
-                            -(1.0 + f64::from(game.rng.range(3))),
-                        ),
-                        1 => Vec2::new(
-                            -(1.0 + f64::from(game.rng.range(4))),
-                            -(1.0 + f64::from(game.rng.range(3))),
-                        ),
-                        _ => Vec2::new(
-                            f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
-                            -(1.0 + f64::from(game.rng.range(3))),
-                        ),
-                    };
-                    game.world.entity_mut(debris).unwrap().vel = velocity;
-                }
-                game.sound("sndThump", boss.pos);
-                boss.alarms[usize::from(index + 1)] = 50;
-                if stage == 0 {
-                    let worshippers = active_family_positions(game, "oHawkmanWorship");
-                    for (old_id, pos) in worshippers {
-                        game.world.entity_mut(old_id).unwrap().alive = false;
-                        let new_id = spawn(game, "oHawkman", pos);
-                        let hawk = game.world.entity_mut(new_id).unwrap();
-                        hawk.health = 1;
-                        hawk.state = 98;
-                        hawk.timer = 300;
-                        hawk.vel = Vec2::new(-3.0, -5.0);
-                    }
-                    for (id, _) in active_family_positions(game, "oCavemanWorship") {
-                        let Some(caveman) = game.world.entity_mut(id) else {
-                            continue;
-                        };
-                        caveman.animation = 0.0;
-                        caveman.data.insert("animation_speed".into(), 0.0);
-                    }
-                }
-            } else {
-                boss.state = BOUNCE;
-                boss.timer = 0;
-                boss.data.insert("toggle".into(), 1.0);
-                boss.alarms[6] = 20;
-                game.sound("sndBigJump", boss.pos);
-                game.sound("sndAlert", boss.pos);
+        1..=3 => {
+            let (sprite, origin, span) = match index {
+                1 => ("sOlmecStart2", Vec2::new(boss.pos.x + 32.0, boss.pos.y), 33),
+                2 => ("sOlmecStart3", boss.pos, 33),
+                _ => ("sOlmec", Vec2::new(boss.pos.x, boss.pos.y + 32.0), 65),
+            };
+            boss.set_sprite(sprite);
+            let pieces = if index == 3 { 12 } else { 6 };
+            for _ in 0..pieces {
+                let pos = Vec2::new(
+                    origin.x + f64::from(game.rng.range(span)),
+                    origin.y + f64::from(game.rng.range(33)),
+                );
+                // Debris Create consumes RNG before either launch override.
+                let debris = spawn(game, "oOlmecDebris", pos);
+                let vx = match index {
+                    1 => 1.0 + f64::from(game.rng.range(4)),
+                    2 => -(1.0 + f64::from(game.rng.range(4))),
+                    _ => f64::from(game.rng.range(4)) - f64::from(game.rng.range(4)),
+                };
+                let vy = -(1.0 + f64::from(game.rng.range(3)));
+                game.world.entity_mut(debris).unwrap().vel = Vec2::new(vx, vy);
             }
+            game.sound("sndThump", boss.pos);
+            boss.alarms[usize::from(index + 1)] = 50;
+            if index == 1 {
+                let worshippers = active_family_positions(game, "oHawkmanWorship");
+                for (old_id, pos) in worshippers {
+                    game.world.entity_mut(old_id).unwrap().alive = false;
+                    let new_id = spawn(game, "oHawkman", pos);
+                    let hawk = game.world.entity_mut(new_id).unwrap();
+                    hawk.health = 1;
+                    hawk.state = 98;
+                    hawk.timer = 300;
+                    hawk.vel = Vec2::new(-3.0, -5.0);
+                }
+                for (id, _) in active_family_positions(game, "oCavemanWorship") {
+                    let Some(caveman) = game.world.entity_mut(id) else {
+                        continue;
+                    };
+                    caveman.animation = 0.0;
+                    caveman.set_image_speed(0.0);
+                }
+            }
+        }
+        4 => {
+            boss.state = BOUNCE;
+            boss.timer = 0;
+            boss.data.insert("toggle".into(), 1.0);
+            boss.alarms[6] = 20;
+            game.sound("sndBigJump", boss.pos);
+            game.sound("sndAlert", boss.pos);
         }
         6 => {
             let worshippers = active_family_positions(game, "oCavemanWorship");
@@ -362,10 +325,10 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
             let controller = crate::dispatcher::descendant_instances(game, "oFinalBoss")
                 .into_iter()
                 .find(|instance| crate::dispatcher::is_active(game, *instance));
-            if let Some(crate::dispatcher::Instance::Entity(id)) = controller {
-                if let Some(controller) = game.world.entity_mut(id) {
-                    controller.data.insert("olmecDead".into(), 1.0);
-                }
+            if let Some(Instance::Entity(id)) = controller
+                && let Some(controller) = game.world.entity_mut(id)
+            {
+                controller.data.insert("olmecDead".into(), 1.0);
             }
         }
         game.flags.insert("olmec_dead".into());
@@ -394,7 +357,10 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
                 ),
         ),
     );
-    let grounded = is_grounded(&game.world, e);
+    let grounded = contacts_edge(&game.world, e, Edge::Bottom);
+    if grounded && matches!(e.state, START1 | START2 | IDLE) {
+        e.vel.y = 0.0;
+    }
     match e.state {
         START1 => {
             if game.camera.x < 176.0 {
@@ -403,83 +369,62 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
                 e.state = START2;
                 e.alarms[1] = 100;
             }
-            if grounded {
-                e.vel.y = 0.0;
-            }
-        }
-        START2 => {
-            if grounded {
-                e.vel.y = 0.0;
-            }
         }
         IDLE => {
             e.data.insert("toggle".into(), 1.0);
-            if grounded {
-                e.vel.y = 0.0;
-            }
-            if e.timer > 0 {
-                e.timer -= 1;
-            }
+            e.timer = e.timer.saturating_sub(1);
             if e.timer == 0 {
                 e.state = BOUNCE;
             }
         }
+        BOUNCE if grounded => e.vel.y = -4.0,
         BOUNCE => {
-            if grounded {
-                e.vel.y = -4.0;
-            } else {
-                e.state = RECOVER;
-                e.timer = 10;
-                game.sound("sndBigJump", e.pos);
-            }
+            e.state = RECOVER;
+            e.timer = 10;
+            game.sound("sndBigJump", e.pos);
+        }
+        RECOVER if grounded => {
+            e.state = IDLE;
+            e.timer = 40 + game.rng.range(61);
+            e.vel = Vec2::default();
+            game.sound("sndThump", e.pos);
         }
         RECOVER => {
-            if grounded {
-                e.state = IDLE;
-                e.timer = 40 + game.rng.range(61);
-                e.vel = Vec2::default();
-                game.sound("sndThump", e.pos);
-            } else {
-                if e.timer > 1 {
-                    e.timer -= 1;
-                } else if e.timer == 1 {
-                    e.vel.x = if game.player.pos.x < e.pos.x {
-                        -0.25
-                    } else if game.player.pos.x > e.pos.x + 64.0 {
-                        0.25
-                    } else {
-                        0.0
-                    };
-                    e.timer = 0;
+            if e.timer > 1 {
+                e.timer -= 1;
+            } else if e.timer == 1 {
+                e.vel.x = if game.player.pos.x < e.pos.x {
+                    -0.25
+                } else if game.player.pos.x > e.pos.x + 64.0 {
+                    0.25
                 } else {
-                    let toggle = e.value("toggle") != 0.0;
-                    if e.vel.x < 0.0 && toggle {
-                        e.vel.x -= 0.25;
-                    } else if e.vel.x < 0.0 && !toggle {
-                        e.vel.x += 0.25;
-                    }
-                    // These source tests are sequential: the first block may
-                    // cross zero before the positive block reads xVel again.
-                    if e.vel.x > 0.0 && toggle {
-                        e.vel.x += 0.25;
-                    } else if e.vel.x > 0.0 && !toggle {
-                        e.vel.x -= 0.25;
-                    }
-                    if e.vel.x <= -2.0 || e.vel.x >= 2.0 {
-                        e.data.insert("toggle".into(), f64::from(!toggle));
-                    }
+                    0.0
+                };
+                e.timer = 0;
+            } else {
+                let toggle = e.value("toggle") != 0.0;
+                let acceleration = if toggle { 0.25 } else { -0.25 };
+                if e.vel.x < 0.0 {
+                    e.vel.x -= acceleration;
                 }
-                let inactive = game.player.data.get("active") == Some(&0.0);
-                if (inactive && e.vel.y >= 0.0)
-                    || (game.player.pos.y > e.pos.y
-                        && (game.player.pos.x - (e.pos.x + 32.0)).abs() < 32.0
-                        && e.vel.x > -1.0)
-                {
-                    e.state = PREPARE;
-                    e.timer = 20;
-                    e.vel = Vec2::default();
-                    e.data.insert("my_gravity".into(), 0.0);
+                // The first adjustment can cross zero before the second test.
+                if e.vel.x > 0.0 {
+                    e.vel.x += acceleration;
                 }
+                if e.vel.x.abs() >= 2.0 {
+                    e.data.insert("toggle".into(), f64::from(!toggle));
+                }
+            }
+            let inactive = game.player.data.get("active") == Some(&0.0);
+            if (inactive && e.vel.y >= 0.0)
+                || (game.player.pos.y > e.pos.y
+                    && (game.player.pos.x - (e.pos.x + 32.0)).abs() < 32.0
+                    && e.vel.x > -1.0)
+            {
+                e.state = PREPARE;
+                e.timer = 20;
+                e.vel = Vec2::default();
+                e.data.insert("my_gravity".into(), 0.0);
             }
         }
         DROWNING => {
@@ -488,15 +433,12 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
             crate::camera_shake::request(game, 10.0);
             game.sound_if_idle("sndFlame", e.pos);
         }
+        PREPARE if e.timer > 0 => e.timer -= 1,
         PREPARE => {
-            if e.timer > 0 {
-                e.timer -= 1;
-            } else {
-                e.state = SLAM;
-                e.vel.y = 5.0;
-                e.data.insert("my_gravity".into(), 0.2);
-                e.data.insert("slammed".into(), 0.0);
-            }
+            e.state = SLAM;
+            e.vel.y = 5.0;
+            e.data.insert("my_gravity".into(), 0.2);
+            e.data.insert("slammed".into(), 0.0);
         }
         SLAM => {
             e.data.insert("carryPlayer".into(), 0.0);
@@ -531,12 +473,9 @@ pub(super) fn step(game: &mut Game, e: &mut Entity) {
                     crate::world_events::spawn_psychic_create_2_without_owner(game, pos);
                 }
             }
+            let mouth = Vec2::new(e.pos.x + 32.0, e.pos.y + 16.0);
             for _ in 0..3 {
-                spawn(
-                    game,
-                    "oYellowBall",
-                    Vec2::new(e.pos.x + 32.0, e.pos.y + 16.0),
-                );
+                spawn(game, "oYellowBall", mouth);
             }
             game.sound("sndPsychic", e.pos);
             e.state = IDLE;

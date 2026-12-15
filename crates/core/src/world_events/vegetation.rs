@@ -7,8 +7,8 @@ pub(super) fn register_raw_trees(game: &mut Game) {
     // Generated/imported producers register these at Create time. A stable
     // grid-order fallback also supports raw World::set_tile fixtures/authors.
     let mut registered_trees = vec![false; game.world.tiles.len()];
-    for e in &game.world.entities {
-        if e.alive && e.object == "oTerrainMetadata" && e.value("tree_initialized") != 0.0 {
+    for e in game.world.live_named("oTerrainMetadata") {
+        if e.value("tree_initialized") != 0.0 {
             let x = (e.pos.x / 16.0).floor() as usize;
             let y = (e.pos.y / 16.0).floor() as usize;
             if x < game.world.width && y < game.world.height {
@@ -16,22 +16,11 @@ pub(super) fn register_raw_trees(game: &mut Game) {
             }
         }
     }
-    let raw_trees: Vec<_> = game
-        .world
-        .tiles
-        .iter()
-        .enumerate()
-        .filter_map(|(i, tile)| {
-            if tile.object != "oTree" {
-                return None;
-            }
-            let x = i % game.world.width;
-            let y = i / game.world.width;
-            (!registered_trees[i]).then_some((x, y))
-        })
-        .collect();
-    for (x, y) in raw_trees {
-        initialize_tree(&mut game.world, x, y);
+    let width = game.world.width;
+    for (index, registered) in registered_trees.into_iter().enumerate() {
+        if !registered && game.world.tiles[index].object == "oTree" {
+            initialize_tree(&mut game.world, index % width, index / width);
+        }
     }
 }
 
@@ -48,12 +37,11 @@ pub(super) fn canopy_tick(game: &mut Game, count: usize) {
             }
             if object == "oLeaves" && e.value("leaves_initialized") == 0.0 {
                 let id = e.id;
-                let cemetery = game.flags.contains("cemetery") || game.flags.contains("cemetary");
-                initialize_leaves(&mut game.world, id, cemetery);
+                create_runtime_leaves(game, id);
             }
             let mut e = game.world.entities[index].clone();
             if object == "oTree" {
-                tree(game, &mut e, stored_tree);
+                tree(game, &mut e);
             } else {
                 canopy(game, &mut e);
             }
@@ -66,35 +54,25 @@ pub(super) fn canopy_tick(game: &mut Game, count: usize) {
 /// instances. Reusing metadata preserves its stable id and cell-local fields.
 pub(crate) fn initialize_tree(world: &mut crate::World, x: usize, y: usize) -> u64 {
     let pos = Vec2::new(x as f64 * 16.0 + 8.0, y as f64 * 16.0 + 8.0);
-    if let Some(index) = world.terrain_metadata_index_in_cell(x, y) {
+    let entity = if let Some(index) = world.terrain_metadata_index_in_cell(x, y) {
         if world.entities[index].value("tree_initialized") != 0.0 {
             return world.entities[index].id;
         }
         let mut metadata = world.entities.remove(index);
         metadata.place_at(pos);
-        initialize_tree_source_fields(&mut metadata);
-        let id = metadata.id;
-        world.entities.push(metadata);
-        return id;
-    }
-    let metadata = world.spawn_hidden_terrain_metadata(pos);
-    initialize_tree_source_fields(metadata);
-    metadata.id
-}
-
-fn initialize_tree_source_fields(entity: &mut Entity) {
+        world.entities.push_mut(metadata)
+    } else {
+        world.spawn_hidden_terrain_metadata(pos)
+    };
     entity.text.insert("type".into(), "Tree".into());
     entity.data.insert("burning".into(), 0.0);
     entity.data.insert("tree_initialized".into(), 1.0);
+    entity.id
 }
 
-pub(super) fn tree(game: &mut Game, e: &mut Entity, metadata: bool) {
+pub(super) fn tree(game: &mut Game, e: &mut Entity) {
     let view = game.simulation_view_rect();
-    let pos = if metadata {
-        Vec2::new(e.pos.x - 8.0, e.pos.y - 8.0)
-    } else {
-        e.pos
-    };
+    let pos = super::terrain_origin(e);
     if pos.x <= view.x - 16.0
         || pos.x >= view.x + view.w + 16.0
         || pos.y <= view.y - 16.0
@@ -103,7 +81,7 @@ pub(super) fn tree(game: &mut Game, e: &mut Entity, metadata: bool) {
     {
         return;
     }
-    let destroyed = if metadata {
+    let destroyed = if e.object == "oTerrainMetadata" {
         crate::items::explosives::destroy_unsupported_tree_tile(
             game,
             (pos.x / 16.0).floor() as usize,
@@ -120,6 +98,11 @@ pub(super) fn tree(game: &mut Game, e: &mut Entity, metadata: bool) {
         }
         e.alive = false;
     }
+}
+
+pub(super) fn create_runtime_leaves(game: &mut Game, id: u64) {
+    let cemetery = super::in_cemetery(game);
+    initialize_leaves(&mut game.world, id, cemetery);
 }
 
 /// Source Leaves Create runs synchronously in the tree generator. The runtime

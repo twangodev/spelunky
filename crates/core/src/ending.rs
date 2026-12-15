@@ -207,12 +207,12 @@ pub fn begin_custom(game: &mut Game) {
     }
     let mut ending = EndingState::new(game, EndingKind::Custom, EndingStage::Summary);
     if let Some(previous) = &game.ending {
-        ending.completed_name = previous.completed_name.clone();
+        ending.completed_name.clone_from(&previous.completed_name);
         ending.completed_level = previous.completed_level;
         ending.source_time_ms = previous.source_time_ms;
         ending.level_time_ms = previous.level_time_ms;
         ending.shortcut_used = previous.shortcut_used;
-        ending.pickup_item = previous.pickup_item.clone();
+        ending.pickup_item.clone_from(&previous.pickup_item);
     }
     enter(game, &mut ending, EndingStage::Summary, "rEndCustom");
     game.ending = Some(ending);
@@ -234,7 +234,7 @@ pub fn begin_title_credits(game: &mut Game) {
     // Damsel sprite. Preserve that source behavior in this title-only dummy.
     actor.sprite = if tunnel { "sTunnelClimb2" } else { "sClimbUp2" }.into();
     actor.vel.y = -1.;
-    actor.data.insert("animation_speed".into(), 0.6);
+    actor.set_image_speed(0.6);
     game.player.data.insert("hidden".into(), 1.);
     game.player.data.insert("active".into(), 0.);
     crate::dispatcher::destroy_player_instance(game);
@@ -266,13 +266,9 @@ pub(crate) fn live_exit_step(game: &mut Game) {
 /// Source Animation End callback after the common engine animation phase has
 /// advanced and wrapped the player's image_index exactly once.
 pub(crate) fn player_animation_end(game: &mut Game) {
-    let Some(mut s) = game.ending.take() else {
+    let Some(mut s) = game.ending.take_if(|state| state.is_live_exit()) else {
         return;
     };
-    if !s.is_live_exit() {
-        game.ending = Some(s);
-        return;
-    }
     pay_pending_collection(game);
     game.player.held = None;
     // Classic writes global.cleanSolids at the end of every Player Animation

@@ -1,5 +1,6 @@
 //! Character-body collision queries, including the distinct moveTo edge probes.
 
+use crate::collision_queries::RegisteredMask;
 use crate::dispatcher::{Instance, descendant_families};
 use crate::model::{CollisionPrecision, Game, Player, Rect, Vec2, World};
 
@@ -54,44 +55,29 @@ pub(super) struct ControllerContacts {
 
 impl ControllerContacts {
     pub(super) fn sample(world: &World, player: &mut Player) -> Self {
-        let solid_below = edge(world, player, Side::Bottom, 1.0);
-        let platform_below = precise_line(
-            world,
-            edge_rect(player, Side::Bottom, 1.0, false),
-            "oPlatform",
-        );
-        let overlapping_platform = precise_rect(world, bounds_at(player, player.pos), "oPlatform");
-        let supported = solid_below || (!overlapping_platform && platform_below);
-        let left = edge(world, player, Side::Left, 1.0);
-        let right = edge(world, player, Side::Right, 1.0);
-        let ceiling = edge(world, player, Side::Top, 1.0);
-        let ladder = cached_ladder_collision(world, player);
+        let bounds = player.bounds();
+        let touches = |side, group| precise_line(world, edge_rect(bounds, side, 1.0, false), group);
+        let solid_below = touches(Side::Bottom, "oSolid");
+        let platform_below = touches(Side::Bottom, "oPlatform");
+        let overlapping_platform = precise_rect(world, bounds, "oPlatform");
+        let left = touches(Side::Left, "oSolid");
+        let right = touches(Side::Right, "oSolid");
+        let ceiling = touches(Side::Top, "oSolid");
+        let ladder = cached_ladder_collision(world, bounds);
         set(player, "colTop", f64::from(ceiling));
-        let moveable_left = precise_line(
-            world,
-            edge_rect(player, Side::Left, 1.0, false),
-            "oMoveableSolid",
-        );
-        let moveable_right = precise_line(
-            world,
-            edge_rect(player, Side::Right, 1.0, false),
-            "oMoveableSolid",
-        );
-        let water_above = precise_line(world, edge_rect(player, Side::Top, 1.0, false), "oWater");
-        let ice_below = ledge_point(world, Vec2::new(player.pos.x, player.pos.y + 8.0), "oIce");
         Self {
             solid_below,
-            supported,
+            supported: solid_below || (!overlapping_platform && platform_below),
             platform_below,
             overlapping_platform,
             left,
             right,
             ceiling,
             ladder,
-            moveable_left,
-            moveable_right,
-            water_above,
-            ice_below,
+            moveable_left: touches(Side::Left, "oMoveableSolid"),
+            moveable_right: touches(Side::Right, "oMoveableSolid"),
+            water_above: touches(Side::Top, "oWater"),
+            ice_below: ledge_point(world, Vec2::new(player.pos.x, player.pos.y + 8.0), "oIce"),
         }
     }
 }
@@ -127,37 +113,55 @@ pub(super) fn precise_line(w: &World, r: Rect, group: &str) -> bool {
     w.line_family_except(first, second, group, None)
 }
 
-pub(super) fn first_solid_line(
-    w: &World,
-    r: Rect,
-    order: &[crate::dispatcher::Instance],
-) -> Option<crate::dispatcher::Instance> {
+/// Character probes require the first live slot itself to be active. A
+/// different active slot with the same ID cannot supply that bit here.
+pub(super) fn active_receiver(
+    world: &World,
+    instance: Instance,
+    family: Option<&str>,
+) -> Option<RegisteredMask> {
+    let matches = |object: &str| family.is_none_or(|group| crate::catalog::is_a(object, group));
+    let (origin, mask) = match instance {
+        Instance::Terrain(index) => {
+            let tile = world.tiles.get(index)?;
+            if !tile.engine_active || !matches(&tile.object) {
+                return None;
+            }
+            (world.tile_origin(index), world.tile_mask_at_index(index))
+        }
+        Instance::Entity(id) => {
+            let entity = world.entity(id)?;
+            if !entity.engine_active || !matches(&entity.object) {
+                return None;
+            }
+            (entity.pos, entity.collision_mask())
+        }
+        Instance::Player => return None,
+    };
+    Some(RegisteredMask {
+        instance,
+        origin,
+        mask,
+    })
+}
+
+pub(super) fn first_solid_line(w: &World, r: Rect, order: &[Instance]) -> Option<Instance> {
     let first = Vec2::new(r.x, r.y);
     let second = Vec2::new(r.x + r.w - 1.0, r.y + r.h - 1.0);
     // A false broad-phase answer can avoid resolving every ordered mask.
     // Keep Entity(0) eligible even though this helper excludes ID zero.
-    if !w.solid_line_except(first, second, 0)
-        && !order.contains(&crate::dispatcher::Instance::Entity(0))
-    {
+    if !w.solid_line_except(first, second, 0) && !order.contains(&Instance::Entity(0)) {
         return None;
     }
-    order.iter().copied().find(|instance| match *instance {
-        crate::dispatcher::Instance::Player => false,
-        crate::dispatcher::Instance::Terrain(index) => w.tiles.get(index).is_some_and(|tile| {
-            tile.engine_active
-                && w.tile_collision_mask((index % w.width) as i32, (index / w.width) as i32)
-                    .intersects_axis_line(first, second, CollisionPrecision::Precise)
-        }),
-        crate::dispatcher::Instance::Entity(id) => w.entity(id).is_some_and(|entity| {
-            entity.alive
-                && entity.engine_active
-                && entity.collision_mask().intersects_axis_line(
-                    first,
-                    second,
-                    CollisionPrecision::Precise,
-                )
-        }),
-    })
+    order
+        .iter()
+        .filter_map(|&receiver| active_receiver(w, receiver, None))
+        .find(|target| {
+            target
+                .mask
+                .intersects_axis_line(first, second, CollisionPrecision::Precise)
+        })
+        .map(|target| target.instance)
 }
 
 pub(super) fn collision_rect_precision(
@@ -181,8 +185,7 @@ pub(super) enum Side {
     Bottom,
 }
 
-pub(super) fn edge_rect(p: &Player, side: Side, distance: f64, move_probe: bool) -> Rect {
-    let r = bounds_at(p, p.pos);
+pub(super) fn edge_rect(r: Rect, side: Side, distance: f64, move_probe: bool) -> Rect {
     let left = gm_round(r.x);
     let right = gm_round(r.x + r.w - 1.0);
     let top = gm_round(r.y + if move_probe { 5.0 } else { 0.0 });
@@ -206,7 +209,7 @@ pub(super) fn edge_rect(p: &Player, side: Side, distance: f64, move_probe: bool)
 }
 
 pub(super) fn edge(w: &World, p: &Player, side: Side, distance: f64) -> bool {
-    precise_line(w, edge_rect(p, side, distance, false), "oSolid")
+    precise_line(w, edge_rect(p.bounds(), side, distance, false), "oSolid")
 }
 
 pub(super) fn solid_point(w: &World, pos: Vec2) -> bool {
@@ -237,8 +240,9 @@ pub(super) fn platform(w: &World, p: &Player, pos: Vec2, dy: f64) -> bool {
         return false;
     }
     debug_assert_eq!(pos, p.pos);
-    !precise_rect(w, bounds_at(p, pos), "oPlatform")
-        && precise_line(w, edge_rect(p, Side::Bottom, dy, false), "oPlatform")
+    let bounds = bounds_at(p, pos);
+    !precise_rect(w, bounds, "oPlatform")
+        && precise_line(w, edge_rect(bounds, Side::Bottom, dy, false), "oPlatform")
 }
 pub(super) fn below(w: &World, p: &Player) -> bool {
     edge(w, p, Side::Bottom, 1.0) || platform(w, p, p.pos, 1.0)

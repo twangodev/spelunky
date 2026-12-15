@@ -3,7 +3,7 @@
 //! Deactivated instances do not participate in alarms, steps, or collision
 //! queries. Temporarily removing them enforces that rule across every system.
 use crate::{Area, Entity, Game, Rect, Tile, Vec2, World, catalog};
-use std::collections::BTreeMap;
+use rustc_hash::FxHashMap;
 
 pub(crate) const ALWAYS_ACTIVE: [&str; 11] = [
     "oCharacter",
@@ -150,7 +150,7 @@ pub(crate) fn source_region_overlaps_bbox(region: Rect, bounds: Rect) -> bool {
 pub struct FrozenEntities {
     entities: Vec<Entity>,
     tiles: Vec<(usize, Tile)>,
-    original_order: BTreeMap<u64, usize>,
+    original_order: Vec<u64>,
     level_tick: u64,
     room: (String, usize, usize, Area, u32),
 }
@@ -203,17 +203,10 @@ pub(crate) fn terrain_bounds(
 /// Called before instance initialization, age, alarms and all simulation phases.
 pub fn begin(game: &mut Game) -> FrozenEntities {
     let regions = Regions::for_game(game);
-    let original_order = game
-        .world
-        .entities
-        .iter()
-        .enumerate()
-        .map(|(index, e)| (e.id, index))
-        .collect();
     let mut frozen = FrozenEntities {
         entities: Vec::new(),
         tiles: Vec::new(),
-        original_order,
+        original_order: game.world.entities.iter().map(|entity| entity.id).collect(),
         level_tick: game.level_tick,
         room: (
             game.world.name.clone(),
@@ -293,34 +286,29 @@ mod source_activation_bbox_tests {
 /// original instances retain creation order, followed by this frame's spawns.
 /// A room transition resets level_tick and discards the old room's token.
 pub fn finish(game: &mut Game, frozen: FrozenEntities) {
-    let room = (
-        &game.world.name,
-        game.world.width,
-        game.world.height,
-        game.world.area,
-        game.world.level,
-    );
+    let world = &mut game.world;
+    let (name, width, height, area, level) = frozen.room;
     if game.level_tick != frozen.level_tick.wrapping_add(1)
-        || room
-            != (
-                &frozen.room.0,
-                frozen.room.1,
-                frozen.room.2,
-                frozen.room.3,
-                frozen.room.4,
-            )
+        || world.name != name
+        || world.width != width
+        || world.height != height
+        || world.area != area
+        || world.level != level
     {
         return;
     }
     for (index, tile) in frozen.tiles {
-        game.world.tiles[index] = tile;
+        world.tiles[index] = tile;
     }
-    game.world.entities.extend(frozen.entities);
-    game.world.entities.sort_by_key(|entity| {
-        frozen
-            .original_order
-            .get(&entity.id)
-            .copied()
-            .unwrap_or(usize::MAX)
-    });
+    world.entities.extend(frozen.entities);
+    restore_entity_order(&mut world.entities, &frozen.original_order);
+}
+
+pub(crate) fn restore_entity_order(entities: &mut [Entity], order: &[u64]) {
+    let ranks: FxHashMap<_, _> = order
+        .iter()
+        .enumerate()
+        .map(|(rank, &id)| (id, rank))
+        .collect();
+    entities.sort_by_key(|entity| ranks.get(&entity.id).copied().unwrap_or(usize::MAX));
 }

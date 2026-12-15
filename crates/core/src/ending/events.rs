@@ -18,13 +18,12 @@ pub fn tick(game: &mut Game, input: &InputFrame) {
 }
 
 pub(crate) fn tick_with_normalized_input(game: &mut Game, input: &InputFrame) {
-    let Some(mut s) = game.ending.take() else {
+    let Some(mut s) = game
+        .ending
+        .take_if(|state| state.stage != EndingStage::Complete)
+    else {
         return;
     };
-    if s.stage == EndingStage::Complete {
-        game.ending = Some(s);
-        return;
-    }
     s.previous_fade_level = s.fade_level;
     game.events.clear();
     game.tick = game.tick.wrapping_add(1);
@@ -112,9 +111,8 @@ fn run_steps(game: &mut Game, state: &mut EndingState, input: &InputFrame, room:
                     let mut entity = game.world.entities.remove(index);
                     actor_step(game, state, &mut entity, input);
                     if room_still_running(game, state, room) && entity.alive {
-                        game.world
-                            .entities
-                            .insert(index.min(game.world.entities.len()), entity);
+                        let actors = &mut game.world.entities;
+                        actors.insert(index.min(actors.len()), entity);
                     }
                 }
             }

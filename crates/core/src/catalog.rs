@@ -15,8 +15,9 @@ use crate::{
 };
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
+use source_real::Real;
 use std::collections::BTreeMap;
-use std::sync::{LazyLock, OnceLock};
+use std::sync::{LazyLock, Mutex};
 
 impl ObjectDef {
     /// Default object sprite. An empty sprite is not inherited in GameMaker.
@@ -73,38 +74,55 @@ pub fn sprite(name: &str) -> Option<&'static str> {
     object(name)?.sprite_name()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MaskShape {
+    Rectangle,
+    Precise,
+}
+
 struct SpriteGeometry {
     def: SpriteDef,
     resource: &'static AtlasResource,
     first: Rect,
     envelope: Rect,
+    shape: Option<MaskShape>,
+    separate: bool,
+}
+
+impl SpriteGeometry {
+    fn new(resource: &'static AtlasResource) -> Self {
+        let def = SpriteDef {
+            id: resource.id,
+            origin: resource.origin,
+            bounds: resource.bounds.expect("bundled sprite bounds"),
+        };
+        let mask = resource.sprite_mask();
+        let shape = match mask.shape.as_str() {
+            "PRECISE" => Some(MaskShape::Precise),
+            "RECTANGLE" => Some(MaskShape::Rectangle),
+            _ => None,
+        };
+        let envelope = unscaled_bounds(def.origin, Some(def.bounds));
+        let first = if mask.separate {
+            unscaled_bounds(def.origin, resource.frames.first().and_then(|f| f.bounds))
+        } else {
+            envelope
+        };
+        Self {
+            def,
+            resource,
+            first,
+            envelope,
+            shape,
+            separate: mask.separate,
+        }
+    }
 }
 
 static SPRITES: LazyLock<FxHashMap<&str, SpriteGeometry>> = LazyLock::new(|| {
     sprite_frames()
         .iter()
-        .map(|(name, resource)| {
-            let def = SpriteDef {
-                id: resource.id,
-                origin: resource.origin,
-                bounds: resource.bounds.expect("bundled sprite bounds"),
-            };
-            let envelope = unscaled_bounds(def.origin, Some(def.bounds));
-            let first = if resource.sprite_mask().separate {
-                unscaled_bounds(def.origin, resource.frames.first().and_then(|f| f.bounds))
-            } else {
-                envelope
-            };
-            (
-                name.as_str(),
-                SpriteGeometry {
-                    def,
-                    resource,
-                    first,
-                    envelope,
-                },
-            )
-        })
+        .map(|(name, resource)| (name.as_str(), SpriteGeometry::new(resource)))
         .collect()
 });
 
@@ -233,8 +251,7 @@ pub struct CollisionMask {
     /// Source sprite envelope, independent of the selected mask frame.
     event_bounds: Option<[i32; 4]>,
     frame: Option<&'static AtlasFrameMetadata>,
-    precise: bool,
-    rectangle: bool,
+    shape: Option<MaskShape>,
     rectangle_bounds: Option<[i32; 4]>,
     origin: [i32; 2],
     pos: Vec2,
@@ -266,10 +283,9 @@ pub(crate) fn instance_mask_with_source_angle(
     let name = resolved_mask_sprite(object, current_sprite);
     let sprite = SPRITES.get(name);
     let frame = sprite.and_then(|s| s.resource.frame(animation));
-    let mask = sprite.map(|s| s.resource.sprite_mask());
     let event_bounds = sprite.map(|s| s.def.bounds);
     let origin = sprite.map_or([0, 0], |s| s.def.origin);
-    let rectangle_bounds = if mask.is_some_and(|mask| mask.separate) {
+    let rectangle_bounds = if sprite.is_some_and(|s| s.separate) {
         frame.and_then(|f| f.bounds)
     } else {
         event_bounds
@@ -283,8 +299,7 @@ pub(crate) fn instance_mask_with_source_angle(
         bounds,
         event_bounds,
         frame,
-        precise: mask.is_some_and(|mask| mask.shape == "PRECISE"),
-        rectangle: mask.is_some_and(|mask| mask.shape == "RECTANGLE"),
+        shape: sprite.and_then(|s| s.shape),
         rectangle_bounds,
         origin,
         pos,
@@ -294,8 +309,16 @@ pub(crate) fn instance_mask_with_source_angle(
     }
 }
 
-fn is_unit_scale(scale: f64) -> bool {
-    scale == 1.0 || scale == -1.0
+fn is_unit_scale(scale: Vec2) -> bool {
+    scale.x.abs() == 1.0 && scale.y.abs() == 1.0
+}
+
+fn unit_image_coordinate(origin: i32, relative: i32, scale: f64) -> i32 {
+    if scale > 0.0 {
+        origin.wrapping_add(relative)
+    } else {
+        origin.wrapping_sub(relative)
+    }
 }
 
 fn resolved_mask_sprite<'a>(object: &str, current_sprite: &'a str) -> &'a str {
@@ -314,7 +337,7 @@ pub(crate) fn unit_unrotated_point_bounds(
     animation: f64,
     scale: Vec2,
 ) -> Option<Rect> {
-    if !animation.is_finite() || !is_unit_scale(scale.x) || !is_unit_scale(scale.y) {
+    if !animation.is_finite() || !is_unit_scale(scale) {
         return None;
     }
     let sprite = resolved_mask_sprite(object, current_sprite);
@@ -326,45 +349,41 @@ pub(crate) fn unit_unrotated_point_bounds(
     unit_edges_geometry(edges.bounds, edges.origin, pos, scale).map(|(bounds, _)| bounds)
 }
 
+// Mirroring and low-word conversion can each reverse an axis. Keep the
+// inclusive size in binary64 even when it spans the full signed word.
+fn inclusive_bounds([x0, x1]: [i32; 2], [y0, y1]: [i32; 2]) -> Rect {
+    Rect::new(
+        f64::from(x0.min(x1)),
+        f64::from(y0.min(y1)),
+        f64::from(x0.abs_diff(x1)) + 1.0,
+        f64::from(y0.abs_diff(y1)) + 1.0,
+    )
+}
+
 fn unit_edges_geometry(
     bounds: [i32; 4],
     origin: [i32; 2],
     pos: Vec2,
     scale: Vec2,
 ) -> Option<(Rect, Vec2)> {
-    if !is_unit_scale(scale.x) || !is_unit_scale(scale.y) {
+    if !is_unit_scale(scale) {
         return None;
     }
     let [left, top, right, bottom] = bounds;
-    let x0 = round_binary64_to_low_i32(binary64_sum_exact(
-        pos.x,
-        f64::from(left.wrapping_sub(origin[0])) * scale.x,
-    )?)?;
-    let x1 = round_binary64_to_low_i32(binary64_sum_exact(
-        binary64_sum_exact(
-            pos.x,
-            f64::from(right.wrapping_sub(origin[0]).wrapping_add(1)) * scale.x,
-        )?,
-        -1.0,
-    )?)?;
-    let y0 = round_binary64_to_low_i32(binary64_sum_exact(
-        pos.y,
-        f64::from(top.wrapping_sub(origin[1])) * scale.y,
-    )?)?;
-    let y1 = round_binary64_to_low_i32(binary64_sum_exact(
-        binary64_sum_exact(
-            pos.y,
-            f64::from(bottom.wrapping_sub(origin[1]).wrapping_add(1)) * scale.y,
-        )?,
-        -1.0,
-    )?)?;
+    let axis = |near: i32, far: i32, origin, pos, scale| {
+        let near = f64::from(near.wrapping_sub(origin)) * scale;
+        let far = f64::from(far.wrapping_sub(origin).wrapping_add(1)) * scale;
+        let first = binary64_sum_exact(pos, near)?;
+        let last = binary64_sum_exact(binary64_sum_exact(pos, far)?, -1.0)?;
+        Some([
+            round_binary64_to_low_i32(first)?,
+            round_binary64_to_low_i32(last)?,
+        ])
+    };
+    let x = axis(left, right, origin[0], pos.x, scale.x)?;
+    let y = axis(top, bottom, origin[1], pos.y, scale.y)?;
     Some((
-        Rect::new(
-            f64::from(x0.min(x1)),
-            f64::from(y0.min(y1)),
-            f64::from(x0.max(x1)) - f64::from(x0.min(x1)) + 1.0,
-            f64::from(y0.max(y1)) - f64::from(y0.min(y1)) + 1.0,
-        ),
+        inclusive_bounds(x, y),
         Vec2::new(
             f64::from(round_binary64_to_low_i32(pos.x)?),
             f64::from(round_binary64_to_low_i32(pos.y)?),
@@ -394,6 +413,37 @@ fn round_binary64_to_low_i32(value: f64) -> Option<i32> {
     Some((value.round_ties_even() as i64) as i32)
 }
 
+impl AtlasFrameMetadata {
+    fn opaque_pixel(&self, x: i32, y: i32) -> Option<bool> {
+        let x = usize::try_from(x).ok()?;
+        let y = usize::try_from(y).ok()?;
+        if x >= self.mask_width? || y >= self.mask_height? {
+            return None;
+        }
+        let index = self.mask_offset? + y * self.mask_stride? + x / 8;
+        let byte = crate::atlas_metadata::COLLISION_MASKS.get(index)?;
+        Some(byte & (1 << (x % 8)) != 0)
+    }
+}
+
+struct QueryBounds {
+    bounds: Rect,
+    right: f64,
+    bottom: f64,
+    pixel_origin: Option<Vec2>,
+}
+
+impl QueryBounds {
+    // 0x4AC834/0x4ACEEC compare raw inclusive query endpoints before rounding.
+    fn overlaps(&self, first: Vec2, second: Vec2) -> bool {
+        self.bounds.is_valid()
+            && self.right > first.x.min(second.x)
+            && self.bounds.x <= first.x.max(second.x)
+            && self.bottom > first.y.min(second.y)
+            && self.bounds.y <= first.y.max(second.y)
+    }
+}
+
 impl CollisionMask {
     pub fn bounds(&self) -> Rect {
         self.bounds
@@ -404,21 +454,13 @@ impl CollisionMask {
     /// their separately verified fractional-placement sampler below.
     pub fn supports_precise_pixels(&self) -> bool {
         self.angle == 0.0
-            && self.scale.x.abs() == 1.0
-            && self.scale.y.abs() == 1.0
+            && is_unit_scale(self.scale)
             && self.pos.x.fract() == 0.0
             && self.pos.y.fract() == 0.0
     }
 
     pub(crate) fn supports_source_query_pixels(&self) -> bool {
-        self.frame.is_some()
-            && self.event_bounds.is_some()
-            && (self.precise || self.rectangle)
-            && self.scale.x.is_finite()
-            && self.scale.y.is_finite()
-            && self.pos.x.is_finite()
-            && self.pos.y.is_finite()
-            && self.source_query_geometry().is_some()
+        self.shape.is_some() && self.query_geometry().is_some()
     }
 
     /// The source mattock adapter still admits only unrotated mask metadata.
@@ -430,63 +472,64 @@ impl CollisionMask {
 
     // Unrotated ±1 scales use binary64 when every translation is exact.
     // Anything wider stays on the PC64 cache below.
-    fn source_query_geometry(&self) -> Option<(Rect, Vec2)> {
+    fn event_geometry(&self) -> Option<(Rect, Vec2)> {
         if self.angle != 0.0 {
-            return self.event_geometry();
+            return self.rotated_event_geometry();
         }
         if let Some(geometry) = self.exact_unit_event_geometry() {
             return Some(geometry);
         }
         let [left, top, right, bottom] = self.event_bounds?;
-        let px = source_real::Real::from_f64(self.pos.x)?;
-        let py = source_real::Real::from_f64(self.pos.y)?;
-        let sx = source_real::Real::from_f64(self.scale.x)?;
-        let sy = source_real::Real::from_f64(self.scale.y)?;
-        let one = source_real::Real::from_i32(1);
-        let x0 = px
-            .add(source_real::Real::from_i32(left.wrapping_sub(self.origin[0])).mul(sx))
-            .round_i32()?;
-        let x1 = px
-            .add(
-                source_real::Real::from_i32(right.wrapping_sub(self.origin[0]).wrapping_add(1))
-                    .mul(sx),
-            )
-            .sub(one)
-            .round_i32()?;
-        let y0 = py
-            .add(source_real::Real::from_i32(top.wrapping_sub(self.origin[1])).mul(sy))
-            .round_i32()?;
-        let y1 = py
-            .add(
-                source_real::Real::from_i32(bottom.wrapping_sub(self.origin[1]).wrapping_add(1))
-                    .mul(sy),
-            )
-            .sub(one)
-            .round_i32()?;
+        let px = Real::from_f64(self.pos.x)?;
+        let py = Real::from_f64(self.pos.y)?;
+        let axis = |near: i32, far: i32, origin, pos: Real, scale| {
+            let scale = Real::from_f64(scale)?;
+            let near = Real::from_i32(near.wrapping_sub(origin));
+            let far = Real::from_i32(far.wrapping_sub(origin).wrapping_add(1));
+            // Translate before subtracting the last pixel in the unrotated path.
+            let first = pos.add(near.mul(scale));
+            let last = pos.add(far.mul(scale)).sub(Real::from_i32(1));
+            Some([first.round_i32()?, last.round_i32()?])
+        };
+        let x = axis(left, right, self.origin[0], px, self.scale.x)?;
+        let y = axis(top, bottom, self.origin[1], py, self.scale.y)?;
         Some((
-            Rect::new(
-                f64::from(x0.min(x1)),
-                f64::from(y0.min(y1)),
-                f64::from(x0.max(x1)) - f64::from(x0.min(x1)) + 1.0,
-                f64::from(y0.max(y1)) - f64::from(y0.min(y1)) + 1.0,
-            ),
+            inclusive_bounds(x, y),
             Vec2::new(f64::from(px.round_i32()?), f64::from(py.round_i32()?)),
         ))
     }
 
     fn source_query_round(value: f64) -> Option<i32> {
         // Original 403498 returns the LOW word of a signed64 FISTP result.
-        round_binary64_to_low_i32(value).or_else(|| source_real::Real::from_f64(value)?.round_i32())
+        round_binary64_to_low_i32(value).or_else(|| Real::from_f64(value)?.round_i32())
     }
 
-    fn source_query_exclusive_edges(&self, bounds: Rect) -> (f64, f64) {
-        if self.angle == 0.0 && self.frame.is_some() && self.source_query_geometry().is_some() {
+    fn query_geometry(&self) -> Option<(Rect, Vec2)> {
+        self.frame?;
+        self.event_geometry()
+    }
+
+    fn query_bounds(&self) -> QueryBounds {
+        let geometry = self.query_geometry();
+        let bounds = geometry.map_or(self.bounds, |(bounds, _)| bounds);
+        let (right, bottom) = if self.angle == 0.0 && geometry.is_some() {
             // Original 4AC745/4AD063 INC the signed32 cached R/B before FILD.
-            let right = ((bounds.x + bounds.w - 1.0) as i32).wrapping_add(1);
-            let bottom = ((bounds.y + bounds.h - 1.0) as i32).wrapping_add(1);
-            (f64::from(right), f64::from(bottom))
+            let successor = |end: f64| f64::from(((end - 1.0) as i32).wrapping_add(1));
+            (
+                successor(bounds.x + bounds.w),
+                successor(bounds.y + bounds.h),
+            )
         } else {
             (bounds.x + bounds.w, bounds.y + bounds.h)
+        };
+        let pixel_origin = geometry
+            .filter(|_| self.shape.is_some())
+            .map(|(_, origin)| origin);
+        QueryBounds {
+            bounds,
+            right,
+            bottom,
+            pixel_origin,
         }
     }
 
@@ -495,10 +538,7 @@ impl CollisionMask {
             // Explicit shape queries keep their established binary64
             // transform. Automatic object-event sampling below models the
             // executable's stored QWORD trig coefficients and x87 inverse.
-            if self.angle.abs() == std::f64::consts::PI
-                && self.scale.x.abs() == 1.0
-                && self.scale.y.abs() == 1.0
-            {
+            if self.angle.abs() == std::f64::consts::PI && is_unit_scale(self.scale) {
                 return self.half_turn_source_pixel(x, y);
             }
             let (sin, cos) = self.angle.sin_cos();
@@ -510,18 +550,11 @@ impl CollisionMask {
             .floor() as i32;
             return self.image_pixel(image_x, image_y);
         }
-        if self.scale.x.abs() == 1.0 && self.scale.y.abs() == 1.0 {
-            let ix = self.origin[0].wrapping_add(if self.scale.x > 0.0 {
-                x
-            } else {
-                x.wrapping_neg()
-            });
-            let iy = self.origin[1].wrapping_add(if self.scale.y > 0.0 {
-                y
-            } else {
-                y.wrapping_neg()
-            });
-            return self.image_pixel(ix, iy);
+        if is_unit_scale(self.scale) {
+            return self.image_pixel(
+                unit_image_coordinate(self.origin[0], x, self.scale.x),
+                unit_image_coordinate(self.origin[1], y, self.scale.y),
+            );
         }
         let inverse_pixel = |relative: i32, scale: f64, origin: i32| -> Option<i32> {
             if scale == 0.0 {
@@ -532,9 +565,9 @@ impl CollisionMask {
                 // coordinate to -1, which is outside the mask.
                 return Some(-1);
             }
-            source_real::Real::from_i32(relative)
-                .div(source_real::Real::from_f64(scale)?)
-                .map(|n| n.add(source_real::Real::from_i32(origin)))?
+            Real::from_i32(relative)
+                .div(Real::from_f64(scale)?)?
+                .add(Real::from_i32(origin))
                 .floor_i32()
         };
         let Some(ix) = inverse_pixel(x, self.scale.x, self.origin[0]) else {
@@ -556,7 +589,7 @@ impl CollisionMask {
         let Some(frame) = self.frame else {
             return false;
         };
-        if self.rectangle {
+        if self.shape == Some(MaskShape::Rectangle) {
             // GM8 materializes rectangle masks as boolean pixels filling the
             // selected mask's inclusive bounds, regardless of image alpha.
             return self
@@ -565,50 +598,25 @@ impl CollisionMask {
                     image_x >= left && image_x <= right && image_y >= top && image_y <= bottom
                 });
         }
-        let (Some(offset), Some(stride), Some(width), Some(height)) = (
-            frame.mask_offset,
-            frame.mask_stride,
-            frame.mask_width,
-            frame.mask_height,
-        ) else {
-            return false;
-        };
-        if image_x < 0 || image_y < 0 || image_x as usize >= width || image_y as usize >= height {
-            return false;
-        }
-        let index = offset + image_y as usize * stride + image_x as usize / 8;
-        crate::atlas_metadata::COLLISION_MASKS
-            .get(index)
-            .is_some_and(|byte| byte & (1 << (image_x as usize % 8)) != 0)
+        frame.opaque_pixel(image_x, image_y).unwrap_or(false)
     }
 
     /// collision_point uses the cached aggregate integer bbox, unlike smooth
     /// sprite geometry or the explicit rectangle query rasterizer. Reuse the
     /// independently verified bbox updater for its supported transforms only.
     pub(crate) fn point_bounds(&self) -> Rect {
-        if self.frame.is_none() {
-            return self.bounds;
-        }
-        self.source_query_geometry()
+        self.query_geometry()
             .map_or(self.bounds, |(bounds, _)| bounds)
     }
 
     pub fn contains(&self, point: Vec2, precision: CollisionPrecision) -> bool {
         // Canonical 0x4AC73F compares the ORIGINAL doubles to integer bbox
         // edges. Rounding the query first would admit points just outside it.
-        let bounds = self.point_bounds();
-        let (right, bottom) = self.source_query_exclusive_edges(bounds);
-        if !bounds.is_valid()
-            || point.x < bounds.x
-            || point.y < bounds.y
-            || point.x >= right
-            || point.y >= bottom
-            || !point.x.is_finite()
-            || !point.y.is_finite()
-        {
+        let query = self.query_bounds();
+        if !point.x.is_finite() || !point.y.is_finite() || !query.overlaps(point, point) {
             return false;
         }
-        if precision == CollisionPrecision::BoundingBox || !self.supports_source_query_pixels() {
+        if precision == CollisionPrecision::BoundingBox || query.pixel_origin.is_none() {
             return true;
         }
         // 0x4AC7D2..802 rounds the query and instance origins separately.
@@ -631,22 +639,7 @@ impl CollisionMask {
     /// integer bounds for the verified source transforms, as point queries do.
     /// This also permits reversed corners and zero-area query rectangles.
     pub fn intersects_rectangle_bbox(&self, first: Vec2, second: Vec2) -> bool {
-        if !first.x.is_finite()
-            || !first.y.is_finite()
-            || !second.x.is_finite()
-            || !second.y.is_finite()
-        {
-            return false;
-        }
-        let bounds = self.point_bounds();
-        let (right, bottom) = self.source_query_exclusive_edges(bounds);
-        // Canonical 0x4AC834..0x4AC923 compares the raw endpoints against
-        // inclusive cached edges. In particular, do not add one to query max.
-        bounds.is_valid()
-            && right > first.x.min(second.x)
-            && bounds.x <= first.x.max(second.x)
-            && bottom > first.y.min(second.y)
-            && bounds.y <= first.y.max(second.y)
+        self.intersects_rectangle(first, second, CollisionPrecision::BoundingBox)
     }
 
     /// Source `collision_rectangle` with raw inclusive corners. Unlike the
@@ -666,11 +659,12 @@ impl CollisionMask {
         {
             return false;
         }
+        let query = self.query_bounds();
         if precision == CollisionPrecision::BoundingBox {
-            return self.intersects_rectangle_bbox(first, second);
+            return query.overlaps(first, second);
         }
-        if !self.supports_source_query_pixels() {
-            return self.intersects(
+        let fallback = || {
+            self.intersects(
                 Rect::new(
                     first.x.min(second.x),
                     first.y.min(second.y),
@@ -678,15 +672,14 @@ impl CollisionMask {
                     (first.y - second.y).abs() + 1.0,
                 ),
                 precision,
-            );
-        }
-        // 0x4AC834 performs the raw bbox gate before any endpoint conversion.
-        if !self.intersects_rectangle_bbox(first, second) {
-            return false;
-        }
-        let Some((bounds, origin)) = self.source_query_geometry() else {
-            return false;
+            )
         };
+        let Some(origin) = query.pixel_origin else {
+            return fallback();
+        };
+        if !query.overlaps(first, second) {
+            return false;
+        }
         // 0x4AC9C6..4ACA35 independently rounds sorted query corners and the
         // instance origin; 0x48AB50 clips the resulting inclusive pixel box.
         let (Some(left), Some(right), Some(top), Some(bottom)) = (
@@ -695,28 +688,10 @@ impl CollisionMask {
             Self::source_query_round(first.y.min(second.y)),
             Self::source_query_round(first.y.max(second.y)),
         ) else {
-            return self.intersects(
-                Rect::new(
-                    first.x.min(second.x),
-                    first.y.min(second.y),
-                    (first.x - second.x).abs() + 1.0,
-                    (first.y - second.y).abs() + 1.0,
-                ),
-                precision,
-            );
+            return fallback();
         };
         // 419E08/407CD4 do not re-sort signed endpoints after low32 conversion.
-        for y in top.max(bounds.y as i32)..=bottom.min((bounds.y + bounds.h - 1.0) as i32) {
-            for x in left.max(bounds.x as i32)..=right.min((bounds.x + bounds.w - 1.0) as i32) {
-                if self.source_query_pixel(
-                    x.wrapping_sub(origin.x as i32),
-                    y.wrapping_sub(origin.y as i32),
-                ) {
-                    return true;
-                }
-            }
-        }
-        false
+        self.any_query_pixel(query.bounds, origin, [left, top, right, bottom])
     }
 
     /// Source axis-aligned `collision_line`: raw endpoints first meet the
@@ -731,58 +706,52 @@ impl CollisionMask {
         second: Vec2,
         precision: CollisionPrecision,
     ) -> bool {
-        let Some(query) = Rect::axis_line_bounds(first, second) else {
+        let Some(line) = Rect::axis_line_bounds(first, second) else {
             return false;
         };
-        if !self.supports_source_query_pixels() {
-            return self.intersects(query, precision);
-        }
-        let Some((bounds, origin)) = self.source_query_geometry() else {
-            return self.intersects(query, precision);
+        let query = self.query_bounds();
+        let Some(origin) = query.pixel_origin else {
+            return self.intersects(line, precision);
         };
-        let (right_exclusive, bottom_exclusive) = self.source_query_exclusive_edges(bounds);
-        // 0x4ACEEC rejects raw endpoints before any RTE conversion, using
-        // inclusive cached edges. A query just outside must stay outside.
-        if !bounds.is_valid()
-            || right_exclusive <= first.x.min(second.x)
-            || bounds.x > first.x.max(second.x)
-            || bottom_exclusive <= first.y.min(second.y)
-            || bounds.y > first.y.max(second.y)
-        {
+        if !query.overlaps(first, second) {
             return false;
         }
-        // 0x4AD024 clips a horizontal segment to [L,R+1] before rounding.
-        // A vertical segment surviving the raw bbox test needs no X clipping.
         if precision == CollisionPrecision::BoundingBox {
             return true;
         }
+        // 0x4AD024 clips a horizontal segment to [L,R+1] before rounding.
+        // A vertical segment surviving the raw bbox test needs no X clipping.
         let (Some(left), Some(right), Some(y0), Some(y1)) = (
-            Self::source_query_round(first.x.min(second.x).max(bounds.x)),
-            Self::source_query_round(first.x.max(second.x).min(right_exclusive)),
+            Self::source_query_round(first.x.min(second.x).max(query.bounds.x)),
+            Self::source_query_round(first.x.max(second.x).min(query.right)),
             Self::source_query_round(first.y),
             Self::source_query_round(second.y),
         ) else {
-            return self.intersects(query, precision);
+            return self.intersects(line, precision);
         };
         // 48B100 sorts ONLY converted signed Y. X remains the wrapper's
         // raw preordered/clipped pair, even if low32 conversion reverses it.
-        let top = y0.min(y1);
-        let bottom = y0.max(y1);
-        // 0x48B0D4 delegates an axis line/point to the inclusive rectangle
-        // pixel kernel0x48AB50, which clamps to the aggregate cached bounds.
-        for y in top.max(bounds.y as i32)..=bottom.min((bounds.y + bounds.h - 1.0) as i32) {
-            for x in left.max(bounds.x as i32)..=right.min((bounds.x + bounds.w - 1.0) as i32) {
-                // Rectangle source masks are materialized boolean pixels too:
-                // an aggregate bbox hit alone can include an empty half-tie row.
-                if self.source_query_pixel(
-                    x.wrapping_sub(origin.x as i32),
-                    y.wrapping_sub(origin.y as i32),
-                ) {
-                    return true;
-                }
-            }
-        }
-        false
+        self.any_query_pixel(query.bounds, origin, [left, y0.min(y1), right, y0.max(y1)])
+    }
+
+    // 0x48B0D4 delegates axis lines to 0x48AB50's inclusive rectangle kernel.
+    fn any_query_pixel(
+        &self,
+        bounds: Rect,
+        origin: Vec2,
+        [left, top, right, bottom]: [i32; 4],
+    ) -> bool {
+        // Even rectangle masks can have an empty row at a half tie.
+        let columns = left.max(bounds.x as i32)..=right.min((bounds.x + bounds.w - 1.0) as i32);
+        let mut rows = top.max(bounds.y as i32)..=bottom.min((bounds.y + bounds.h - 1.0) as i32);
+        rows.any(|y| columns.clone().any(|x| self.query_pixel_at(origin, x, y)))
+    }
+
+    fn query_pixel_at(&self, origin: Vec2, x: i32, y: i32) -> bool {
+        self.source_query_pixel(
+            x.wrapping_sub(origin.x as i32),
+            y.wrapping_sub(origin.y as i32),
+        )
     }
 
     pub fn intersects(&self, rect: Rect, precision: CollisionPrecision) -> bool {
@@ -790,7 +759,7 @@ impl CollisionMask {
             return false;
         }
         if precision == CollisionPrecision::BoundingBox
-            || !self.precise
+            || self.shape != Some(MaskShape::Precise)
             || !self.supports_precise_pixels()
         {
             return true;
@@ -801,73 +770,55 @@ impl CollisionMask {
             ((rect.x + rect.w).min(self.bounds.x + self.bounds.w) - self.pos.x).ceil() as i32;
         let bottom =
             ((rect.y + rect.h).min(self.bounds.y + self.bounds.h) - self.pos.y).ceil() as i32;
-        for y in top..bottom {
-            for x in left..right {
-                if self.pixel(x, y) {
-                    return true;
-                }
-            }
-        }
-        false
+        (top..bottom).any(|y| (left..right).any(|x| self.pixel(x, y)))
     }
 
-    fn event_geometry(&self) -> Option<(Rect, Vec2)> {
-        if self.angle == 0.0 {
-            return self.source_query_geometry();
-        }
+    fn rotated_event_geometry(&self) -> Option<(Rect, Vec2)> {
         if !self.angle.is_finite()
             || !self.pos.x.is_finite()
             || !self.pos.y.is_finite()
             || !self.scale.x.is_finite()
             || !self.scale.y.is_finite()
-            || (self.angle != 0.0 && (self.scale.x == 0.0 || self.scale.y == 0.0))
+            || self.scale.x == 0.0
+            || self.scale.y == 0.0
         {
             return None;
         }
         let [left, top, right, bottom] = self.event_bounds?;
-        if self.angle != 0.0 {
-            // Canonical 0x4AAAC1..0x4AADBF transforms the aggregate source
-            // sprite envelope's inclusive endpoints, then rounds each extreme
-            // independently. Its positive GML angle is our negative screen
-            // angle. The instance origin is rounded separately for sampling.
-            // 0x4AAAC1..0x4AADBF scales the inclusive source bbox edges
-            // before rotating. It represents the far edge as (max+1)*scale-1,
-            // matching the native unrotated cache's pixel-inclusive extent.
-            if let Some((inverse_sin, cos)) =
-                source_event_trig(self.angle, self.source_image_angle_degrees)
-            {
-                return source_rotated_event_geometry(
-                    [left, top, right, bottom],
-                    self.origin,
-                    self.pos,
-                    self.scale,
-                    -inverse_sin,
-                    cos,
-                );
-            }
-            let x0 = f64::from(left.min(right) - self.origin[0]) * self.scale.x;
-            let x1 = f64::from(left.max(right) - self.origin[0] + 1) * self.scale.x - 1.0;
-            let y0 = f64::from(top.min(bottom) - self.origin[1]) * self.scale.y;
-            let y1 = f64::from(top.max(bottom) - self.origin[1] + 1) * self.scale.y - 1.0;
-            let (x0, x1) = (x0.min(x1), x0.max(x1));
-            let (y0, y1) = (y0.min(y1), y0.max(y1));
-            let (sin, cos) = source_event_trig(self.angle, self.source_image_angle_degrees)
-                .map(|(inverse_sin, cos)| (-inverse_sin, cos))
-                .unwrap_or_else(|| (-self.angle).sin_cos());
-            let left = (self.pos.x + (cos * x0).min(cos * x1) + (sin * y0).min(sin * y1))
-                .round_ties_even();
-            let right = (self.pos.x + (cos * x0).max(cos * x1) + (sin * y0).max(sin * y1))
-                .round_ties_even();
-            let top = (self.pos.y + (cos * y0).min(cos * y1) - (sin * x0).max(sin * x1))
-                .round_ties_even();
-            let bottom = (self.pos.y + (cos * y0).max(cos * y1) - (sin * x0).min(sin * x1))
-                .round_ties_even();
-            return Some((
-                Rect::new(left, top, right - left + 1.0, bottom - top + 1.0),
-                Vec2::new(self.pos.x.round_ties_even(), self.pos.y.round_ties_even()),
-            ));
+        // 0x4AAAC1..0x4AADBF scales each inclusive extent before rotating.
+        // The source angle is the negative screen angle. Round each extreme
+        // and the instance origin independently before sampling.
+        if let Some((inverse_sin, cos)) =
+            source_event_trig(self.angle, self.source_image_angle_degrees)
+        {
+            return source_rotated_event_geometry(
+                [left, top, right, bottom],
+                self.origin,
+                self.pos,
+                self.scale,
+                -inverse_sin,
+                cos,
+            );
         }
-        None
+        let x0 = f64::from(left.min(right) - self.origin[0]) * self.scale.x;
+        let x1 = f64::from(left.max(right) - self.origin[0] + 1) * self.scale.x - 1.0;
+        let y0 = f64::from(top.min(bottom) - self.origin[1]) * self.scale.y;
+        let y1 = f64::from(top.max(bottom) - self.origin[1] + 1) * self.scale.y - 1.0;
+        let (x0, x1) = (x0.min(x1), x0.max(x1));
+        let (y0, y1) = (y0.min(y1), y0.max(y1));
+        let (sin, cos) = (-self.angle).sin_cos();
+        let left =
+            (self.pos.x + (cos * x0).min(cos * x1) + (sin * y0).min(sin * y1)).round_ties_even();
+        let right =
+            (self.pos.x + (cos * x0).max(cos * x1) + (sin * y0).max(sin * y1)).round_ties_even();
+        let top =
+            (self.pos.y + (cos * y0).min(cos * y1) - (sin * x0).max(sin * x1)).round_ties_even();
+        let bottom =
+            (self.pos.y + (cos * y0).max(cos * y1) - (sin * x0).min(sin * x1)).round_ties_even();
+        Some((
+            Rect::new(left, top, right - left + 1.0, bottom - top + 1.0),
+            Vec2::new(self.pos.x.round_ties_even(), self.pos.y.round_ties_even()),
+        ))
     }
 
     fn exact_unit_event_geometry(&self) -> Option<(Rect, Vec2)> {
@@ -881,7 +832,7 @@ impl CollisionMask {
     /// Zero-scale rotated transforms retain the bbox fallback because the
     /// native inverse sampler divides by each image scale.
     pub fn intersects_mask(&self, other: &Self) -> bool {
-        if !(self.precise || self.rectangle) || !(other.precise || other.rectangle) {
+        if self.shape.is_none() || other.shape.is_none() {
             return self.bounds.intersects(other.bounds);
         }
         let (Some((bounds, pos)), Some((other_bounds, other_pos))) =
@@ -899,26 +850,15 @@ impl CollisionMask {
         let top = bounds.y.max(other_bounds.y) as i32;
         let right = (bounds.x + bounds.w).min(other_bounds.x + other_bounds.w) as i32;
         let bottom = (bounds.y + bounds.h).min(other_bounds.y + other_bounds.h) as i32;
+        let first = self.event_sampler(pos);
+        let second = other.event_sampler(other_pos);
+        (top..bottom).any(|y| (left..right).any(|x| first(x, y) && second(x, y)))
+    }
+
+    fn event_sampler(&self, origin: Vec2) -> impl Fn(i32, i32) -> bool {
         let (sin, cos) = source_event_trig(self.angle, self.source_image_angle_degrees)
             .unwrap_or_else(|| self.angle.sin_cos());
-        let (other_sin, other_cos) =
-            source_event_trig(other.angle, other.source_image_angle_degrees)
-                .unwrap_or_else(|| other.angle.sin_cos());
-        for y in top..bottom {
-            for x in left..right {
-                if self.event_pixel(x - pos.x as i32, y - pos.y as i32, sin, cos)
-                    && other.event_pixel(
-                        x - other_pos.x as i32,
-                        y - other_pos.y as i32,
-                        other_sin,
-                        other_cos,
-                    )
-                {
-                    return true;
-                }
-            }
-        }
-        false
+        move |x, y| self.event_pixel(x - origin.x as i32, y - origin.y as i32, sin, cos)
     }
 
     fn intersects_unrotated_mask(
@@ -950,47 +890,31 @@ impl CollisionMask {
         // Native SUB/JL uses SF xor OF (signed operand ordering), followed
         // by wrapping count/INC. The inclusive integer ranges visit the same
         // finite pixels; the selected mask checks have no gameplay callbacks.
-        for x in left..=right {
-            for y in top..=bottom {
-                if self
-                    .source_query_pixel(x.wrapping_sub(pos.x as i32), y.wrapping_sub(pos.y as i32))
-                    && other.source_query_pixel(
-                        x.wrapping_sub(other_pos.x as i32),
-                        y.wrapping_sub(other_pos.y as i32),
-                    )
-                {
-                    return true;
-                }
-            }
-        }
-        false
+        (left..=right).any(|x| {
+            (top..=bottom)
+                .any(|y| self.query_pixel_at(pos, x, y) && other.query_pixel_at(other_pos, x, y))
+        })
     }
 
     fn event_pixel(&self, x: i32, y: i32, sin: f64, cos: f64) -> bool {
         if self.angle == 0.0 {
             return self.source_query_pixel(x, y);
         }
-        if self.angle.abs() == std::f64::consts::PI
-            && self.scale.x.abs() == 1.0
-            && self.scale.y.abs() == 1.0
-        {
-            // At a half turn, the source's x87 sin(-180 degrees) retains a
-            // signed sub-ulp residual through the final floor. `f64::sin`
-            // returns a much larger residual with the opposite sign, and
-            // adding an integer origin can either erase or reverse that
-            // one-pixel decision. Preserve the source residual's sign without
-            // depending on host libm or x87 availability (including Wasm).
+        if self.angle.abs() == std::f64::consts::PI && is_unit_scale(self.scale) {
             return self.half_turn_source_pixel(x, y);
         }
         // 0x48A7DD..0x48A987 receives image_angle in degrees. Rebuild that
         // source angle from our screen-radian adapter, round its degree to
         // radian conversion once, then use the deterministic PC64 arithmetic
         // model for the source's x87 multiply/add/divide/floor sequence.
-        let Some(image_x) = source_inverse_pixel(x, y, cos, sin, self.scale.x, self.origin[0])
+        let Some(image_x) = source_inverse_coordinate(x, y, cos, sin, self.scale.x, self.origin[0])
+            .and_then(Real::floor_i32)
         else {
             return false;
         };
-        let Some(image_y) = source_inverse_pixel(y, x, cos, -sin, self.scale.y, self.origin[1])
+        let Some(image_y) =
+            source_inverse_coordinate(y, x, cos, -sin, self.scale.y, self.origin[1])
+                .and_then(Real::floor_i32)
         else {
             return false;
         };
@@ -1003,65 +927,35 @@ impl CollisionMask {
         // returns a much larger residual with the opposite sign, and adding
         // an integer origin can either erase or reverse that one-pixel
         // decision. Preserve the source residual's sign portably.
-        let sine_sign = if self.angle.is_sign_negative() {
-            1_i64
-        } else {
-            -1_i64
+        let sine_sign = if self.angle.is_sign_negative() { 1 } else { -1 };
+        let coordinate = |origin, relative, scale: f64, residual: i32| {
+            let residual = if scale > 0.0 { residual } else { -residual };
+            unit_image_coordinate(origin, relative, -scale).wrapping_sub(i32::from(residual < 0))
         };
-        let scale_x_sign = if self.scale.x > 0.0 { 1_i64 } else { -1_i64 };
-        let scale_y_sign = if self.scale.y > 0.0 { 1_i64 } else { -1_i64 };
-        let x_residual_sign = sine_sign * i64::from(y.signum()) * scale_x_sign;
-        let y_residual_sign = -sine_sign * i64::from(x.signum()) * scale_y_sign;
-        let mut image_x = self.origin[0].wrapping_add(if self.scale.x > 0.0 {
-            x.wrapping_neg()
-        } else {
-            x
-        });
-        let mut image_y = self.origin[1].wrapping_add(if self.scale.y > 0.0 {
-            y.wrapping_neg()
-        } else {
-            y
-        });
-        if x_residual_sign < 0 {
-            image_x = image_x.wrapping_sub(1);
-        }
-        if y_residual_sign < 0 {
-            image_y = image_y.wrapping_sub(1);
-        }
+        let image_x = coordinate(self.origin[0], x, self.scale.x, sine_sign * y.signum());
+        let image_y = coordinate(self.origin[1], y, self.scale.y, -sine_sign * x.signum());
         self.image_pixel(image_x, image_y)
     }
 }
 
-fn source_scaled_extent(
-    low: i32,
-    high: i32,
-    origin: i32,
-    scale: source_real::Real,
-) -> Option<(source_real::Real, source_real::Real)> {
-    let one = source_real::Real::from_i32(1);
-    let first = source_real::Real::from_i32(low.wrapping_sub(origin)).mul(scale);
-    let last = source_real::Real::from_i32(high.wrapping_sub(origin).wrapping_add(1))
-        .mul(scale)
-        .sub(one);
-    Some(if first.cmp(last).is_le() {
-        (first, last)
-    } else {
-        (last, first)
-    })
-}
-
-fn source_rotated_extent(
-    low: source_real::Real,
-    high: source_real::Real,
-    coefficient: source_real::Real,
-) -> (source_real::Real, source_real::Real) {
-    let first = low.mul(coefficient);
-    let last = high.mul(coefficient);
+fn ordered_extent(first: Real, last: Real) -> (Real, Real) {
     if first.cmp(last).is_le() {
         (first, last)
     } else {
         (last, first)
     }
+}
+
+fn source_scaled_extent(low: i32, high: i32, origin: i32, scale: Real) -> (Real, Real) {
+    let first = Real::from_i32(low.wrapping_sub(origin)).mul(scale);
+    let last = Real::from_i32(high.wrapping_sub(origin).wrapping_add(1))
+        .mul(scale)
+        .sub(Real::from_i32(1));
+    ordered_extent(first, last)
+}
+
+fn source_rotated_extent(low: Real, high: Real, coefficient: Real) -> (Real, Real) {
+    ordered_extent(low.mul(coefficient), high.mul(coefficient))
 }
 
 fn source_rotated_event_geometry(
@@ -1073,18 +967,18 @@ fn source_rotated_event_geometry(
     cos: f64,
 ) -> Option<(Rect, Vec2)> {
     let [left, top, right, bottom] = bounds;
-    let scale_x = source_real::Real::from_f64(scale.x)?;
-    let scale_y = source_real::Real::from_f64(scale.y)?;
-    let sin = source_real::Real::from_f64(sin)?;
-    let cos = source_real::Real::from_f64(cos)?;
-    let (x0, x1) = source_scaled_extent(left, right, origin[0], scale_x)?;
-    let (y0, y1) = source_scaled_extent(top, bottom, origin[1], scale_y)?;
+    let scale_x = Real::from_f64(scale.x)?;
+    let scale_y = Real::from_f64(scale.y)?;
+    let sin = Real::from_f64(sin)?;
+    let cos = Real::from_f64(cos)?;
+    let (x0, x1) = source_scaled_extent(left, right, origin[0], scale_x);
+    let (y0, y1) = source_scaled_extent(top, bottom, origin[1], scale_y);
     let (cos_x0, cos_x1) = source_rotated_extent(x0, x1, cos);
     let (sin_y0, sin_y1) = source_rotated_extent(y0, y1, sin);
     let (cos_y0, cos_y1) = source_rotated_extent(y0, y1, cos);
     let (sin_x0, sin_x1) = source_rotated_extent(x0, x1, sin);
-    let pos_x = source_real::Real::from_f64(pos.x)?;
-    let pos_y = source_real::Real::from_f64(pos.y)?;
+    let pos_x = Real::from_f64(pos.x)?;
+    let pos_y = Real::from_f64(pos.y)?;
     let left = pos_x.add(cos_x0).add(sin_y0).round_i32()?;
     let right = pos_x.add(cos_x1).add(sin_y1).round_i32()?;
     let top = pos_y.add(cos_y0).sub(sin_x1).round_i32()?;
@@ -1129,15 +1023,15 @@ fn source_event_trig(
     let key = source_image_angle_degrees.map_or((0, screen_angle.to_bits()), |degrees| {
         (1, degrees.to_bits())
     });
-    static CACHE: OnceLock<std::sync::Mutex<SourceTrigCache>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| std::sync::Mutex::new(source_trig_cache()));
-    if let Ok(mut cache) = cache.lock() {
-        if let Some(coefficients) = cache.get(&key).copied() {
-            return Some(coefficients);
-        }
+    static CACHE: LazyLock<Mutex<SourceTrigCache>> =
+        LazyLock::new(|| Mutex::new(source_trig_cache()));
+    if let Ok(mut cache) = CACHE.lock()
+        && let Some(&coefficients) = cache.get(&key)
+    {
+        return Some(coefficients);
     }
     let coefficients = source_degree_trig(source_degrees)?;
-    if let Ok(mut cache) = cache.lock() {
+    if let Ok(mut cache) = CACHE.lock() {
         cache.put(key, coefficients);
     }
     Some(coefficients)
@@ -1180,25 +1074,6 @@ fn source_degrees_to_radians(source_degrees: f64) -> Option<crate::finite_pc64::
 /// Apply the source's x87 PC=11 inverse coordinate sequence with finite
 /// operands. The y path passes a negative sine into this same multiply/add
 /// helper to preserve the source's `y*cos - x*sin` evaluation order.
-fn source_inverse_pixel(
-    first_axis: i32,
-    second_axis: i32,
-    first_trig: f64,
-    second_trig: f64,
-    scale: f64,
-    origin: i32,
-) -> Option<i32> {
-    source_inverse_coordinate(
-        first_axis,
-        second_axis,
-        first_trig,
-        second_trig,
-        scale,
-        origin,
-    )?
-    .floor_i32()
-}
-
 fn source_inverse_coordinate(
     first_axis: i32,
     second_axis: i32,
@@ -1206,15 +1081,13 @@ fn source_inverse_coordinate(
     second_trig: f64,
     scale: f64,
     origin: i32,
-) -> Option<source_real::Real> {
-    let first =
-        source_real::Real::from_i32(first_axis).mul(source_real::Real::from_f64(first_trig)?);
-    let second =
-        source_real::Real::from_i32(second_axis).mul(source_real::Real::from_f64(second_trig)?);
+) -> Option<Real> {
+    let first = Real::from_i32(first_axis).mul(Real::from_f64(first_trig)?);
+    let second = Real::from_i32(second_axis).mul(Real::from_f64(second_trig)?);
     first
         .add(second)
-        .div(source_real::Real::from_f64(scale)?)
-        .map(|coordinate| coordinate.add(source_real::Real::from_i32(origin)))
+        .div(Real::from_f64(scale)?)
+        .map(|coordinate| coordinate.add(Real::from_i32(origin)))
 }
 
 fn mask_sprite<'a>(mask: &'a str, current_sprite: &'a str) -> &'a str {

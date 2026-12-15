@@ -13,47 +13,22 @@ struct TrophyGate {
     door_position: Vec2,
 }
 
-const MONEY: TrophyGate = TrophyGate {
-    record: "money",
-    unlock: "unlock_sun",
-    door: "oXSun",
-    door_position: Vec2::new(32.0, 48.0),
-};
-const TIME: TrophyGate = TrophyGate {
-    record: "time",
-    unlock: "unlock_moon",
-    door: "oXMoon",
-    door_position: Vec2::new(64.0, 80.0),
-};
-const KILLS: TrophyGate = TrophyGate {
-    record: "kills",
-    unlock: "unlock_stars",
-    door: "oXStars",
-    door_position: Vec2::new(32.0, 112.0),
-};
-const SAVES: TrophyGate = TrophyGate {
-    record: "saves",
-    unlock: "unlock_damsel",
-    door: "oXChange",
-    door_position: Vec2::new(64.0, 144.0),
-};
+const MONEY: TrophyGate = TrophyGate::new("money", "unlock_sun", "oXSun", 32.0, 48.0);
+const TIME: TrophyGate = TrophyGate::new("time", "unlock_moon", "oXMoon", 64.0, 80.0);
+const KILLS: TrophyGate = TrophyGate::new("kills", "unlock_stars", "oXStars", 32.0, 112.0);
+const SAVES: TrophyGate = TrophyGate::new("saves", "unlock_damsel", "oXChange", 64.0, 144.0);
 
 const TROPHY_GATES: [TrophyGate; 4] = [MONEY, TIME, KILLS, SAVES];
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Medal {
-    Bronze,
-    Silver,
-    Gold,
+    Bronze = 1,
+    Silver = 2,
+    Gold = 3,
 }
 
 impl Medal {
-    fn source_rank(self) -> u8 {
-        match self {
-            Self::Bronze => 1,
-            Self::Silver => 2,
-            Self::Gold => 3,
-        }
-    }
+    const ASCENDING: [Self; 3] = [Self::Bronze, Self::Silver, Self::Gold];
 
     fn sprite(self) -> &'static str {
         match self {
@@ -72,37 +47,49 @@ const NEW_RECORD_MARKERS: [(&str, &str, f64); 4] = [
 ];
 
 impl TrophyGate {
+    const fn new(
+        record: &'static str,
+        unlock: &'static str,
+        door: &'static str,
+        x: f64,
+        y: f64,
+    ) -> Self {
+        Self {
+            record,
+            unlock,
+            door,
+            door_position: Vec2::new(x, y),
+        }
+    }
+
     fn trophy_flag(&self, medal: Medal) -> String {
-        format!("trophy_{}_{}", self.record, medal.source_rank())
+        format!("trophy_{}_{}", self.record, medal as u8)
     }
 
     fn displayed_medal(&self, flags: &BTreeSet<String>) -> Option<Medal> {
         if flags.contains(self.unlock) {
             return Some(Medal::Gold);
         }
-        [Medal::Gold, Medal::Silver, Medal::Bronze]
+        Medal::ASCENDING
             .into_iter()
+            .rev()
             .find(|medal| flags.contains(&self.trophy_flag(*medal)))
     }
 }
 
-fn count_medal(count: u32, [bronze, silver, gold]: [u32; 3]) -> Option<Medal> {
-    if count >= gold {
-        Some(Medal::Gold)
-    } else if count >= silver {
-        Some(Medal::Silver)
-    } else if count >= bronze {
-        Some(Medal::Bronze)
-    } else {
-        None
-    }
+fn count_medal(count: u32, thresholds: [u32; 3]) -> Option<Medal> {
+    Medal::ASCENDING
+        .into_iter()
+        .zip(thresholds)
+        .rev()
+        .find_map(|(medal, minimum)| (count >= minimum).then_some(medal))
 }
 
 fn time_medal(seconds: Option<f64>) -> Option<Medal> {
-    match seconds.filter(|time| time.is_finite() && *time > 0.0) {
-        Some(time) if time <= 600.0 => Some(Medal::Gold),
-        Some(time) if time <= 720.0 => Some(Medal::Silver),
-        Some(time) if time < 960.0 => Some(Medal::Bronze),
+    match seconds.filter(|&time| time > 0.0)? {
+        ..=600.0 => Some(Medal::Gold),
+        ..=720.0 => Some(Medal::Silver),
+        ..960.0 => Some(Medal::Bronze),
         _ => None,
     }
 }
@@ -175,7 +162,7 @@ pub(super) fn add_record_displays(world: &mut World, flags: &BTreeSet<String>) {
     }
 }
 
-pub(super) fn initialize(game: &mut Game, source_start: Option<u8>) {
+pub(super) fn initialize(game: &mut Game, source_start: u8) {
     for flag in ["dark", "darkLevel", "snake_pit", "snakePit"] {
         game.flags.remove(flag);
     }
@@ -194,13 +181,11 @@ pub(super) fn initialize(game: &mut Game, source_start: Option<u8>) {
     for key in ["mini1", "mini2", "mini3"] {
         game.data.remove(key);
     }
-    if let Some(pos) = match source_start {
-        Some(1) => Some(Vec2::new(40.0, 56.0)),
-        Some(2) => Some(Vec2::new(72.0, 88.0)),
-        Some(3) => Some(Vec2::new(40.0, 120.0)),
-        _ => None,
-    } {
-        game.player.place_at(pos);
+    match source_start {
+        1 => game.player.place_at(Vec2::new(40.0, 56.0)),
+        2 => game.player.place_at(Vec2::new(72.0, 88.0)),
+        3 => game.player.place_at(Vec2::new(40.0, 120.0)),
+        _ => {}
     }
 }
 
@@ -223,7 +208,7 @@ fn scores_camera_step(game: &mut Game) {
         };
         game.data.insert("scores_yview".into(), yview);
         game.data
-            .insert("scores_shake_toggle".into(), if toggle { 0.0 } else { 1.0 });
+            .insert("scores_shake_toggle".into(), f64::from(!toggle));
         game.data.insert("shake".into(), shake - 1.0);
     } else {
         game.data.insert("xview".into(), 0.0);
@@ -305,16 +290,9 @@ pub(super) fn scores_step(game: &mut Game) {
         }
         *game.world.entity_mut(id).unwrap() = button;
     }
-    // Source Draw mutates this visibility latch only in these two branches.
-    // Keeping it authoritative makes arbitrary presentation rates read-only.
-    let visible = if game.player.pos.y >= 156. {
-        Some(1.)
-    } else if game.player.pos.y >= 128. {
-        Some(0.)
-    } else {
-        None
-    };
-    if let Some(visible) = visible {
+    // Below the first threshold Draw leaves the previous visibility untouched.
+    if game.player.pos.y >= 128.0 {
+        let visible = f64::from(game.player.pos.y >= 156.0);
         for e in &mut game.world.entities {
             if e.object == "oNew" {
                 e.data.insert("visible".into(), visible);
