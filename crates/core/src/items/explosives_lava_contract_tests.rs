@@ -7,7 +7,7 @@ fn room(rules: RulesPreset, low_graphics: bool, population: usize) -> (Game, u64
     let mut game = Game::shell(7, rules);
     game.world = World::new(24, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.world.tile_row(0..24, 10, "oHardBlock");
+    game.world.set_tile_row(0..24, 10, "oHardBlock");
     game.player.place_at(Vec2::new(40.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
@@ -123,7 +123,7 @@ fn configured_lava_contact_rope_burn_keeps_the_source_sprite_and_animation() {
         let mut game = Game::shell(7, rules);
         game.world = World::new(24, 20, Area::Mines, 1);
         game.player.place_at(Vec2::new(40.0, 152.0));
-        game.world.tile_row(0..24, 10, "oHardBlock");
+        game.world.set_tile_row(0..24, 10, "oHardBlock");
         // Initial climbable geometry, no authored Flame or burn timer. The
         // actual Rope Step creates RopeBurn at (88,96), then its own Step rises.
         game.spawn("oRope", Vec2::new(80.0, 96.0));

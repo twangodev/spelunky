@@ -4,8 +4,7 @@ fn fixture() -> Game {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(400.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(400.0, 152.0));
     game.world.set_tile(6, 6, "oLava");
     game
 }

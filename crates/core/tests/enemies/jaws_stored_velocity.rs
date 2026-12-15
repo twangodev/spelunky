@@ -28,12 +28,9 @@ fn room(rules: RulesPreset, canonical: bool) -> Game {
             game.world.set_tile(x, y, "oWaterSwim");
         }
     }
-    for x in 0..24 {
-        game.world.set_tile(x, 14, "oHardBlock");
-    }
+    game.world.set_tile_row(0..24, 14, "oHardBlock");
     // Authored initial Player pose; no claim of stock Player spawn coordinates.
-    game.player.pos = Vec2::new(296.0, 216.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(296.0, 216.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = 1;

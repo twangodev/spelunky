@@ -5,11 +5,8 @@ use spelunky_core::*;
 fn room_at(rules: RulesPreset, algorithm: RngAlgorithm, player: Vec2, origin: Vec2) -> (Game, u64) {
     let mut game = Game::shell_with_algorithm(0, rules, algorithm).unwrap();
     game.world = World::new(30, 20, Area::Ice, 9);
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = player;
-    game.player.previous_pos = player;
+    game.world.set_tile_row(0..30, 10, "oHardBlock");
+    game.player.place_at(player);
     let id = game.spawn("oYetiKing", origin);
     let king = game.world.entity(id).unwrap();
     assert_eq!(king.pos, origin);

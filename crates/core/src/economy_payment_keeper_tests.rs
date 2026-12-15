@@ -8,7 +8,7 @@ fn payment_scene(rules: RulesPreset, keeper_position: Option<Vec2>) -> (Game, u6
     let mut path = [[0; 4]; 5];
     path[0][0] = 4;
     game.world.source_room_path = Some(path);
-    game.world.tile_row(0..game.world.width, 4, "oTemple");
+    game.world.set_tile_row(0..game.world.width, 4, "oTemple");
     game.player.place_at(Vec2::new(88., 56.));
     game.player.money = 100000;
     let keeper = keeper_position.map(|pos| game.spawn("oShopkeeper", pos));

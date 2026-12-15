@@ -10,11 +10,9 @@ fn shop(rules: RulesPreset, facing: i8, style: &str, money: u32) -> (Game, u64) 
         game.is_level() && game.is_real_level(),
         "real level gates statistics"
     );
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(104.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world
+        .set_tile_row(0..game.world.width, 10, "oHardBlock");
+    game.player.place_at(Vec2::new(104.0, 152.0));
     game.player.facing = facing;
     game.player.money = money;
     game.world.entrance = game.player.pos;

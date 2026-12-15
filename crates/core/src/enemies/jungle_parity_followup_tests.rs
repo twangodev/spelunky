@@ -14,9 +14,7 @@ fn water_room(seed: u32) -> Game {
     game.world = World::new(24, 20, Area::Jungle, 5);
     game.player.pos = Vec2::new(200.0, 152.0);
     for y in 2..10 {
-        for x in 2..12 {
-            game.world.set_tile(x, y, "oWaterSwim");
-        }
+        game.world.set_tile_row(2..12, y, "oWaterSwim");
     }
     game
 }
@@ -53,7 +51,7 @@ fn jungle_followup_walk_reverses_when_last_move_pixel_reaches_wall() {
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.world = World::new(24, 20, Area::Jungle, 5);
         game.player.pos = Vec2::new(200.0, 152.0);
-        game.world.tile_row(0..24, 10, "oBlock");
+        game.world.set_tile_row(0..24, 10, "oBlock");
         game.world.set_tile(8, 9, "oBlock");
         // Explicit WALK entry and incoming speed isolate source postmove probes.
         // Both consume all requested pixels without attempting a blocked pixel.

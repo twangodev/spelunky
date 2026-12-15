@@ -6,11 +6,9 @@ fn pickup_weapon(rules: RulesPreset, facing: i8, object: &str) -> (Game, u64) {
     let mut game = Game::shell(42, rules);
     game.world = World::new(80, 30, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(256.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world
+        .set_tile_row(0..game.world.width, 10, "oHardBlock");
+    game.player.place_at(Vec2::new(256.0, 152.0));
     game.player.facing = facing;
     game.world.entrance = game.player.pos;
     game.camera = Vec2::new(96.0, 0.0);

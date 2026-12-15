@@ -696,7 +696,7 @@ mod tests {
         ];
         for (object, category) in families {
             let mut g = game();
-            g.world.tile_row(0..g.world.width, 3, "oBlock");
+            g.world.set_tile_row(0..g.world.width, 3, "oBlock");
             for (_, key) in families {
                 g.data.insert(key.into(), 4.);
             }
@@ -728,7 +728,7 @@ mod tests {
         g.world.level = 5;
         g.player.money = 1000;
         g.data.insert("xmoney".into(), 25.);
-        g.world.tile_row(0..g.world.width, 3, "oBlock");
+        g.world.set_tile_row(0..g.world.width, 3, "oBlock");
         let gold = g.spawn("oGoldChunk", g.player.pos);
         g.step(&InputFrame::default());
         assert!(g.world.entity(gold).is_none());
@@ -757,7 +757,7 @@ mod tests {
         let mut g = game();
         g.world.area = Area::Boss;
         g.world.level = 16;
-        g.world.tile_row(0..g.world.width, 3, "oBlock");
+        g.world.set_tile_row(0..g.world.width, 3, "oBlock");
         let gold = g.spawn("oGoldChunk", g.player.pos);
         g.step(&InputFrame::default());
         assert!(g.world.entity(gold).is_none());
@@ -846,7 +846,7 @@ mod tests {
         let mut g = game();
         // The shell starts falling. Author support so Down reaches the
         // source pickup branch rather than the preceding airborne attack.
-        g.world.tile_row(0..g.world.width, 3, "oHardBlock");
+        g.world.set_tile_row(0..g.world.width, 3, "oHardBlock");
         let pos = g.player.pos;
         g.player.equipment.insert("Jetpack".into());
         let cape = g.spawn("oCapePickup", pos);
@@ -871,7 +871,7 @@ mod tests {
         let mut g = game();
         // The shell starts falling. Author support so Down reaches the
         // source pickup branch rather than the preceding airborne attack.
-        g.world.tile_row(0..g.world.width, 3, "oHardBlock");
+        g.world.set_tile_row(0..g.world.width, 3, "oHardBlock");
         let pos = g.player.pos;
         let rock = g.spawn("oRock", Vec2::new(pos.x, pos.y + 1.));
         g.spawn("oCapePickup", Vec2::new(pos.x, pos.y + 5.));
@@ -924,7 +924,7 @@ mod tests {
         // Keep the player and bomb near the same camera region throughout the
         // fuse. In an empty shell the falling player can deactivate the bomb,
         // which correctly pauses its alarms rather than counting forty ticks.
-        g.world.tile_row(0..g.world.width, 10, "oHardBlock");
+        g.world.set_tile_row(0..g.world.width, 10, "oHardBlock");
         g.player.pos = Vec2::new(160.0, 152.0);
         let pos = g.player.pos;
         g.spawn("oChest", pos);
@@ -1013,7 +1013,7 @@ mod tests {
 
     fn floor_game() -> Game {
         let mut g = game();
-        g.world.tile_row(0..8, 3, "oBlock");
+        g.world.set_tile_row(0..8, 3, "oBlock");
         g.player.grounded = true;
         g.player.state = crate::model::PlayerState::Standing;
         g
@@ -1041,8 +1041,7 @@ mod tests {
                     g.world.set_tile(x, 10, "oBlock");
                 }
             }
-            g.player.pos = Vec2::new(start_x, 152.0);
-            g.player.previous_pos = g.player.pos;
+            g.player.place_at(Vec2::new(start_x, 152.0));
             g.player.grounded = true;
             let emerald = g.spawn("oEmerald", Vec2::new(72.0, 312.0));
             let ruby = g.spawn("oRuby", Vec2::new(88.0, 312.0));
@@ -1095,7 +1094,7 @@ mod tests {
     fn game_step_treasure_ties_ignore_reversed_storage_without_reactivation() {
         for reverse_storage in [false, true] {
             let mut g = Game::shell(42, crate::RulesPreset::Classic);
-            g.world.tile_row(0..g.world.width, 20, "oBlock");
+            g.world.set_tile_row(0..g.world.width, 20, "oBlock");
             g.player.place_at(Vec2::new(80.0, 312.0));
             g.player.grounded = true;
             let emerald = g.spawn("oEmerald", Vec2::new(72.0, 312.0));

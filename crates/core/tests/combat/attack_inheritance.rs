@@ -58,13 +58,11 @@ fn fixture(legacy: bool, rules: RulesPreset, weapon: &str, facing: i8) -> (Game,
     };
     game.world = World::new(40, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(if facing > 0 { 80.0 } else { 240.0 }, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player
+        .place_at(Vec2::new(if facing > 0 { 80.0 } else { 240.0 }, 152.0));
     game.world.entrance = game.player.pos;
     // Initial authored hard floor prevents Mattock digging outputs/RNG.
-    for x in 0..40 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(0..40, 10, "oHardBlock");
     let item = game.spawn(weapon, game.player.pos);
     let bat = game.spawn(
         "oBat",

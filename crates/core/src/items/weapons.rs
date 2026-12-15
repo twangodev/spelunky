@@ -2628,7 +2628,7 @@ mod tests {
     fn flat_room(object: &str) -> (Game, u64) {
         let (mut game, _) = armed(object);
         game.world = World::new(20, 20, Area::Mines, 1);
-        game.world.tile_row(0..20, 10, "oBlock");
+        game.world.set_tile_row(0..20, 10, "oBlock");
         game.player.pos = Vec2::new(80.0, 152.0);
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;

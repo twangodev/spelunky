@@ -526,7 +526,7 @@ fn portal_grounding_fixture(floor_end: usize) -> Game {
     g.world = World::new(40, 20, Area::Mines, 1);
     g.flags.insert("hub".into());
     g.flags.insert("hub_title".into());
-    g.world.tile_row(0..floor_end, 12, "oTemple");
+    g.world.set_tile_row(0..floor_end, 12, "oTemple");
     g.world.spawn("oXStart", Vec2::new(384., 176.));
     g
 }
@@ -803,7 +803,7 @@ fn game_step_resolves_portal_receiver_in_active_family_order() {
     g.world = World::new(40, 20, Area::Mines, 1);
     g.flags.insert("hub".into());
     g.flags.insert("hub_title".into());
-    g.world.tile_row(0..g.world.width, 12, "oTemple");
+    g.world.set_tile_row(0..g.world.width, 12, "oTemple");
 
     // The origin point is inside only the generic door at x=384, while
     // the Player's full mask also overlaps Scores at x=396. Create Scores
@@ -830,7 +830,7 @@ fn game_step_opens_chest_at_pre_snap_position_before_title_portal_transition() {
     g.world = World::new(40, 20, Area::Mines, 1);
     g.flags.insert("hub".into());
     g.flags.insert("hub_title".into());
-    g.world.tile_row(0..g.world.width, 12, "oTemple");
+    g.world.set_tile_row(0..g.world.width, 12, "oTemple");
 
     // Player Step opens chests before it starts an oXStart exit. This chest
     // contains the player's origin before the source door snap, but not
@@ -911,7 +911,7 @@ fn game_step_routes_xend_portal_into_campaign_ending_room() {
     g.world = World::new(40, 20, Area::Mines, 1);
     g.flags.insert("hub".into());
     g.flags.insert("hub_title".into());
-    g.world.tile_row(0..g.world.width, 12, "oTemple");
+    g.world.set_tile_row(0..g.world.width, 12, "oTemple");
     g.world.spawn("oXEnd", Vec2::new(384.0, 176.0));
     g.player.place_at(Vec2::new(392.0, 184.0));
     g.player.grounded = true;
@@ -1020,7 +1020,7 @@ fn integrated_hub_inventory_controls_are_disabled_but_campaign_bombs_work() {
         );
     }
     let mut g = Game::shell(7, RulesPreset::Classic);
-    g.world.tile_row(0..g.world.width, 3, "oBlock");
+    g.world.set_tile_row(0..g.world.width, 3, "oBlock");
     g.step(&frame!(bomb_pressed));
     assert_eq!(g.player.bombs, 3.0);
     assert!(
@@ -1092,8 +1092,7 @@ fn changing_doors_restore_source_standing_state_and_drop_held_items() {
             .find(|e| e.object == door)
             .unwrap()
             .pos;
-        g.player.pos = Vec2::new(pos.x + 8.0, pos.y + 8.0);
-        g.player.previous_pos = g.player.pos;
+        g.player.place_at(Vec2::new(pos.x + 8.0, pos.y + 8.0));
         g.player.state = PlayerState::Standing;
         g.player.vel.x = 1.0;
         let id = g.world.spawn("oRock", g.player.pos);
@@ -1125,9 +1124,8 @@ fn game_step_sun_portal_keeps_clean_solids_for_brick_destruction() {
         .pos;
     // Give the actual Game::step portal check authored-style support under
     // the controlled player position, then activate the real portal.
-    g.world.tile_row(1..=3, 4, "oBlock");
-    g.player.pos = Vec2::new(portal.x + 8.0, portal.y + 8.0);
-    g.player.previous_pos = g.player.pos;
+    g.world.set_tile_row(1..=3, 4, "oBlock");
+    g.player.place_at(Vec2::new(portal.x + 8.0, portal.y + 8.0));
     g.player.state = PlayerState::Standing;
     g.player.grounded = true;
     g.step(&frame!(up));
@@ -1146,7 +1144,7 @@ fn game_step_sun_portal_keeps_clean_solids_for_brick_destruction() {
 
     // Match the established source mattock Animation End fixture while
     // keeping the portal-created Sun room and its clean global active.
-    g.world.tile_row(4..=7, 10, "oBlock");
+    g.world.set_tile_row(4..=7, 10, "oBlock");
     g.world.set_tile(6, 9, "oBrick");
     let rubble_before = g
         .world
@@ -1178,9 +1176,7 @@ fn game_step_sun_portal_keeps_clean_solids_for_brick_destruction() {
 
     // Exercise the source brick-destruction callback on the authored
     // challenge-room brick at (80, 176), using a real Game::step blast.
-    for x in 4..=7 {
-        g.world.set_tile(x, 10, "");
-    }
+    g.world.set_tile_row(4..=7, 10, "");
     assert_eq!(g.world.tile(5, 11).unwrap().object, "oBrick");
     g.player.cheat_invulnerable = true;
     let rubble_before = g
@@ -1216,8 +1212,7 @@ fn moon_contact_damage_does_not_invent_a_stun() {
         }
     }
     let e = g.world.entity_mut(target).unwrap();
-    e.pos = Vec2::new(176.0, 116.0);
-    e.previous_pos = e.pos;
+    e.place_at(Vec2::new(176.0, 116.0));
     g.player.place_at(Vec2::new(184.0, 128.0));
     g.player.vel = Vec2::default();
     g.player.invincible = 0;
@@ -1236,8 +1231,7 @@ fn moon_arrow_collision_refreshes_targets_before_later_arrow_in_real_step() {
     }
     let id = g.world.first_stored("oBatTarget").unwrap().id;
     let e = g.world.entity_mut(id).unwrap();
-    e.pos = Vec2::new(160.0, 100.0);
-    e.previous_pos = e.pos;
+    e.place_at(Vec2::new(160.0, 100.0));
     e.data.insert("dir".into(), 1.0);
     let arrow = g.world.spawn("oArrow", Vec2::new(144.0, 106.0));
     g.world.entity_mut(arrow).unwrap().vel = Vec2::new(20.0, 0.0);
@@ -1900,8 +1894,7 @@ fn held_up_binding_activates_title_portal_after_landing() {
     let mut g = loaded(HubKind::Title);
     let door = g.world.first_stored("oXStart").unwrap().pos;
     let start = Vec2::new(door.x, door.y - 32.0);
-    g.player.pos = start;
-    g.player.previous_pos = start;
+    g.player.place_at(start);
     g.player.vel = Vec2::default();
     g.player.state = PlayerState::Falling;
     g.player.grounded = false;
@@ -2043,8 +2036,7 @@ fn manual_authored_tutorial_does_not_consume_first_time() {
     // Isolate the portal policy without weakening the geometry assertion
     // in the natural first-start test above.
     g.world.set_tile(21, 11, "");
-    g.player.pos = Vec2::new(portal.x + 8., portal.y + 8.);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(portal.x + 8., portal.y + 8.));
     g.player.vel = Vec2::default();
     g.player.grounded = true;
     g.player.state = PlayerState::Standing;

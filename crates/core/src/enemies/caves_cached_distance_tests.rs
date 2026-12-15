@@ -124,9 +124,8 @@ fn spider_bounce_uses_cached_gap_and_preserves_literal_launch_rng() {
                 let threshold = if giant { 120.0 } else { 90.0 };
                 for gap in [threshold - 1.0, threshold, threshold + 1.0] {
                     let mut g = fixture(rules, legacy);
-                    for x in 0..40 {
-                        g.world.set_tile(x, if giant { 6 } else { 5 }, "oHardBlock");
-                    }
+                    g.world
+                        .set_tile_row(0..40, if giant { 6 } else { 5 }, "oHardBlock");
                     let mut e = Entity::new(
                         900_000,
                         if giant { "oGiantSpider" } else { "oSpider" },
@@ -219,7 +218,7 @@ fn source_family_queries_exclude_inactive_targets_and_inactive_sight_owners() {
                 ("oPDummy", true, true, false),
             ] {
                 let mut g = fixture(rules, legacy);
-                g.world.tile_row(0..40, 5, "oHardBlock");
+                g.world.set_tile_row(0..40, 5, "oHardBlock");
                 g.player.engine_active = false;
                 g.player.pos = Vec2::new(500.0, 72.0);
                 let target = g.world.spawn(object, Vec2::new(176.0, 72.0));

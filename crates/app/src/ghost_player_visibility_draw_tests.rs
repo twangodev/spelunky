@@ -18,11 +18,8 @@ fn ordinary_ghost_collision_hides_player_draw_and_keeps_bones_and_skull() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = Game::shell(123, rules);
         game.world = World::new(30, 20, Area::Mines, 1);
-        for x in 0..30 {
-            game.world.set_tile(x, 9, "oBlock");
-        }
-        game.player.pos = Vec2::new(104.0, 136.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.set_tile_row(0..30, 9, "oBlock");
+        game.player.place_at(Vec2::new(104.0, 136.0));
         game.spawn("oGhost", Vec2::new(96.0, 120.0));
         assert!(!game.player.data.contains_key("visible"));
         assert!(
@@ -82,11 +79,8 @@ fn lethal_ghost_contact_suppresses_classic_hud_in_the_collision_draw() {
     let atlas = Atlas::load().unwrap();
     let mut game = Game::shell(123, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Mines, 1);
-    for x in 0..30 {
-        game.world.set_tile(x, 9, "oBlock");
-    }
-    game.player.pos = Vec2::new(104.0, 136.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..30, 9, "oBlock");
+    game.player.place_at(Vec2::new(104.0, 136.0));
     game.spawn("oGhost", Vec2::new(96.0, 120.0));
 
     game.step(&InputFrame::default());
@@ -125,8 +119,7 @@ fn hub_challenge_hud_is_independent_of_classic_draw_hud_global() {
 fn player_draw_defaults_visible_and_honors_explicit_visibility_without_hiding_corpses() {
     let atlas = Atlas::load().unwrap();
     let mut game = Game::shell(123, RulesPreset::Classic);
-    game.player.pos = Vec2::new(104.0, 136.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(104.0, 136.0));
     game.player.state = PlayerState::Dead;
     game.player.sprite = "sDieL".into();
     game.player.facing = -1;

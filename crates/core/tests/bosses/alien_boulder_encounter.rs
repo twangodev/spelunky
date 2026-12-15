@@ -4,13 +4,10 @@ pub(super) fn room(rules: RulesPreset, falling_boulder: bool) -> (Game, u64, Opt
     let mut game = Game::shell(7, rules);
     game.world = World::new(48, 16, Area::Ice, 9);
     game.world.name = "rLevel".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oBlock");
-    }
+    game.world.set_tile_row(0..game.world.width, 10, "oBlock");
     // Authored Player birth position. Its source-default Falling state and
     // zero velocity settle naturally on floor160; no state/phase override.
-    game.player.pos = Vec2::new(208.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(208.0, 152.0));
     let boss = game.spawn("oAlienBoss", Vec2::new(352.0, 128.0));
     let actor = game.world.entity(boss).unwrap();
     assert_eq!(actor.health, 10);

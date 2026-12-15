@@ -7,7 +7,7 @@ fn room(seed: u32) -> Game {
     g.player.pos = Vec2::new(40.0, 104.0);
     g.world.set_tile(2, 7, "oBlock");
     g.player.previous_pos = g.player.pos;
-    g.world.tile_row(0..32, 14, "oBlock");
+    g.world.set_tile_row(0..32, 14, "oBlock");
     g
 }
 fn stored(g: &Game, id: u64) -> &Entity {
@@ -40,7 +40,7 @@ fn source_parent_expiry_continues_all_four_child_actions() {
     // Controlled callback receiver, not an asserted natural lifetime history.
     for object in ["oFlame", "oBlood", "oBone", "oMagma"] {
         let mut g = room(1);
-        g.world.tile_row(0..32, 10, "oBlock");
+        g.world.set_tile_row(0..32, 10, "oBlock");
         let extent = if object == "oMagma" { 8.0 } else { 4.0 };
         let id = g.spawn(object, Vec2::new(88.0, 160.0 - extent));
         if object == "oBlood" {
@@ -105,7 +105,7 @@ fn source_lava_destroy_continues_bounce_and_magma_bottom_action() {
     for object in ["oFlame", "oBlood", "oBone", "oMagma"] {
         let mut g = room(1);
         g.world.set_tile(5, 5, "oLava");
-        g.world.tile_row(0..32, 6, "oBlock");
+        g.world.set_tile_row(0..32, 6, "oBlock");
         let extent = if object == "oMagma" { 8.0 } else { 4.0 };
         let id = g.spawn(object, Vec2::new(88.0, 96.0 - extent));
         if object == "oBlood" {

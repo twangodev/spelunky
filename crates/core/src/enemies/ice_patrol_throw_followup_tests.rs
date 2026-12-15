@@ -174,7 +174,7 @@ fn default_yeti_grab_then_controlled_laser_or_wave_hit_retains_throw_friction() 
     variants(|game| {
         for object in ["oLaser", "oPsychicWave"] {
             let mut game = game.clone();
-            game.world.tile_row(0..game.world.width, 10, "oBlock");
+            game.world.set_tile_row(0..game.world.width, 10, "oBlock");
             game.player.place_at(Vec2::new(136.0, 152.0));
             game.player.state = PlayerState::Standing;
             game.player.grounded = true;

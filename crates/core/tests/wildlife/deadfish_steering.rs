@@ -72,9 +72,7 @@ fn attack_room(mode: Mode, seed: u32, rules: RulesPreset, swim: bool) -> (Game, 
     let mut game = mode.seeded_game(seed, rules);
     game.world = World::new(30, 20, Area::Jungle, 5);
     game.world.name = "rLevel".into();
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
+    game.world.set_tile_row(0..30, 10, "oBlock");
     for y in 6..10 {
         for x in 5..if swim { 12 } else { 9 } {
             game.world.set_tile(x, y, "oWaterSwim");
@@ -87,8 +85,7 @@ fn attack_room(mode: Mode, seed: u32, rules: RulesPreset, swim: bool) -> (Game, 
         let water = game.spawn("oWater", Vec2::new(136.0, 144.0));
         game.world.entity_mut(water).unwrap().set_sprite("sWater");
     }
-    game.player.pos = Vec2::new(144.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(144.0, 152.0));
     let fish = game.spawn("oDeadFish", Vec2::new(96.0, 120.0));
     (game, fish)
 }
@@ -206,12 +203,9 @@ fn controlled_pause_direction_case(mode: Mode) {
         for seed in 0..48 {
             let mut game = mode.seeded_game(seed, rules);
             game.world = World::new(30, 20, Area::Jungle, 5);
-            game.player.pos = Vec2::new(240.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(240.0, 152.0));
             for y in 4..9 {
-                for x in 4..10 {
-                    game.world.set_tile(x, y, "oWaterSwim");
-                }
+                game.world.set_tile_row(4..10, y, "oWaterSwim");
             }
             let id = game.spawn("oDeadFish", Vec2::new(96.0, 96.0));
             let fish = game.world.entity_mut(id).unwrap();
@@ -236,13 +230,10 @@ fn controlled_character_reactivation_case(mode: Mode) {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = mode.game(rules);
         game.world = World::new(30, 20, Area::Jungle, 5);
-        game.player.pos = Vec2::new(240.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(240.0, 152.0));
         game.player.engine_active = false;
         for y in 4..9 {
-            for x in 4..10 {
-                game.world.set_tile(x, y, "oWaterSwim");
-            }
+            game.world.set_tile_row(4..10, y, "oWaterSwim");
         }
         let id = game.spawn("oDeadFish", Vec2::new(96.0, 96.0));
         game.world.entity_mut(id).unwrap().state = 1;
@@ -307,12 +298,9 @@ fn positive_pause_controls_case(mode: Mode) {
         for status in [1, 2] {
             let mut game = mode.game(rules);
             game.world = World::new(30, 20, Area::Jungle, 5);
-            game.player.pos = Vec2::new(240.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(240.0, 152.0));
             for y in 4..9 {
-                for x in 4..10 {
-                    game.world.set_tile(x, y, "oWaterSwim");
-                }
+                game.world.set_tile_row(4..10, y, "oWaterSwim");
             }
             let id = game.spawn("oDeadFish", Vec2::new(96.0, 96.0));
             let fish = game.world.entity_mut(id).unwrap();

@@ -176,8 +176,7 @@ pub fn use_utility(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
         let id = game.spawn("oFlareSpark", pos);
         init_entity(game.world.entity_mut(id).unwrap());
     }
-    game.player.pos = target;
-    game.player.previous_pos = target;
+    game.player.place_at(target);
     game.player.state = PlayerState::Falling;
     game.player.grounded = false;
     game.update_camera();
@@ -192,8 +191,7 @@ pub fn use_utility(game: &mut Game, held_id: u64, input: &InputFrame) -> bool {
         if entity.alive
             && (entity.id == held_id || matches!(entity.object.as_str(), "oBall" | "oChain"))
         {
-            entity.pos = target;
-            entity.previous_pos = target;
+            entity.place_at(target);
         }
     }
     // instance_place uses sprite masks, independent of setCollisionBounds used
@@ -576,7 +574,7 @@ mod tests {
 
     fn dice_shop() -> (Game, u64, u64) {
         let mut game = Game::shell(18, RulesPreset::Classic);
-        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
         game.player.place_at(Vec2::new(160.0, 152.0));
         game.player.grounded = true;
         let keeper = game.spawn("oShopkeeper", Vec2::new(96.0, 144.0));
@@ -711,7 +709,7 @@ mod tests {
             ("oLampRedItem", 1.0, 3.0),
         ] {
             let mut game = Game::shell(7, RulesPreset::Classic);
-            game.world.tile_row(0..game.world.width, 10, "oBlock");
+            game.world.set_tile_row(0..game.world.width, 10, "oBlock");
             // Beyond the parent's view+16 movement gate but still inside
             // oLevel's wider view+96 active-instance region.
             let id = game.spawn(object, Vec2::new(360.0, 144.0));
@@ -742,7 +740,7 @@ mod tests {
         }
 
         let mut game = Game::shell(7, RulesPreset::Classic);
-        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
         game.player.pos = Vec2::new(104.0, 152.0);
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
@@ -854,7 +852,7 @@ mod tests {
     fn utility_items_settle_using_create_event_bounds() {
         for object in ["oTeleporter", "oLampItem", "oLampRedItem", "oBasketball"] {
             let mut game = Game::shell(7, RulesPreset::Classic);
-            game.world.tile_row(0..game.world.width, 6, "oBlock");
+            game.world.set_tile_row(0..game.world.width, 6, "oBlock");
             let id = game.spawn(object, Vec2::new(104.0, 72.0));
             for _ in 0..100 {
                 game.step(&InputFrame::default());
@@ -961,8 +959,7 @@ mod tests {
         let scarab_pos = Vec2::new(target.x - 8.0, target.y);
         {
             let actor = game.world.entity_mut(scarab).unwrap();
-            actor.pos = scarab_pos;
-            actor.previous_pos = scarab_pos;
+            actor.place_at(scarab_pos);
         }
         assert!(
             game.player
@@ -1039,7 +1036,7 @@ mod tests {
         crate::player::draw_event(&mut game);
         assert_eq!(game.player.data["image_xscale"], -1.0);
         assert_eq!(game.rng.state_bits(), draw_rng);
-        game.world.tile_row(0..game.world.width, 11, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 11, "oBlock");
         let distance = 16.0 * f64::from(4 + game.rng.clone().range(5));
         let target = Vec2::new(160.0 + distance, 168.0);
         // The snake's source sprite starts at +1,+4. Its leftmost mask pixel
@@ -1096,7 +1093,7 @@ mod tests {
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game.player.invincible = 100;
-        game.world.tile_row(0..game.world.width, 11, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 11, "oBlock");
         let distance = 16.0 * f64::from(4 + game.rng.clone().range(5));
         let tx = ((160.0 + distance) / 16.0) as usize;
         for y in 0..11 {
@@ -1179,7 +1176,7 @@ mod telefrag_blood_source_tests {
         let mut g = Game::shell(0, rules);
         g.world = World::new(30, 20, Area::Mines, 1);
         g.world.name = "rLevel".into();
-        g.world.tile_row(0..30, 7, "oHardBlock");
+        g.world.set_tile_row(0..30, 7, "oHardBlock");
         g.world.set_tile(5, 5, "oHardBlock");
         g.player.place_at(Vec2::new(80.0, 104.0));
         g.player.grounded = true;

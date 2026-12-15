@@ -26,16 +26,13 @@ fn quiet(game: &Game) {
 fn scene(rules: RulesPreset, lava: bool, obstruction_y: f64) -> (Game, u64, u64) {
     let mut game = Game::shell(42, rules);
     game.world = World::new(40, 24, Area::Mines, 1);
-    for x in 0..4 {
-        game.world.set_tile(x, 2, "oHardBlock");
-    }
+    game.world.set_tile_row(0..4, 2, "oHardBlock");
     if !lava {
         game.world.set_tile(4, 2, "oHardBlock");
     }
     // Initial authored entrance geometry only. Default HP/equipment/velocity
     // and Falling state are retained; the neutral Steps establish grounding.
-    game.player.pos = Vec2::new(55.0, 24.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(55.0, 24.0));
     game.world.entrance = game.player.pos;
     let block = game.spawn("oPushBlock", Vec2::new(64.0, 16.0));
     let obstruction = game.spawn("oHardBlock", Vec2::new(80.0, obstruction_y));

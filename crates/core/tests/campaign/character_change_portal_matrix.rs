@@ -40,8 +40,8 @@ fn character_change_doors_match_classic_toggle_matrix_through_game_step() {
                 .find(|entity| entity.object == door)
                 .unwrap_or_else(|| panic!("{room:?} does not contain unlocked {door}"))
                 .pos;
-            game.player.pos = Vec2::new(door_pos.x + 8.0, door_pos.y + 8.0);
-            game.player.previous_pos = game.player.pos;
+            game.player
+                .place_at(Vec2::new(door_pos.x + 8.0, door_pos.y + 8.0));
             game.player.state = PlayerState::Standing;
             game.player.health = 1.0;
             game.player.bombs = 1.0;

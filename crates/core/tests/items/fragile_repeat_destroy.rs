@@ -155,11 +155,8 @@ fn ready(preset: RulesPreset, object: &str, face: i8, wall: bool, lava: bool) ->
     game.generation_revision = GenerationRevision::SourceClassicV2;
     game.world = World::new(24, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..24 {
-        game.world.set_tile(x, 11, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(96.0, 168.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..24, 11, "oHardBlock");
+    game.player.place_at(Vec2::new(96.0, 168.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = face;

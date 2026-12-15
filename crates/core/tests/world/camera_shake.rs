@@ -6,13 +6,10 @@ fn room(rules: RulesPreset) -> Game {
     game.world = World::new(64, 32, Area::Mines, 1);
     game.flags.insert("custom".into());
     game.flags.insert("low_graphics".into());
-    game.player.pos = Vec2::new(40., 120.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(40., 120.));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
-    for x in 0..64 {
-        game.world.set_tile(x, 8, "oHardBlock");
-    }
+    game.world.set_tile_row(0..64, 8, "oHardBlock");
     game
 }
 

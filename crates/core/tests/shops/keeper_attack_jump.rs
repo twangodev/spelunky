@@ -83,8 +83,7 @@ fn birth_control(
     ceiling: bool,
 ) -> (Game, u64) {
     let mut g = shell(rules);
-    g.player.pos = Vec2::new(x, y);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(x, y));
     g.world.entrance = g.player.pos;
     g.spawn("oHardBlock", Vec2::new(x - 8.0, y + 8.0));
     g.world.set_tile(10, 10, "oHardBlock");
@@ -187,23 +186,16 @@ fn ordinary_rear_whip_recovers_to_close_lower_ledge_without_jump() {
         // One finite source-derived right-side route. Initial Running pose is
         // authored; ATTACK, hit cooldown, shot, and recovery must be earned.
         let mut g = shell(rules);
-        g.player.pos = Vec2::new(182.0, 152.0);
-        g.player.previous_pos = g.player.pos;
+        g.player.place_at(Vec2::new(182.0, 152.0));
         g.player.facing = 1;
         g.player.state = PlayerState::Running;
         g.player.vel.x = 4.0;
         g.world.entrance = g.player.pos;
-        for x in 0..=12 {
-            g.world.set_tile(x, 10, "oHardBlock");
-        }
+        g.world.set_tile_row(0..=12, 10, "oHardBlock");
         // Same-height landing island across the single16pixel gap. This
         // leaves both keeper forward probes empty without trapping the hero.
-        for x in 14..40 {
-            g.world.set_tile(x, 10, "oHardBlock");
-        }
-        for x in 0..40 {
-            g.world.set_tile(x, 14, "oHardBlock");
-        }
+        g.world.set_tile_row(14..40, 10, "oHardBlock");
+        g.world.set_tile_row(0..40, 14, "oHardBlock");
         let id = g.spawn("oShopkeeper", Vec2::new(160.0, 144.0));
         assert_eq!(g.world.entity(id).unwrap().state, 0);
         let first_birth = g.world.next_id;

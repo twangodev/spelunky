@@ -9,17 +9,15 @@ fn check_first_step(roof: bool, wall: bool, expected_y_velocity: f64) {
             let mut game = Game::shell_with_algorithm(42, rules, algorithm).unwrap();
             game.world = World::new(24, 20, Area::Temple, 12);
             game.world.name = "rLevel".into();
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 10, "oHardBlock");
-            }
+            game.world
+                .set_tile_row(0..game.world.width, 10, "oHardBlock");
             if wall {
                 game.world.set_tile(8, 9, "oHardBlock");
             }
             if roof {
                 game.world.set_tile(7, 8, "oHardBlock");
             }
-            game.player.pos = Vec2::new(48.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(48.0, 152.0));
             game.world.entrance = game.player.pos;
             let id = game.spawn("oHawkman", Vec2::new(112.0, 144.0));
             let born = game.world.entity(id).unwrap();

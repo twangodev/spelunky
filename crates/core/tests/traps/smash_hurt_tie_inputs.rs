@@ -21,8 +21,7 @@ fn modes() -> impl Iterator<Item = (RulesPreset, RngAlgorithm)> {
 
 fn game(rules: RulesPreset, algorithm: RngAlgorithm) -> Game {
     let mut game = Game::shell_with_algorithm(42, rules, algorithm).unwrap();
-    game.player.pos = Vec2::new(160.0, 160.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(160.0, 160.0));
     game.player.state = PlayerState::Standing;
     game.player.health = 40.0;
     game.player.data.insert("active".into(), 0.0);

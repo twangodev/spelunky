@@ -9,9 +9,7 @@ fn corridor(kind: &str, left: bool, right: bool, rules: RulesPreset) {
     let mut game = Game::shell(42, rules);
     game.load_custom(&level, "source-both-side-items", "");
     // Full floor supports the default movable walls, below all receiver bodies.
-    for x in 4..=6 {
-        game.world.set_tile(x, 5, "oBlock");
-    }
+    game.world.set_tile_row(4..=6, 5, "oBlock");
     let half = if kind == "oDice" { 6.0 } else { 4.0 };
     let mut walls = Vec::new();
     if left {

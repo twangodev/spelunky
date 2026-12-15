@@ -30,8 +30,7 @@ fn scenario(rules: RulesPreset, historical: bool, magma_present: bool) {
         game.world.set_tile(x, 9, "oLadderTop");
         game.world.set_tile(x, 10, "oHardBlock");
     }
-    game.player.pos = Vec2::new(104.0, 136.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(104.0, 136.0));
     let boss = game.spawn("oTombLord", Vec2::new(88.0, 128.0));
     let magma = magma_present.then(|| game.spawn("oMagma", Vec2::new(104.0, 123.0)));
     assert_eq!(game.player.health, 4.0);
@@ -176,8 +175,7 @@ fn magma_recovery(rules: RulesPreset) {
         game.world.set_tile(x, 9, "oLadderTop");
         game.world.set_tile(x, 10, "oHardBlock");
     }
-    game.player.pos = Vec2::new(160.0, 136.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(160.0, 136.0));
     let magma = game.spawn("oMagma", Vec2::new(160.0, 123.0));
     assert_eq!(game.player.health, 4.0);
     assert_eq!(game.player.stun, 0);

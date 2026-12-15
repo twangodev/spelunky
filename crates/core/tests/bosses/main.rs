@@ -1,6 +1,6 @@
 #[macro_use]
-#[path = "../../src/test_fixtures/frame.rs"]
-mod frame;
+#[path = "../../src/test_fixtures.rs"]
+mod test_fixtures;
 use spelunky_core::InputFrame;
 
 mod alien_boss_cached_distance_inputs;

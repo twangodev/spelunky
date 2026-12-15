@@ -8,8 +8,7 @@ fn actual_bomb_arrow_item_step_then_explosion_orders_enemy_and_damsel_hits() {
     let mut game = Game::shell(19, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(240.0, 152.0));
 
     let caveman = game.spawn("oCaveman", Vec2::new(120.0, 80.0));
     let enemy = game.world.entity_mut(caveman).unwrap();
@@ -46,8 +45,7 @@ fn actual_fire_frog_bomb_runs_inherited_keeper_hit_before_own_warning() {
     game.world = World::new(30, 20, Area::Jungle, 1);
     game.world.name = "rLevel".into();
     game.world.set_tile(7, 5, "oWaterSwim");
-    game.player.pos = Vec2::new(400.0, 280.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(400.0, 280.0));
 
     let keeper = game.spawn("oShopkeeper", Vec2::new(120.0, 80.0));
     let shopkeeper = game.world.entity_mut(keeper).unwrap();
@@ -92,11 +90,8 @@ fn actual_bomb_arrow_death_is_credited_once_after_source_death_step() {
     let mut game = Game::shell(37, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 12, "oBrick");
-    }
-    game.player.pos = Vec2::new(24.0, 176.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..game.world.width, 12, "oBrick");
+    game.player.place_at(Vec2::new(24.0, 176.0));
     game.flags.insert("low_graphics".into());
 
     let caveman = game.spawn("oCaveman", Vec2::new(240.0, 176.0));
@@ -157,11 +152,8 @@ fn actual_item_step_with_four_overlapping_damsels_stops_at_first_invincible_targ
     let mut game = Game::shell(41, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 6, "oBrick");
-    }
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..game.world.width, 6, "oBrick");
+    game.player.place_at(Vec2::new(240.0, 152.0));
 
     let mut targets = Vec::new();
     for index in 0..4 {
@@ -220,8 +212,7 @@ fn actual_item_step_nearest_enemy_query_checks_all_four_overlapping_shopkeepers(
     let mut game = Game::shell(43, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(400.0, 280.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(400.0, 280.0));
 
     let mut targets = Vec::new();
     for x in [108.0, 111.0, 114.0, 117.0] {
@@ -274,8 +265,7 @@ fn actual_armed_bomb_runs_inherited_keeper_hit_before_own_terrorist_warning() {
     let mut game = Game::shell(23, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(240.0, 152.0));
 
     let keeper = game.spawn("oShopkeeper", Vec2::new(120.0, 80.0));
     let shopkeeper = game.world.entity_mut(keeper).unwrap();
@@ -317,8 +307,7 @@ fn actual_explosion_precedes_web_when_both_overlap_a_shopkeeper() {
     let mut game = Game::shell(29, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(240.0, 152.0));
 
     let keeper = game.spawn("oShopkeeper", Vec2::new(120.0, 80.0));
     let shopkeeper = game.world.entity_mut(keeper).unwrap();
@@ -347,8 +336,7 @@ fn actual_explosion_born_magmas_hit_later_shopkeeper_pair_in_same_step() {
     let mut game = Game::shell(41, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Temple, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(240.0, 152.0));
     game.world.set_tile(5, 9, "oHardBlock");
     game.world.set_tile(6, 9, "oHardBlock");
 

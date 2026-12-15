@@ -7,11 +7,8 @@ fn ready(rules: RulesPreset, ghost: bool) -> (Game, u64) {
     let mut game = Game::shell(7, rules);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for column in 0..30 {
-        game.world.set_tile(column, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(104.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..30, 10, "oHardBlock");
+    game.player.place_at(Vec2::new(104.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;

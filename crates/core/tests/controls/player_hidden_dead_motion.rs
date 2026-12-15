@@ -21,12 +21,10 @@ fn authored(rules: RulesPreset, character: characters::Character, supported: boo
     game.world = World::new(30, 30, Area::Mines, 1);
     characters::apply(&mut game, character);
     if supported {
-        for x in 0..30 {
-            game.world.set_tile(x, 6, "oBlock");
-        }
+        game.world.set_tile_row(0..30, 6, "oBlock");
     }
-    game.player.pos = Vec2::new(104.0, if supported { 88.0 } else { 80.0 });
-    game.player.previous_pos = game.player.pos;
+    game.player
+        .place_at(Vec2::new(104.0, if supported { 88.0 } else { 80.0 }));
     game
 }
 

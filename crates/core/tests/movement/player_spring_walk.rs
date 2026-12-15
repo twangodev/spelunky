@@ -4,9 +4,7 @@ fn ice_spring() -> (Game, u64) {
     let mut game = Game::shell(17, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Ice, 1);
     game.world.name = "ice-spring-walk".into();
-    for x in 0..20 {
-        game.world.set_tile(x, 6, "oDark");
-    }
+    game.world.set_tile_row(0..20, 6, "oDark");
     let spring = game.spawn("oSpringTrap", Vec2::new(80.0, 80.0));
     (game, spring)
 }

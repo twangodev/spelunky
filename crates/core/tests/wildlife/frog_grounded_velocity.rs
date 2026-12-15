@@ -6,14 +6,11 @@ fn scene(object: &str) -> (Game, u64) {
     let mut game = Game::shell(101, RulesPreset::Classic);
     game.world = World::new(20, 12, Area::Jungle, 1);
     game.world.name = "rLevel".into();
-    for x in 0..20 {
-        game.world.set_tile(x, 5, "oBlock");
-    }
+    game.world.set_tile_row(0..20, 5, "oBlock");
 
     // Keep the Player and Frog both within the room/view and more than 64 px
     // apart, so the frog stays idle throughout this source-step reproduction.
-    game.player.pos = Vec2::new(240.0, 64.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(240.0, 64.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;

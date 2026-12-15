@@ -7,11 +7,9 @@ fn crate_loot_uses_tutorial_room_identity_without_a_runtime_flag() {
     let mut game = Game::shell(22, RulesPreset::Classic);
     game.world = World::new(24, 20, Area::Mines, 1);
     game.world.name = "rTutorial".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(80.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world
+        .set_tile_row(0..game.world.width, 10, "oHardBlock");
+    game.player.place_at(Vec2::new(80.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;

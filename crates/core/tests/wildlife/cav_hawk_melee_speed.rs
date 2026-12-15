@@ -13,8 +13,7 @@ fn scene(object: &str, rules: RulesPreset, algorithm: RngAlgorithm, rear: bool) 
             // leaving the natural sight ray and player at floor height clear.
             game.world.set_tile(x, 8, "oBlock");
         }
-        game.player.pos = Vec2::new(200.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(200.0, 152.0));
         let id = game.spawn(object, Vec2::new(96.0, 144.0));
         let e = game.world.entity(id).unwrap();
         assert_eq!(e.state, 0);

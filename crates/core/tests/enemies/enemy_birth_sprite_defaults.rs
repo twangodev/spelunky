@@ -138,9 +138,7 @@ fn ordinary_first_steps_still_choose_source_sprites_after_birth() {
             // Fish's real Step requires water; author only this initial terrain.
             if matches!(object, "oPiranha" | "oDeadFish") {
                 for y in 2..10 {
-                    for x in 2..15 {
-                        game.world.set_tile(x, y, "oWaterSwim");
-                    }
+                    game.world.set_tile_row(2..15, y, "oWaterSwim");
                 }
             }
             let id = game.spawn(object, Vec2::new(80.0, 80.0));

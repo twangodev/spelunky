@@ -4,7 +4,7 @@ fn room(rules: RulesPreset) -> Game {
     let mut g = Game::shell(71, rules);
     g.world = World::new(40, 20, Area::Mines, 1);
     g.world.name = "rLevel".into();
-    g.world.tile_row(0..40, 10, "oHardBlock");
+    g.world.set_tile_row(0..40, 10, "oHardBlock");
     g.player.place_at(Vec2::new(80.0, 152.0));
     g.world.entrance = g.player.pos;
     g

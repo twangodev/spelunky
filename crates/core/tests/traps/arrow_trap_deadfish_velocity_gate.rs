@@ -4,11 +4,8 @@ fn room_with_active_arrow_detector() -> Game {
     let mut game = Game::shell(17, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Jungle, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(24.0, 184.0);
-    game.player.previous_pos = game.player.pos;
-    for x in 0..30 {
-        game.world.set_tile(x, 12, "oBlock");
-    }
+    game.player.place_at(Vec2::new(24.0, 184.0));
+    game.world.set_tile_row(0..30, 12, "oBlock");
 
     // With no blocking wall, oArrowTrapLeft Alarm 1 stretches its active
     // sRed detector to its 96-pixel limit. Water lets oDeadFish cross the

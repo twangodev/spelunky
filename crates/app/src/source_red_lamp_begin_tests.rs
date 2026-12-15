@@ -68,11 +68,8 @@ fn room(rules: RulesPreset, carried_x: Option<f64>) -> (Game, u64, Option<u64>) 
     let mut game = Game::shell(9, rules);
     game.world = World::new(20, 16, Area::Mines, 1);
     game.world.dark = true;
-    for x in 0..20 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(88.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..20, 10, "oHardBlock");
+    game.player.place_at(Vec2::new(88.0, 152.0));
     let static_lamp = game.spawn("oLampRed", Vec2::new(160.0, 144.0));
     let carried = carried_x.map(|x| game.spawn("oLampRedItem", Vec2::new(x, 156.0)));
     for _ in 0..2 {

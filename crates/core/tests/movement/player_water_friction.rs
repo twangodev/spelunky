@@ -11,8 +11,7 @@ fn stepped_vertical_velocity(
     for &row in water_rows {
         game.world.set_tile(5, row, "oWaterSwim");
     }
-    game.player.pos = Vec2::new(88.0, 88.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(88.0, 88.0));
     game.player.state = state;
     game.player.vel = Vec2::new(0.0, initial_y_velocity);
     game.player.data.insert("fall_timer".into(), 0.0);

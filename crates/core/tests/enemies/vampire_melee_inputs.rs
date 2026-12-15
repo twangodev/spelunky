@@ -22,11 +22,8 @@ fn room(
     let mut game = Game::shell_with_algorithm(42, rules, algorithm).unwrap();
     game.world = World::new(32, 20, Area::Jungle, 5);
     game.world.name = "rLevel".into();
-    for x in 0..32 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
-    game.player.pos = Vec2::new(104.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..32, 10, "oBlock");
+    game.player.place_at(Vec2::new(104.0, 152.0));
     let weapon = machete.then(|| game.spawn("oMachete", game.player.pos));
     let id = game.spawn(
         "oVampire",

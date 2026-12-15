@@ -12,11 +12,8 @@ fn room(preset: RulesPreset, character: Character, facing: i8) -> Game {
     characters::apply(&mut game, character);
     game.world = World::new(24, 16, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..24 {
-        game.world.set_tile(x, 8, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(88.0, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..24, 8, "oHardBlock");
+    game.player.place_at(Vec2::new(88.0, 120.0));
     game.player.grounded = true;
     game.player.facing = facing;
     game

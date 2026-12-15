@@ -108,9 +108,7 @@ fn own_step_slam_destroys_invincible_solids_with_clean_override_and_literal_rubb
         for terrain in [false, true] {
             let mut game = Game::shell_with_algorithm(42, rules, algorithm).unwrap();
             // Healthy default Player at40,40 stands on an initial authored floor.
-            for x in 1..=3 {
-                game.world.set_tile(x, 3, "oHardBlock");
-            }
+            game.world.set_tile_row(1..=3, 3, "oHardBlock");
             let mut targets = Vec::new();
             for x in 6..=10 {
                 let id = if terrain {

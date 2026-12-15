@@ -1,9 +1,9 @@
 //! Projects the simulation's Draw snapshot into render quads.
+use rustc_hash::FxHashSet;
 #[cfg(test)]
 use spelunky_core::PlayerState;
 use spelunky_core::items::collectibles::embedded_treasure_object;
-use spelunky_core::{Area, Entity, Game, Player, Vec2, catalog, items};
-use std::collections::{HashMap, HashSet};
+use spelunky_core::{Area, Entity, Game, Tile, Vec2, catalog, items};
 
 #[cfg(test)]
 use crate::renderer::QuadBlend;
@@ -83,27 +83,6 @@ fn screen_position(point: Vec2, camera: Vec2, pixel_snap: bool) -> [f32; 2] {
     } else {
         position
     }
-}
-
-fn presented_subimage(animation: f64, same_sprite: bool) -> f64 {
-    // Animation End can change the sprite or destroy the instance. In either
-    // case the Draw snapshot keeps the last whole subimage it presented.
-    if !same_sprite && animation.is_finite() {
-        animation.floor()
-    } else {
-        animation
-    }
-}
-
-pub(crate) fn presentation_entity_animation(entity: &Entity, current_sprite: Option<&str>) -> f64 {
-    presented_subimage(
-        entity.animation,
-        current_sprite == Some(entity.sprite.as_str()),
-    )
-}
-
-pub(crate) fn presentation_player_animation(player: &Player, current_sprite: &str) -> f64 {
-    presented_subimage(player.animation, current_sprite == player.sprite)
 }
 
 fn entity_sprite<'a>(
@@ -213,11 +192,8 @@ fn entity_draw_extras(
     layer: &mut Vec<DrawQuad>,
     game: &Game,
     entity: &Entity,
-    subimage: f64,
-    price_marker_frame: Option<f64>,
     atlas: &Atlas,
-    x: f32,
-    y: f32,
+    [x, y]: [f32; 2],
     view: Viewport,
 ) {
     let sprite =
@@ -247,7 +223,7 @@ fn entity_draw_extras(
                     layer,
                     atlas,
                     held_sprite,
-                    subimage,
+                    entity.animation,
                     x + 4.0,
                     y + 2.0,
                     false,
@@ -302,9 +278,16 @@ fn entity_draw_extras(
             WHITE,
         );
     }
-    if let Some(frame) = price_marker_frame {
-        // Classic samples cimg, draws this icon, then advances cimg in its
-        // source Draw phase. The scene reuses that sampled frame at any refresh.
+    if items::draws_price_marker(&entity.object) && entity.value("cost") > 0.0 {
+        let history = &game.render_history;
+        let key = (entity.id, entity.creation_serial);
+        let frame = if history.price_marker_tick == Some(game.tick)
+            && let Some(&drawn) = history.price_marker_frames.get(&key)
+        {
+            drawn
+        } else {
+            entity.value("cimg")
+        };
         sprite(
             layer,
             atlas,
@@ -380,19 +363,41 @@ pub fn game_scene(game: &Game, alpha: f64, pixel_snap: bool, atlas: &Atlas) -> V
     game_scene_in_view(game, alpha, pixel_snap, atlas, Viewport::canonical())
 }
 
-#[derive(Clone, Copy)]
-enum EntityLocation {
-    World(usize),
-    Hidden(usize),
+fn extra_entities<'a>(
+    game: &'a Game,
+    view: Viewport,
+    visible_ids: &'a mut FxHashSet<u64>,
+) -> impl Iterator<Item = &'a Entity> + Clone {
+    let hidden = if view.has_canonical_extent() {
+        &[]
+    } else {
+        game.dispatcher.hidden_entities()
+    };
+    if !hidden.is_empty() {
+        visible_ids.clear();
+        visible_ids.extend(game.world.entities.iter().map(|entity| entity.id));
+    }
+    let visible_ids = &*visible_ids;
+    hidden
+        .iter()
+        .filter(move |entity| !visible_ids.contains(&entity.id))
 }
 
-impl EntityLocation {
-    fn entity(self, game: &Game) -> &Entity {
-        match self {
-            Self::World(index) => &game.world.entities[index],
-            Self::Hidden(index) => &game.dispatcher.hidden_entities()[index],
-        }
-    }
+fn extra_tiles(game: &Game, view: Viewport) -> impl Iterator<Item = (usize, &Tile)> {
+    let hidden = if view.has_canonical_extent() {
+        &[]
+    } else {
+        game.dispatcher.hidden_tiles()
+    };
+    hidden
+        .iter()
+        .filter(|(index, _)| {
+            game.world
+                .tiles
+                .get(*index)
+                .is_some_and(|tile| tile.object.is_empty())
+        })
+        .map(|(index, tile)| (*index, tile))
 }
 
 /// Host-owned output and scratch buffers reused between frames.
@@ -401,10 +406,7 @@ pub struct SceneBuffers {
     pub quads: Vec<DrawQuad>,
     layers: SceneLayers,
     draw_order: InstanceDrawOrder,
-    current_entities: HashMap<u64, EntityLocation>,
-    visible_ids: HashSet<u64>,
-    hidden_indices: Vec<usize>,
-    terrain_sprite_metadata: HashMap<(usize, usize), EntityLocation>,
+    visible_ids: FxHashSet<u64>,
 }
 
 #[cfg(test)]
@@ -432,31 +434,13 @@ pub fn game_scene_in_view_into(
         quads,
         layers,
         draw_order,
-        current_entities,
         visible_ids,
-        hidden_indices,
-        terrain_sprite_metadata,
     } = buffers;
     quads.clear();
     layers.clear();
-    current_entities.clear();
-    visible_ids.clear();
-    hidden_indices.clear();
-    terrain_sprite_metadata.clear();
-    let current_game = game;
-    let game = current_game.presentation();
+    let game = game.presentation();
     let has_previous_arrow_draw =
         game.level_tick == game.render_history.arrow_level_tick.saturating_add(1);
-    for (index, entity) in current_game.world.entities.iter().enumerate() {
-        if entity.alive {
-            current_entities.insert(entity.id, EntityLocation::World(index));
-        }
-    }
-    for (index, entity) in current_game.dispatcher.hidden_entities().iter().enumerate() {
-        if entity.alive {
-            current_entities.insert(entity.id, EntityLocation::Hidden(index));
-        }
-    }
     draw_order.read_dispatcher(game);
     let discontinuity = game.flags.contains("render_discontinuity");
     let alpha = if !discontinuity && alpha.is_finite() {
@@ -470,7 +454,6 @@ pub fn game_scene_in_view_into(
     // tracked player from visibly drifting against a diagonally interpolated
     // viewport at high refresh rates.
     let canonical_camera = interpolated_move_to(game.previous_camera, game.camera, alpha);
-    let expanded = !view.has_canonical_extent();
     let camera = view.camera(
         canonical_camera,
         game.world.width as f64 * 16.0,
@@ -483,45 +466,24 @@ pub fn game_scene_in_view_into(
     // Preserve the source sample's signed-zero and nonfinite arithmetic.
     let draw_position =
         |position: Vec2| screen_position(position.lerp(position, alpha), camera, pixel_snap);
-    if expanded {
-        visible_ids.extend(game.world.entities.iter().map(|entity| entity.id));
-        for (index, entity) in game.dispatcher.hidden_entities().iter().enumerate() {
-            if !visible_ids.contains(&entity.id) {
-                hidden_indices.push(index);
-            }
-        }
-    }
-    let hidden_entities = hidden_indices.iter().map(|&index| {
-        let location = EntityLocation::Hidden(index);
-        (location, location.entity(game))
-    });
+    let hidden_entities = extra_entities(game, view, visible_ids);
     let active_entities = game
         .world
         .entities
         .iter()
-        .enumerate()
-        .filter(|(_, entity)| entity.engine_active)
-        .map(|(index, entity)| (EntityLocation::World(index), entity));
-    let entities = active_entities.clone().chain(hidden_entities.clone());
-    // Keep visible grid traversal first; hidden storage is borrowed, never activated.
-    let hidden_tile_storage = if expanded {
-        game.dispatcher.hidden_tiles()
-    } else {
-        &[]
-    };
-    let hidden_tiles = hidden_tile_storage
-        .iter()
-        .filter(|(index, _)| {
-            *index < game.world.tiles.len() && game.world.tiles[*index].object.is_empty()
-        })
-        .map(|(index, tile)| (*index, tile));
+        .filter(|entity| entity.engine_active);
+    let entities = active_entities
+        .clone()
+        .map(|entity| (false, entity))
+        .chain(hidden_entities.clone().map(|entity| (true, entity)))
+        .filter(|(_, entity)| entity.alive);
     let tiles = game
         .world
         .tiles
         .iter()
         .enumerate()
         .filter(|(_, tile)| !tile.object.is_empty() && tile.engine_active)
-        .chain(hidden_tiles);
+        .chain(extra_tiles(game, view));
     // A cinematic uses the authored room's world, but its actors and Draw
     // controller replace the gameplay character, HUD and lighting pass.
     let cinematic = game
@@ -529,39 +491,40 @@ pub fn game_scene_in_view_into(
         .as_ref()
         .filter(|ending| ending.stage != spelunky_core::ending::EndingStage::Exit);
     background_in_view(quads, game, camera, pixel_snap, atlas, view);
+    let width = game.world.width.max(1);
+    let mut terrain_overrides = vec![None; game.world.tiles.len()];
     // Active metadata takes precedence over borrowed inactive metadata.
-    for (location, entity) in hidden_entities.chain(active_entities) {
+    for entity in hidden_entities.chain(active_entities) {
         if entity.alive
             && entity.object == "oTerrainMetadata"
             && entity.pos.x >= 0.0
             && entity.pos.y >= 0.0
             && entity.text.contains_key("terrain_sprite")
         {
-            terrain_sprite_metadata.insert(
-                (
-                    (entity.pos.x / 16.0).floor() as usize,
-                    (entity.pos.y / 16.0).floor() as usize,
-                ),
-                location,
-            );
+            let x = (entity.pos.x / 16.0).floor() as usize;
+            let y = (entity.pos.y / 16.0).floor() as usize;
+            if let Some(cell) = terrain_overrides
+                .chunks_mut(width)
+                .nth(y)
+                .and_then(|row| row.get_mut(x))
+            {
+                *cell = Some(entity);
+            }
         }
     }
     for (index, tile) in tiles {
         if tile.object.is_empty() {
             continue;
         }
-        let tile_x = index % game.world.width.max(1);
-        let tile_y = index / game.world.width.max(1);
-        let override_sprite = terrain_sprite_metadata
-            .get(&(tile_x, tile_y))
-            .map(|location| {
-                let entity = location.entity(game);
-                (
-                    entity.text["terrain_sprite"].as_str(),
-                    entity.animation,
-                    entity.data.get("depth").map(|depth| *depth as i32),
-                )
-            });
+        let tile_x = index % width;
+        let tile_y = index / width;
+        let override_sprite = terrain_overrides[index].map(|entity| {
+            (
+                entity.text["terrain_sprite"].as_str(),
+                entity.animation,
+                entity.data.get("depth").map(|depth| *depth as i32),
+            )
+        });
         let definition = catalog::object(&tile.object);
         let Some(name) = override_sprite
             .map(|(name, _, _)| name)
@@ -601,7 +564,7 @@ pub fn game_scene_in_view_into(
     }
     for (_, metadata) in entities
         .clone()
-        .filter(|(_, entity)| entity.alive && entity.object == "oTerrainMetadata")
+        .filter(|(_, entity)| entity.object == "oTerrainMetadata")
     {
         let frozen = metadata.value("frozen_caveman") != 0.0;
         let embedded = metadata.value("embedded_treasure") != 0.0;
@@ -644,7 +607,7 @@ pub fn game_scene_in_view_into(
         sprite(layer, atlas, name, 0.0, x, y, false, WHITE);
         layers.finish_instance(layer_start, depth, draw_order.entity(metadata));
     }
-    for (location, entity) in entities.filter(|(_, entity)| entity.alive) {
+    for (frozen, entity) in entities {
         if entity.data.get("visible") == Some(&0.0)
             || entity.data.get("hidden") == Some(&1.0)
             || entity.object == "oTerrainMetadata"
@@ -659,7 +622,6 @@ pub fn game_scene_in_view_into(
             continue;
         };
         // Hidden actors retain stale previous_pos while source simulation is frozen.
-        let frozen = matches!(location, EntityLocation::Hidden(_));
         let position = presented_entity_position(game, entity, alpha, frozen);
         let [x, y] = draw_position(position);
         let layer_start = layers.sprites.len();
@@ -746,10 +708,6 @@ pub fn game_scene_in_view_into(
         } else {
             source_alpha as f32
         };
-        let current_sprite = current_entities
-            .get(&entity.id)
-            .map(|location| location.entity(current_game).sprite.as_str());
-        let entity_animation = presentation_entity_animation(entity, current_sprite);
         if matches!(entity.object.as_str(), "oPDummy" | "oPDummy2")
             && game.player.has("Jetpack")
             && !matches!(
@@ -768,7 +726,7 @@ pub fn game_scene_in_view_into(
                 WHITE,
             );
         }
-        if let Some(frame) = subimage(frames, entity_animation) {
+        if let Some(frame) = subimage(frames, entity.animation) {
             sprite_frame_in_view(
                 layer,
                 frame,
@@ -817,35 +775,7 @@ pub fn game_scene_in_view_into(
                 text(layer, atlas, target, x, y, 1.0, WHITE);
             }
         }
-        let price_marker_frame = if spelunky_core::items::draws_price_marker(&entity.object)
-            && entity.value("cost") > 0.0
-        {
-            let key = (entity.id, entity.creation_serial);
-            Some(
-                if game.render_history.price_marker_tick == Some(game.tick) {
-                    game.render_history
-                        .price_marker_frames
-                        .get(&key)
-                        .copied()
-                        .unwrap_or_else(|| entity.value("cimg"))
-                } else {
-                    entity.value("cimg")
-                },
-            )
-        } else {
-            None
-        };
-        entity_draw_extras(
-            layer,
-            game,
-            entity,
-            entity_animation,
-            price_marker_frame,
-            atlas,
-            x,
-            y,
-            view,
-        );
+        entity_draw_extras(layer, game, entity, atlas, [x, y], view);
         let depth = entity_draw_depth(game, entity, definition.map_or(60, |def| def.depth));
         layers.finish_instance(layer_start, depth, draw_order.entity(entity));
     }
@@ -905,10 +835,9 @@ pub fn game_scene_in_view_into(
                 WHITE,
             );
         }
-        let animation = presentation_player_animation(player, &current_game.player.sprite);
         let frame = atlas
-            .sprite(&player.sprite, animation)
-            .or_else(|| atlas.sprite("sStandLeft", animation));
+            .sprite(&player.sprite, player.animation)
+            .or_else(|| atlas.sprite("sStandLeft", player.animation));
         let red = player.data.get("red_color").copied().unwrap_or(0.0);
         let color = if back_jetpack {
             WHITE
@@ -957,7 +886,7 @@ pub fn game_scene_in_view_into(
                 50.0
             }
         }) as i32;
-        layers.finish_instance(layer_start, depth, draw_order.player());
+        layers.finish_instance(layer_start, depth, draw_order.player);
     }
     for (index, tile) in game.world.generated_graphic_tiles.iter().enumerate() {
         if let Some(quad) = generated_graphic_quad(&tile.graphic, atlas, camera, pixel_snap) {

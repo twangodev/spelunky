@@ -5,11 +5,8 @@ use spelunky_core::*;
 fn room(rules: RulesPreset, algorithm: RngAlgorithm) -> Game {
     let mut game = Game::shell_with_algorithm(42, rules, algorithm).unwrap();
     game.world = World::new(30, 20, Area::Ice, 9);
-    game.player.pos = Vec2::new(24.0, 152.0);
-    game.player.previous_pos = game.player.pos;
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
+    game.player.place_at(Vec2::new(24.0, 152.0));
+    game.world.set_tile_row(0..30, 10, "oBlock");
     game
 }
 fn modes() -> impl Iterator<Item = (RulesPreset, RngAlgorithm)> {

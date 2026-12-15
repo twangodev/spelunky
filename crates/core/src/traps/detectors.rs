@@ -547,7 +547,7 @@ mod tests {
 
     fn supported_room(player_x: f64) -> Game {
         let mut game = Game::shell(71, RulesPreset::Classic);
-        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
         game.player.pos = Vec2::new(player_x, 152.0);
         game
     }

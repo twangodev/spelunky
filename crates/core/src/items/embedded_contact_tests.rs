@@ -63,9 +63,7 @@ fn embedded_contacts(object: &str) {
         ] {
             let mut game = fixture(preset);
             for y in 6..9 {
-                for x in 6..9 {
-                    game.world.set_tile(x, y, "oBrick");
-                }
+                game.world.set_tile_row(6..9, y, "oBrick");
             }
             let rock = game.spawn(object, start);
             let velocity = Vec2::new(3.0, 2.0);
@@ -94,7 +92,8 @@ fn game_step_embedded_gold_idol_retains_support_for_its_child_trigger() {
     // mixing in the separately audited shop-redemption/Destroy continuation.
     for preset in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = fixture(preset);
-        game.world.tile_row(0..game.world.width, 10, "oBrickSmooth");
+        game.world
+            .set_tile_row(0..game.world.width, 10, "oBrickSmooth");
         let idol = game.spawn("oGoldIdol", Vec2::new(140.0, 160.0));
         assert_eq!(game.world.entity(idol).unwrap().value("trigger"), 1.0);
         assert_eq!(game.world.entity(idol).unwrap().value("colBot"), 0.0);

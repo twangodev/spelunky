@@ -34,8 +34,7 @@ fn ready(rules: RulesPreset, facing: i8, layout: Layout, historical: bool) -> Sc
     let column = if facing > 0 { 10 } else { 8 };
     let row = if layout == Layout::Primary { 9 } else { 10 };
     let hero = Vec2::new(if facing > 0 { 144.0 } else { 159.0 }, 152.0);
-    game.player.pos = hero;
-    game.player.previous_pos = hero;
+    game.player.place_at(hero);
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = facing;

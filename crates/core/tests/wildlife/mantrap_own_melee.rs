@@ -5,11 +5,9 @@ fn room(rear: bool, weapon: Option<&str>) -> (Game, u64, Option<u64>) {
     let mut game =
         Game::shell_with_algorithm(0, RulesPreset::Classic, RngAlgorithm::Gm8Lcg32V1).unwrap();
     game.world = World::new(30, 20, Area::Jungle, 5);
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(if rear { 56.0 } else { 64.0 }, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..30, 10, "oHardBlock");
+    game.player
+        .place_at(Vec2::new(if rear { 56.0 } else { 64.0 }, 152.0));
     let item = weapon.map(|kind| {
         let id = game.spawn(kind, game.player.pos);
         let e = game.world.entity_mut(id).unwrap();

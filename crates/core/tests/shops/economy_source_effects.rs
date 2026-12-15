@@ -6,8 +6,7 @@ fn shop(rules: RulesPreset, style: &str) -> Game {
     let mut game = Game::shell(19, rules);
     game.world = World::new(40, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(88., 56.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(88., 56.));
     game.player.money = 100000;
     let keeper = game.spawn("oShopkeeper", Vec2::new(128., 48.));
     game.world

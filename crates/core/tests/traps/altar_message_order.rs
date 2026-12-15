@@ -6,11 +6,8 @@ fn ordinary_mattock_altar_destroy_replaces_prior_pickup_dialogue_with_both_sourc
         let mut game = Game::shell(29, rules);
         game.world = World::new(42, 18, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        for x in 0..42 {
-            game.world.set_tile(x, 10, "oHardBlock");
-        }
-        game.player.pos = Vec2::new(136., 152.);
-        game.player.previous_pos = game.player.pos;
+        game.world.set_tile_row(0..42, 10, "oHardBlock");
+        game.player.place_at(Vec2::new(136., 152.));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game.player.facing = 1;

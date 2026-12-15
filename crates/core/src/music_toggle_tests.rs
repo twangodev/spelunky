@@ -3,7 +3,7 @@ use crate::*;
 fn room() -> Game {
     let mut g = Game::legacy_shell(7, RulesPreset::Classic);
     g.world = World::new(20, 12, Area::Mines, 2);
-    g.world.tile_row(0..20, 9, "oBlock");
+    g.world.set_tile_row(0..20, 9, "oBlock");
     g.player.place_at(Vec2::new(56.0, 136.0));
     g
 }
@@ -407,8 +407,7 @@ fn natural_change_portal_stops_but_change_two_keeps_music() {
             .find(|e| e.alive && e.object == object)
             .unwrap()
             .pos;
-        g.player.pos = Vec2::new(door.x + 8.0, door.y + 8.0);
-        g.player.previous_pos = g.player.pos;
+        g.player.place_at(Vec2::new(door.x + 8.0, door.y + 8.0));
         g.player.grounded = true;
         g.source_music.take_commands();
         g.step(&frame!(up));

@@ -5,12 +5,9 @@ use spelunky_core::*;
 fn room(rules: RulesPreset, boss_x: f64) -> (Game, u64) {
     let mut g = Game::shell(42, rules);
     g.world = World::new(24, 18, Area::Ice, 9);
-    g.player.pos = Vec2::new(112.0, 152.0);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(112.0, 152.0));
     g.world.entrance = g.player.pos;
-    for x in 0..24 {
-        g.world.set_tile(x, 10, "oBlock");
-    }
+    g.world.set_tile_row(0..24, 10, "oBlock");
     let id = g.spawn("oAlienBoss", Vec2::new(boss_x, 128.0));
     assert_eq!(g.player.state, PlayerState::Falling);
     assert_eq!(g.player.vel, Vec2::default());

@@ -5,7 +5,7 @@ fn public_player_tick_updates_action_history_before_its_inactive_guard() {
         let mut game = Game::shell(7, rules);
         game.world = World::new(20, 20, Area::Mines, 1);
         game.player.pos = Vec2::new(88., 152.);
-        game.world.tile_row(0..20, 10, "oBlock");
+        game.world.set_tile_row(0..20, 10, "oBlock");
         game.player.data.insert("active".into(), 0.);
         let held = frame!(attack, up);
         crate::player::tick(&mut game, &held);
@@ -25,7 +25,7 @@ fn game_step_retains_held_only_bow_release_without_extra_item_events() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = Game::shell(7, rules);
         game.world = World::new(20, 20, Area::Mines, 1);
-        game.world.tile_row(0..20, 10, "oBlock");
+        game.world.set_tile_row(0..20, 10, "oBlock");
         game.player.place_at(Vec2::new(88., 152.));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;

@@ -141,8 +141,7 @@ fn source_volcano_lava_spray_carries_authored_platform_and_treasure_motion() {
         .id;
     {
         let treasure = game.world.entity_mut(treasure_id).unwrap();
-        treasure.pos = Vec2::new(500.0, 80.0);
-        treasure.previous_pos = treasure.pos;
+        treasure.place_at(Vec2::new(500.0, 80.0));
     }
 
     let bounds = platform.sprite_bounds();
@@ -190,8 +189,7 @@ fn source_lava_carry_motion_survives_the_live_game_step_dispatcher() {
         .id;
     {
         let treasure = game.world.entity_mut(treasure_id).unwrap();
-        treasure.pos = Vec2::new(500.0, 80.0);
-        treasure.previous_pos = treasure.pos;
+        treasure.place_at(Vec2::new(500.0, 80.0));
     }
 
     actor_alarm(&mut game, &mut ending, dummy_id, 3);
@@ -204,8 +202,7 @@ fn source_lava_carry_motion_survives_the_live_game_step_dispatcher() {
     let probe = Vec2::new(bounds.x + bounds.w / 2.0, bounds.y + bounds.h / 2.0);
     {
         let spray = game.world.entity_mut(spray_id).unwrap();
-        spray.pos = Vec2::new(probe.x, probe.y + 3.0);
-        spray.previous_pos = spray.pos;
+        spray.place_at(Vec2::new(probe.x, probe.y + 3.0));
         spray.vel.y = -2.0;
         spray.data.insert("yVel".into(), -2.0);
         spray.data.insert("y_acc".into(), 0.0);
@@ -543,7 +540,7 @@ fn exit_uses_existing_selected_animation_phase_not_fixed_delay() {
 fn natural_right_and_up_walk_preserves_prior_phase_before_exit_animation() {
     let mut g = Game::shell(23, RulesPreset::Classic);
     g.world = World::new(40, 20, Area::Mines, 1);
-    g.world.tile_row(0..40, 3, "oBlock");
+    g.world.set_tile_row(0..40, 3, "oBlock");
     g.player.place_at(Vec2::new(40., 40.));
     g.world.spawn("oExit", Vec2::new(280., 32.));
     let input = frame!(right, up);
@@ -1093,7 +1090,7 @@ fn cinematic_particles_use_source_motion_and_event_lifetimes() {
     assert!(g.world.entity(heart).is_none());
 }
 fn activate_fixture_exit(g: &mut Game) {
-    g.world.tile_row(0..g.world.width, 3, "oBlock");
+    g.world.set_tile_row(0..g.world.width, 3, "oBlock");
     g.player.place_at(Vec2::new(40., 40.));
     g.world.spawn("oExit", Vec2::new(32., 32.));
     g.step(&frame!(up));
@@ -1311,7 +1308,7 @@ fn natural_treasure_pickup_and_door_show_and_consume_transition_icon_once() {
     ] {
         let mut g = Game::shell(27, RulesPreset::Classic);
         g.world = World::new(40, 20, Area::Mines, 1);
-        g.world.tile_row(0..40, 3, "oBlock");
+        g.world.set_tile_row(0..40, 3, "oBlock");
         g.player.place_at(Vec2::new(40., 40.));
         let pos = Vec2::new(32., 32.);
         let item = g.world.spawn(object, pos);
@@ -1725,12 +1722,11 @@ fn real_exit_lava_death_enters_a_running_tally_without_reviving_player() {
                 let mut g = Game::shell(11, rules);
                 g.world = crate::model::World::new(40, 20, Area::Mines, 1);
                 g.world.name = "Mines".into();
-                g.world.tile_row(0..40, 9, "oHardBlock");
+                g.world.set_tile_row(0..40, 9, "oHardBlock");
                 // Controlled initial campaign room geometry. Ordinary
                 // campaign exits use rTransition; no custom adapter flags.
                 g.world.entrance = Vec2::new(120., 136.);
-                g.player.pos = g.world.entrance;
-                g.player.previous_pos = g.player.pos;
+                g.player.place_at(g.world.entrance);
                 g.spawn("oEntrance", Vec2::new(112., 128.));
                 g.spawn("oExit", Vec2::new(128., 128.));
                 characters::apply(&mut g, character);

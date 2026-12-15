@@ -81,12 +81,10 @@ fn controlled_zombie(
     game.world = World::new(30, 20, Area::Jungle, 5);
     game.world.name = "rLevel".into();
     if floor {
-        for x in 0..30 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.set_tile_row(0..30, 10, "oBlock");
     }
-    game.player.pos = Vec2::new(if near { 128.0 } else { 240.0 }, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player
+        .place_at(Vec2::new(if near { 128.0 } else { 240.0 }, 152.0));
     let id = game.spawn("oZombie", Vec2::new(96.0, 144.0));
     let actor = game.world.entity_mut(id).unwrap();
     actor.state = state;
@@ -273,11 +271,8 @@ fn ordinary_lava_landing_case(mode: Mode) {
         let mut game = mode.game(rules);
         game.world = World::new(30, 20, Area::Jungle, 5);
         game.world.name = "rLevel".into();
-        for x in 0..30 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
-        game.player.pos = Vec2::new(128.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.set_tile_row(0..30, 10, "oBlock");
+        game.player.place_at(Vec2::new(128.0, 152.0));
         let zombie = game.spawn("oZombie", Vec2::new(96.0, 80.0));
         game.spawn("oLava", Vec2::new(96.0, 158.0));
         assert_eq!(

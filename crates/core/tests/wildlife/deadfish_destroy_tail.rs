@@ -71,13 +71,10 @@ fn controlled_fish(
     let mut game = mode.game(rules);
     game.world = World::new(30, 20, Area::Jungle, 5);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(240.0, 152.0));
     if wet {
         for y in 4..9 {
-            for x in 4..10 {
-                game.world.set_tile(x, y, "oWaterSwim");
-            }
+            game.world.set_tile_row(4..10, y, "oWaterSwim");
         }
     }
     let id = game.spawn("oDeadFish", Vec2::new(96.0, 96.0));
@@ -179,16 +176,11 @@ fn ordinary_pistol_pause_zero_case(mode: Mode) {
         let mut game = mode.game(rules);
         game.world = World::new(30, 20, Area::Jungle, 5);
         game.world.name = "rLevel".into();
-        for x in 0..30 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.set_tile_row(0..30, 10, "oBlock");
         for y in 7..10 {
-            for x in 9..13 {
-                game.world.set_tile(x, y, "oWaterSwim");
-            }
+            game.world.set_tile_row(9..13, y, "oWaterSwim");
         }
-        game.player.pos = Vec2::new(88.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(88.0, 152.0));
         let pistol = game.spawn("oPistol", game.player.pos);
         let fish = game.spawn("oDeadFish", Vec2::new(176.0, 148.0));
         for _ in 0..4 {
@@ -337,8 +329,7 @@ fn lava_family_query_case(mode: Mode) {
         for terrain in [false, true] {
             let mut game = mode.game(rules);
             game.world = World::new(30, 20, Area::Jungle, 5);
-            game.player.pos = Vec2::new(240.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(240.0, 152.0));
             if terrain {
                 game.world.set_tile(6, 6, "oLava");
             } else {
@@ -360,8 +351,7 @@ fn fractional_bbox_case(mode: Mode) {
         for active in [true, false] {
             let mut game = mode.game(rules);
             game.world = World::new(30, 20, Area::Jungle, 5);
-            game.player.pos = Vec2::new(240.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(240.0, 152.0));
             let water_id = game.spawn("oWaterSwim", Vec2::new(96.0, 96.25));
             let water = game.world.entity_mut(water_id).unwrap();
             water.engine_active = active;
@@ -389,8 +379,7 @@ fn transparent_bbox_case(mode: Mode) {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = mode.game(rules);
         game.world = World::new(30, 20, Area::Jungle, 5);
-        game.player.pos = Vec2::new(240.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(240.0, 152.0));
         let water = game.spawn("oWaterSwim", Vec2::new(96.0, 96.0));
         let water = game.world.entity_mut(water).unwrap();
         // Explicit controlled sprite override creates a transparent top-left

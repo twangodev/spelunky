@@ -175,8 +175,7 @@ pub fn initialize(game: &mut Game, kind: HubKind) {
             Some(3) => Some((Vec2::new(344.0, 184.0), 1)),
             _ => None,
         } {
-            game.player.pos = pos;
-            game.player.previous_pos = pos;
+            game.player.place_at(pos);
             game.player.facing = facing;
         } else {
             game.player.facing = -1;

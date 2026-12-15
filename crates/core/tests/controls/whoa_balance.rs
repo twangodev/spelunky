@@ -10,12 +10,10 @@ fn scene(preset: RulesPreset, character: Character, facing: i8, edge: bool) -> G
     let mut game = Game::shell(11, preset);
     game.world = World::new(42, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 20..42 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(20..42, 10, "oHardBlock");
     characters::apply(&mut game, character);
-    game.player.pos = Vec2::new(if edge { 321.0 } else { 344.0 }, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player
+        .place_at(Vec2::new(if edge { 321.0 } else { 344.0 }, 152.0));
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;
     game.player.facing = facing;

@@ -13,8 +13,7 @@ fn lava_top_point_uses_active_cached_aggregate_bounds() {
             game.world = World::new(40, 24, Area::Mines, 1);
             // This configured room has no Level activation controller.
             game.world.name = "rIsolatedLavaPoint".into();
-            game.player.pos = Vec2::new(160.0, player_y);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(160.0, player_y));
             game.player.state = PlayerState::Standing;
             let lava = game.spawn("oLava", Vec2::new(160.0, 166.0));
             // Containment prevents oGame's real fluid pass from draining it.

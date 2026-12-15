@@ -39,11 +39,8 @@ fn arena(rules: RulesPreset, algorithm: RngAlgorithm, scene: &Scene) -> (Game, u
     game.world.name = "rLevel".into();
     // Native HardBlock prevents a Mattock hit from destroying the support or
     // creating unrelated debris/RNG. No floor is changed after simulation.
-    for x in 0..24 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(88.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..24, 10, "oHardBlock");
+    game.player.place_at(Vec2::new(88.0, 152.0));
     game.world.entrance = game.player.pos;
     let keeper = scene
         .stock

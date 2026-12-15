@@ -24,14 +24,11 @@ fn grounded_nonstomp_zombie_contact_matches_horizontal_only_source_contract() {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(20, 16, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oBlock");
-    }
+    game.world.set_tile_row(0..game.world.width, 10, "oBlock");
     // Keep the player grounded on a narrow ledge to the Zombie's right. The
     // inherited source callback does not classify Standing as a stomp.
     game.world.set_tile(7, 9, "oBlock");
-    game.player.pos = Vec2::new(109.0, 136.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(109.0, 136.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.vel = Vec2::default();

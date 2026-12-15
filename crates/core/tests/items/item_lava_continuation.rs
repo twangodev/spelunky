@@ -18,8 +18,7 @@ fn room(
         game.world.set_tile(x, 7, "oHardBlock");
         game.world.set_tile(x, 13, "oHardBlock");
     }
-    game.player.pos = Vec2::new(24.0, 200.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(24.0, 200.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;

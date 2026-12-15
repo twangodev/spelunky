@@ -153,9 +153,7 @@ fn ordinary_olmec_alarm_dispatch_interleaves_positions_create_and_launch_draws()
             g.world = World::new(40, 30, Area::Mines, 1);
             g.player.pos = Vec2::new(48.0, 152.0);
             g.player.data.insert("active".into(), 0.0);
-            for x in 0..40 {
-                g.world.set_tile(x, 10, "oBlock");
-            }
+            g.world.set_tile_row(0..40, 10, "oBlock");
             let boss_origin = Vec2::new(96.0, 64.0);
             let boss = g.spawn("oOlmec", boss_origin);
             // Disclosed initial source Alarm1 boundary; all emissions below use

@@ -59,8 +59,7 @@ fn room(rules: RulesPreset, facing: i8, historical: bool, trap: bool, stock: boo
     };
     game.load_custom(&level, "bomb-late-hurt-source", "");
     // Explicit initial pose/stock only; no actor/timer/resource writes after Step.
-    game.player.pos = Vec2::new(264.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(264.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = facing;

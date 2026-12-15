@@ -40,11 +40,10 @@ fn landing_scene(game: &mut Game, target: Vec2) -> u64 {
     // Own Step59–79 supplies xVel=4.5 on first contact with that floor.
     let column = (target.x / 16.0) as usize;
     let row = (target.y / 16.0) as usize;
-    for x in column - 3..=column + 6 {
-        game.world.set_tile(x, row + 1, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(target.x + 64.0, target.y + 8.0);
-    game.player.previous_pos = game.player.pos;
+    game.world
+        .set_tile_row(column - 3..=column + 6, row + 1, "oHardBlock");
+    game.player
+        .place_at(Vec2::new(target.x + 64.0, target.y + 8.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;

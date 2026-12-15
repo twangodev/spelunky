@@ -10,11 +10,8 @@ fn room(rules: RulesPreset) -> Game {
     game.world = World::new(40, 24, Area::Mines, 1);
     game.world.name = "rMoon".into();
     game.flags.extend(["hub".into(), "hub_moon".into()]);
-    for x in 0..40 {
-        game.world.set_tile(x, 13, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(24.0, 200.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..40, 13, "oHardBlock");
+    game.player.place_at(Vec2::new(24.0, 200.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;
@@ -141,9 +138,7 @@ fn cached_wall_contact_wins_over_floor_contact_and_scores_once() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         for (wall, expected) in [(false, 0.0), (true, 1.0)] {
             let mut game = room(rules);
-            for x in 0..40 {
-                game.world.set_tile(x, 10, "oHardBlock");
-            }
+            game.world.set_tile_row(0..40, 10, "oHardBlock");
             if wall {
                 game.world.set_tile(10, 9, "oHardBlock");
             }
@@ -207,8 +202,7 @@ fn falling_held_dunk_clears_the_hand_without_requiring_a_matching_backlink() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         for mismatched_hand in [false, true] {
             let mut game = room(rules);
-            game.player.pos = Vec2::new(156.0, 99.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(156.0, 99.0));
             game.player.state = PlayerState::Falling;
             game.player.grounded = false;
             game.world.entrance = game.player.pos;
@@ -330,12 +324,8 @@ fn inherited_held_attachment_precedes_own_dribble_point_query() {
         for supported in [false, true] {
             let mut game = room(rules);
             if !supported {
-                for x in 0..40 {
-                    game.world.set_tile(x, 13, "");
-                }
-                for x in 0..40 {
-                    game.world.set_tile(x, 14, "oHardBlock");
-                }
+                game.world.set_tile_row(0..40, 13, "");
+                game.world.set_tile_row(0..40, 14, "oHardBlock");
             }
             let id = game.spawn("oBasketball", Vec2::new(160.0, 100.0));
             game.world.entity_mut(id).unwrap().held = true;

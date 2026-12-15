@@ -6,7 +6,7 @@ fn scene(rules: RulesPreset) -> Game {
     let mut game = Game::shell(42, rules);
     game.world = World::new(40, 24, Area::Mines, 1);
     game.world.name = "configured".into();
-    game.world.tile_row(0..40, 13, "oHardBlock");
+    game.world.set_tile_row(0..40, 13, "oHardBlock");
     game.player.place_at(Vec2::new(24.0, 200.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;

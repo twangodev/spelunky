@@ -50,8 +50,7 @@ fn generated_market_with_sale_bomb_bag() -> (Game, u64) {
 }
 
 fn position_player_and_camera(game: &mut Game, pos: Vec2) {
-    game.player.pos = pos;
-    game.player.previous_pos = pos;
+    game.player.place_at(pos);
     game.player.vel = Vec2::default();
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;

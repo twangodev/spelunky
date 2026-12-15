@@ -102,13 +102,12 @@ fn first_dispatcher_room_create_precedes_level_deactivation_for_offscreen_wanted
     game.world.name = "rLevel".into();
     game.world.entrance = Vec2::new(40.0, 144.0);
     game.world.exit = Vec2::new(1000.0, 144.0);
-    game.player.pos = game.world.entrance;
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(game.world.entrance);
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.camera = Vec2::default();
     game.previous_camera = game.camera;
-    game.world.tile_row(0..game.world.width, 10, "oBrick");
+    game.world.set_tile_row(0..game.world.width, 10, "oBrick");
 
     let exit = game.spawn("oExit", game.world.exit);
     game.world
@@ -217,7 +216,7 @@ fn game_over_blast_fixture(flags: &[&str]) -> Game {
     let mut game = Game::shell(123, RulesPreset::Classic);
     game.flags
         .extend(flags.iter().map(|flag| (*flag).to_owned()));
-    game.world.tile_row(0..game.world.width, 3, "oBlock");
+    game.world.set_tile_row(0..game.world.width, 3, "oBlock");
     game.player.place_at(Vec2::new(40., 40.));
     game.player.money = 1000;
     game.world.spawn("oExplosion", game.player.pos);
@@ -571,8 +570,7 @@ fn boss_exit_begins_cinematic_and_custom_exit_keeps_link() {
 fn generated_olmec_lava_death_opens_protected_exit_and_begins_ending() {
     let mut g = Game::shell(17, RulesPreset::Classic);
     g.world = crate::generation::generate(&mut g.rng, 16, &g.flags);
-    g.player.pos = g.world.exit;
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(g.world.exit);
     g.update_camera();
     assert!(
         g.world
@@ -595,16 +593,13 @@ fn generated_olmec_lava_death_opens_protected_exit_and_begins_ending() {
     // Reproduce the excavated shaft a player makes through the generated
     // underground rooms; keep the generated lava entities untouched.
     for y in 44..48 {
-        for x in 19..23 {
-            g.world.set_tile(x, y, "");
-        }
+        g.world.set_tile_row(19..23, y, "");
     }
     let boss_id = g.world.first_stored("oOlmec").unwrap().id;
     let boss = g.world.entity_mut(boss_id).unwrap();
     // Start at the actual generated lava surface: feet enter first, then
     // authoritative ticks must sink the boss until its head enters lava.
-    boss.pos = Vec2::new(lava.x, lava.y - 64.);
-    boss.previous_pos = boss.pos;
+    boss.place_at(Vec2::new(lava.x, lava.y - 64.));
     boss.state = 6;
     boss.vel = Vec2::default();
     g.step(&InputFrame::default());
@@ -640,8 +635,7 @@ fn generated_olmec_lava_death_opens_protected_exit_and_begins_ending() {
     assert_eq!(g.state, RunState::Playing);
     // Approach from the open arena after the authored door is created;
     // keep normal player movement and portal input in the loop.
-    g.player.pos = Vec2::new(exit.x - 32., exit.y + 8.);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(exit.x - 32., exit.y + 8.));
     g.player.vel = Vec2::default();
     for _ in 0..30 {
         g.step(&frame!(right, up));
@@ -1127,7 +1121,7 @@ fn donation_rejects_playing_custom_tutorial_and_wrong_boundary() {
 fn carried_exit(object: &str) -> (Game, u64) {
     let mut g = Game::shell(3, RulesPreset::Classic);
     g.world.spawn("oExit", Vec2::new(80., 48.));
-    g.world.tile_row(0..g.world.width, 4, "oTemple");
+    g.world.set_tile_row(0..g.world.width, 4, "oTemple");
     g.player.place_at(Vec2::new(85., 56.));
     g.player.grounded = true;
     let id = g.world.spawn(object, g.player.pos);
@@ -1276,8 +1270,7 @@ fn actual_step_inventory_bomb_exit_recreates_remembered_weapon_type() {
 fn actual_market_exits_consume_the_forced_market_once() {
     let mut game = Game::shell(0, RulesPreset::Classic);
     game.start_from_hub(false, 5);
-    game.player.pos = game.world.entrance;
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(game.world.entrance);
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;
     game.world.spawn("oXMarket", game.player.pos);
@@ -1294,7 +1287,7 @@ fn actual_market_exits_consume_the_forced_market_once() {
     game.step(&InputFrame::default());
     assert!(game.flags.contains("made_black_market"));
 
-    game.world.tile_row(0..game.world.width, 4, "oLush");
+    game.world.set_tile_row(0..game.world.width, 4, "oLush");
     let ordinary_exit = game.world.spawn("oExit", Vec2::new(80., 48.));
     game.player.place_at(Vec2::new(85., 56.));
     game.player.grounded = true;
@@ -1332,7 +1325,7 @@ fn actual_market_exits_consume_the_forced_market_once() {
 fn actual_step_secret_exits_clear_charged_arrow() {
     for object in ["oXMarket", "oXGold"] {
         let mut game = game(2);
-        game.world.tile_row(0..game.world.width, 4, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 4, "oBlock");
         game.player.place_at(Vec2::new(80., 56.));
         game.player.grounded = true;
         game.player.state = PlayerState::Standing;
@@ -1378,7 +1371,7 @@ fn actual_step_udjat_alarm_holds_blink_and_alternates_source_sounds() {
 #[test]
 fn actual_step_gold_door_requires_held_sceptre_sprite_overlap() {
     let mut g = Game::shell(2, RulesPreset::Classic);
-    g.world.tile_row(0..g.world.width, 4, "oTemple");
+    g.world.set_tile_row(0..g.world.width, 4, "oTemple");
     g.player.place_at(Vec2::new(67., 56.));
     g.player.grounded = true;
     g.player.equipment.insert("Crown".into());
@@ -1410,7 +1403,7 @@ fn actual_step_gold_door_uses_the_receiving_collision_pair() {
     let event_index = g.world.stored_entity_index(event_first_door).unwrap();
     let storage_index = g.world.stored_entity_index(storage_first_door).unwrap();
     g.world.entities.swap(event_index, storage_index);
-    g.world.tile_row(0..g.world.width, 4, "oTemple");
+    g.world.set_tile_row(0..g.world.width, 4, "oTemple");
     g.player.place_at(Vec2::new(88.0, 56.0));
     g.player.grounded = true;
     g.player.state = PlayerState::Standing;
@@ -1505,7 +1498,7 @@ fn walk_carried_item_to_portal(object: &str, door: &str) -> (Game, u64) {
         },
         if door == "oXEnd" { 16 } else { 1 },
     );
-    g.world.tile_row(0..g.world.width, 4, "oTemple");
+    g.world.set_tile_row(0..g.world.width, 4, "oTemple");
     g.world.spawn(door, Vec2::new(128., 48.));
     g.player.place_at(Vec2::new(88., 56.));
     g.player.grounded = true;
@@ -1751,7 +1744,7 @@ fn actual_step_multiple_rescues_create_one_transition_kiss() {
 fn actual_step_ankh_relocates_curse_and_clears_fall_history() {
     let mut g = Game::shell(8, RulesPreset::Classic);
     g.world.entrance = Vec2::new(88., 56.);
-    g.world.tile_row(0..g.world.width, 4, "oTemple");
+    g.world.set_tile_row(0..g.world.width, 4, "oTemple");
     g.player.place_at(Vec2::new(240., 56.));
     g.player.health = 0.0;
     g.player.equipment.insert("Ankh".into());
@@ -1789,7 +1782,7 @@ fn ankh_uses_current_entrance_array_after_real_membership_rebuild() {
     g.world = crate::World::new(80, 40, Area::Mines, 1);
     g.world.name = "fixture".into();
     g.player.place_at(Vec2::new(40., 72.));
-    g.world.tile_row(0..80, 5, "oBrick");
+    g.world.set_tile_row(0..80, 5, "oBrick");
     let first = g.spawn("oEntrance", Vec2::new(24., 48.));
     let current = g.spawn("oEntrance", Vec2::new(240., 48.));
     g.world
@@ -2068,8 +2061,7 @@ fn actual_step_ankh_uses_first_entrance_even_when_linked_spawn_and_activation_di
     g.world.spawn("oEntrance", Vec2::new(700., 48.));
     g.world.entrance = Vec2::new(708., 56.);
     g.flags.insert("custom_level".into());
-    g.player.pos = g.world.entrance;
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(g.world.entrance);
     g.player.health = 0.0;
     g.player.equipment.insert("Ankh".into());
     g.update_camera();

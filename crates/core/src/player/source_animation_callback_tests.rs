@@ -82,7 +82,7 @@ fn configured_terminal_yeti_throw_keeps_zero_timer_stun_after_platform_state_cha
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         for character in [Character::Explorer, Character::Damsel, Character::TunnelMan] {
             let mut game = pending(rules, character, 1);
-            game.world.tile_row(0..game.world.width, 22, "oBlock");
+            game.world.set_tile_row(0..game.world.width, 22, "oBlock");
             let yeti = game.spawn("oYeti", Vec2::new(231.0, 304.0));
             let frames = crate::catalog::sprite_frame_count(&game.player.sprite);
             assert_eq!(

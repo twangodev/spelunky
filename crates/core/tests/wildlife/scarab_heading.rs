@@ -6,8 +6,7 @@ use spelunky_core::*;
 fn room(seed: u32, rules: RulesPreset) -> Game {
     let mut game = Game::shell(seed, rules);
     game.world = World::new(30, 20, Area::Mines, 1);
-    game.player.pos = Vec2::new(240.0, 128.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(240.0, 128.0));
     game
 }
 

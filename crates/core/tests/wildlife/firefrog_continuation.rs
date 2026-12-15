@@ -6,17 +6,14 @@ use spelunky_core::*;
 fn room(rules: RulesPreset, water: bool, floor: bool, health: i32, burning: f64) -> (Game, u64) {
     let mut game = Game::shell(42, rules);
     game.world = World::new(30, 20, Area::Jungle, 5);
-    game.player.pos = Vec2::new(240.0, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(240.0, 120.0));
     let pos = if floor {
         Vec2::new(96.0, 112.0)
     } else {
         Vec2::new(96.0, 80.0)
     };
     if floor {
-        for x in 0..30 {
-            game.world.set_tile(x, 8, "oBlock");
-        }
+        game.world.set_tile_row(0..30, 8, "oBlock");
     }
     if water {
         game.world

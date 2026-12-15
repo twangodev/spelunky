@@ -3454,8 +3454,7 @@ mod source_message_lifecycle_tests {
         let mut game = Game::shell(31, RulesPreset::Classic);
         game.world = World::new(20, 15, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.player.pos = Vec2::new(40., 40.);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(40., 40.));
         let sign_id = game.world.spawn("oMsgSign", Vec2::new(32., 32.));
         let sign = game.world.entity_mut(sign_id).unwrap();
         sign.text.insert("message".into(), "OLD ROOM SIGN".into());
@@ -3517,11 +3516,8 @@ mod source_message_lifecycle_tests {
         let mut game = Game::shell(32, RulesPreset::Classic);
         game.world = World::new(20, 15, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 3, "oTemple");
-        }
-        game.player.pos = Vec2::new(40., 40.);
-        game.player.previous_pos = game.player.pos;
+        game.world.set_tile_row(0..game.world.width, 3, "oTemple");
+        game.player.place_at(Vec2::new(40., 40.));
         game.player.grounded = true;
         game.player.state = spelunky_core::PlayerState::Standing;
         let sign = game.world.spawn("oMsgSign", Vec2::new(32., 32.));
@@ -3607,11 +3603,8 @@ mod source_message_lifecycle_tests {
             game.world = World::new(42, 18, Area::Mines, 1);
             game.world.name = "rLevel".into();
             game.world.dark = dark;
-            for x in 0..42 {
-                game.world.set_tile(x, 8, "oHardBlock");
-            }
-            game.player.pos = Vec2::new(72., 120.);
-            game.player.previous_pos = game.player.pos;
+            game.world.set_tile_row(0..42, 8, "oHardBlock");
+            game.player.place_at(Vec2::new(72., 120.));
             game.player.grounded = true;
             game.player.state = spelunky_core::PlayerState::Standing;
             let id = game.spawn("oSpectacles", Vec2::new(73., 120.));
@@ -3721,11 +3714,8 @@ mod message_compass_phase_tests {
                 game.world.name = "rLevel".into();
                 game.world.dark = dark;
                 game.world.exit = Vec2::new(600., 400.);
-                for x in 0..42 {
-                    game.world.set_tile(x, 8, "oHardBlock");
-                }
-                game.player.pos = Vec2::new(72., 120.);
-                game.player.previous_pos = game.player.pos;
+                game.world.set_tile_row(0..42, 8, "oHardBlock");
+                game.player.place_at(Vec2::new(72., 120.));
                 game.player.grounded = true;
                 game.player.state = spelunky_core::PlayerState::Standing;
                 game.player.equipment.insert("Compass".into());

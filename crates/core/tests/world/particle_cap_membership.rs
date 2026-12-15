@@ -64,11 +64,8 @@ fn natural_offscreen_deactivation_then_whip_blood_remains_a_passing_control() {
         let mut game = Game::shell(42, rules);
         game.world = spelunky_core::World::new(80, 40, spelunky_core::Area::Mines, 1);
         game.world.name = "rLevel".into();
-        for x in 0..80 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
-        game.player.pos = Vec2::new(80.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.set_tile_row(0..80, 10, "oBlock");
+        game.player.place_at(Vec2::new(80.0, 152.0));
         let animal = game.spawn("oSnake", Vec2::new(104.0, 144.0));
         let bones: Vec<_> = (0..32)
             .map(|_| game.spawn("oBone", Vec2::new(1200.0, 400.0)))

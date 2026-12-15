@@ -295,8 +295,8 @@ fn generated_ice_underside_reaches_real_drip_alarm_behavior() {
     );
     assert!((20.0..=400.0).contains(&bottom.value("drip_alarm")));
     let mut game = Game::shell(0, RulesPreset::Classic);
-    game.player.pos = Vec2::new(bottom.pos.x + 8.0, bottom.pos.y + 24.0);
-    game.player.previous_pos = game.player.pos;
+    game.player
+        .place_at(Vec2::new(bottom.pos.x + 8.0, bottom.pos.y + 24.0));
     game.camera = Vec2::new(
         (bottom.pos.x - 160.0).max(0.0),
         (bottom.pos.y - 100.0).max(0.0),

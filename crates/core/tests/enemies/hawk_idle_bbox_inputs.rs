@@ -15,11 +15,8 @@ fn modes() -> impl Iterator<Item = (RulesPreset, RngAlgorithm)> {
 
 fn scene(rules: RulesPreset, algorithm: RngAlgorithm, obstacle_x: f64) -> (Game, u64, u64) {
     let mut game = Game::shell_with_algorithm(42, rules, algorithm).unwrap();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oBlock");
-    }
-    game.player.pos = Vec2::new(256.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..game.world.width, 10, "oBlock");
+    game.player.place_at(Vec2::new(256.0, 152.0));
     game.set_simulation_view_extent(
         game.world.width as f64 * 16.0,
         game.world.height as f64 * 16.0,

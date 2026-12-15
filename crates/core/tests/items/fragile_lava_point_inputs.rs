@@ -28,8 +28,7 @@ fn pickup_and_flat_throw(object: &str, x: f64, rules: RulesPreset, expect_destro
     }
     game.world.set_tile(6, 6, "oLava");
     let origin = Vec2::new(x, 119.0);
-    game.player.pos = origin;
-    game.player.previous_pos = origin;
+    game.player.place_at(origin);
     let item = game.spawn(object, Vec2::new(x, 123.0));
     assert_eq!(game.world.entity(item).unwrap().vel, Vec2::default());
     assert!(!game.world.entity(item).unwrap().held);

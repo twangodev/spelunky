@@ -1697,7 +1697,7 @@ mod tests {
         let mut game = Game::shell(42, rules);
         game.world = World::new(20, 16, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.world.tile_row(0..20, 10, "oBlock");
+        game.world.set_tile_row(0..20, 10, "oBlock");
         game.player.place_at(Vec2::new(40.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
@@ -1821,7 +1821,7 @@ mod tests {
         let mut game = Game::shell(42, rules);
         game.world = World::new(20, 16, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.world.tile_row(0..20, 10, "oBlock");
+        game.world.set_tile_row(0..20, 10, "oBlock");
         let large = matches!(object, "oGiantSpider" | "oTombLord");
         let upper_ledge = object == "oTombLord" && !rear;
         if upper_ledge {
@@ -1830,11 +1830,10 @@ mod tests {
             game.world.set_tile(4, 9, "oBlock");
             game.world.set_tile(5, 9, "oBlock");
         }
-        game.player.pos = Vec2::new(
+        game.player.place_at(Vec2::new(
             if upper_ledge { 86.0 } else { 80.0 },
             if upper_ledge { 136.0 } else { 152.0 },
-        );
-        game.player.previous_pos = game.player.pos;
+        ));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game.player.facing = 1;
@@ -2171,7 +2170,7 @@ mod tests {
                 let mut game = Game::shell(42, rules);
                 game.world = World::new(20, 16, Area::Mines, 1);
                 game.world.name = "rLevel".into();
-                game.world.tile_row(0..20, 10, "oBlock");
+                game.world.set_tile_row(0..20, 10, "oBlock");
                 game.player.place_at(Vec2::new(80.0, 152.0));
                 game.player.state = PlayerState::Standing;
                 game.player.grounded = true;
@@ -2255,7 +2254,7 @@ mod tests {
             let mut game = Game::shell(seed, RulesPreset::Classic);
             game.world = World::new(30, 20, Area::Ice, 9);
             game.player.place_at(Vec2::new(240., 184.));
-            game.world.tile_row(0..30, 12, "oBrick");
+            game.world.set_tile_row(0..30, 12, "oBrick");
             let ufo = game.spawn("oUFO", Vec2::new(80., 80.));
             let arrow = game.spawn("oArrow", Vec2::new(83., 88.));
             let item = game.world.entity_mut(arrow).unwrap();
@@ -2521,7 +2520,7 @@ mod tests {
         let mut game = Game::shell(42, rules);
         game.world = World::new(20, 16, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.world.tile_row(0..20, 10, "oBlock");
+        game.world.set_tile_row(0..20, 10, "oBlock");
         game.player.place_at(Vec2::new(136.0, 152.0));
         game.player.grounded = true;
         if object == "oPiranha" {
@@ -2618,10 +2617,9 @@ mod tests {
         let mut game = Game::shell(42, rules);
         game.world = World::new(20, 16, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
         // Authored starting conditions, before any actor is created or stepped.
-        game.player.pos = Vec2::new(player_x, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(player_x, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game.player.health = health;
@@ -2718,7 +2716,7 @@ mod tests {
     fn actual_step_fresh_piranha_typed_contact_keeps_blood_create_rng() {
         for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = fresh_type_contact_room(rules, 104.0, 4.0);
-            game.world.tile_row(5..=8, 9, "oWaterSwim");
+            game.world.set_tile_row(5..=8, 9, "oWaterSwim");
             let id = game.spawn("oPiranha", Vec2::new(96.0, 144.0));
             let mut expected_rng = game.rng.clone();
             // Fresh submerged Player and fish each create a Bubble. Fish Step
@@ -2919,8 +2917,7 @@ mod tests {
         {
             let mut game = Game::shell(1, RulesPreset::Classic);
             game.world = World::new(16, 12, Area::Jungle, 5);
-            game.player.pos = player_pos;
-            game.player.previous_pos = player_pos;
+            game.player.place_at(player_pos);
             game.player.facing = 1;
             game.player.attack_timer = 10;
             game.player.data.insert("whip_elapsed".into(), 0.0);
@@ -2950,8 +2947,7 @@ mod tests {
         for (player_y, expected_health) in [(79.0, 1), (81.0, 0)] {
             let mut game = Game::shell(1, RulesPreset::Classic);
             game.world = World::new(30, 20, Area::Jungle, 5);
-            game.player.pos = Vec2::new(61.0, player_y);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(61.0, player_y));
             game.player.facing = 1;
             game.player.attack_timer = 10;
             game.player.data.insert("whip_elapsed".into(), 0.0);
@@ -2997,7 +2993,7 @@ mod tests {
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.world = World::new(40, 30, Area::Ice, 9);
         game.player.pos = Vec2::new(40.0, 152.0);
-        game.world.tile_row(0..40, 10, "oBlock");
+        game.world.set_tile_row(0..40, 10, "oBlock");
         game
     }
 
@@ -3234,7 +3230,7 @@ mod tests {
         for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = Game::shell(7, rules);
             game.world = World::new(20, 20, Area::Jungle, 5);
-            game.world.tile_row(0..20, 10, "oBlock");
+            game.world.set_tile_row(0..20, 10, "oBlock");
             game.player.place_at(Vec2::new(40.0, 152.0));
             let id = game.spawn("oFrog", Vec2::new(160.0, 64.0));
             let frog = game.world.entity(id).unwrap();
@@ -3264,9 +3260,8 @@ mod source_motion_regressions {
         let mut game = Game::shell(seed, rules);
         game.world = World::new(20, 16, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.world.tile_row(0..20, 10, "oBlock");
-        game.player.pos = Vec2::new(player_x, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.set_tile_row(0..20, 10, "oBlock");
+        game.player.place_at(Vec2::new(player_x, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game
@@ -3274,9 +3269,7 @@ mod source_motion_regressions {
 
     fn water(game: &mut Game, first_row: i32) {
         for y in first_row..=9 {
-            for x in 4..=10 {
-                game.world.set_tile(x, y as usize, "oWaterSwim");
-            }
+            game.world.set_tile_row(4..=10, y as usize, "oWaterSwim");
         }
     }
 

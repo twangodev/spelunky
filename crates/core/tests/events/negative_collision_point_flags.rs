@@ -11,8 +11,7 @@ fn patrol_scene(object: &str) -> (Game, u64) {
         // transparent but remains inside its collision bbox.
         game.world.set_tile(5, 10, "oBlock");
         game.world.set_tile(6, 10, "oBlock");
-        game.player.pos = Vec2::new(280.0, 40.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(280.0, 40.0));
         let actor = game.spawn(object, Vec2::new(80.0, 144.0));
         {
             let actor = game.world.entity_mut(actor).unwrap();

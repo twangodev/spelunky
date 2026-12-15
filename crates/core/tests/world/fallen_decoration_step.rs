@@ -6,11 +6,8 @@ fn room() -> Game {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(40, 24, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..20 {
-        game.world.set_tile(x, 8, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(80.0, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..20, 8, "oHardBlock");
+    game.player.place_at(Vec2::new(80.0, 120.0));
     game.world.entrance = game.player.pos;
     game
 }

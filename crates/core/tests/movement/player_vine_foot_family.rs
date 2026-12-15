@@ -7,13 +7,10 @@ fn setup(rules: RulesPreset, top: &str) -> Game {
     let mut game = Game::shell(42, rules);
     game.world = World::new(20, 15, Area::Jungle, 5);
     game.world.name = "rLevel2".into();
-    for x in 0..20 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(0..20, 10, "oHardBlock");
     game.spawn("oLadderOrange", Vec2::new(80., 144.));
     game.spawn(top, Vec2::new(80., 148.));
-    game.player.pos = Vec2::new(88., 152.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(88., 152.));
     game
 }
 

@@ -93,14 +93,12 @@ fn generated_key_chest_and_udjat_eye_interactions_use_game_step_inputs() {
 }
 
 fn stage_player(game: &mut Game, pos: Vec2) {
-    game.player.pos = pos;
-    game.player.previous_pos = pos;
+    game.player.place_at(pos);
     game.player.vel = Vec2::default();
     game.player.grounded = true;
     if let Some(id) = game.player.held {
         let held = game.world.entity_mut(id).unwrap();
-        held.pos = pos;
-        held.previous_pos = pos;
+        held.place_at(pos);
         held.vel = Vec2::default();
     }
     game.update_camera();

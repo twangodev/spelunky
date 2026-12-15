@@ -11,8 +11,7 @@ fn shell(canonical: bool, rules: RulesPreset) -> Game {
     };
     game.world = World::new(40, 40, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(128.0, 216.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(128.0, 216.0));
     game.player.data.insert("active".into(), 1.0);
     game.world.set_tile(8, 14, "oBlock");
     game
@@ -47,12 +46,8 @@ fn active_player_normal_steps_follow_first_boss_after_initial_activation() {
         let mut game = shell(canonical, rules);
         game.world = World::new(40, 24, Area::Boss, 16);
         game.world.name = "rLevel".into();
-        for x in 0..40 {
-            game.world.set_tile(x, 14, "oBlock");
-        }
-        for x in (1..6).chain(34..39) {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.set_tile_row(0..40, 14, "oBlock");
+        game.world.set_tile_row((1..6).chain(34..39), 10, "oBlock");
         game.set_simulation_view_extent(640.0, 240.0).unwrap();
         // Source-correct initial view context in both arms. The independent
         // Create test above discriminates the actual constructor write.

@@ -49,15 +49,12 @@ fn scene(
     let mut game = Game::shell_with_algorithm(23, preset, algorithm).unwrap();
     game.world = World::new(80, 30, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(136.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(136.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = 1;
     game.world.entrance = game.player.pos;
-    for x in 0..80 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(0..80, 10, "oHardBlock");
     let target = match storage {
         Storage::Dynamic => game.spawn(object, Vec2::new(144.0, 144.0)),
         Storage::Terrain => {

@@ -707,8 +707,7 @@ fn compound_pool_keeps_overlapping_platform_and_water_in_actual_game_step() {
             .iter()
             .any(|e| { e.object == "oTreeBranch" && e.pos == Vec2::new(112.0, 80.0) })
     );
-    game.player.pos = Vec2::new(120.0, 84.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(120.0, 84.0));
     game.step(&InputFrame::default());
     assert_eq!(game.player.data.get("swimming"), Some(&1.0));
 }

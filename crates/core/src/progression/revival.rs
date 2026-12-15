@@ -50,8 +50,7 @@ pub(super) fn revive(game: &mut Game) {
     } else {
         entrance_revival_position(game)
     };
-    game.player.pos = destination;
-    game.player.previous_pos = destination;
+    game.player.place_at(destination);
     game.player.vel = Vec2::default();
     game.player.health = 4.0;
     game.player.invincible = 60;
@@ -65,8 +64,7 @@ pub(super) fn revive(game: &mut Game) {
     crate::player::record_fall_time(&mut game.player, 0.0);
     for entity in &mut game.world.entities {
         if entity.alive && matches!(entity.object.as_str(), "oBall" | "oChain") {
-            entity.pos = destination;
-            entity.previous_pos = destination;
+            entity.place_at(destination);
         }
     }
     game.camera = Vec2::new(

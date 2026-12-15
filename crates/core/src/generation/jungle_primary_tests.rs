@@ -330,15 +330,18 @@ fn jungle_primary_source_clean_support_callbacks_keep_native_lamps_and_contents(
         ("oLampRedItem", Vec2::new(88., 172.)),
         ("oLampItem", Vec2::new(88., 172.)),
     ]);
-    let receiver = receiver(
+    let mut receiver = SolidReceiver::capture(
         &world,
-        world.entity(current).unwrap().creation_serial,
-        FamilyInstance::Entity(current),
-        Vec2::new(80., 144.),
+        Receiver {
+            serial: world.entity(current).unwrap().creation_serial,
+            instance: FamilyInstance::Entity(current),
+            origin: Vec2::new(80., 144.),
+        },
+        Activity::Active,
     )
     .unwrap();
     let mut rng = Rng::new_canonical(31);
-    retire(&mut world, &mut rng, &receiver, true);
+    retire(&mut world, &mut rng, &mut receiver, true);
     assert_eq!(rng_identity(&rng), rng_identity(&expected));
     assert_eq!(births(&world, first), expected_births);
     assert!(world.entity(content).is_some());

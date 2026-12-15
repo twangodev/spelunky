@@ -5,14 +5,11 @@ use spelunky_core::*;
 fn room(rules: RulesPreset, frog_x: f64) -> (Game, u64) {
     let mut g = Game::shell(42, rules);
     g.world = World::new(24, 18, Area::Jungle, 5);
-    g.player.pos = Vec2::new(80.0, 152.0);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(80.0, 152.0));
     g.player.state = PlayerState::Standing;
     g.player.grounded = true;
     g.world.entrance = g.player.pos;
-    for x in 0..24 {
-        g.world.set_tile(x, 10, "oHardBlock");
-    }
+    g.world.set_tile_row(0..24, 10, "oHardBlock");
     let frog = g.spawn("oFrog", Vec2::new(frog_x, 144.0));
     assert_eq!(g.player.sprite, "sStandLeft");
     assert_eq!(g.player.animation, 0.0);

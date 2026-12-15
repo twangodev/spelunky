@@ -24,8 +24,7 @@ fn rock_room(rules: RulesPreset, authored_rock: bool) -> Game {
 
 fn controlled_rock(rules: RulesPreset, vx: f64, safe: bool) -> (Game, u64) {
     let mut game = rock_room(rules, false);
-    game.player.pos = Vec2::new(184.0, 80.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(184.0, 80.0));
     game.player.state = PlayerState::Falling;
     game.player.grounded = false;
     game.player.health = 6.0;

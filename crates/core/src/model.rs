@@ -289,6 +289,11 @@ impl Default for Player {
     }
 }
 impl Player {
+    pub fn place_at(&mut self, position: Vec2) {
+        self.pos = position;
+        self.previous_pos = position;
+    }
+
     pub(crate) fn lose_health(&mut self, amount: i32) {
         if !self.cheat_invulnerable {
             self.health -= f64::from(amount);
@@ -385,6 +390,11 @@ pub struct Entity {
     pub engine_active: bool,
 }
 impl Entity {
+    pub fn place_at(&mut self, position: Vec2) {
+        self.pos = position;
+        self.previous_pos = position;
+    }
+
     pub fn set_sprite(&mut self, next: &str) {
         crate::animation::assign(&mut self.sprite, &mut self.animation, next);
     }
@@ -546,6 +556,22 @@ impl Tile {
             object: object.into(),
             ..Self::default()
         }
+    }
+    fn collision_mask(
+        &self,
+        origin: Vec2,
+        sprite: Option<(&str, f64)>,
+    ) -> crate::catalog::CollisionMask {
+        let (sprite, animation) =
+            sprite.unwrap_or_else(|| (crate::catalog::sprite(&self.object).unwrap_or(""), 0.0));
+        crate::catalog::instance_mask(
+            &self.object,
+            sprite,
+            origin,
+            animation,
+            Vec2::new(1.0, 1.0),
+            0.0,
+        )
     }
     pub fn is_solid(&self) -> bool {
         crate::catalog::is_solid(&self.object)
@@ -776,6 +802,18 @@ impl World {
             self.tiles[y * self.width + x] = replacement;
         }
     }
+
+    pub fn set_tile_row(
+        &mut self,
+        columns: impl IntoIterator<Item = usize>,
+        y: usize,
+        object: &str,
+    ) {
+        for x in columns {
+            self.set_tile(x, y, object);
+        }
+    }
+
     /// Collision mask of the instance stored at this tile origin. Tiles retain
     /// source origins and sprite footprints; a storage cell is not a collider.
     /// An explicit terrain sprite corresponds to source `sprite_index` writes
@@ -802,10 +840,8 @@ impl World {
     /// the first live coordinate provider with terrain_sprite retains authority.
     pub(crate) fn tile_sprite_metadata(&self, x: i32, y: i32) -> Option<&Entity> {
         let tile = self.tile(x, y)?;
-        self.entities.iter().find(|metadata| {
-            metadata.alive
-                && metadata.object == "oTerrainMetadata"
-                && tile.source_metadata_id.is_none_or(|id| metadata.id == id)
+        self.live_named("oTerrainMetadata").find(|metadata| {
+            tile.source_metadata_id.is_none_or(|id| metadata.id == id)
                 && (metadata.pos.x / TILE_SIZE).floor() as i32 == x
                 && (metadata.pos.y / TILE_SIZE).floor() as i32 == y
                 && metadata.text.contains_key("terrain_sprite")
@@ -823,17 +859,7 @@ impl World {
                 .get("terrain_sprite")
                 .map(|sprite| (sprite.as_str(), metadata.animation))
         });
-        crate::catalog::instance_mask(
-            &tile.object,
-            sprite
-                .map(|(sprite, _)| sprite)
-                .or_else(|| crate::catalog::sprite(&tile.object))
-                .unwrap_or(""),
-            origin,
-            sprite.map_or(0.0, |(_, animation)| animation),
-            Vec2::new(1.0, 1.0),
-            0.0,
-        )
+        tile.collision_mask(origin, sprite)
     }
 
     /// Source group query against stored tile instances. It inspects complete
@@ -1077,28 +1103,25 @@ impl World {
             (matches!(scope, TileMaskScope::All) || tile.engine_active)
                 && crate::catalog::is_a(&tile.object, group)
         };
-        let rows = match scope {
-            TileMaskScope::ActiveCompleteRows => self.tiles.len() / self.width,
-            _ => self.height,
+        let candidate_origins = |mask: Rect| {
+            let x0 = ((bounds.x - mask.x - mask.w) / TILE_SIZE).floor() as i32;
+            let y0 = ((bounds.y - mask.y - mask.h) / TILE_SIZE).floor() as i32;
+            let x1 = ((bounds.x + bounds.w - mask.x) / TILE_SIZE).floor() as i32;
+            let y1 = ((bounds.y + bounds.h - mask.y) / TILE_SIZE).floor() as i32;
+            (x0, y0, x1, y1)
         };
-        let last_row = (rows as i32).saturating_sub(1);
-        let envelope = crate::catalog::group_bounds(group).unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
-        let x0 = (((bounds.x - envelope.x - envelope.w) / TILE_SIZE).floor() as i32).max(0);
-        let y0 = (((bounds.y - envelope.y - envelope.h) / TILE_SIZE).floor() as i32).max(0);
-        let x1 = (((bounds.x + bounds.w - envelope.x) / TILE_SIZE).floor() as i32)
-            .min((self.width as i32).saturating_sub(1));
-        let y1 = (((bounds.y + bounds.h - envelope.y) / TILE_SIZE).floor() as i32).min(last_row);
+        let (x0, y0, x1, y1) = candidate_origins(crate::catalog::all_sprite_bounds());
         // The first sprite provider owns its cell even if its mask misses.
-        let mut overrides = vec![0_u64; self.tiles.len().div_ceil(64)];
-        for metadata in &self.entities {
-            if !metadata.alive || metadata.object != "oTerrainMetadata" {
+        let mut overridden = bit_vec::BitVec::from_elem(self.tiles.len(), false);
+        for metadata in self.live_named("oTerrainMetadata") {
+            let x = (metadata.pos.x / TILE_SIZE).floor() as i32;
+            let y = (metadata.pos.y / TILE_SIZE).floor() as i32;
+            if !(x0..=x1).contains(&x) || !(y0..=y1).contains(&y) {
                 continue;
             }
             let Some(sprite) = metadata.text.get("terrain_sprite") else {
                 continue;
             };
-            let x = (metadata.pos.x / TILE_SIZE).floor() as i32;
-            let y = (metadata.pos.y / TILE_SIZE).floor() as i32;
             let Some(tile) = self.tile(x, y) else {
                 continue;
             };
@@ -1109,53 +1132,39 @@ impl World {
                 continue;
             }
             let index = y as usize * self.width + x as usize;
-            let bit = 1_u64 << (index % 64);
-            if overrides[index / 64] & bit != 0 {
+            if overridden[index] {
                 continue;
             }
-            overrides[index / 64] |= bit;
-            if !tile_eligible(tile) {
-                continue;
-            }
+            overridden.set(index, true);
             let origin = Vec2::new(f64::from(x) * TILE_SIZE, f64::from(y) * TILE_SIZE);
-            // Overrides can extend beyond the family envelope. Separate masks
-            // use bounds covering all frames for this broad-phase check.
             let sprite_envelope =
                 crate::catalog::terrain_mask_envelope(&tile.object, sprite, origin);
-            if !sprite_envelope.intersects(bounds) {
+            if !sprite_envelope.intersects(bounds) || !tile_eligible(tile) {
                 continue;
             }
-            let mask = crate::catalog::instance_mask(
-                &tile.object,
-                sprite,
-                origin,
-                metadata.animation,
-                Vec2::new(1.0, 1.0),
-                0.0,
-            );
+            let mask = tile.collision_mask(origin, Some((sprite, metadata.animation)));
             if matches(index, &mask) {
                 return true;
             }
         }
-        for y in y0..=y1 {
-            for x in x0..=x1 {
+
+        let rows = match scope {
+            TileMaskScope::ActiveCompleteRows => self.tiles.len() / self.width,
+            _ => self.height,
+        };
+        let envelope = crate::catalog::group_bounds(group).unwrap_or(Rect::new(0.0, 0.0, 0.0, 0.0));
+        let (x0, y0, x1, y1) = candidate_origins(envelope);
+        let last_column = (self.width as i32).saturating_sub(1);
+        let last_row = (rows as i32).saturating_sub(1);
+        for y in y0.max(0)..=y1.min(last_row) {
+            for x in x0.max(0)..=x1.min(last_column) {
                 let index = y as usize * self.width + x as usize;
                 let Some(tile) = self.tile(x, y) else {
                     return false;
                 };
-                if overrides[index / 64] & (1_u64 << (index % 64)) == 0
+                if !overridden[index]
                     && tile_eligible(tile)
-                    && matches(
-                        index,
-                        &crate::catalog::instance_mask(
-                            &tile.object,
-                            crate::catalog::sprite(&tile.object).unwrap_or(""),
-                            Vec2::new(f64::from(x) * TILE_SIZE, f64::from(y) * TILE_SIZE),
-                            0.0,
-                            Vec2::new(1.0, 1.0),
-                            0.0,
-                        ),
-                    )
+                    && matches(index, &tile.collision_mask(self.tile_origin(index), None))
                 {
                     return true;
                 }
@@ -2287,7 +2296,7 @@ mod geometry_tests {
     fn source_shop_ice_sprite_blocks_player_in_actual_step() {
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.world = World::new(16, 12, Area::Mines, 1);
-        game.world.tile_row(0..16, 8, "oBrick");
+        game.world.set_tile_row(0..16, 8, "oBrick");
         game.world.set_tile(5, 7, "oSolid");
         let id = game.world.spawn("oTerrainMetadata", Vec2::new(88.0, 120.0));
         game.world
@@ -2409,10 +2418,17 @@ mod geometry_tests {
 
     #[test]
     fn terrain_broad_phase_preserves_animated_and_oversized_override_queries() {
-        let mut world = World::new(40, 12, Area::Mines, 1);
+        let mut world = World::new(40, 24, Area::Mines, 1);
         world.set_tile(2, 3, "oSolid");
         let id = world.spawn("oTerrainMetadata", Vec2::new(40.0, 56.0));
-        for sprite in ["sThinIce1", "sExplosion", "sCopy"] {
+        for sprite in [
+            "sThinIce1",
+            "sExplosion",
+            "sCopy",
+            "sSlashRight",
+            "sIntroBG",
+            "sLavaSpray",
+        ] {
             world
                 .entity_mut(id)
                 .unwrap()
@@ -2421,8 +2437,12 @@ mod geometry_tests {
             for frame in [0.0, 1.0, 4.0, 9.0] {
                 world.entity_mut(id).unwrap().animation = frame;
                 let mask = world.tile_collision_mask(2, 3);
-                for x in [15.9995, 16.0, 31.9995, 32.0, 48.0, 64.0, 96.0, 170.0, 192.0] {
-                    for y in [39.0, 40.0, 47.9995, 48.0, 55.0, 56.0, 57.0, 64.0, 80.0] {
+                for x in [
+                    6.0, 15.9995, 16.0, 31.9995, 32.0, 48.0, 64.0, 96.0, 170.0, 192.0, 511.0, 512.0,
+                ] {
+                    for y in [
+                        26.0, 39.0, 40.0, 47.9995, 48.0, 55.0, 56.0, 57.0, 64.0, 80.0, 303.0, 304.0,
+                    ] {
                         for precision in
                             [CollisionPrecision::BoundingBox, CollisionPrecision::Precise]
                         {

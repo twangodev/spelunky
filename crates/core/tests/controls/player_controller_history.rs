@@ -12,8 +12,7 @@ fn scene(rules: RulesPreset, character: characters::Character, edge: bool) -> Ga
         }
     }
     characters::apply(&mut game, character);
-    game.player.pos = Vec2::new(125.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(125.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game

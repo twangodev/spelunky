@@ -87,11 +87,10 @@ pub(super) fn throw_player(game: &mut Game, enemy: &mut Entity) {
         -1
     };
     enemy.vel.x = 0.0;
-    game.player.pos = Vec2::new(
+    game.player.place_at(Vec2::new(
         enemy.pos.x + if enemy.facing > 0 { 0.0 } else { 16.0 },
         enemy.pos.y,
-    );
-    game.player.previous_pos = game.player.pos;
+    ));
     game.player.vel = Vec2::new(6.0 * f64::from(enemy.facing), -6.0);
     crate::player::enter_stunned(game);
     game.player.data.insert("bounced".into(), 0.0);

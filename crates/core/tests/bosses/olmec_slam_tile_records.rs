@@ -32,8 +32,7 @@ fn source_tile(game: &mut Game, point: Vec2, depth: f64) -> u64 {
 fn configure_impact(game: &mut Game, boss: u64, position: Vec2) {
     // These fields are authored only before the first real Step.
     let e = game.world.entity_mut(boss).unwrap();
-    e.pos = position;
-    e.previous_pos = position;
+    e.place_at(position);
     e.state = 6;
     e.vel = Vec2::new(0.0, 5.0);
     e.set_sprite("sOlmec");
@@ -66,8 +65,7 @@ fn generated_fixture(rules: RulesPreset, algorithm: RngAlgorithm) -> (Game, u64,
             .find(|e| e.object == "oOlmec")
             .unwrap()
             .id;
-        game.player.pos = game.world.entrance;
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(game.world.entrance);
         configure_impact(&mut game, boss, Vec2::new(fringe.x, 496.0));
         return (game, tile, index, boss);
     }
@@ -146,9 +144,7 @@ fn real_slam_deletes_one_layer3_point_record_and_preserves_overlap_depth_edge_an
                 game.world.height as f64 * 16.0,
             )
             .unwrap();
-            for x in 1..=3 {
-                game.world.set_tile(x, 3, "oHardBlock");
-            }
+            game.world.set_tile_row(1..=3, 3, "oHardBlock");
             let mut targets = Vec::new();
             for x in 6..=10 {
                 if terrain {

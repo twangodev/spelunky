@@ -15,8 +15,7 @@ fn room_with_floor_hole(rules: RulesPreset, x: f64, hole: Option<usize>) -> Game
             game.world.set_tile(column, 10, "oHardBlock");
         }
     }
-    game.player.pos = Vec2::new(x, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(x, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;

@@ -5,8 +5,7 @@ fn controller_state_is_per_instance_and_works_outside_boss_area() {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(42, 55, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(320.0, 320.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(320.0, 320.0));
     let first = game.spawn("oFinalBoss", Vec2::default());
     let second = game.spawn("oFinalBoss", Vec2::default());
     game.world
@@ -42,8 +41,7 @@ fn lava_death_assigns_only_first_active_controller() {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(42, 55, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(320.0, 320.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(320.0, 320.0));
     let first = game.spawn("oFinalBoss", Vec2::default());
     let second = game.spawn("oFinalBoss", Vec2::default());
     game.spawn("oLava", Vec2::new(64.0, 80.0));
@@ -69,8 +67,7 @@ fn lava_death_uses_reactivated_controller_order() {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(42, 55, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(320.0, 320.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(320.0, 320.0));
     let first = game.spawn("oFinalBoss", Vec2::new(16.0, 16.0));
     let second = game.spawn("oFinalBoss", Vec2::new(300.0, 16.0));
     game.world.entity_mut(first).unwrap().engine_active = false;
@@ -131,8 +128,7 @@ fn historical_lava_death_does_not_add_controller_keys() {
     let mut game = Game::legacy_shell(42, RulesPreset::Classic);
     game.world = World::new(42, 55, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(320.0, 320.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(320.0, 320.0));
     let controller = game.spawn("oFinalBoss", Vec2::default());
     game.spawn("oLava", Vec2::new(64.0, 80.0));
     game.spawn("oOlmec", Vec2::new(64.0, 96.0));

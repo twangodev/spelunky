@@ -7,11 +7,8 @@ use spelunky_core::*;
 fn room(rules: RulesPreset) -> Game {
     let mut game = Game::legacy_shell(42, rules);
     game.world = World::new(40, 30, Area::Mines, 1);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oBlock");
-    }
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..game.world.width, 10, "oBlock");
+    game.player.place_at(Vec2::new(240.0, 152.0));
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;
     game
@@ -33,13 +30,9 @@ fn wet_entry(rules: RulesPreset, ceiling: bool, side: i8) -> (Game, u64) {
         _ => 65.0,
     };
     if ceiling {
-        for col in 3..=6 {
-            game.world.set_tile(col, 3, "oBlock");
-        }
+        game.world.set_tile_row(3..=6, 3, "oBlock");
     }
-    for col in 3..=6 {
-        game.world.set_tile(col, 5, "oBlock");
-    }
+    game.world.set_tile_row(3..=6, 5, "oBlock");
     if side == 1 {
         game.world.set_tile(5, 4, "oBlock");
     }

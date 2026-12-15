@@ -51,8 +51,7 @@ fn configured_stun_uses_literal_active_only_standing_assignment() {
 #[test]
 fn configured_duck_recovery_survives_clone_and_save() {
     let mut game = room();
-    game.player.pos = crate::Vec2::new(104.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(crate::Vec2::new(104.0, 152.0));
     game.world.set_tile(6, 8, "oHardBlock");
     game.world.set_tile(6, 10, "oHardBlock");
     game.player.state = PlayerState::Ducking;

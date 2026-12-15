@@ -12,8 +12,7 @@ fn room(rules: RulesPreset) -> Game {
     game.world.name = "rTitle".into();
     game.flags.insert("hub".into());
     game.flags.insert("hub_title".into());
-    game.player.pos = Vec2::new(104.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(104.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.set_tile(6, 10, "oHardBlock");

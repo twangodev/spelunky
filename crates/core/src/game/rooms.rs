@@ -290,8 +290,7 @@ impl Game {
         self.view_target = ViewTarget::Player;
         self.data.remove("camera_hborder");
         self.data.remove("camera_vborder");
-        self.player.pos = self.world.entrance;
-        self.player.previous_pos = self.player.pos;
+        self.player.place_at(self.world.entrance);
         self.player.vel = Vec2::default();
         // Each room creates a nonpersistent Player; later hub overrides still run.
         self.player.facing = 1;

@@ -3,7 +3,7 @@
 use crate::model::{Area, Rng, Vec2, World};
 mod templates;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 use templates::{Archive, ObstacleRoll, Script};
 
 #[path = "generation/blocks.rs"]
@@ -35,13 +35,11 @@ mod water;
 
 pub(crate) use terrain::{BuriedTreasure, GroundSurface};
 
-fn archive() -> &'static Archive {
-    static DATA: OnceLock<Archive> = OnceLock::new();
-    DATA.get_or_init(|| {
-        serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/generation.json")))
-            .expect("validated Classic template archive")
-    })
-}
+static ARCHIVE: LazyLock<Archive> = LazyLock::new(|| {
+    postcard::from_bytes(include_bytes!(concat!(env!("OUT_DIR"), "/generation.bin")))
+        .expect("validated Classic template archive")
+});
+
 fn rand(rng: &mut Rng, low: u32, high: u32) -> u32 {
     low + rng.range(high - low + 1)
 }
@@ -946,7 +944,7 @@ pub(crate) fn generate_campaign_result_for_route(
         Area::Temple => "scrRoomGen4",
         Area::Boss => "scrRoomGen5",
     };
-    let script = &archive().scripts[script_name];
+    let script = &ARCHIVE.scripts[script_name];
     let mut features = Features::default();
     features.idol = has(&selected, "sacrifice_pit");
     // scrLevelGen87 sets the room-generation latch before stamping the pit.
@@ -2588,8 +2586,8 @@ mod tests {
         // This is a focused interaction fixture near the generated exit, not
         // an entrance-to-exit navigation replay. Retain every generated object
         // and the post-generation RNG; only ordinary inputs follow this pose.
-        game.player.pos = Vec2::new(game.world.exit.x - 32.0, game.world.exit.y);
-        game.player.previous_pos = game.player.pos;
+        game.player
+            .place_at(Vec2::new(game.world.exit.x - 32.0, game.world.exit.y));
         let initial_health = game.player.health;
         let mut vacated = false;
         for tick in 0..40 {

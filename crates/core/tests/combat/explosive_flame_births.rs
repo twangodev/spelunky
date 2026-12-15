@@ -45,11 +45,8 @@ fn room(low_graphics: bool) -> Game {
     let mut game = Game::legacy_shell(0x89ab_cdef_1357_2468, RulesPreset::Classic);
     game.world = World::new(40, 30, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..40 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..40, 10, "oHardBlock");
+    game.player.place_at(Vec2::new(240.0, 152.0));
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;
     game.player.facing = 1;

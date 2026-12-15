@@ -31,7 +31,8 @@ fn game_step_mines_idol_pickup_runs_full_100_frame_tiki_alarm() {
     let mut game = Game::shell(37, RulesPreset::Classic);
     game.world = World::new(20, 20, Area::Mines, 1);
     game.world.name = "Mines".into();
-    game.world.tile_row(0..game.world.width, 10, "oHardBlock");
+    game.world
+        .set_tile_row(0..game.world.width, 10, "oHardBlock");
     game.player.place_at(Vec2::new(80.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;

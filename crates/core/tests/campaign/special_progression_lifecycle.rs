@@ -53,8 +53,7 @@ fn alien_craft_room_identity_survives_route_flag_consumption_and_clears_on_exit(
         .expect("Alien Ship has its generated campaign exit");
     let bounds = exit.sprite_bounds();
     let center = Vec2::new(bounds.x + bounds.w / 2.0, bounds.y + bounds.h / 2.0);
-    game.player.pos = center;
-    game.player.previous_pos = center;
+    game.player.place_at(center);
     game.player.vel = Vec2::default();
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;

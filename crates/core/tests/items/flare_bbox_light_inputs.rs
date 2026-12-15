@@ -67,13 +67,11 @@ fn dark_room(rules: RulesPreset, algorithm: RngAlgorithm) -> (Game, u64) {
     game.world = World::new(80, 30, Area::Mines, 1);
     game.world.name = "rLevel".into();
     game.world.dark = true;
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world
+        .set_tile_row(0..game.world.width, 10, "oHardBlock");
     // Fractional authored origin exposes independently rounded .5 bbox edges.
     // Facing left naturally retains +1 image_xscale in subsequent Draw phases.
-    game.player.pos = Vec2::new(400.5, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(400.5, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = -1;

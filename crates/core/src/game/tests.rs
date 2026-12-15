@@ -307,7 +307,7 @@ fn run_resets_discard_the_previous_lethal_stats_snapshot() {
 
 fn flat_game() -> Game {
     let mut game = Game::shell(7, RulesPreset::Classic);
-    game.world.tile_row(0..game.world.width, 3, "oBlock");
+    game.world.set_tile_row(0..game.world.width, 3, "oBlock");
     game.player.place_at(Vec2::new(40.0, 40.0));
     game
 }
@@ -338,7 +338,7 @@ fn camera_follow_reaches_draw_snapshot_without_advancing_frozen_actor() {
 #[test]
 fn held_camera_look_survives_follow_update_and_restarts_after_release() {
     let mut game = flat_game();
-    game.world.tile_row(0..game.world.width, 13, "oBlock");
+    game.world.set_tile_row(0..game.world.width, 13, "oBlock");
     game.player.place_at(Vec2::new(40.0, 200.0));
     game.player.vel = Vec2::default();
     game.player.state = PlayerState::Standing;

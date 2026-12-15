@@ -21,19 +21,15 @@ fn scene(
     for seed in 0..128 {
         let mut game = Game::shell_with_algorithm(seed, rules, algorithm).unwrap();
         game.world = World::new(30, 20, Area::Ice, 9);
-        for x in 0..=6 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.set_tile_row(0..=6, 10, "oBlock");
         if falling {
-            for x in 0..=4 {
-                game.world.set_tile(x, 8, "oBlock");
-            }
+            game.world.set_tile_row(0..=4, 8, "oBlock");
         }
         if roof {
             game.world.set_tile(6, 8, "oBlock");
         }
-        game.player.pos = Vec2::new(72.0, if falling { 120.0 } else { 152.0 });
-        game.player.previous_pos = game.player.pos;
+        game.player
+            .place_at(Vec2::new(72.0, if falling { 120.0 } else { 152.0 }));
         let yeti = game.spawn("oYeti", Vec2::new(96.0, 144.0));
         let item = if shoes {
             let id = game.spawn(

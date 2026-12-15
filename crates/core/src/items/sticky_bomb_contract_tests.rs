@@ -6,7 +6,7 @@ fn room(rules: RulesPreset, paste: bool) -> Game {
     let mut g = Game::shell(42, rules);
     g.world = World::new(30, 20, Area::Mines, 1);
     g.world.name = "rLevel".into();
-    g.world.tile_row(0..30, 7, "oHardBlock");
+    g.world.set_tile_row(0..30, 7, "oHardBlock");
     g.player.place_at(Vec2::new(80.0, 104.0));
     g.player.grounded = true;
     // Source-obtainable initial equipment; no attachment/velocity/timer is set.

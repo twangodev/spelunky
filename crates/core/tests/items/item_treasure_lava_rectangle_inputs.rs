@@ -17,8 +17,7 @@ fn default_birth_rectangle_scene(object: &str, x: f64, rules: RulesPreset, sink:
     for col in 0..30 {
         game.spawn("oHardBlock", Vec2::new(f64::from(col) * 16.0, 127.0));
     }
-    game.player.pos = Vec2::new(200.0, 119.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(200.0, 119.0));
     let lava = game.spawn("oLava", Vec2::new(96.0, 96.0));
     let actor = game.spawn(object, Vec2::new(x, 114.0));
     let e = game.world.entity(actor).unwrap();

@@ -14,11 +14,8 @@ fn temple_door_room() -> Game {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(40, 20, Area::Temple, 14);
     game.world.name = "Temple".into();
-    for x in 0..40 {
-        game.world.set_tile(x, 4, "oBrickSmooth");
-    }
-    game.player.pos = Vec2::new(40., 56.);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..40, 4, "oBrickSmooth");
+    game.player.place_at(Vec2::new(40., 56.));
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;
     game
@@ -163,8 +160,7 @@ fn generated_excavation_site(game: &Game) -> (usize, usize, Vec2, i8) {
 
 fn excavate_existing_wall(game: &mut Game) -> (usize, usize) {
     let (x, y, pos, facing) = generated_excavation_site(game);
-    game.player.pos = pos;
-    game.player.previous_pos = pos;
+    game.player.place_at(pos);
     game.player.vel = Vec2::default();
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;

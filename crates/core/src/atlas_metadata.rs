@@ -1,24 +1,18 @@
 //! Bundled sprite and background metadata shared by collision and rendering.
-use serde::Deserialize;
-use std::{collections::BTreeMap, sync::OnceLock};
+mod records;
+use records::AtlasMask;
+pub use records::{AtlasFrameMetadata, AtlasMetadata, AtlasResource};
+use std::sync::LazyLock;
 
 pub(crate) const COLLISION_MASKS: &[u8] = include_bytes!("../../../assets/collision.bin");
 
-#[derive(Deserialize)]
-pub struct AtlasMetadata {
-    pub version: u32,
-    pub width: u32,
-    pub height: u32,
-    pub(crate) sprites: BTreeMap<String, AtlasResource>,
-    backgrounds: BTreeMap<String, AtlasResource>,
-}
-
 impl AtlasMetadata {
     pub fn bundled() -> Result<&'static Self, &'static serde_json::Error> {
-        static METADATA: OnceLock<Result<AtlasMetadata, serde_json::Error>> = OnceLock::new();
-        METADATA
-            .get_or_init(|| serde_json::from_str(include_str!("../../../assets/atlas.json")))
-            .as_ref()
+        static METADATA: LazyLock<Result<AtlasMetadata, serde_json::Error>> = LazyLock::new(|| {
+            postcard::from_bytes(include_bytes!(concat!(env!("OUT_DIR"), "/atlas.bin")))
+                .map_err(serde::de::Error::custom)
+        });
+        METADATA.as_ref()
     }
 
     pub fn resources(&self) -> impl Iterator<Item = (&str, &AtlasResource)> {
@@ -27,13 +21,6 @@ impl AtlasMetadata {
             .chain(&self.backgrounds)
             .map(|(name, resource)| (name.as_str(), resource))
     }
-}
-
-#[derive(Deserialize)]
-pub struct AtlasResource {
-    pub origin: [i32; 2],
-    pub frames: Vec<AtlasFrameMetadata>,
-    mask: Option<AtlasMask>,
 }
 
 impl AtlasResource {
@@ -49,21 +36,9 @@ impl AtlasResource {
     }
 }
 
-#[derive(Deserialize)]
-pub struct AtlasFrameMetadata {
-    pub x: u32,
-    pub y: u32,
-    pub w: u32,
-    pub h: u32,
-    pub(crate) bounds: Option<[i32; 4]>,
-    pub(crate) mask_offset: Option<usize>,
-    pub(crate) mask_stride: Option<usize>,
-    pub(crate) mask_width: Option<usize>,
-    pub(crate) mask_height: Option<usize>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct AtlasMask {
-    pub(crate) separate: bool,
-    pub(crate) shape: String,
+#[test]
+fn bundled_metadata_matches_the_atlas_export() {
+    let source: AtlasMetadata =
+        serde_json::from_str(include_str!("../../../assets/atlas.json")).unwrap();
+    assert_eq!(AtlasMetadata::bundled().unwrap(), &source);
 }

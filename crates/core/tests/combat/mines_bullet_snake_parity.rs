@@ -9,8 +9,7 @@ fn bullet_hit_knocks_back_snake_then_its_next_step_runs_death_callback() {
     let mut game = Game::shell(17, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(200.0, 96.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(200.0, 96.0));
 
     let snake = game.spawn("oSnake", Vec2::new(128.0, 144.0));
     let bullet = game.spawn("oBullet", Vec2::new(130.0, 150.0));

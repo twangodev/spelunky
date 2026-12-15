@@ -8,6 +8,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 spelunky-core.workspace = true
+rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 wgpu = { version = "=24.0.5", default-features = false, features = ["wgsl"] }

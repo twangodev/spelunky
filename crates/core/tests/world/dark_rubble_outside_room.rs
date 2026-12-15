@@ -4,11 +4,9 @@ use spelunky_core::*;
 fn room(seed: u32, preset: RulesPreset, right: bool) -> Game {
     let mut game = Game::shell(seed, preset);
     game.world = World::new(40, 15, Area::Ice, 9);
-    for x in 0..40 {
-        game.world.set_tile(x, 8, "oBlock");
-    }
-    game.player.pos = Vec2::new(if right { 560.0 } else { 40.0 }, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..40, 8, "oBlock");
+    game.player
+        .place_at(Vec2::new(if right { 560.0 } else { 40.0 }, 120.0));
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;
     game.update_camera();

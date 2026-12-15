@@ -5,12 +5,9 @@ use spelunky_core::*;
 fn scene(rules: RulesPreset, algorithm: RngAlgorithm) -> (Game, u64) {
     let mut g = Game::shell_with_algorithm(7, rules, algorithm).unwrap();
     g.world = World::new(30, 20, Area::Mines, 1);
-    for col in 0..g.world.width {
-        g.world.set_tile(col, 10, "oBlock");
-    }
+    g.world.set_tile_row(0..g.world.width, 10, "oBlock");
     g.world.set_tile(9, 9, "oLava");
-    g.player.pos = Vec2::new(168.0, 152.0);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(168.0, 152.0));
     g.player.state = PlayerState::Standing;
     g.player.grounded = true;
     g.player.facing = 1;

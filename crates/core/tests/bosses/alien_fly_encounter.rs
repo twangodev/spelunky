@@ -11,14 +11,11 @@ pub(super) fn room(rules: RulesPreset, tomb: bool, ceiling: Ceiling) -> (Game, u
     let mut game = Game::shell_with_algorithm(0, rules, RngAlgorithm::Gm8Lcg32V1).unwrap();
     game.world = World::new(30, 20, Area::Ice, 9);
     game.world.name = "rLevel".into();
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(0..30, 10, "oHardBlock");
     if matches!(ceiling, Ceiling::Low) {
         game.world.set_tile(7, 7, "oHardBlock");
     }
-    game.player.pos = Vec2::new(192.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(192.0, 152.0));
     let boss = game.spawn("oAlienBoss", Vec2::new(120.0, 128.0));
     let actor = game.world.entity(boss).unwrap();
     assert_eq!((actor.health, actor.state, actor.facing), (10, 0, -1));

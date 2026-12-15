@@ -13,16 +13,13 @@ fn source_up_gate(rules: RulesPreset, aligned: bool) {
     let mut game = Game::shell(42, rules);
     game.world = World::new(20, 15, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..20 {
-        game.world.set_tile(x, 12, "oHardBlock");
-    }
+    game.world.set_tile_row(0..20, 12, "oHardBlock");
     let center = if aligned { 88. } else { 80. };
     let lower = game.spawn("oLadderOrange", Vec2::new(center - 8., 160.));
     let foot = game.spawn("oLadderOrange", Vec2::new(center - 8., 176.));
     game.world.set_tile(5, 9, "oLadderOrange");
     let upper = 9 * game.world.width + 5;
-    game.player.pos = Vec2::new(center, 184.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(center, 184.));
 
     healthy_step(&mut game, InputFrame::default());
     assert_eq!(game.player.state, PlayerState::Standing);

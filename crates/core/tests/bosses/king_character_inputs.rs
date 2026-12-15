@@ -19,20 +19,16 @@ fn scene(
 ) -> (Game, u64, Option<u64>) {
     let mut g = Game::shell_with_algorithm(42, r, a).unwrap();
     g.world = World::new(30, 20, Area::Ice, 9);
-    for x in 0..=16 {
-        g.world.set_tile(x, 10, "oBlock");
-    }
+    g.world.set_tile_row(0..=16, 10, "oBlock");
     if fall {
-        for x in 0..=4 {
-            g.world.set_tile(x, 7, "oBlock");
-        }
+        g.world.set_tile_row(0..=4, 7, "oBlock");
     }
     if roof {
         g.world.set_tile(4, 8, "oBlock"); // actual low ceiling over initial player
         g.world.set_tile(6, 7, "oBlock"); // ceiling immediately above King's head
     }
-    g.player.pos = Vec2::new(72.0, if fall { 104.0 } else { 152.0 });
-    g.player.previous_pos = g.player.pos;
+    g.player
+        .place_at(Vec2::new(72.0, if fall { 104.0 } else { 152.0 }));
     if roof {
         assert!(g.world.solid_at(g.player.pos.x, g.player.pos.y - 9.0));
     }

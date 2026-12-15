@@ -18,11 +18,9 @@ fn scene(preset: RulesPreset, area: Area, player_x: f64, trap_xs: &[f64]) -> Sce
     let mut game = Game::shell(42, preset);
     game.world = World::new(20, 20, area, if area == Area::Jungle { 5 } else { 13 });
     game.world.name = "rLevel".into();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(player_x, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world
+        .set_tile_row(0..game.world.width, 10, "oHardBlock");
+    game.player.place_at(Vec2::new(player_x, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = 1;

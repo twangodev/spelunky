@@ -8,9 +8,7 @@ fn naturally_fired_web_ball_expands_on_water_descendants_before_life_expiry() {
             let mut game = Game::shell(7, rules);
             game.world = World::new(30, 20, Area::Mines, 1);
             game.world.name = "rLevel".into();
-            for x in 0..30 {
-                game.world.set_tile(x, 10, "oHardBlock");
-            }
+            game.world.set_tile_row(0..30, 10, "oHardBlock");
             for y in 7..10 {
                 game.world.set_tile(5, y, "oHardBlock");
                 game.world.set_tile(20, y, "oHardBlock");
@@ -20,8 +18,7 @@ fn naturally_fired_web_ball_expands_on_water_descendants_before_life_expiry() {
                     }
                 }
             }
-            game.player.pos = Vec2::new(88.0, 104.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(88.0, 104.0));
             let cannon = game.spawn("oWebCannon", Vec2::new(88.0, 108.0));
             game.step(&frame!(down));
             game.step(&frame!(down, attack, attack_pressed));

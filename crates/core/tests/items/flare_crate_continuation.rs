@@ -56,12 +56,9 @@ fn ready(preset: RulesPreset, face: i8, volume: Volume) -> Fixture {
     assert_eq!(game.rng.algorithm(), RngAlgorithm::Gm8Lcg32V1);
     game.world = World::new(24, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..24 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(0..24, 10, "oHardBlock");
     let player = Vec2::new(if face > 0 { 104.0 } else { 132.0 }, 152.0);
-    game.player.pos = player;
-    game.player.previous_pos = player;
+    game.player.place_at(player);
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = face;

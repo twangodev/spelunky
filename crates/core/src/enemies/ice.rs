@@ -1634,7 +1634,7 @@ mod tests {
         let mut game = Game::shell(42, rules);
         game.world = World::new(20, 16, Area::Ice, 9);
         game.world.name = "rLevel".into();
-        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
         // Authored starting conditions precede every actor's synchronous Create.
         game.player.place_at(Vec2::new(176.0, 152.0));
         game.player.state = PlayerState::Standing;
@@ -1823,7 +1823,7 @@ mod tests {
         game.player.grounded = true;
         game.player.state = PlayerState::Standing;
         game.camera = Vec2::default();
-        game.world.tile_row(0..60, 10, "oBlock");
+        game.world.set_tile_row(0..60, 10, "oBlock");
         let id = game.spawn("oYetiKing", position);
         let king = game.world.entity_mut(id).unwrap();
         king.state = 3;
@@ -2443,7 +2443,7 @@ mod tests {
         g.player.pos = Vec2::new(40.0, 152.0);
         g.player.state = PlayerState::Standing;
         g.player.grounded = true;
-        g.world.tile_row(0..60, 10, "oBlock");
+        g.world.set_tile_row(0..60, 10, "oBlock");
         g
     }
 
@@ -2966,8 +2966,7 @@ mod tests {
 
     fn natural_yeti_grab_room(player_x: f64) -> (Game, u64) {
         let mut g = boss_item_room();
-        g.player.pos = Vec2::new(player_x, 152.0);
-        g.player.previous_pos = g.player.pos;
+        g.player.place_at(Vec2::new(player_x, 152.0));
         // Preserve source Yeti Create's IDLE/counter0/xVel2.5. Its first Step
         // moves normally and enters WALK before the real Character collision.
         let id = g.spawn("oYeti", Vec2::new(128.0, 144.0));
@@ -3156,7 +3155,7 @@ mod tests {
     fn integrated_yeti_corpse_bounces_and_loses_horizontal_speed() {
         let mut g = game();
         g.player.pos = Vec2::new(200.0, 200.0);
-        g.world.tile_row(0..20, 5, "oBlock");
+        g.world.set_tile_row(0..20, 5, "oBlock");
         let id = g.world.spawn("oYeti", Vec2::new(64.0, 64.0));
         let yeti = g.world.entity_mut(id).unwrap();
         yeti.health = 0;
@@ -3178,7 +3177,7 @@ mod tests {
     fn integrated_yeti_corpse_initial_idle_zeroes_supported_speed_before_hp_transition() {
         let mut g = game();
         g.player.pos = Vec2::new(200.0, 200.0);
-        g.world.tile_row(0..20, 5, "oBlock");
+        g.world.set_tile_row(0..20, 5, "oBlock");
         let id = g.world.spawn("oYeti", Vec2::new(64.0, 64.0));
         let yeti = g.world.entity_mut(id).unwrap();
         assert_eq!(yeti.state, 0, "source Create starts IDLE");
@@ -3260,7 +3259,7 @@ mod tests {
         let mut g = game();
         g.world.name = "rLevel".into();
         g.player.pos = Vec2::new(250.0, 100.0);
-        g.world.tile_row(0..g.world.width, 10, "oBlock");
+        g.world.set_tile_row(0..g.world.width, 10, "oBlock");
         let alien_id = g.spawn("oAlien", Vec2::new(80.0, 144.0));
         {
             let alien = g.world.entity_mut(alien_id).unwrap();
@@ -3327,7 +3326,7 @@ mod tests {
     fn actual_step_king_natural_attack_gates_every_yell_window_step() {
         let mut g = Game::legacy_shell(42, RulesPreset::Classic);
         g.world = World::new(20, 20, Area::Ice, 9);
-        g.world.tile_row(0..20, 10, "oBlock");
+        g.world.set_tile_row(0..20, 10, "oBlock");
         g.player.place_at(Vec2::new(200.0, 152.0));
         let id = g.spawn("oYetiKing", Vec2::new(96.0, 128.0));
         let mut eligible_steps = 0;

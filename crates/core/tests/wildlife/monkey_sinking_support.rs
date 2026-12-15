@@ -43,15 +43,13 @@ fn check(rules: RulesPreset, algorithm: RngAlgorithm, sinking: bool) {
     game.world = World::new(24, 20, Area::Jungle, 1);
     game.world.name = "rLevel".into();
     // Separate static support for the Player leaves the Monkey/block pit open.
-    for x in 8..game.world.width {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world
+        .set_tile_row(8..game.world.width, 10, "oHardBlock");
     if !sinking {
         // Integer control: block bottom176 rests on this native tile.
         game.world.set_tile(6, 11, "oHardBlock");
     }
-    game.player.pos = Vec2::new(136.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(136.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;

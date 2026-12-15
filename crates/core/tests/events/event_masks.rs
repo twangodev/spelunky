@@ -8,8 +8,7 @@ fn webball_collision_events_test_precise_pixels_against_snake_rectangle_masks() 
     for (snake_pos, expected_state) in [(Vec2::new(81.0, 80.0), 0), (Vec2::new(82.0, 81.0), 1)] {
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.world = World::new(16, 12, Area::Mines, 1);
-        game.player.pos = Vec2::new(24.0, 24.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(24.0, 24.0));
         let snake_id = game.world.spawn("oSnake", snake_pos);
         // A source IDLE snake can retain zero velocity after ending a walk.
         // Keep it stationary to isolate event geometry from Step ordering.

@@ -222,7 +222,7 @@ mod presentation_storage_tests {
         game.player.pos = Vec2::new(40.0, 152.0);
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
-        game.world.tile_row(0..80, 10, "oBrick");
+        game.world.set_tile_row(0..80, 10, "oBrick");
         let id = game.world.spawn("oBomb", Vec2::new(600.0, 152.0));
         let bomb = game.world.entity_mut(id).unwrap();
         bomb.data.insert("armed".into(), 1.0);
@@ -1044,7 +1044,7 @@ mod source_action_abort_dispatch_tests {
         let mut game = Game::shell(41, RulesPreset::Classic);
         game.world = World::new(42, 34, Area::Temple, 1);
         game.world.name = "rLevel".into();
-        game.world.tile_row(0..10, 5, "oBlock");
+        game.world.set_tile_row(0..10, 5, "oBlock");
         game.player.place_at(Vec2::new(80.0, 72.0));
         game.player.state = PlayerState::Ducking;
         game.player.set_sprite("sDuckLeft");
@@ -1092,7 +1092,7 @@ mod source_price_marker_draw_tests {
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.world = World::new(40, 20, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.world.tile_row(0..game.world.width, 10, "oBrick");
+        game.world.set_tile_row(0..game.world.width, 10, "oBrick");
         game.player.place_at(Vec2::new(32.0, 152.0));
         game.spawn("oShopkeeper", Vec2::new(280.0, 144.0));
         let id = game.spawn("oBombBag", Vec2::new(120.0, 144.0));

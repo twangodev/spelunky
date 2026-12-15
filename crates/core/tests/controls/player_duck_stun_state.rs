@@ -29,8 +29,7 @@ fn recovery(rules: RulesPreset, historical: bool, keep_down: bool) {
     }
     game.world.set_tile(7, 9, "oHardBlock");
     let trap = game.spawn("oArrowTrapRight", Vec2::new(48., 144.));
-    game.player.pos = Vec2::new(104., 152.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(104., 152.));
     let held = frame!(right, down);
     let mut saw_arrow = false;
     let mut hit = false;

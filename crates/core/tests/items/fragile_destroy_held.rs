@@ -91,11 +91,8 @@ fn ordinary_jar_skull_pickup_and_clean_inventory_cycle_keep_the_source_type() {
             let mut game = Game::shell(16, rules);
             game.world = World::new(30, 20, Area::Mines, 1);
             game.world.name = "rLevel".into();
-            for x in 0..30 {
-                game.world.set_tile(x, 10, "oHardBlock");
-            }
-            game.player.pos = Vec2::new(64.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.world.set_tile_row(0..30, 10, "oHardBlock");
+            game.player.place_at(Vec2::new(64.0, 152.0));
             let old = game.spawn(object, Vec2::new(64.0, 156.0));
             // Natural support/acquisition; default Falling, HP4, inv0 and
             // zero velocity retained. No scene writes after this first input.

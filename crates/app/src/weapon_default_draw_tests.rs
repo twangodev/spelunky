@@ -6,11 +6,8 @@ use spelunky_core::{Area, GameEvent, InputFrame, RulesPreset, World};
 fn ordinary_pistol_flash(rules: RulesPreset, left: bool) -> (Game, u64) {
     let mut game = Game::shell(9, rules);
     game.world = World::new(20, 16, Area::Mines, 1);
-    for x in 0..20 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
-    game.player.pos = Vec2::new(88.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..20, 10, "oHardBlock");
+    game.player.place_at(Vec2::new(88.0, 152.0));
     let gun = game.spawn("oPistol", Vec2::new(88.0, 156.0));
     for _ in 0..2 {
         game.step(&InputFrame::default());

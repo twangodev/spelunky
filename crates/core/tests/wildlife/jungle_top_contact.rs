@@ -24,11 +24,9 @@ fn check(object: &str, roof: Roof) {
             game.world = World::new(24, 20, Area::Jungle, 1);
             game.world.name = "rLevel".into();
             // Player stays dry/supported; the enemy is initially unsupported.
-            for x in 8..game.world.width {
-                game.world.set_tile(x, 10, "oHardBlock");
-            }
-            game.player.pos = Vec2::new(136.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.world
+                .set_tile_row(8..game.world.width, 10, "oHardBlock");
+            game.player.place_at(Vec2::new(136.0, 152.0));
             game.player.state = PlayerState::Standing;
             game.player.grounded = true;
             game.world.entrance = game.player.pos;

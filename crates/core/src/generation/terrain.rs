@@ -142,8 +142,7 @@ pub(super) fn metadata(world: &mut World, x: usize, y: usize) -> u64 {
     if let Some(index) = world.terrain_metadata_index_in_cell(x, y) {
         let id = world.entities[index].id;
         let entity = world.entity_mut(id).unwrap();
-        entity.pos = p;
-        entity.previous_pos = p;
+        entity.place_at(p);
         return id;
     }
     world.spawn_hidden_terrain_metadata(p).id

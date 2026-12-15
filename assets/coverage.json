@@ -339,6 +339,10 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/generation/population.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/explosives.rs"
         }
       ],
@@ -355,6 +359,10 @@
     {
       "category": "gameplay",
       "handlers": [
+        {
+          "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/generation/population.rs"
+        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/explosives.rs"
@@ -8838,6 +8846,10 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/generation/population.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -8864,6 +8876,10 @@
     {
       "category": "gameplay",
       "handlers": [
+        {
+          "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/generation/population.rs"
+        },
         {
           "kind": "instance_event_family_registration",
           "module": "crates/core/src/traps.rs"
@@ -11002,6 +11018,10 @@
       "handlers": [
         {
           "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/generation/population.rs"
+        },
+        {
+          "kind": "explicit_object_match_arm",
           "module": "crates/core/src/items/explosives.rs"
         },
         {
@@ -11087,6 +11107,10 @@
     {
       "category": "gameplay",
       "handlers": [
+        {
+          "kind": "explicit_object_match_arm",
+          "module": "crates/core/src/generation/population.rs"
+        },
         {
           "kind": "explicit_object_match_arm",
           "module": "crates/core/src/world_events/source_create.rs"

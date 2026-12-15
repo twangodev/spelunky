@@ -946,7 +946,7 @@ mod tests {
             let mut game = Game::shell(42, rules);
             game.world = World::new(20, 16, crate::Area::Mines, 1);
             game.world.name = "rLevel".into();
-            game.world.tile_row(0..20, 10, "oBlock");
+            game.world.set_tile_row(0..20, 10, "oBlock");
             game.player.place_at(Vec2::new(80.0, 152.0));
             game.player.facing = 1;
             let animal = game.spawn(object, Vec2::new(104.0, 144.0));
@@ -1031,7 +1031,7 @@ mod tests {
         game.world = World::new(20, 16, crate::Area::Mines, 1);
         game.world.name = "rLevel".into();
         game.player.place_at(Vec2::new(250.0, 100.0));
-        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
         let snake_id = game.spawn("oSnake", Vec2::new(80.0, 144.0));
         {
             let snake = game.world.entity_mut(snake_id).unwrap();
@@ -1076,7 +1076,7 @@ mod tests {
         game.world = World::new(20, 16, crate::Area::Mines, 1);
         game.world.name = "rLevel".into();
         game.player.place_at(Vec2::new(250.0, 100.0));
-        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
 
         let snake_id = game.spawn("oSnake", Vec2::new(80.0, 144.0));
         {
@@ -1207,7 +1207,7 @@ mod tests {
         for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
             for wall in [false, true] {
                 let mut game = Game::shell(16, rules);
-                game.world.tile_row(0..game.world.width, 10, "oBlock");
+                game.world.set_tile_row(0..game.world.width, 10, "oBlock");
                 if wall {
                     for y in 0..10 {
                         game.world.set_tile(8, y, "oBlock");
@@ -1258,7 +1258,7 @@ mod tests {
     fn caveman_sight_counter_spawns_every_six_ticks() {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.player.pos = Vec2::new(250.0, 160.0);
-        game.world.tile_row(0..20, 5, "oBlock");
+        game.world.set_tile_row(0..20, 5, "oBlock");
         let id = game.world.spawn("oCaveman", Vec2::new(64.0, 64.0));
         let enemy = game.world.entity_mut(id).unwrap();
         enemy.timer = 100;
@@ -1285,7 +1285,7 @@ mod tests {
     fn caveman_patrol_uses_source_post_friction_fractional_speed() {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.player.pos = Vec2::new(250.0, 200.0);
-        game.world.tile_row(0..20, 5, "oBlock");
+        game.world.set_tile_row(0..20, 5, "oBlock");
         let id = game.world.spawn("oCaveman", Vec2::new(64.0, 64.0));
         let enemy = game.world.entity_mut(id).unwrap();
         enemy.state = 1;
@@ -1459,7 +1459,7 @@ mod tests {
     fn spider_recovery_alarm_jumps_before_step_movement() {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.player.pos = Vec2::new(88.0, 72.0);
-        game.world.tile_row(0..20, 5, "oBlock");
+        game.world.set_tile_row(0..20, 5, "oBlock");
         let id = game.world.spawn("oSpider", Vec2::new(64.0, 64.0));
         let enemy = game.world.entity_mut(id).unwrap();
         enemy.state = 2;
@@ -1475,7 +1475,7 @@ mod tests {
     fn spider_recovery_alarm_uses_raw_x_for_jump_direction() {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.player.pos = Vec2::new(68.0, 72.0);
-        game.world.tile_row(0..20, 5, "oBlock");
+        game.world.set_tile_row(0..20, 5, "oBlock");
         let id = game.world.spawn("oSpider", Vec2::new(64.0, 64.0));
         let enemy = game.world.entity_mut(id).unwrap();
         enemy.state = 2;
@@ -1499,7 +1499,7 @@ mod tests {
     fn drowning_spider_has_thirty_ticks_after_water_entry() {
         let mut game = Game::shell(42, RulesPreset::Classic);
         game.player.pos = Vec2::new(200.0, 120.0);
-        game.world.tile_row(0..20, 8, "oBlock");
+        game.world.set_tile_row(0..20, 8, "oBlock");
         game.world.spawn("oWaterSwim", Vec2::new(64.0, 64.0));
         let id = game.world.spawn("oSpider", Vec2::new(64.0, 64.0));
         // No pending recovery alarm; the independent drowning alarm has 30 ticks.
@@ -1585,7 +1585,7 @@ mod tests {
         let mut game = Game::shell(123, RulesPreset::Classic);
         game.world = World::new(40, 30, crate::Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.world.tile_row(0..40, 10, "oBlock");
+        game.world.set_tile_row(0..40, 10, "oBlock");
         game.player.place_at(Vec2::new(80.0, 120.0));
         game.player.facing = 1;
         let enemy = game.world.spawn("oCaveman", Vec2::new(104.0, 112.0));

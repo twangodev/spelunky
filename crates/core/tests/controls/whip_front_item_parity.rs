@@ -4,11 +4,8 @@ use spelunky_core::{Game, GameEvent, InputFrame, PlayerState, RulesPreset, Vec2}
 
 fn attack_room(object: &str, facing: i8, rules: RulesPreset) -> (Game, u64) {
     let mut game = Game::shell(7, rules);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 4, "oBlock");
-    }
-    game.player.pos = Vec2::new(32.0, 56.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(0..game.world.width, 4, "oBlock");
+    game.player.place_at(Vec2::new(32.0, 56.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = facing;

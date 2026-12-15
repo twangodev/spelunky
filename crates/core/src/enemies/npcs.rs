@@ -505,8 +505,7 @@ fn damsel(game: &mut Game, e: &mut Entity) {
     if let Some(exit) = exit.filter(|_| e.health > 0 && e.state != 2 && !e.held) {
         e.state = 4;
         e.vel = Vec2::default();
-        e.pos = Vec2::new(exit.x + 8.0, exit.y + 8.0);
-        e.previous_pos = e.pos;
+        e.place_at(Vec2::new(exit.x + 8.0, exit.y + 8.0));
         e.set_sprite(if game.flags.contains("character_damsel") {
             "sPExit"
         } else {
@@ -1574,7 +1573,7 @@ mod tests {
             (true, 120.0, true, 4.0),
         ] {
             let mut game = Game::shell(7, RulesPreset::Classic);
-            game.world.tile_row(0..game.world.width, 10, "oBlock");
+            game.world.set_tile_row(0..game.world.width, 10, "oBlock");
             game.player.place_at(Vec2::new(32.0, 152.0));
             game.player.grounded = true;
             game.world.set_tile(8, 9, "oSpearTrapTop");
@@ -1783,9 +1782,7 @@ mod tests {
             let mut game = actual_room();
             game.rules = rules;
             for y in 4..8 {
-                for x in 4..8 {
-                    game.world.set_tile(x, y, "oWaterSwim");
-                }
+                game.world.set_tile_row(4..8, y, "oWaterSwim");
             }
             let fish = game.spawn("oDeadFish", Vec2::new(80.0, 80.0));
             let bullet = game.spawn("oBullet", Vec2::new(84.0, 84.0));
@@ -1823,7 +1820,7 @@ mod tests {
     #[test]
     fn actual_step_natural_ghost_contact_preserves_valid_animation_phase() {
         let mut g = actual_room();
-        g.world.tile_row(0..30, 9, "oBlock");
+        g.world.set_tile_row(0..30, 9, "oBlock");
         g.player.pos = Vec2::new(104.0, 136.0);
         let id = g.spawn("oGhost", Vec2::new(64.0, 120.0));
         let mut previous = 0.0;
@@ -1845,7 +1842,7 @@ mod tests {
     #[test]
     fn actual_step_damsel_pickup_walk_throw_uses_parent_item_attachment() {
         let mut g = actual_room();
-        g.world.tile_row(0..30, 6, "oBlock");
+        g.world.set_tile_row(0..30, 6, "oBlock");
         g.player.pos = Vec2::new(64.0, 88.0);
         let id = g.spawn("oDamsel", g.player.pos);
         assert_eq!(g.world.entity(id).unwrap().value("heavy"), 1.0);
@@ -2049,7 +2046,7 @@ mod tests {
     #[test]
     fn actual_step_keeper_ceiling_contact_records_lethal_attribution() {
         let mut g = actual_room();
-        g.world.tile_row(0..30, 6, "oBlock");
+        g.world.set_tile_row(0..30, 6, "oBlock");
         g.world.set_tile(6, 4, "oBlock");
         g.player.pos = Vec2::new(104.0, 88.0);
         g.player.health = 1.0;
@@ -2063,7 +2060,7 @@ mod tests {
 
     fn shoot_natural_target(object: &str, pos: Vec2) -> (Game, u64) {
         let mut g = actual_room();
-        g.world.tile_row(0..30, 6, "oBlock");
+        g.world.set_tile_row(0..30, 6, "oBlock");
         g.player.pos = Vec2::new(64.0, 88.0);
         g.world.spawn("oShotgun", g.player.pos);
         let id = g.world.spawn(object, pos);
@@ -2234,7 +2231,7 @@ mod tests {
     #[test]
     fn actual_step_ghost_bone_creates_precede_skull_launch_draws() {
         let mut g = actual_room();
-        g.world.tile_row(0..30, 9, "oBlock");
+        g.world.set_tile_row(0..30, 9, "oBlock");
         g.player.pos = Vec2::new(104.0, 136.0);
         g.world.spawn("oGhost", Vec2::new(96.0, 120.0));
         let mut source_rng = g.rng.clone();
@@ -2308,7 +2305,7 @@ mod tests {
     #[test]
     fn actual_step_ghost_disappears_after_full_fourteen_frame_animation() {
         let mut g = actual_room();
-        g.world.tile_row(0..30, 9, "oBlock");
+        g.world.set_tile_row(0..30, 9, "oBlock");
         g.player.pos = Vec2::new(104.0, 136.0);
         let id = g.world.spawn("oGhost", Vec2::new(96.0, 120.0));
         g.step(&InputFrame::default());
@@ -2331,7 +2328,7 @@ mod tests {
     fn damsel_exit_query_room(rules: RulesPreset, door_xs: &[f64]) -> (Game, u64) {
         let mut game = Game::shell(123, rules);
         game.world = World::new(30, 20, Area::Mines, 1);
-        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.world.set_tile_row(0..game.world.width, 10, "oBlock");
         game.player.place_at(Vec2::new(32.0, 152.0));
         for &x in door_xs {
             game.spawn("oExit", Vec2::new(x, 144.0));
@@ -2592,7 +2589,7 @@ mod tests {
     #[test]
     fn actual_step_new_murderer_keeper_attacks_without_invented_patrol_wait() {
         let mut g = actual_room();
-        g.world.tile_row(0..30, 9, "oBlock");
+        g.world.set_tile_row(0..30, 9, "oBlock");
         g.player.pos = Vec2::new(184.0, 136.0);
         g.flags.insert("murderer".into());
         let id = g.world.spawn("oShopkeeper", Vec2::new(128.0, 128.0));
@@ -2621,7 +2618,7 @@ mod tests {
     fn actual_step_shopkeeper2_dead_timer_continues_outside_parent_viewport() {
         let mut g = actual_room();
         g.player.pos = Vec2::new(40.0, 136.0);
-        g.world.tile_row(4..=15, 9, "oBlock");
+        g.world.set_tile_row(4..=15, 9, "oBlock");
         let id = g.spawn("oShopkeeper2", Vec2::new(128.0, 128.0));
         let keeper = g.world.entity_mut(id).unwrap();
         keeper.health = 0;
@@ -2639,8 +2636,7 @@ mod tests {
         // Moving the corpse beyond the player's view disables only the parent
         // AI. The child's own Step action still counts down and destroys it.
         let keeper = g.world.entity_mut(id).unwrap();
-        keeper.pos = Vec2::new(370.0, 128.0);
-        keeper.previous_pos = keeper.pos;
+        keeper.place_at(Vec2::new(370.0, 128.0));
         keeper.data.insert("death_timer".into(), 1.0);
         g.step(&InputFrame::default());
         assert_eq!(g.world.entity(id).unwrap().value("death_timer"), 0.0);
@@ -2654,7 +2650,7 @@ mod tests {
     #[test]
     fn actual_step_damsel_yell_uses_ten_frames_and_frame_four_help() {
         let mut g = actual_room();
-        g.world.tile_row(0..30, 9, "oBlock");
+        g.world.set_tile_row(0..30, 9, "oBlock");
         let id = g.world.spawn("oDamsel", Vec2::new(120.0, 136.0));
         for _ in 0..201 {
             g.step(&InputFrame::default());
@@ -2675,7 +2671,7 @@ mod tests {
     #[test]
     fn actual_step_keeper_throw_ends_after_seven_source_frames() {
         let mut g = actual_room();
-        g.world.tile_row(0..30, 9, "oBlock");
+        g.world.set_tile_row(0..30, 9, "oBlock");
         g.player.pos = Vec2::new(136.0, 136.0);
         let id = g.world.spawn("oShopkeeper2", Vec2::new(128.0, 128.0));
         g.step(&InputFrame::default());
@@ -2851,7 +2847,7 @@ mod tests {
         ] {
             let mut g = actual_room();
             g.world.area = area;
-            g.world.tile_row(0..30, 9, "oBlock");
+            g.world.set_tile_row(0..30, 9, "oBlock");
             g.player.pos = Vec2::new(104.0, 128.0);
             g.player.money = 500;
             g.data.insert("xmoney".into(), 25.0);
@@ -2886,7 +2882,7 @@ mod tests {
     fn actual_step_ice_scarab_keeps_unassigned_source_value_at_zero() {
         let mut game = actual_room();
         game.world.area = Area::Ice;
-        game.world.tile_row(0..30, 9, "oBlock");
+        game.world.set_tile_row(0..30, 9, "oBlock");
         game.player.pos = Vec2::new(104.0, 128.0);
         let id = game.spawn("oScarab", Vec2::new(96.0, 120.0));
         assert_eq!(game.world.entity(id).unwrap().value("value"), 0.0);
@@ -2919,7 +2915,7 @@ mod tests {
     fn actual_step_attacking_unarmed_keeper_consumes_shotgun_and_clears_holder() {
         for held in [false, true] {
             let mut g = actual_room();
-            g.world.tile_row(0..30, 6, "oBlock");
+            g.world.set_tile_row(0..30, 6, "oBlock");
             g.player.pos = if held {
                 Vec2::new(84.0, 88.0)
             } else {
@@ -2983,12 +2979,10 @@ mod keeper_own_crush_tail_tests {
         game.player.pos = Vec2::new(240.0, 152.0);
         if crushed {
             for y in 5..=6 {
-                for x in 6..=7 {
-                    game.world.set_tile(x, y, "oBlock");
-                }
+                game.world.set_tile_row(6..=7, y, "oBlock");
             }
         } else {
-            game.world.tile_row(0..30, 6, "oBlock");
+            game.world.set_tile_row(0..30, 6, "oBlock");
         }
         game
     }

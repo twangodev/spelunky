@@ -37,8 +37,7 @@ fn scene_reads_real_graphics_storage_and_keeps_legacy_actor_first_at_equal_zero_
     game.world = World::new(40, 32, Area::Mines, 1);
     game.camera = Vec2::new(0.0, 0.0);
     game.previous_camera = game.camera;
-    game.player.pos = Vec2::new(500.0, 400.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(500.0, 400.0));
     let legacy = game
         .world
         .spawn("oGenerationDecoration", Vec2::new(100.0, 100.0));
@@ -81,8 +80,7 @@ fn actual_ice_laser_step_removes_inactive_layer_three_fringe_before_it_enters_vi
     game.world.level = 2;
     game.camera = Vec2::new(160.0, 160.0);
     game.previous_camera = game.camera;
-    game.player.pos = Vec2::new(288.0, 280.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(288.0, 280.0));
     game.world.set_tile(4, 4, "oHardBlock");
 
     let laser_id = game.spawn("oLaser", Vec2::new(64.0, 64.0));
@@ -116,8 +114,7 @@ fn actual_ice_laser_step_removes_inactive_layer_three_fringe_before_it_enters_vi
 
     // Bring the formerly inactive crop into the live camera region. A missed
     // tile deletion would reactivate the adapter and render a stale fringe.
-    game.player.pos = Vec2::new(160.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(160.0, 152.0));
     game.camera = Vec2::new(32.0, 32.0);
     game.previous_camera = game.camera;
     game.step(&InputFrame::default());
@@ -138,8 +135,7 @@ fn scene_preserves_fractional_depth_and_current_graphics_order_after_removal() {
     game.world = World::new(40, 32, Area::Mines, 1);
     game.camera = Vec2::new(0.0, 0.0);
     game.previous_camera = game.camera;
-    game.player.pos = Vec2::new(500.0, 400.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(500.0, 400.0));
     let a = game
         .world
         .add_generated_graphic_tile(graphic(101.0, 0xffffff, 3.25))

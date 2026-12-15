@@ -5,8 +5,7 @@ use spelunky_core::*;
 
 fn game(rules: RulesPreset) -> Game {
     let mut game = Game::legacy_shell(42, rules);
-    game.player.pos = Vec2::new(216.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(216.0, 152.0));
     game.world.set_tile(13, 10, "oBlock");
     game
 }

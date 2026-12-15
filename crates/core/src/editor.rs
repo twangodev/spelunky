@@ -180,7 +180,7 @@ impl EditorState {
         let record = RecordKind::for_tile(tile);
         if previous != record {
             for kind in previous.into_iter().chain(record) {
-                kind.remap(&self.level, &mut next);
+                kind.remap_cell(&self.level, &mut next, x, y);
             }
         }
         let mut previews = self.previews.clone();
@@ -206,7 +206,7 @@ impl EditorState {
         let mut next = self.level.clone();
         next.set_tile(x, y, '0')?;
         for kind in [RecordKind::Door, RecordKind::Sign] {
-            kind.remap(&self.level, &mut next);
+            kind.remap_cell(&self.level, &mut next, x, y);
         }
         let mut previews = self.previews.clone();
         previews.erase(x, y);
@@ -422,18 +422,26 @@ impl RecordKind {
         })
     }
 
-    fn record_mut(self, level: &mut Level, index: usize) -> &mut String {
-        let cell_count = level
+    fn cell_count(self, level: &Level) -> usize {
+        level
             .tiles
             .iter()
             .take(LEVEL_WIDTH * LEVEL_HEIGHT)
             .filter(|&&tile| self.matches(tile))
-            .count();
+            .count()
+    }
+
+    fn padded_records(self, level: &mut Level, cells: usize) -> &mut Vec<String> {
         let records = self.records_mut(level);
-        if records.len() < cell_count {
-            records.resize(cell_count, records.last().cloned().unwrap_or_default());
+        if records.len() < cells {
+            records.resize(cells, records.last().cloned().unwrap_or_default());
         }
-        &mut records[index]
+        records
+    }
+
+    fn record_mut(self, level: &mut Level, index: usize) -> &mut String {
+        let cells = self.cell_count(level);
+        &mut self.padded_records(level, cells)[index]
     }
 
     fn preview_at(self, previews: &PreviewRoom, x: usize, y: usize) -> Option<u64> {
@@ -446,23 +454,15 @@ impl RecordKind {
         }
     }
 
-    fn remap(self, old: &Level, next: &mut Level) {
-        let mut records = Vec::new();
-        let mut old_index = 0;
-        for cell in 0..LEVEL_WIDTH * LEVEL_HEIGHT {
-            let had_record = old.tiles.get(cell).is_some_and(|&tile| self.matches(tile));
-            if next.tiles.get(cell).is_some_and(|&tile| self.matches(tile)) {
-                records.push(if had_record {
-                    self.text(old, old_index).to_owned()
-                } else {
-                    String::new()
-                });
-            }
-            old_index += usize::from(had_record);
+    fn remap_cell(self, old: &Level, next: &mut Level, x: usize, y: usize) {
+        let inserted = self.index(next, x, y);
+        let records = self.padded_records(next, self.cell_count(old));
+        if let Some(index) = self.index(old, x, y) {
+            records.remove(index);
         }
-        // Extra imported records belong to the custom file even without cells.
-        records.extend(self.records(old).iter().skip(old_index).cloned());
-        *self.records_mut(next) = records;
+        if let Some(index) = inserted {
+            records.insert(index, String::new());
+        }
     }
 }
 

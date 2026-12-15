@@ -4,11 +4,9 @@ use spelunky_core::{Game, InputFrame, PlayerState, RulesPreset, Vec2};
 
 fn room(rules: RulesPreset) -> Game {
     let mut game = Game::shell(42, rules);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oBrickSmooth");
-    }
-    game.player.pos = Vec2::new(64.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.world
+        .set_tile_row(0..game.world.width, 10, "oBrickSmooth");
+    game.player.place_at(Vec2::new(64.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.world.entrance = game.player.pos;
@@ -436,9 +434,7 @@ fn natural_reserved_item_drop_at_a_ledge_recreates_the_saved_type() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = room(rules);
         // An authored right ledge; no player state/held-state injection.
-        for x in 6..game.world.width {
-            game.world.set_tile(x, 10, "");
-        }
+        game.world.set_tile_row(6..game.world.width, 10, "");
         let old = pickup(&mut game, "oRock");
         cycle(&mut game, false);
         let bomb = game.player.held.unwrap();
@@ -466,9 +462,7 @@ fn natural_reserved_item_drop_at_a_ledge_recreates_the_saved_type() {
 fn cycle_press_during_duck_to_hang_uses_the_last_controller_sample() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         let mut game = room(rules);
-        for x in 6..game.world.width {
-            game.world.set_tile(x, 10, "");
-        }
+        game.world.set_tile_row(6..game.world.width, 10, "");
         pickup(&mut game, "oRock");
         cycle(&mut game, false);
 

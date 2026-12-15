@@ -33,8 +33,7 @@ fn positioned_mines_tally(seed: u32, elapsed_ms: f64) -> Game {
         !game.world.solid_at(exit.pos.x, exit.pos.y),
         "fixture exit gate"
     );
-    game.player.pos = position;
-    game.player.previous_pos = position;
+    game.player.place_at(position);
     game.player.vel = Vec2::default();
     game.player.grounded = false;
     game.update_camera();

@@ -9,16 +9,13 @@ fn room(rules: RulesPreset, x: f64, wall: bool) -> Game {
     let mut game = Game::shell(7, rules);
     game.world = World::new(40, 30, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for col in 0..40 {
-        game.world.set_tile(col, 7, "oHardBlock");
-    }
+    game.world.set_tile_row(0..40, 7, "oHardBlock");
     if wall {
         for row in 0..7 {
             game.world.set_tile(10, row, "oHardBlock");
         }
     }
-    game.player.pos = Vec2::new(x, 104.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(x, 104.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = 1;

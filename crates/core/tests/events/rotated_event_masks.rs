@@ -12,11 +12,8 @@ fn diagonal_arrow_collides_with_webball_only_at_shared_opaque_pixels() {
     ] {
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.world = World::new(20, 15, Area::Mines, 1);
-        game.player.pos = Vec2::new(24.0, 184.0);
-        game.player.previous_pos = game.player.pos;
-        for x in 0..20 {
-            game.world.set_tile(x, 12, "oBlock");
-        }
+        game.player.place_at(Vec2::new(24.0, 184.0));
+        game.world.set_tile_row(0..20, 12, "oBlock");
         let arrow_id = game.world.spawn("oArrow", Vec2::new(99.0, 100.0));
         game.world.entity_mut(arrow_id).unwrap().vel.x = 1.0;
         let web_id = game
@@ -47,8 +44,7 @@ fn diagonal_arrow_collides_with_webball_only_at_shared_opaque_pixels() {
 fn source_arrow_step_keeps_x87_rotated_bbox_half_tie_for_point_queries() {
     let mut game = Game::shell(1, RulesPreset::Classic);
     game.world = World::new(40, 20, Area::Mines, 1);
-    game.player.pos = Vec2::new(20.0, 100.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(20.0, 100.0));
 
     // With the source arrow's 0.2 gravity, this step changes velocity from
     // (1, 0.8) to (1, 1), storing image_angle=45. The resulting X origin is

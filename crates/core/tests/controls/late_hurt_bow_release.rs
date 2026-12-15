@@ -51,8 +51,7 @@ fn room(rules: RulesPreset, facing: i8, trap: bool) -> Game {
     game.load_custom(&level, "late-hurt-bow-source", "");
     // Explicit authored initial pose, not entrance-traversal coverage. Actor
     // fields, source glyph price and inventory remain constructor-produced.
-    game.player.pos = Vec2::new(264.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(264.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.player.facing = facing;

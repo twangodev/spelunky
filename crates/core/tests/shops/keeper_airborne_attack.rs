@@ -31,8 +31,8 @@ fn room(rules: RulesPreset, side: i8, armed: bool) -> (Game, u64) {
     game.world.name = "rLevel".into();
     // Negative controls use a stationary player24pixels from keeper center.
     // The armed positive below starts running14pixels away, then retreats.
-    game.player.pos = Vec2::new(168.0 + 24.0 * f64::from(side), 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player
+        .place_at(Vec2::new(168.0 + 24.0 * f64::from(side), 152.0));
     game.player.facing = -side;
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
@@ -46,9 +46,7 @@ fn room(rules: RulesPreset, side: i8, armed: bool) -> (Game, u64) {
         game.player.vel.x = 4.0 * f64::from(side);
     }
     game.world.entrance = game.player.pos;
-    for x in 0..40 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.set_tile_row(0..40, 10, "oHardBlock");
     let keeper = game.spawn("oShopkeeper", Vec2::new(160.0, 144.0));
     assert_eq!(game.world.entity(keeper).unwrap().state, 0);
     assert_eq!(game.world.entity(keeper).unwrap().health, 20);
@@ -128,14 +126,11 @@ fn default_shopkeeper2_airborne_birth_runs_source_tail_before_first_friction() {
         let mut game = Game::shell(37, rules);
         game.world = World::new(40, 24, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        game.player.pos = Vec2::new(80.0, 88.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(80.0, 88.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game.world.entrance = game.player.pos;
-        for x in 0..40 {
-            game.world.set_tile(x, 6, "oHardBlock");
-        }
+        game.world.set_tile_row(0..40, 6, "oHardBlock");
         // Exact object and sky origin used by the stock Stars alarm. Public
         // actor birth here is source-valid setup, not a selected challenge run.
         let keeper = game.spawn("oShopkeeper2", Vec2::new(160.0, 0.0));

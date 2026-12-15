@@ -8,7 +8,7 @@ fn actual_level_step_reactivates_the_only_character_before_wave_qualified_reads(
         let mut game = Game::shell(42, preset);
         game.world = World::new(20, 16, Area::Ice, 9);
         game.world.name = "rLevel".into();
-        game.world.tile_row(0..20, 7, "oHardBlock");
+        game.world.set_tile_row(0..20, 7, "oHardBlock");
         game.player.place_at(Vec2::new(200.0, 104.0));
         game.player.engine_active = false;
         let wave = game.spawn("oPsychicWave", Vec2::new(104.0, 104.0));

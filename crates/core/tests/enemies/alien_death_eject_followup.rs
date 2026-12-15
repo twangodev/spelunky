@@ -8,11 +8,8 @@ fn room(seed: u32) -> Game {
     let mut game = Game::shell(seed, RulesPreset::Classic);
     game.world = World::new(24, 20, Area::Ice, 9);
     game.world.name = "rLevel".into();
-    for x in 9..12 {
-        game.world.set_tile(x, 8, "oBlock");
-    }
-    game.player.pos = Vec2::new(160.0, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.set_tile_row(9..12, 8, "oBlock");
+    game.player.place_at(Vec2::new(160.0, 120.0));
     game
 }
 
