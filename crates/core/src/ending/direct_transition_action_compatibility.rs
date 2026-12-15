@@ -11,13 +11,7 @@ fn configured_transition(rules: RulesPreset) -> (Game, u64) {
         EndingStage::Transition,
         "rTransition1x",
     );
-    let id = game
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oTunnelMan")
-        .unwrap()
-        .id;
+    let id = game.world.stored_named("oTunnelMan").next().unwrap().id;
     assert_eq!(game.world.entity(id).unwrap().value("donate"), 0.);
     assert_eq!(game.world.entity(id).unwrap().value("talk"), 0.);
     game.state = RunState::Ending;
@@ -44,48 +38,18 @@ fn direct_cinematic_and_game_step_match_source_donation_controls() {
                 }
             };
             for _ in 0..20 {
-                advance(
-                    &mut game,
-                    &InputFrame {
-                        up: true,
-                        ..Default::default()
-                    },
-                );
+                advance(&mut game, &frame!(up));
                 assert_eq!(game.world.entity(id).unwrap().value("donate"), 100.);
             }
-            advance(
-                &mut game,
-                &InputFrame {
-                    up: true,
-                    ..Default::default()
-                },
-            );
+            advance(&mut game, &frame!(up));
             assert_eq!(game.world.entity(id).unwrap().value("donate"), 200.);
             advance(&mut game, &InputFrame::default());
-            advance(
-                &mut game,
-                &InputFrame {
-                    down: true,
-                    ..Default::default()
-                },
-            );
+            advance(&mut game, &frame!(down));
             for _ in 1..20 {
-                advance(
-                    &mut game,
-                    &InputFrame {
-                        down: true,
-                        ..Default::default()
-                    },
-                );
+                advance(&mut game, &frame!(down));
             }
             assert_eq!(game.world.entity(id).unwrap().value("donate"), 100.);
-            advance(
-                &mut game,
-                &InputFrame {
-                    down: true,
-                    ..Default::default()
-                },
-            );
+            advance(&mut game, &frame!(down));
             assert_eq!(game.world.entity(id).unwrap().value("donate"), 0.);
 
             game.world
@@ -93,13 +57,7 @@ fn direct_cinematic_and_game_step_match_source_donation_controls() {
                 .unwrap()
                 .data
                 .insert("donate".into(), 300.);
-            advance(
-                &mut game,
-                &InputFrame {
-                    up_pressed: true,
-                    ..Default::default()
-                },
-            );
+            advance(&mut game, &frame!(up_pressed));
             assert_eq!(game.world.entity(id).unwrap().value("donate"), 400.);
         }
     }

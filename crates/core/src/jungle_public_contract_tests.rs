@@ -17,12 +17,7 @@ fn jungle_public_source_actual_generated_markets_have_native_create_before_first
         game.next_level();
         assert_eq!(game.world.level, 5);
         assert_eq!(game.level_tick, 0);
-        let markets: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oXMarket")
-            .collect();
+        let markets: Vec<_> = game.world.live_named("oXMarket").collect();
         assert!(
             !markets.is_empty(),
             "source primary or forced entrance at seed{seed}"

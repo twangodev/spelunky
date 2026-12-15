@@ -562,9 +562,7 @@ mod tests {
 
     fn supported_room(player_x: f64) -> Game {
         let mut game = Game::shell(71, RulesPreset::Classic);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 10, "oBlock");
         game.player.pos = Vec2::new(player_x, 152.0);
         game
     }
@@ -579,12 +577,7 @@ mod tests {
                 jump_pressed: moving,
                 ..Default::default()
             });
-            let arrows: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oArrow")
-                .collect();
+            let arrows: Vec<_> = game.world.live_named("oArrow").collect();
             assert_eq!(arrows.len(), usize::from(moving));
             assert_eq!(
                 game.player.health, 4.0,
@@ -597,12 +590,7 @@ mod tests {
                     "automatic collision birth cannot receive the earlier Arrow Step"
                 );
             } else {
-                assert!(
-                    game.world
-                        .entities
-                        .iter()
-                        .any(|e| e.alive && e.object == "oArrowTrapTest")
-                );
+                assert!(game.world.live_named("oArrowTrapTest").next().is_some());
             }
         }
     }
@@ -634,11 +622,7 @@ mod tests {
                     game.step(&InputFrame::default());
                 }
                 assert!(
-                    !game
-                        .world
-                        .entities
-                        .iter()
-                        .any(|e| e.alive && e.object == "oSpearsLeft"),
+                    !game.world.live_named("oSpearsLeft").next().is_some(),
                     "31 source frames dispatch Animation End destruction"
                 );
                 assert_eq!(game.lifetime_stats.misc_deaths[7], 0);

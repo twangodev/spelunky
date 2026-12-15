@@ -469,12 +469,7 @@ mod automatic_collision_tests {
         assert!(game.world.entity(target).is_none());
         assert!(game.world.entity(first_arrow).is_none());
         assert!(game.world.entity(later_arrow).is_none());
-        let live_targets: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && entity.object == "oBatTarget")
-            .collect();
+        let live_targets: Vec<_> = game.world.live_named("oBatTarget").collect();
         assert_eq!(live_targets.len(), 1);
         assert_eq!(live_targets[0].pos, Vec2::new(120.0, -64.0));
     }
@@ -572,12 +567,7 @@ mod automatic_collision_tests {
         game.step(&InputFrame::default());
 
         assert!(game.world.entity(gem).is_none());
-        let diamond = game
-            .world
-            .entities
-            .iter()
-            .find(|entity| entity.alive && entity.object == "oDiamond")
-            .unwrap();
+        let diamond = game.world.live_named("oDiamond").next().unwrap();
         assert_eq!(
             diamond.pos.x, 128.0,
             "the callback creates the Diamond at the pair's rewound position"

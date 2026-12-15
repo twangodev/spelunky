@@ -5,11 +5,8 @@ use crate::{Area, RulesPreset, World};
 fn room() -> Game {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Ice, 9);
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
+    game.player.place_at(Vec2::new(240.0, 152.0));
+    game.world.tile_row(0..30, 10, "oBlock");
     game
 }
 
@@ -124,7 +121,7 @@ fn yeti_zero_counter_recovers_on_following_supported_tick_then_walks_without_sta
         "source IDLE resets the next-stun latch"
     );
     assert_eq!(game.rng.clone().next_u64(), expected.next_u64());
-    assert!(!game.world.entities.iter().any(|e| e.object == "oBlood"));
+    assert!(!game.world.stored_named("oBlood").next().is_some());
 }
 
 #[test]
@@ -151,6 +148,6 @@ fn yeti_carried_airborne_stun_counts_down_without_landing_blood_and_clears_hand(
     assert!(!actor.held);
     assert_eq!(game.player.held, None);
     assert!(game.player.pickup_item_type.is_empty());
-    assert!(!game.world.entities.iter().any(|e| e.object == "oBlood"));
+    assert!(!game.world.stored_named("oBlood").next().is_some());
     assert_eq!(game.rng.clone().next_u64(), expected.next_u64());
 }

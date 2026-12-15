@@ -583,9 +583,7 @@ mod tests {
     #[test]
     fn frog_uses_source_jump_speed_and_recovery() {
         let mut game = Game::shell(1, RulesPreset::Classic);
-        for x in 0..10 {
-            game.world.set_tile(x, 4, "oBlock");
-        }
+        game.world.tile_row(0..10, 4, "oBlock");
         game.player.pos = Vec2::new(75.0, 58.0);
         let mut e = entity("oFrog", Vec2::new(56.0, 58.0));
         tick(&mut game, &mut e);
@@ -602,9 +600,7 @@ mod tests {
         for object in ["oFrog", "oFireFrog"] {
             let mut game = Game::shell(101, RulesPreset::Classic);
             game.player.pos = Vec2::new(300.0, 300.0);
-            for x in 4..=7 {
-                game.world.set_tile(x, 5, "oBlock");
-            }
+            game.world.tile_row(4..=7, 5, "oBlock");
             let mut frog = entity(object, Vec2::new(88.0, 72.0));
             for _ in 0..50 {
                 tick(&mut game, &mut frog);
@@ -652,7 +648,7 @@ mod tests {
         let mut e = entity("oPiranha", Vec2::new(50.0, 50.0));
         tick(&mut game, &mut e);
         assert!(!e.alive);
-        assert!(game.world.entities.iter().any(|e| e.object == "oFishBone"));
+        assert!(game.world.stored_named("oFishBone").next().is_some());
     }
     #[test]
     fn fire_frog_death_spawns_its_delayed_bomb() {
@@ -788,12 +784,7 @@ mod tests {
             assert_eq!(game.player.health, 4.0, "{case:?}");
             assert_eq!(game.player.money, money - if took_money { 500 } else { 0 });
             assert_eq!(game.player.is_stunned(), trip, "{case:?}");
-            let nuggets: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|entity| entity.alive && entity.object == "oGoldNugget")
-                .collect();
+            let nuggets: Vec<_> = game.world.live_named("oGoldNugget").collect();
             assert_eq!(nuggets.len(), usize::from(took_money), "{case:?}");
             if let Some(launch) = launch {
                 assert_eq!(nuggets[0].vel, launch, "{case:?}: source launch RNG");
@@ -810,9 +801,7 @@ mod tests {
     #[test]
     fn mantrap_eating_is_lethal_and_then_sleeps() {
         let mut game = Game::shell(6, RulesPreset::Classic);
-        for x in 0..30 {
-            game.world.set_tile(x, 4, "oBlock");
-        }
+        game.world.tile_row(0..30, 4, "oBlock");
         game.player.pos = Vec2::new(50.0, 56.0);
         let id = game.world.spawn("oManTrap", Vec2::new(42.0, 48.0));
         game.world.entity_mut(id).unwrap().vel = Vec2::default();
@@ -856,20 +845,11 @@ mod tests {
         e.state = 2;
         game.world.entities.push(e);
         super::super::tick(&mut game);
-        let frog = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oFrog")
-            .unwrap();
+        let frog = game.world.live_named("oFrog").next().unwrap();
         assert_eq!(frog.state, 2);
         assert_eq!(frog.health, 1);
         assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oFireFrogBomb")
-                .count(),
+            game.world.stored_named("oFireFrogBomb").count(),
             1,
             "Water destroys the old receiver but does not abort its hp<1 child action"
         );
@@ -925,9 +905,7 @@ mod tests {
         for (spikes, stun, expected_health) in [(false, 0, -99.0), (true, 0, 4.0), (true, 1, -99.0)]
         {
             let mut game = Game::shell(12, RulesPreset::Classic);
-            for x in 0..10 {
-                game.world.set_tile(x, 4, "oBlock");
-            }
+            game.world.tile_row(0..10, 4, "oBlock");
             let mut e = Entity::new(999, "oManTrap", Vec2::new(48.0, 48.0));
             super::super::init_entity(&mut e);
             e.vel.x = 0.0;
@@ -999,9 +977,7 @@ mod tests {
     fn mantrap_ground_friction_applies_to_walking_as_in_source() {
         let mut game = Game::shell(14, RulesPreset::Classic);
         game.player.pos = Vec2::new(200.0, 200.0);
-        for x in 0..10 {
-            game.world.set_tile(x, 4, "oBlock");
-        }
+        game.world.tile_row(0..10, 4, "oBlock");
         let mut e = Entity::new(999, "oManTrap", Vec2::new(48.0, 48.0));
         super::super::init_entity(&mut e);
         e.state = 1;
@@ -1067,14 +1043,7 @@ mod tests {
         game.world.spawn("oFireFrog", Vec2::new(48.0, 48.0));
         super::super::tick(&mut game);
         super::super::tick(&mut game);
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oFireFrogBomb")
-                .count(),
-            1
-        );
+        assert_eq!(game.world.stored_named("oFireFrogBomb").count(), 1);
     }
 
     #[test]
@@ -1085,12 +1054,7 @@ mod tests {
         game.world.entity_mut(id).unwrap().health = 1;
         super::super::tick(&mut game);
         super::super::tick(&mut game);
-        let crates: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oCrate")
-            .collect();
+        let crates: Vec<_> = game.world.stored_named("oCrate").collect();
         assert_eq!(crates.len(), 4);
         assert!(crates.iter().all(|e| e.pos == Vec2::new(64.0, 64.0)));
     }
@@ -1108,12 +1072,7 @@ mod tests {
         game.player.held = Some(id);
         super::super::tick(&mut game);
         assert!(game.world.entity(id).is_none());
-        let keeper = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oShopkeeper")
-            .unwrap();
+        let keeper = game.world.live_named("oShopkeeper").next().unwrap();
         assert_eq!(keeper.state, 2);
         assert_eq!(keeper.value("has_gun"), 0.0);
         assert!(keeper.health > 0);
@@ -1123,9 +1082,7 @@ mod tests {
     fn stunned_mantrap_uses_source_bounce_and_shorter_movement_rectangle() {
         let mut game = Game::shell(19, RulesPreset::Classic);
         game.player.pos = Vec2::new(200.0, 200.0);
-        for x in 0..10 {
-            game.world.set_tile(x, 4, "oBlock");
-        }
+        game.world.tile_row(0..10, 4, "oBlock");
         let mut e = Entity::new(999, "oManTrap", Vec2::new(48.0, 48.0));
         super::super::init_entity(&mut e);
         e.state = 98;
@@ -1198,9 +1155,7 @@ mod tests {
         let mut game = Game::shell(123, RulesPreset::Classic);
         game.world = World::new(40, 30, Area::Jungle, 5);
         game.player.pos = Vec2::new(40.0, 152.0);
-        for x in 0..40 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..40, 10, "oBlock");
         game
     }
 
@@ -1246,12 +1201,7 @@ mod tests {
             game.world.entity(trap).unwrap().value("ate_shopkeeper"),
             1.0
         );
-        let guns: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oShotgun")
-            .collect();
+        let guns: Vec<_> = game.world.stored_named("oShotgun").collect();
         assert_eq!(guns.len(), 1);
         assert_eq!(guns[0].pos, Vec2::new(382.0, 152.0));
         assert_eq!(guns[0].vel, Vec2::new(expected_x, expected_y));
@@ -1285,7 +1235,7 @@ mod tests {
         assert_eq!(trap.state, 97);
         assert_eq!(trap.health, 3);
         assert_eq!(trap.sprite, "sManTrapEatShopkeeperL");
-        assert!(game.world.entities.iter().any(|e| e.object == "oShotgun"));
+        assert!(game.world.stored_named("oShotgun").next().is_some());
     }
 
     #[test]
@@ -1294,9 +1244,7 @@ mod tests {
         game.world = World::new(50, 30, Area::Jungle, 5);
         game.player.pos = Vec2::new(228.0, 152.0);
         game.camera = Vec2::new(100.0, 0.0);
-        for x in 0..50 {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..50, 10, "oBlock");
         for x in 29..42 {
             for y in 8..10 {
                 game.world.set_tile(x, y, "oWaterSwim");
@@ -1401,9 +1349,8 @@ mod tests {
         }
         let bubble = game
             .world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oBubble")
+            .live_named("oBubble")
+            .next()
             .expect("post-Destroy Jaws Step must create its due Bubble");
         let bubble_id = bubble.id;
         assert!(effects.last().unwrap().id < bubble_id);
@@ -1551,12 +1498,7 @@ mod tests {
                 40.0
             };
             aquatic::bubbles(&mut game, &mut fish);
-            let bubble = game
-                .world
-                .entities
-                .iter()
-                .find(|e| e.object == "oBubble")
-                .unwrap();
+            let bubble = game.world.stored_named("oBubble").next().unwrap();
             assert_eq!(bubble.vel.y, velocity);
             assert_eq!(
                 bubble.pos,
@@ -1575,12 +1517,7 @@ mod tests {
             game.player.money = 1000;
             let monkey = entity("oMonkey", Vec2::new(56.0, 56.0));
             monkey_steal(&mut game, &monkey);
-            if let Some(gold) = game
-                .world
-                .entities
-                .iter()
-                .find(|e| e.object == "oGoldNugget")
-            {
+            if let Some(gold) = game.world.stored_named("oGoldNugget").next() {
                 assert_eq!(gold.value("canCollect"), 0.0);
                 assert_eq!(gold.alarms[0], 20);
                 assert!(!gold.data.contains_key("collect_delay"));
@@ -1635,19 +1572,12 @@ mod tests {
         game.step(&crate::InputFrame::default());
         assert!(game.world.entity(id).unwrap().alive);
         assert_eq!(game.lifetime_stats.enemy_kills[8], 0);
-        assert!(!game.world.entities.iter().any(|e| e.object == "oBlood"));
+        assert!(!game.world.stored_named("oBlood").next().is_some());
         game.world.entity_mut(id).unwrap().pos.x = 100.0;
         game.step(&crate::InputFrame::default());
         assert!(game.world.entity(id).is_none());
         assert_eq!(game.lifetime_stats.enemy_kills[8], 1);
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBlood")
-                .count(),
-            3
-        );
+        assert_eq!(game.world.stored_named("oBlood").count(), 3);
         game.step(&crate::InputFrame::default());
         assert_eq!(game.lifetime_stats.enemy_kills[8], 1);
     }
@@ -1658,11 +1588,8 @@ mod tests {
             let mut game = Game::shell(42, RulesPreset::Classic);
             game.world = World::new(20, 16, Area::Jungle, 5);
             game.world.name = "rLevel".into();
-            for x in 0..20 {
-                game.world.set_tile(x, 10, "oBlock");
-            }
-            game.player.pos = Vec2::new(80.0, 152.0);
-            game.player.previous_pos = game.player.pos;
+            game.world.tile_row(0..20, 10, "oBlock");
+            game.player.place_at(Vec2::new(80.0, 152.0));
             game.player.facing = 1;
             game.set_graphics_high(graphics_high);
             let frog = game.spawn("oFrog", Vec2::new(104.0, 144.0));
@@ -1688,12 +1615,7 @@ mod tests {
                 game.world.entity(frog).is_none(),
                 "real input kills the frog"
             );
-            let blood: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oBlood")
-                .collect();
+            let blood: Vec<_> = game.world.live_named("oBlood").collect();
             // The inherited Enemy Whip event emits one impact droplet; the
             // Frog's next Step emits its own three-droplet death burst.
             assert_eq!(blood.len(), 4, "hit plus Frog death blood");
@@ -1701,12 +1623,7 @@ mod tests {
                 drop.sprite == "sBlood" && drop.value("world_effect_initialized") == 1.0
             }));
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.alive && e.object == "oBloodTrail")
-                    .count()
-                    > 0,
+                game.world.live_named("oBloodTrail").count() > 0,
                 graphics_high,
                 "only recurring blood trails are controlled by graphics detail"
             );
@@ -1878,12 +1795,7 @@ mod tests {
         game.step(&crate::InputFrame::default());
 
         assert!(game.world.entity(frog).is_none());
-        let bombs: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oFireFrogBomb")
-            .collect();
+        let bombs: Vec<_> = game.world.live_named("oFireFrogBomb").collect();
         assert_eq!(bombs.len(), 1);
         let bomb = bombs[0];
         assert_eq!(bomb.pos, Vec2::new(108.0, 152.0));
@@ -1908,9 +1820,8 @@ mod tests {
 
         let bomb = game
             .world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oFireFrogBomb")
+            .live_named("oFireFrogBomb")
+            .next()
             .expect("Fire Frog's child Step creates its Bomb after inherited water conversion");
         assert_eq!(bomb.pos, Vec2::new(108.0, 152.0));
         assert_eq!(bomb.value("swimming"), 1.0);
@@ -2119,11 +2030,7 @@ mod tests {
             expected.range(8);
             tick(&mut game, &mut trap);
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oBlood")
-                    .count(),
+                game.world.stored_named("oBlood").count(),
                 usize::from(!bloodless && count < 16)
             );
             assert_eq!(game.rng.next_u64(), expected.next_u64());
@@ -2173,14 +2080,7 @@ mod tests {
         tick(&mut game, &mut trap);
         assert_eq!((trap.state, trap.timer), (98, 1));
         assert_eq!(trap.value("bounced"), 1.0);
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBlood")
-                .count(),
-            1
-        );
+        assert_eq!(game.world.stored_named("oBlood").count(), 1);
         assert_eq!(game.rng.clone().next_u64(), expected.clone().next_u64());
         expected.range(8);
         tick(&mut game, &mut trap);
@@ -2190,14 +2090,7 @@ mod tests {
         tick(&mut game, &mut trap);
         assert_eq!((trap.state, trap.timer), (0, recovery));
         assert_eq!(trap.sprite, "sManTrapLeft");
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBlood")
-                .count(),
-            1
-        );
+        assert_eq!(game.world.stored_named("oBlood").count(), 1);
         assert_eq!(game.rng.next_u64(), expected.next_u64());
     }
 
@@ -2234,27 +2127,15 @@ mod tests {
                 assert_eq!(trap.facing, facing);
             }
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oShopkeeper")
-                    .count(),
+                game.world.stored_named("oShopkeeper").count(),
                 if keeper { 2 } else { 0 }
             );
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oLeaf")
-                    .count(),
+                game.world.stored_named("oLeaf").count(),
                 if keeper { 9 } else { 3 }
             );
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oBlood")
-                    .count(),
+                game.world.stored_named("oBlood").count(),
                 if keeper { 3 } else { 1 }
             );
             assert_eq!(game.rng.next_u64(), expected.next_u64());
@@ -2283,22 +2164,8 @@ mod tests {
         expected.range(8);
         game.step(&crate::InputFrame::default());
         assert!(game.world.entity(id).is_none());
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBlood")
-                .count(),
-            2
-        );
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oLeaf")
-                .count(),
-            3
-        );
+        assert_eq!(game.world.stored_named("oBlood").count(), 2);
+        assert_eq!(game.world.stored_named("oLeaf").count(), 3);
         assert_eq!(game.lifetime_stats.enemy_kills[10], 1);
         assert_eq!(game.player.health, 4.0);
         assert_eq!(game.rng.next_u64(), expected.next_u64());
@@ -2342,21 +2209,10 @@ mod tests {
                 game.step(&crate::InputFrame::default());
                 assert_eq!(game.player.health, 4.0);
                 assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|e| e.object == "oBlood")
-                        .count(),
+                    game.world.stored_named("oBlood").count(),
                     usize::from(blood)
                 );
-                assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|e| e.object == "oBone")
-                        .count(),
-                    usize::from(bone)
-                );
+                assert_eq!(game.world.stored_named("oBone").count(), usize::from(bone));
                 assert_eq!(
                     game.rng.next_u64(),
                     expected.next_u64(),
@@ -2373,13 +2229,7 @@ mod tests {
         let keeper = game.spawn("oShopkeeper", Vec2::new(140.0, 144.0));
         assert!(game.world.entity(keeper).unwrap().health > 0);
         assert_eq!(game.world.entity(keeper).unwrap().value("has_gun"), 1.0);
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oShotgun")
-        );
+        assert!(!game.world.live_named("oShotgun").next().is_some());
         let mut ate = false;
         let mut slept = false;
         let mut stunned = false;
@@ -2396,13 +2246,8 @@ mod tests {
                     assert!(game.world.entity(keeper).is_none());
                     assert_eq!(eater.sprite, "sManTrapEatShopkeeperL");
                     assert_eq!(eater.value("ate_shopkeeper"), 1.0);
-                    dropped_gun = dropped_gun.or_else(|| {
-                        game.world
-                            .entities
-                            .iter()
-                            .find(|e| e.alive && e.object == "oShotgun")
-                            .map(|e| e.id)
-                    });
+                    dropped_gun = dropped_gun
+                        .or_else(|| game.world.live_named("oShotgun").next().map(|e| e.id));
                 }
                 slept |= eater.state == 96;
                 stunned |= eater.state == 98;
@@ -2444,13 +2289,7 @@ mod tests {
         for _ in 0..600 {
             let trap = game.world.entity(id).unwrap();
             let (state, phase, bounced) = (trap.state, trap.animation, trap.value("bounced"));
-            let blood_before: Vec<_> = game
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBlood")
-                .map(|e| e.id)
-                .collect();
+            let blood_before: Vec<_> = game.world.stored_named("oBlood").map(|e| e.id).collect();
             game.step(&crate::InputFrame::default());
             if state == 97 && phase == 8.0 {
                 assert!(
@@ -2571,13 +2410,7 @@ mod tests {
                 "oBlood"
             ]
         );
-        for (leaf, pos) in game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oLeaf")
-            .zip(leaf_positions)
-        {
+        for (leaf, pos) in game.world.stored_named("oLeaf").zip(leaf_positions) {
             assert_eq!(leaf.pos, pos);
             assert_eq!(leaf.vel.y, 0.4);
             assert_eq!(leaf.value("gravity"), 0.01);

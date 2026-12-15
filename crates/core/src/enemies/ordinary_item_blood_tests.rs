@@ -7,22 +7,15 @@ fn room() -> Game {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..30 {
-        game.world.set_tile(x, 12, "oBrick");
-    }
-    game.player.pos = Vec2::new(24.0, 184.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.tile_row(0..30, 12, "oBrick");
+    game.player.place_at(Vec2::new(24.0, 184.0));
     game.player.grounded = true;
     game.player.facing = 1;
     game
 }
 
 fn blood(game: &Game) -> Vec<&Entity> {
-    game.world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.object == "oBlood")
-        .collect()
+    game.world.live_named("oBlood").collect()
 }
 
 fn prepare_target(game: &mut Game, object: &str, pos: Vec2) -> u64 {
@@ -62,15 +55,10 @@ fn assert_new_blood(e: &Entity, pos: Vec2) {
 #[test]
 fn actual_pickup_and_throw_emits_caveman_hit_blood_before_any_death() {
     let mut game = room();
-    game.player.pos = Vec2::new(64.0, 184.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(64.0, 184.0));
     let target = prepare_target(&mut game, "oCaveman", Vec2::new(120.0, 176.0));
     let rock = game.spawn("oRock", Vec2::new(64.0, 188.0));
-    game.step(&InputFrame {
-        down: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack_pressed));
     assert_eq!(
         game.player.held,
         Some(rock),
@@ -79,10 +67,7 @@ fn actual_pickup_and_throw_emits_caveman_hit_blood_before_any_death() {
     game.step(&InputFrame::default());
     assert_eq!(game.player.held, Some(rock));
     assert!(blood(&game).is_empty());
-    game.step(&InputFrame {
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_pressed));
     assert_eq!(
         game.player.held, None,
         "real attack must throw the held rock"
@@ -355,7 +340,7 @@ fn actual_step_ordinary_stunned_invincible_and_ufo_controls_add_no_hit_blood() {
     aimed_item(&mut game, "oRock");
     game.step(&InputFrame::default());
     assert!(game.world.entity(target).is_none());
-    assert!(game.world.entities.iter().any(|e| e.object == "oExplosion"));
+    assert!(game.world.stored_named("oExplosion").next().is_some());
     assert!(
         blood(&game).is_empty(),
         "ordinary UFO branch explodes, never calls scrCreateBlood"

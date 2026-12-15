@@ -32,8 +32,7 @@ fn game(rules: RulesPreset) -> Game {
     let mut game = Game::shell(7, rules);
     game.world = World::new(24, 20, Area::Jungle, 5);
     game.flags.insert("custom".into());
-    game.player.pos = Vec2::new(200.0, 120.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(200.0, 120.0));
     game
 }
 fn receiver(game: &mut Game, terrain: bool, x: usize, object: &str) -> u64 {

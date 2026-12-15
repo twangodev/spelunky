@@ -106,15 +106,8 @@ fn jungle_contract_historical_constructor_selects_revision_before_generation() {
 fn jungle_contract_versioned_replays_route_all_three_supported_pairs() {
     let frames = [
         InputFrame::default(),
-        InputFrame {
-            right: true,
-            ..InputFrame::default()
-        },
-        InputFrame {
-            jump: true,
-            jump_pressed: true,
-            ..InputFrame::default()
-        },
+        frame!(right),
+        frame!(jump, jump_pressed),
     ];
     for (algorithm, version) in [
         (

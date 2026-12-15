@@ -211,10 +211,7 @@ mod tests {
     fn innate_mattock_requires_ground_and_empty_hands() {
         let mut game = Game::shell(1, RulesPreset::Classic);
         apply(&mut game, Character::TunnelMan);
-        let attack = InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        };
+        let attack = frame!(attack_pressed);
         tick(&mut game, &attack);
         assert!(game.world.entities.is_empty());
         game.player.grounded = true;
@@ -239,14 +236,7 @@ mod tests {
         tick(&mut game, &attack);
         assert_eq!(game.player.attack_timer, 11);
         assert_eq!(game.player.sprite, "sTunnelAttackL");
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oMattockPre")
-                .count(),
-            0
-        );
+        assert_eq!(game.world.stored_named("oMattockPre").count(), 0);
         assert!(!game.player.data.contains_key("cantJump"));
     }
 
@@ -263,29 +253,15 @@ mod tests {
         for _ in 0..8 {
             game.step(&InputFrame::default());
         }
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_pressed));
         assert!((game.player.animation - 0.6).abs() < 1e-9);
         for _ in 0..4 {
             game.step(&InputFrame::default());
         }
         assert!((game.player.animation - 4.6).abs() < 1e-9);
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.object == "oMattockHit")
-        );
+        assert!(!game.world.stored_named("oMattockHit").next().is_some());
         game.step(&InputFrame::default());
-        let hit = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oMattockHit")
-            .unwrap();
+        let hit = game.world.stored_named("oMattockHit").next().unwrap();
         assert_eq!(hit.sprite, "sMattockHitR");
         assert_eq!(hit.pos.x, game.player.pos.x + 16.0);
         assert_eq!(hit.value("damage"), 2.0);
@@ -305,13 +281,7 @@ mod tests {
         let mut game = Game::shell(1, RulesPreset::Classic);
         apply(&mut game, Character::TunnelMan);
         game.player.grounded = true;
-        tick(
-            &mut game,
-            &InputFrame {
-                attack_pressed: true,
-                ..Default::default()
-            },
-        );
+        tick(&mut game, &frame!(attack_pressed));
         game.player.stun = 2;
         tick(&mut game, &InputFrame::default());
         assert_eq!(game.player.attack_timer, 0);
@@ -333,11 +303,7 @@ mod tests {
         }
         assert!(game.player.grounded);
         assert_eq!(game.player.health, 2.0);
-        let attack = InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        };
+        let attack = frame!(attack, attack_pressed);
         let mut ordinary = game.clone();
         ordinary.step(&attack);
         assert_eq!(ordinary.player.attack_timer, 11);

@@ -9,8 +9,7 @@ fn snake_walk_reverses_at_ledge_and_wall_and_stops_on_isolated_floor() {
             let mut game = Game::shell(42, rules);
             game.world = World::new(20, 16, Area::Mines, 1);
             game.world.name = "rLevel".into();
-            game.player.pos = Vec2::new(250.0, 100.0);
-            game.player.previous_pos = game.player.pos;
+            game.player.place_at(Vec2::new(250.0, 100.0));
             game.world.set_tile(5, 10, "oHardBlock");
             if scenario == "ledge" || scenario == "wall" {
                 game.world.set_tile(4, 10, "oHardBlock");

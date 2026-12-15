@@ -10,8 +10,7 @@ fn scene(rules: RulesPreset) -> Game {
     let mut g = Game::shell(7, rules);
     g.world = World::new(40, 24, Area::Ice, 9);
     g.world.name = "rLevel".into();
-    g.player.pos = Vec2::new(160., 160.);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(160., 160.));
     g.player.health = 30.0;
     // Configured purity control: avoid legitimate Blood Create syncing pending
     // births. LaserExplode is the existing raw World-spawn deferred producer.
@@ -178,15 +177,10 @@ fn hurt(g: &mut Game, obj: &str, chosen: u64, marker: &str) {
         "QUERY_DOES_NOT_REGISTER_OR_REPARTITION"
     );
     assert_eq!(g.level_tick, 0);
-    assert!(!g.world.entities.iter().any(|e| e.object == "oBlood"));
+    assert!(!g.world.stored_named("oBlood").next().is_some());
     if obj == "oLaser" {
         assert!(g.world.entities.iter().any(|e| e.id == chosen && !e.alive));
-        let effects: Vec<_> = g
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oLaserExplode")
-            .collect();
+        let effects: Vec<_> = g.world.live_named("oLaserExplode").collect();
         assert_eq!(effects.len(), 1);
         assert_eq!(effects[0].pos, target.pos);
     } else {

@@ -4,15 +4,12 @@ fn lava_room(rules: RulesPreset) -> Game {
     let mut game = Game::shell(7, rules);
     game.world = World::new(30, 20, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..30 {
-        game.world.set_tile(x, 10, "oHardBlock");
-    }
+    game.world.tile_row(0..30, 10, "oHardBlock");
     // The initial solid sides and floor retain the source fluid cell.
     game.world.set_tile(4, 9, "oHardBlock");
     game.world.set_tile(6, 9, "oHardBlock");
     game.world.set_tile(5, 9, "oLava");
-    game.player.pos = Vec2::new(88.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(88.0, 152.0));
     game.player.grounded = true;
     game
 }

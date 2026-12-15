@@ -48,9 +48,8 @@ fn source_big_treasure_create_and_chest_alarm_keep_source_motion_fields() {
 
     let treasure_id = game
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oBigTreasure")
+        .live_named("oBigTreasure")
+        .next()
         .expect("the chest alarm creates its treasure")
         .id;
     let treasure = game.world.entity(treasure_id).unwrap();
@@ -133,26 +132,13 @@ fn source_volcano_lava_spray_carries_authored_platform_and_treasure_motion() {
     load_room(&mut game, "rEnd");
     let mut ending = EndingState::new(&game, EndingKind::Campaign, EndingStage::Volcano);
 
-    let platform = game
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oEndPlat")
-        .unwrap()
-        .clone();
-    let dummy_id = game
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oPDummy")
-        .unwrap()
-        .id;
+    let platform = game.world.live_named("oEndPlat").next().unwrap().clone();
+    let dummy_id = game.world.live_named("oPDummy").next().unwrap().id;
     actor_alarm(&mut game, &mut ending, dummy_id, 1);
     let treasure_id = game
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oBigTreasure")
+        .live_named("oBigTreasure")
+        .next()
         .expect("the rEnd Big Chest alarm creates the carried treasure")
         .id;
     {
@@ -196,26 +182,13 @@ fn source_lava_carry_motion_survives_the_live_game_step_dispatcher() {
     let mut ending = EndingState::new(&game, EndingKind::Campaign, EndingStage::Chamber);
     enter(&mut game, &mut ending, EndingStage::Chamber, "rEnd");
 
-    let platform = game
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oEndPlat")
-        .unwrap()
-        .clone();
-    let dummy_id = game
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oPDummy")
-        .unwrap()
-        .id;
+    let platform = game.world.live_named("oEndPlat").next().unwrap().clone();
+    let dummy_id = game.world.live_named("oPDummy").next().unwrap().id;
     actor_alarm(&mut game, &mut ending, dummy_id, 1);
     let treasure_id = game
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oBigTreasure")
+        .live_named("oBigTreasure")
+        .next()
         .expect("the chamber chest alarm creates the treasure")
         .id;
     {
@@ -227,9 +200,8 @@ fn source_lava_carry_motion_survives_the_live_game_step_dispatcher() {
     actor_alarm(&mut game, &mut ending, dummy_id, 3);
     let spray_id = game
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oLavaSpray")
+        .live_named("oLavaSpray")
+        .next()
         .expect("the chamber alarm creates the lava spray")
         .id;
     let bounds = platform.sprite_bounds();
@@ -274,9 +246,8 @@ fn source_kali_ball_birth_projects_inherited_and_child_create_fields() {
 
     let ball = game
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oBall2")
+        .live_named("oBall2")
+        .next()
         .expect("Kali punishment creates the carried Ball")
         .clone();
     assert_eq!(ball.text.get("type").map(String::as_str), Some("Ball"));
@@ -325,16 +296,11 @@ fn actual_tutorial_rock_pickup_clears_transition_state_and_all_dummy_copies() {
     let mut game = Game::tutorial(73, RulesPreset::Classic);
     // Controlled player placement at the existing tutorial Rock. Pickup,
     // both original doors, and the complete exit animation stay real.
-    game.player.pos = Vec2::new(648., 264.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(648., 264.));
     for _ in 0..5 {
         game.step(&InputFrame::default());
     }
-    game.step(&InputFrame {
-        down: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(down, attack_pressed));
     let held = game
         .player
         .held
@@ -342,16 +308,12 @@ fn actual_tutorial_rock_pickup_clears_transition_state_and_all_dummy_copies() {
     assert_eq!(game.world.entity(held).unwrap().object, "oRock");
     assert_eq!(game.player.pickup_item_type, "Rock");
     game.player.equipment.insert("Cape".into());
-    game.player.pos = Vec2::new(56., 248.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(56., 248.));
     for _ in 0..5 {
         game.step(&InputFrame::default());
     }
     assert_eq!(game.player.held, Some(held));
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
     let exit = game
         .ending
         .as_ref()
@@ -388,11 +350,7 @@ fn actual_tutorial_rock_pickup_clears_transition_state_and_all_dummy_copies() {
             .all(|actor| actor.text.get("pickup_item").is_none_or(String::is_empty))
     );
     assert_eq!(
-        game.world
-            .entities
-            .iter()
-            .filter(|actor| actor.object == "oCape")
-            .count(),
+        game.world.stored_named("oCape").count(),
         1,
         "source Cape Create precedes global equipment clear"
     );
@@ -434,25 +392,15 @@ fn natural_campaign_chamber_volcano_landing_bonus_and_credits_record_boundary() 
     // although the dummy's Alarm 0 created it later in creation order.
     for _ in 0..250 {
         g.step(&InputFrame::default());
-        if g.world.entities.iter().any(|e| e.object == "oBigTreasure") {
+        if g.world.stored_named("oBigTreasure").next().is_some() {
             break;
         }
     }
-    let treasure = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oBigTreasure")
-        .unwrap();
+    let treasure = g.world.stored_named("oBigTreasure").next().unwrap();
     assert_eq!(treasure.pos.y, -32.);
     assert_eq!(treasure.vel.y, 0.6);
     assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .find(|e| e.object == "oPDummy2")
-            .unwrap()
-            .state,
+        g.world.stored_named("oPDummy2").next().unwrap().state,
         2,
         "the dummy waits for the treasure to land instead of jumping on its birth frame"
     );
@@ -467,21 +415,9 @@ fn natural_campaign_chamber_volcano_landing_bonus_and_credits_record_boundary() 
     assert_eq!(g.player.money, 200_000);
     assert!(g.ending.as_ref().unwrap().bonus_awarded);
     assert_eq!(g.state, RunState::Ending);
-    tick(
-        &mut g,
-        &InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        },
-    );
+    tick(&mut g, &frame!(attack_pressed));
     until(&mut g, 20, |s| s.draw_status == 8);
-    tick(
-        &mut g,
-        &InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        },
-    );
+    tick(&mut g, &frame!(attack_pressed));
     assert_eq!(g.ending.as_ref().unwrap().stage, EndingStage::Credits);
     assert!(!g.ending.as_ref().unwrap().record_ready);
     until(&mut g, 300, |s| s.music == "musCredits");
@@ -523,16 +459,16 @@ fn campaign_credits_start_camel_after_source_fade_delay_and_complete() {
         ending.alarms[1], -1,
         "Alarm 1 waits for the camel threshold"
     );
-    assert!(!g.world.entities.iter().any(|e| e.object == "oCamel"));
+    assert!(!g.world.stored_named("oCamel").next().is_some());
 
     for remaining in (1..20).rev() {
         g.step(&InputFrame::default());
         assert_eq!(g.ending.as_ref().unwrap().alarms[0], remaining);
-        assert!(!g.world.entities.iter().any(|e| e.object == "oCamel"));
+        assert!(!g.world.stored_named("oCamel").next().is_some());
     }
     g.step(&InputFrame::default());
-    assert!(g.world.entities.iter().any(|e| e.object == "oCamel"));
-    assert!(g.world.entities.iter().any(|e| e.object == "oCaravan"));
+    assert!(g.world.stored_named("oCamel").next().is_some());
+    assert!(g.world.stored_named("oCaravan").next().is_some());
 
     for _ in 0..3000 {
         g.step(&InputFrame::default());
@@ -550,22 +486,10 @@ fn chamber_skip_is_gated_and_cannot_bypass_landing_or_bonus() {
     begin_exit(&mut g, EndingKind::Campaign);
     until(&mut g, 100, |s| s.stage == EndingStage::Chamber);
     for _ in 0..50 {
-        tick(
-            &mut g,
-            &InputFrame {
-                attack_pressed: true,
-                ..Default::default()
-            },
-        );
+        tick(&mut g, &frame!(attack_pressed));
         assert_eq!(g.ending.as_ref().unwrap().stage, EndingStage::Chamber);
     }
-    tick(
-        &mut g,
-        &InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        },
-    );
+    tick(&mut g, &frame!(attack_pressed));
     assert_eq!(g.ending.as_ref().unwrap().stage, EndingStage::Landing);
     assert_eq!(g.player.money, 150_000);
     until(&mut g, 1000, |s| s.draw_status == 7);
@@ -581,13 +505,7 @@ fn custom_bonus_and_summary_leave_without_campaign_record() {
     g.flags.insert("custom".into());
     begin_custom(&mut g);
     for _ in 0..49 {
-        tick(
-            &mut g,
-            &InputFrame {
-                attack_pressed: true,
-                ..Default::default()
-            },
-        );
+        tick(&mut g, &frame!(attack_pressed));
         assert_eq!(g.ending.as_ref().unwrap().draw_status, 0);
     }
     tick(&mut g, &InputFrame::default());
@@ -596,21 +514,9 @@ fn custom_bonus_and_summary_leave_without_campaign_record() {
     assert!(!g.ending.as_ref().unwrap().music_looping);
     until(&mut g, 500, |s| s.draw_status == 7);
     assert_eq!(g.player.money, 200_000);
-    tick(
-        &mut g,
-        &InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        },
-    );
+    tick(&mut g, &frame!(attack_pressed));
     until(&mut g, 20, |s| s.draw_status == 8);
-    tick(
-        &mut g,
-        &InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        },
-    );
+    tick(&mut g, &frame!(attack_pressed));
     assert_eq!(g.ending.as_ref().unwrap().stage, EndingStage::Complete);
     assert!(!g.ending.as_ref().unwrap().record_ready);
     assert_eq!(g.state, RunState::Ending);
@@ -642,17 +548,10 @@ fn exit_uses_existing_selected_animation_phase_not_fixed_delay() {
 fn natural_right_and_up_walk_preserves_prior_phase_before_exit_animation() {
     let mut g = Game::shell(23, RulesPreset::Classic);
     g.world = World::new(40, 20, Area::Mines, 1);
-    for x in 0..40 {
-        g.world.set_tile(x, 3, "oBlock");
-    }
-    g.player.pos = Vec2::new(40., 40.);
-    g.player.previous_pos = g.player.pos;
+    g.world.tile_row(0..40, 3, "oBlock");
+    g.player.place_at(Vec2::new(40., 40.));
     g.world.spawn("oExit", Vec2::new(280., 32.));
-    let input = InputFrame {
-        right: true,
-        up: true,
-        ..Default::default()
-    };
+    let input = frame!(right, up);
     let mut old_phase = 0.;
     let mut old_frames = 0.;
     for _ in 0..250 {
@@ -709,20 +608,13 @@ fn title_rope_ascent_fade_night_credits_and_quit_never_record_a_win() {
     begin_title_credits(&mut g);
     let dummy = g
         .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oPDummy5")
+        .stored_named("oPDummy5")
+        .next()
         .expect("title exit creates its ascent actor");
     assert_eq!(dummy.pos.y, 30.);
     assert_eq!(dummy.vel.y, -1.);
     for _ in 0..63 {
-        tick(
-            &mut g,
-            &InputFrame {
-                attack_pressed: true,
-                ..Default::default()
-            },
-        );
+        tick(&mut g, &frame!(attack_pressed));
         assert_eq!(g.ending.as_ref().unwrap().stage, EndingStage::Exit);
     }
     until(&mut g, 30, |s| s.stage == EndingStage::Credits);
@@ -773,13 +665,7 @@ fn credits_controller_interleaves_with_scroll_and_camel_resources() {
         s.fade_in = false;
         s.alarms = [-1; 12];
         let camel = spawn(&mut g, &mut s, "oCamel", Vec2::new(161., 144.));
-        let desert = g
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oDesertScroll")
-            .unwrap()
-            .id;
+        let desert = g.world.stored_named("oDesertScroll").next().unwrap().id;
         let x = g.world.entity(desert).unwrap().pos.x;
         let upper_layers: Vec<_> = ["oDesertScroll2", "oDesertTopScroll"]
             .into_iter()
@@ -851,34 +737,10 @@ fn credits_skip_uses_authored_keyboard_edges_or_held_attack_only() {
         (EndingKind::Campaign, "rCredits2"),
     ] {
         for (input, expected) in [
-            (
-                InputFrame {
-                    start_pressed: true,
-                    ..Default::default()
-                },
-                false,
-            ),
-            (
-                InputFrame {
-                    attack_pressed: true,
-                    ..Default::default()
-                },
-                false,
-            ),
-            (
-                InputFrame {
-                    attack: true,
-                    ..Default::default()
-                },
-                true,
-            ),
-            (
-                InputFrame {
-                    credits_keyboard_skip_pressed: true,
-                    ..Default::default()
-                },
-                true,
-            ),
+            (frame!(start_pressed), false),
+            (frame!(attack_pressed), false),
+            (frame!(attack), true),
+            (frame!(credits_keyboard_skip_pressed), true),
         ] {
             let mut g = game();
             let mut s = EndingState::new(&g, kind, EndingStage::Credits);
@@ -910,9 +772,8 @@ fn title_credits_intro_backdrop_runs_its_authored_step() {
     s.alarms[0] = 1;
     let backdrop = g
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.object == "oIntroBG")
+        .stored_named("oIntroBG")
+        .next()
         .expect("oCredits1 Create adds the authored intro backdrop")
         .id;
     assert_eq!(g.world.entity(backdrop).unwrap().pos.x, -120.);
@@ -923,12 +784,7 @@ fn title_credits_intro_backdrop_runs_its_authored_step() {
     // oIntroBG's lower-resource Step and pins x to view_xview + xOff.
     g.step(&InputFrame::default());
 
-    assert!(
-        g.world
-            .entities
-            .iter()
-            .any(|entity| entity.object == "oCamel")
-    );
+    assert!(g.world.stored_named("oCamel").next().is_some());
     assert_eq!(g.world.entity(backdrop).unwrap().pos.x, 0.);
 
     g.camera.x = 8.;
@@ -1023,9 +879,8 @@ fn authored_chamber_lava_uses_its_source_create_animation_speed() {
     enter(&mut g, &mut s, EndingStage::Chamber, "rEnd");
     let lava = g
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.object == "oLava")
+        .stored_named("oLava")
+        .next()
         .expect("rEnd has animated lava instances")
         .id;
     let lava_entity = g.world.entity(lava).unwrap();
@@ -1086,12 +941,7 @@ fn higher_resource_newborn_steps_and_animation_follow_the_source_phases() {
     actor.animation = 7.;
     g.ending = Some(s);
     g.step(&InputFrame::default());
-    let heart = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oHeart")
-        .unwrap();
+    let heart = g.world.stored_named("oHeart").next().unwrap();
     assert_eq!(
         heart.pos,
         Vec2::new(176., 175.),
@@ -1103,13 +953,7 @@ fn higher_resource_newborn_steps_and_animation_follow_the_source_phases() {
     g.player.equipment.insert("Cape".into());
     begin_exit(&mut g, EndingKind::Transition);
     until(&mut g, 100, |s| s.stage == EndingStage::Transition);
-    let dummy = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oPDummy")
-        .unwrap()
-        .id;
+    let dummy = g.world.stored_named("oPDummy").next().unwrap().id;
     let actor = g.world.entity_mut(dummy).unwrap();
     actor.state = 99;
     actor.sprite = "sPExit".into();
@@ -1118,17 +962,12 @@ fn higher_resource_newborn_steps_and_animation_follow_the_source_phases() {
     g.step(&InputFrame::default());
     assert!(g.world.entity(dummy).is_none());
     assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .find(|e| e.object == "oCape")
-            .unwrap()
-            .pos,
+        g.world.stored_named("oCape").next().unwrap().pos,
         expected,
         "Cape Step runs before the later global AnimationEnd phase destroys Dummy"
     );
     g.step(&InputFrame::default());
-    assert!(!g.world.entities.iter().any(|e| e.object == "oCape"));
+    assert!(!g.world.stored_named("oCape").next().is_some());
 }
 
 #[test]
@@ -1207,13 +1046,7 @@ fn transition_tally_hurry_and_kiss_reward_remain_independent_of_animation() {
     g.data.insert("pending_damsel_kisses".into(), 3.);
     begin_exit(&mut g, EndingKind::Transition);
     until(&mut g, 100, |s| s.stage == EndingStage::Transition);
-    tick(
-        &mut g,
-        &InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        },
-    );
+    tick(&mut g, &frame!(attack_pressed));
     for _ in 0..28 {
         tick(&mut g, &InputFrame::default());
         assert_eq!(g.ending.as_ref().unwrap().draw_loot, -2);
@@ -1223,13 +1056,7 @@ fn transition_tally_hurry_and_kiss_reward_remain_independent_of_animation() {
     assert!(g.ending.as_ref().unwrap().is_kills);
     assert_eq!(g.player.health, 4.0);
     assert_eq!(g.data["pending_damsel_kisses"], 3.);
-    tick(
-        &mut g,
-        &InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        },
-    );
+    tick(&mut g, &frame!(attack_pressed));
     assert_eq!(g.state, RunState::Transition);
     assert!(
         g.world
@@ -1275,16 +1102,10 @@ fn cinematic_particles_use_source_motion_and_event_lifetimes() {
     assert!(g.world.entity(heart).is_none());
 }
 fn activate_fixture_exit(g: &mut Game) {
-    for x in 0..g.world.width {
-        g.world.set_tile(x, 3, "oBlock");
-    }
-    g.player.pos = Vec2::new(40., 40.);
-    g.player.previous_pos = g.player.pos;
+    g.world.tile_row(0..g.world.width, 3, "oBlock");
+    g.player.place_at(Vec2::new(40., 40.));
     g.world.spawn("oExit", Vec2::new(32., 32.));
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
     assert_eq!(g.ending.as_ref().unwrap().stage, EndingStage::Exit);
 }
 #[test]
@@ -1323,13 +1144,7 @@ fn cinematic_draw_view_precedes_actor_animation() {
     let mut g = game();
     begin_exit(&mut g, EndingKind::Campaign);
     until(&mut g, 100, |s| s.stage == EndingStage::Chamber);
-    let id = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oPDummy")
-        .unwrap()
-        .id;
+    let id = g.world.stored_named("oPDummy").next().unwrap().id;
     let before = g.world.entity(id).unwrap().animation;
     g.step(&InputFrame::default());
     assert_eq!(g.presentation().world.entity(id).unwrap().animation, before);
@@ -1368,13 +1183,7 @@ fn tunnel_first_visit_sentinel_and_dialogue_hold_repeat_and_payment() {
     activate_fixture_exit(&mut first);
     until(&mut first, 100, |s| s.stage == EndingStage::Transition);
     assert_eq!(first.data["tunnel1_remaining"], 100_000.);
-    assert!(
-        !first
-            .world
-            .entities
-            .iter()
-            .any(|e| e.object == "oTunnelMan")
-    );
+    assert!(!first.world.stored_named("oTunnelMan").next().is_some());
 
     let mut g = Game::shell(25, RulesPreset::Classic);
     g.world.level = 4;
@@ -1383,13 +1192,7 @@ fn tunnel_first_visit_sentinel_and_dialogue_hold_repeat_and_payment() {
         .insert("tunnel1_remaining".into(), first.data["tunnel1_remaining"]);
     activate_fixture_exit(&mut g);
     until(&mut g, 100, |s| s.stage == EndingStage::Transition);
-    let tunnel = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oTunnelMan")
-        .unwrap()
-        .id;
+    let tunnel = g.world.stored_named("oTunnelMan").next().unwrap().id;
     for _ in 0..60 {
         if g.world.entity(tunnel).unwrap().value("talk") == 1. {
             break;
@@ -1397,10 +1200,7 @@ fn tunnel_first_visit_sentinel_and_dialogue_hold_repeat_and_payment() {
         g.step(&InputFrame::default());
     }
     assert_eq!(g.world.entity(tunnel).unwrap().value("talk"), 1.);
-    let start = InputFrame {
-        start_pressed: true,
-        ..Default::default()
-    };
+    let start = frame!(start_pressed);
     g.step(&start);
     assert_eq!(
         g.world.entity(tunnel).unwrap().value("talk"),
@@ -1408,37 +1208,23 @@ fn tunnel_first_visit_sentinel_and_dialogue_hold_repeat_and_payment() {
         "Start accelerates the tally without advancing source Attack-only dialogue"
     );
     assert!(g.ending.as_ref().unwrap().hurry_up);
-    g.step(&InputFrame {
-        up: true,
-        up_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up, up_pressed));
     assert_eq!(
         g.world.entity(tunnel).unwrap().value("donate"),
         100.,
         "oTransition accepts a direction press during the introductory line"
     );
     g.step(&InputFrame::default());
-    let attack = InputFrame {
-        attack_pressed: true,
-        ..Default::default()
-    };
+    let attack = frame!(attack_pressed);
     g.step(&attack);
     assert_eq!(g.world.entity(tunnel).unwrap().value("talk"), 2.);
-    g.step(&InputFrame {
-        up: true,
-        up_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up, up_pressed));
     assert_eq!(
         g.world.entity(tunnel).unwrap().value("donate"),
         200.,
         "oTransition applies each fresh direction press immediately"
     );
-    let up = InputFrame {
-        up: true,
-        ..Default::default()
-    };
+    let up = frame!(up);
     for _ in 0..19 {
         g.step(&up);
     }
@@ -1534,11 +1320,8 @@ fn natural_treasure_pickup_and_door_show_and_consume_transition_icon_once() {
     ] {
         let mut g = Game::shell(27, RulesPreset::Classic);
         g.world = World::new(40, 20, Area::Mines, 1);
-        for x in 0..40 {
-            g.world.set_tile(x, 3, "oBlock");
-        }
-        g.player.pos = Vec2::new(40., 40.);
-        g.player.previous_pos = g.player.pos;
+        g.world.tile_row(0..40, 3, "oBlock");
+        g.player.place_at(Vec2::new(40., 40.));
         let pos = Vec2::new(32., 32.);
         let item = g.world.spawn(object, pos);
         g.world
@@ -1557,11 +1340,7 @@ fn natural_treasure_pickup_and_door_show_and_consume_transition_icon_once() {
             assert_eq!(g.data[key], 1.);
         }
         assert_eq!(g.player.money, expected_money, "source payout for {object}");
-        let walk = InputFrame {
-            right: true,
-            up: true,
-            ..Default::default()
-        };
+        let walk = frame!(right, up);
         for _ in 0..250 {
             g.step(&walk);
             if g.state == RunState::Ending {
@@ -1889,29 +1668,13 @@ fn transition_cape_and_punishment_ball_chain_follow_the_running_dummy() {
     g.data.insert("kali_punish".into(), 2.);
     begin_exit(&mut g, EndingKind::Transition);
     until(&mut g, 100, |s| s.stage == EndingStage::Transition);
-    let ball = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oBall2")
-        .unwrap()
-        .id;
+    let ball = g.world.stored_named("oBall2").next().unwrap().id;
     let start = g.world.entity(ball).unwrap().pos;
     for _ in 0..40 {
         g.step(&InputFrame::default());
     }
-    let dummy = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oPDummy")
-        .unwrap();
-    let cape = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oCape")
-        .unwrap();
+    let dummy = g.world.stored_named("oPDummy").next().unwrap();
+    let cape = g.world.stored_named("oCape").next().unwrap();
     assert_eq!(cape.pos, Vec2::new(dummy.pos.x - 4., dummy.pos.y - 2.));
     assert_eq!(cape.sprite, "sCapeRight");
     assert_eq!(cape.value("depth"), 100.);
@@ -1924,12 +1687,7 @@ fn transition_cape_and_punishment_ball_chain_follow_the_running_dummy() {
         ball.pos.y > start.y,
         "inherited gravity must lower the ball to the floor"
     );
-    let links = g
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.object == "oChain2")
-        .collect::<Vec<_>>();
+    let links = g.world.stored_named("oChain2").collect::<Vec<_>>();
     assert_eq!(links.len(), 4);
     for link in links {
         assert_eq!(link.text.get("type").map(String::as_str), Some("Chain"));
@@ -1976,9 +1734,7 @@ fn real_exit_lava_death_enters_a_running_tally_without_reviving_player() {
                 let mut g = Game::shell(11, rules);
                 g.world = crate::model::World::new(40, 20, Area::Mines, 1);
                 g.world.name = "Mines".into();
-                for x in 0..40 {
-                    g.world.set_tile(x, 9, "oHardBlock");
-                }
+                g.world.tile_row(0..40, 9, "oHardBlock");
                 // Controlled initial campaign room geometry. Ordinary
                 // campaign exits use rTransition; no custom adapter flags.
                 g.world.entrance = Vec2::new(120., 136.);
@@ -1996,20 +1752,11 @@ fn real_exit_lava_death_enters_a_running_tally_without_reviving_player() {
                     // Let oItem's real no-shop Step clear its Create cost.
                     g.step(&InputFrame::default());
                     assert_eq!(g.world.entity(id).unwrap().value("cost"), 0.);
-                    g.step(&InputFrame {
-                        down: true,
-                        attack: true,
-                        attack_pressed: true,
-                        ..Default::default()
-                    });
+                    g.step(&frame!(down, attack, attack_pressed));
                     assert!(g.player.has("Ankh"));
                 }
                 for _ in 0..30 {
-                    g.step(&InputFrame {
-                        right: true,
-                        up: true,
-                        ..Default::default()
-                    });
+                    g.step(&frame!(right, up));
                     if g.player.is_exiting() {
                         break;
                     }

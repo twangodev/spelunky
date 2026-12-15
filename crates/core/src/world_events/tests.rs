@@ -160,9 +160,7 @@ fn source_lights_have_correct_ranges_origins_and_animation() {
 #[test]
 fn actual_damsel_help_rises_and_expires_after_its_source_alarm() {
     let mut g = room();
-    for x in 0..g.world.width {
-        g.world.set_tile(x, 9, "oBlock");
-    }
+    g.world.tile_row(0..g.world.width, 9, "oBlock");
     g.world.spawn("oDamsel", Vec2::new(120.0, 136.0));
     let (id, initial_y) = (0..240)
         .find_map(|_| {
@@ -197,19 +195,10 @@ fn actual_tree_loss_collapses_both_directional_canopies_and_removes_support() {
     g.world.set_tile(5, 5, "");
     g.step(&InputFrame::default());
     assert!(g.world.entity(left).is_none() && g.world.entity(right).is_none());
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oLeaf")
-            .count(),
-        4
-    );
+    assert_eq!(g.world.stored_named("oLeaf").count(), 4);
     assert!(
         g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oLeaf")
+            .stored_named("oLeaf")
             .all(|leaf| leaf.text.get("type").map(String::as_str) == Some("Leaf"))
     );
     g.player.pos = Vec2::new(72.0, 64.0);
@@ -236,14 +225,7 @@ fn actual_top_canopy_requires_both_sides_and_dead_leaves_emit_no_debris() {
     g.world.set_tile(4, 5, "");
     g.step(&InputFrame::default());
     assert!(g.world.entity(top).is_none());
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oLeaf")
-            .count(),
-        2
-    );
+    assert_eq!(g.world.stored_named("oLeaf").count(), 2);
 
     let mut g = room();
     g.world.set_tile(5, 5, "oTree");
@@ -253,7 +235,7 @@ fn actual_top_canopy_requires_both_sides_and_dead_leaves_emit_no_debris() {
     g.world.set_tile(5, 5, "");
     g.step(&InputFrame::default());
     assert!(g.world.entity(dead).is_none());
-    assert!(!g.world.entities.iter().any(|e| e.object == "oLeaf"));
+    assert!(!g.world.stored_named("oLeaf").next().is_some());
 }
 #[test]
 fn actual_blast_removes_unsupported_branch_but_preserves_tile_variants() {
@@ -267,14 +249,7 @@ fn actual_blast_removes_unsupported_branch_but_preserves_tile_variants() {
     g.step(&InputFrame::default());
     assert!(g.world.tile(5, 5).unwrap().object.is_empty());
     assert!(g.world.entity(branch).is_none());
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oLeaf")
-            .count(),
-        1
-    );
+    assert_eq!(g.world.stored_named("oLeaf").count(), 1);
     assert!(g.world.entity(branch_tile).is_some());
     assert!(g.world.entity(leaves_tile).is_some());
 }
@@ -290,18 +265,11 @@ fn actual_canopy_collapse_preserves_strict_view_boundary_and_dead_branches() {
     g.step(&InputFrame::default());
     assert!(g.world.entity(edge).is_some());
     assert!(g.world.entity(dead).is_none());
-    assert!(!g.world.entities.iter().any(|e| e.object == "oLeaf"));
+    assert!(!g.world.stored_named("oLeaf").next().is_some());
     g.world.entity_mut(edge).unwrap().pos.x -= 1.0;
     g.step(&InputFrame::default());
     assert!(g.world.entity(edge).is_none());
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oLeaf")
-            .count(),
-        1
-    );
+    assert_eq!(g.world.stored_named("oLeaf").count(), 1);
 }
 #[test]
 fn actual_psychic_player_effect_moves_collides_and_expires() {
@@ -407,14 +375,7 @@ fn actual_generated_tree_order_collapses_in_step_after_explosion_collision() {
     assert!((4..=8).all(|y| g.world.tile(5, y).unwrap().object.is_empty()));
     assert!(g.world.entity(branch).is_none());
     assert!(leaves.iter().all(|&id| g.world.entity(id).is_none()));
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oLeaf")
-            .count(),
-        5
-    );
+    assert_eq!(g.world.stored_named("oLeaf").count(), 5);
     let output: Vec<_> = g
         .world
         .entities
@@ -497,7 +458,7 @@ fn actual_dynamic_tree_order_uses_full_destroy_and_preserves_tree_tile() {
     g.step(&InputFrame::default());
     assert!(trees.iter().all(|&id| g.world.entity(id).is_none()));
     assert!(g.world.entity(tile).is_some());
-    assert!(g.world.entities.iter().any(|e| e.object == "oRubbleSmall"));
+    assert!(g.world.stored_named("oRubbleSmall").next().is_some());
 }
 #[test]
 fn tree_create_reuses_metadata_and_keeps_the_creation_slot_idempotently() {
@@ -511,14 +472,7 @@ fn tree_create_reuses_metadata_and_keeps_the_creation_slot_idempotently() {
     let earlier = g.world.spawn("oTreeBranch", Vec2::new(96.0, 80.0));
     g.world.set_tile(5, 5, "oTree");
     assert_eq!(initialize_tree(&mut g.world, 5, 5), metadata);
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oTerrainMetadata")
-            .count(),
-        1
-    );
+    assert_eq!(g.world.stored_named("oTerrainMetadata").count(), 1);
     let tree_metadata = g.world.entity(metadata).unwrap();
     assert_eq!(tree_metadata.value("cleanDeath"), 1.0);
     assert_eq!(
@@ -591,9 +545,7 @@ fn dark_rubble_outside_room_uses_complete_sprite_bounds() {
 #[test]
 fn webbed_leaf_and_lava_drip_stop_animation_and_remain_caught() {
     let mut g = room();
-    for x in 0..20 {
-        g.world.set_tile(x, 3, "oBrick");
-    }
+    g.world.tile_row(0..20, 3, "oBrick");
     g.world.spawn("oWeb", Vec2::new(76.0, 76.0));
     let leaf = g.world.spawn("oLeaf", Vec2::new(80.0, 80.0));
     let drip = g.world.spawn("oLavaDrip", Vec2::new(80.0, 80.0));
@@ -605,9 +557,7 @@ fn webbed_leaf_and_lava_drip_stop_animation_and_remain_caught() {
 }
 fn dark_room() -> Game {
     let mut g = room();
-    for x in 0..20 {
-        g.world.set_tile(x, 3, "oBrick");
-    }
+    g.world.tile_row(0..20, 3, "oBrick");
     g.world.dark = true;
     g.player.facing = -1;
     g
@@ -680,9 +630,7 @@ fn canonical_darkness_lerp_consumption_and_room_create_reset_follow_source() {
 fn title_hint_hand_loops_source_frames_without_moving_or_expiring() {
     let mut g = room();
     g.flags.insert("hub".into());
-    for x in 0..20 {
-        g.world.set_tile(x, 3, "oBrick");
-    }
+    g.world.tile_row(0..20, 3, "oBrick");
     let pos = Vec2::new(88.0, 80.0);
     let id = g.world.spawn("oHintHand", pos);
     for step in 1..=20 {
@@ -696,9 +644,7 @@ fn title_hint_hand_loops_source_frames_without_moving_or_expiring() {
 fn contained_pool(object: &str, tiles: bool) -> Game {
     let mut g = room();
     g.flags.insert("custom".into());
-    for x in 0..20 {
-        g.world.set_tile(x, 3, "oBrick");
-    }
+    g.world.tile_row(0..20, 3, "oBrick");
     for x in 5..9 {
         g.world.set_tile(x, 6, "oBrick");
         if tiles {
@@ -755,15 +701,7 @@ fn mattock_breach_triggers_source_fluid_drainage_on_next_global_pass() {
 fn unrequested_pool_stays_intact_and_fluid_pass_keeps_source_exemptions() {
     let mut quiet = contained_pool("oWaterSwim", false);
     quiet.step(&InputFrame::default());
-    assert_eq!(
-        quiet
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oWaterSwim")
-            .count(),
-        4
-    );
+    assert_eq!(quiet.world.stored_named("oWaterSwim").count(), 4);
     for (boss, custom, load_level, y, expected) in [
         (true, false, false, 80.0, 1),
         (false, false, false, 512.0, 1),
@@ -772,9 +710,7 @@ fn unrequested_pool_stays_intact_and_fluid_pass_keeps_source_exemptions() {
     ] {
         let mut g = room();
         g.world = World::new(20, 40, if boss { Area::Boss } else { Area::Jungle }, 5);
-        for x in 0..20 {
-            g.world.set_tile(x, 3, "oBrick");
-        }
+        g.world.tile_row(0..20, 3, "oBrick");
         if custom {
             g.flags.insert("custom".into());
             // Classic plays custom files in rLoadLevel. The Rust adapter
@@ -790,14 +726,7 @@ fn unrequested_pool_stays_intact_and_fluid_pass_keeps_source_exemptions() {
         g.world.spawn("oWaterSwim", Vec2::new(80.0, y));
         g.world.fluid_dirty = true;
         g.step(&InputFrame::default());
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oWaterSwim")
-                .count(),
-            expected
-        );
+        assert_eq!(g.world.live_named("oWaterSwim").count(), expected);
     }
 }
 
@@ -872,9 +801,7 @@ fn fluid_pass_uses_prior_activation_and_fixed_descendant_count() {
     let mut g = room();
     g.world = World::new(80, 20, Area::Jungle, 5);
     g.flags.insert("custom".into());
-    for x in 0..80 {
-        g.world.set_tile(x, 3, "oBrick");
-    }
+    g.world.tile_row(0..80, 3, "oBrick");
     let chain: Vec<_> = [392.0, 408.0, 424.0, 440.0]
         .into_iter()
         .map(|x| g.world.spawn("oWaterSwim", Vec2::new(x, 80.0)))
@@ -925,9 +852,7 @@ fn fluid_neighbor_query_ignores_a_cell_drained_earlier_in_the_same_pass() {
 #[test]
 fn magma_inherits_detritus_lifetime_and_instance_cap_without_replacing_launch() {
     let mut g = room();
-    for x in 0..20 {
-        g.world.set_tile(x, 3, "oBrick");
-    }
+    g.world.tile_row(0..20, 3, "oBrick");
     let id = g.world.spawn("oMagma", Vec2::new(80.0, 80.0));
     let magma = g.world.entity_mut(id).unwrap();
     magma.data.insert("started".into(), 1.0);
@@ -948,9 +873,7 @@ fn magma_inherits_detritus_lifetime_and_instance_cap_without_replacing_launch() 
     assert!(g.world.entity(rejected).is_none());
 }
 fn configured_lava(g: &mut Game, pos: Vec2, terrain: bool) -> u64 {
-    for x in 0..20 {
-        g.world.set_tile(x, 3, "oBrick");
-    }
+    g.world.tile_row(0..20, 3, "oBrick");
     let id = if terrain {
         g.world
             .set_tile((pos.x / 16.0) as usize, (pos.y / 16.0) as usize, "oLava");
@@ -1118,9 +1041,7 @@ fn game_steps_animate_and_remove_splash_burn_and_laser_explosion() {
         ("oLaserTrail", 0.8, 7),
     ] {
         let mut g = room();
-        for x in 0..20 {
-            g.world.set_tile(x, 3, "oBrick");
-        }
+        g.world.tile_row(0..20, 3, "oBrick");
         let id = spawn_effect(&mut g, object, Vec2::new(80.0, 80.0));
         assert_eq!(
             g.events
@@ -1165,9 +1086,7 @@ fn burn_uses_source_origin_point_collision_against_moving_solids() {
 #[test]
 fn burn_point_queries_see_tall_tile_masks_below_their_storage_cell() {
     let mut g = room();
-    for x in 0..20 {
-        g.world.set_tile(x, 3, "oBrick");
-    }
+    g.world.tile_row(0..20, 3, "oBrick");
     g.world.set_tile(5, 4, "oMoai");
     let id = g.world.spawn("oBurn", Vec2::new(88.0, 104.0));
     assert!(g.world.tile(5, 6).unwrap().object.is_empty());
@@ -1177,19 +1096,12 @@ fn burn_point_queries_see_tall_tile_masks_below_their_storage_cell() {
 #[test]
 fn laser_wall_collision_produces_a_finite_animated_explosion() {
     let mut g = room();
-    for x in 0..20 {
-        g.world.set_tile(x, 3, "oBrick");
-    }
+    g.world.tile_row(0..20, 3, "oBrick");
     g.world.set_tile(6, 6, "oBlock");
     let laser = g.world.spawn("oLaser", Vec2::new(104.0, 104.0));
     g.step(&InputFrame::default());
     assert!(g.world.entity(laser).is_none());
-    let explosion = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oLaserExplode")
-        .unwrap();
+    let explosion = g.world.stored_named("oLaserExplode").next().unwrap();
     assert_eq!(explosion.animation, 0.8);
     let id = explosion.id;
     assert!(g.events.iter().any(|event| {
@@ -1218,17 +1130,10 @@ fn altar_flames_bounce_emit_bounded_trails_and_finish_as_smoke() {
     g.step(&InputFrame::default());
     assert_eq!(g.world.entity(id).unwrap().sprite, "sFlame");
     g.step(&InputFrame::default());
-    assert!(g.world.entities.iter().any(|e| e.object == "oFlameTrail"));
+    assert!(g.world.stored_named("oFlameTrail").next().is_some());
     for _ in 0..60 {
         g.step(&InputFrame::default());
-        assert!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oFlameTrail")
-                .count()
-                <= 12
-        );
+        assert!(g.world.stored_named("oFlameTrail").count() <= 12);
     }
     assert!(g.world.entity(id).is_none());
     assert!(
@@ -1241,9 +1146,7 @@ fn altar_flames_bounce_emit_bounded_trails_and_finish_as_smoke() {
 #[test]
 fn water_extinguishes_flame_with_collision_and_destroy_smoke_events() {
     let mut g = room();
-    for x in 0..20 {
-        g.world.set_tile(x, 3, "oBrick");
-    }
+    g.world.tile_row(0..20, 3, "oBrick");
     g.world.set_tile(5, 5, "oWaterSwim");
     let id = g.world.spawn("oFlame", Vec2::new(88.0, 88.0));
     let flame = g.world.entity_mut(id).unwrap();
@@ -1252,14 +1155,7 @@ fn water_extinguishes_flame_with_collision_and_destroy_smoke_events() {
     flame.data.insert("gravity".into(), 0.0);
     g.step(&InputFrame::default());
     assert!(g.world.entity(id).is_none());
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oSmokePuff")
-            .count(),
-        2
-    );
+    assert_eq!(g.world.stored_named("oSmokePuff").count(), 2);
 }
 
 #[test]
@@ -1344,8 +1240,7 @@ fn particle_alarm_trail_cap_ignores_offscreen_deactivated_instances() {
     for (object, trail) in [("oBlood", "oBloodTrail"), ("oFlame", "oFlameTrail")] {
         let mut g = Game::shell(1, RulesPreset::Classic);
         g.world = World::new(100, 40, Area::Mines, 1);
-        g.player.pos = Vec2::new(160.0, 152.0);
-        g.player.previous_pos = g.player.pos;
+        g.player.place_at(Vec2::new(160.0, 152.0));
         g.player.grounded = true;
         g.player.state = crate::PlayerState::Standing;
         g.flags.remove("low_graphics");
@@ -1411,12 +1306,7 @@ fn ice_trim_creates_initialized_drips_and_requires_ceiling_support() {
         .data
         .insert("drip_alarm".into(), 1.0);
     advance(&mut g);
-    let drip = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oDrip")
-        .unwrap();
+    let drip = g.world.stored_named("oDrip").next().unwrap();
     assert_eq!(drip.pos, Vec2::new(88.0, 68.0));
     assert_eq!(drip.text.get("type").map(String::as_str), Some("Drip"));
     g.world.set_tile(5, 3, "");
@@ -1433,12 +1323,7 @@ fn explicit_frozen_caveman_releases_once_with_source_stun() {
     g.world.set_tile(5, 4, "");
     advance(&mut g);
     advance(&mut g);
-    let released: Vec<_> = g
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.object == "oCaveman")
-        .collect();
+    let released: Vec<_> = g.world.live_named("oCaveman").collect();
     assert_eq!(released.len(), 1);
     assert_eq!(released[0].state, 98);
     assert_eq!(released[0].timer, 200);
@@ -1453,14 +1338,7 @@ fn fake_bones_rise_once_and_make_a_real_skeleton() {
         advance(&mut g);
     }
     assert!(g.world.entity(id).is_none());
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oSkeleton")
-            .count(),
-        1
-    );
+    assert_eq!(g.world.stored_named("oSkeleton").count(), 1);
 }
 #[test]
 fn parachute_visual_follows_opens_and_becomes_used() {
@@ -1469,34 +1347,14 @@ fn parachute_visual_follows_opens_and_becomes_used() {
     for _ in 0..5 {
         advance(&mut g);
     }
-    let e = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.alive && e.object == "oParachute")
-        .unwrap();
+    let e = g.world.live_named("oParachute").next().unwrap();
     assert_eq!(e.sprite, "sParachute");
     assert_eq!(e.pos, Vec2::new(32.0, 24.0));
     g.player.data.insert("parachute_open".into(), 0.0);
     advance(&mut g);
-    assert!(
-        !g.world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oParachute")
-    );
-    assert!(
-        g.world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oParaUsed")
-    );
-    let used = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.alive && e.object == "oParaUsed")
-        .unwrap();
+    assert!(!g.world.live_named("oParachute").next().is_some());
+    assert!(g.world.live_named("oParaUsed").next().is_some());
+    let used = g.world.live_named("oParaUsed").next().unwrap();
     assert_eq!(used.text.get("type").map(String::as_str), Some(""));
     assert_eq!(used.value("blinkToggle"), 0.0);
 }
@@ -1521,56 +1379,29 @@ fn naturally_deployed_parachute_is_interrupted_by_yeti_zero_timer_and_timed_stun
     // Source Player Step1219 starts a whip before airborne Down+Attack
     // pickup. Use a real first attack so the next attack reaches the
     // pickup else-if while whipping, without changing the actor state.
-    g.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(attack, attack_pressed));
     assert!(g.player.attack_timer > 0);
     // Release before the next ordinary press; keep the whip in progress.
-    g.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    g.step(&frame!(attack_released));
     assert!(g.player.attack_timer > 0);
-    g.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(down, attack, attack_pressed));
     assert!(g.player.has("Parachute"));
     for _ in 0..100 {
         g.step(&InputFrame::default());
-        if g.world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oParachute")
-        {
+        if g.world.live_named("oParachute").next().is_some() {
             break;
         }
     }
     assert!(!g.player.has("Parachute"));
     assert_eq!(g.player.data["parachute_open"], 1.0);
-    assert!(
-        g.world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oParachute")
-    );
+    assert!(g.world.live_named("oParachute").next().is_some());
 
     let mut timed = g.clone();
     timed.player.stun = 20;
     timed.step(&InputFrame::default());
     assert!(timed.player.is_stunned());
     assert_eq!(timed.player.data["parachute_open"], 0.0);
-    assert!(
-        !timed
-            .world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oParachute")
-    );
+    assert!(!timed.world.live_named("oParachute").next().is_some());
 
     let p = g.player.pos;
     g.world.spawn("oYeti", Vec2::new(p.x - 8.0, p.y - 14.0));
@@ -1579,20 +1410,8 @@ fn naturally_deployed_parachute_is_interrupted_by_yeti_zero_timer_and_timed_stun
     assert_eq!(g.player.stun, 0, "source Yeti throw supplies no timer");
     g.step(&InputFrame::default());
     assert_eq!(g.player.data["parachute_open"], 0.0);
-    assert!(
-        !g.world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oParachute")
-    );
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oParaUsed")
-            .count(),
-        1
-    );
+    assert!(!g.world.live_named("oParachute").next().is_some());
+    assert_eq!(g.world.live_named("oParaUsed").count(), 1);
     let mut long_fall = false;
     for _ in 0..60 {
         g.step(&InputFrame::default());
@@ -1616,38 +1435,21 @@ fn moving_item_cuts_parachute_with_source_direction_condition() {
     // The rock touches the canopy's engine rectangle but is above the
     // opening frame's actual sprite mask, so it must not cut it.
     advance(&mut g);
-    assert!(
-        g.world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oParachute")
-    );
+    assert!(g.world.live_named("oParachute").next().is_some());
     let item = g.world.entity_mut(rock).unwrap();
     item.pos.y = 36.0;
     item.vel.x = -1.0;
     advance(&mut g);
-    assert!(
-        g.world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oParachute")
-    );
+    assert!(g.world.live_named("oParachute").next().is_some());
     g.world.entity_mut(rock).unwrap().vel.x = 1.0;
     advance(&mut g);
-    assert!(
-        !g.world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oParachute")
-    );
+    assert!(!g.world.live_named("oParachute").next().is_some());
     assert_eq!(g.player.data["parachute_open"], 0.0);
 }
 #[test]
 fn integrated_sign_event_uses_player_sprite_mask_at_movement_edge() {
     let mut g = room();
-    for x in 0..20 {
-        g.world.set_tile(x, 3, "oBrick");
-    }
+    g.world.tile_row(0..20, 3, "oBrick");
     g.player.grounded = true;
     g.player.state = crate::PlayerState::Standing;
     let sign = g.world.spawn("oMsgSign", Vec2::new(46.0, 32.0));
@@ -1786,14 +1588,7 @@ fn adjacent_frozen_metadata_does_not_suppress_explicit_occupant_release() {
         .insert("frozen_caveman".into(), 1.0);
     g.world.spawn("oFrozenCaveman", Vec2::new(80.0, 64.0));
     advance(&mut g);
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oCaveman")
-            .count(),
-        1
-    );
+    assert_eq!(g.world.live_named("oCaveman").count(), 1);
 }
 #[test]
 fn phase_effect_step_does_not_advance_or_expire_animation() {
@@ -1882,7 +1677,7 @@ fn blood_alarm_flags_replace_age_approximations() {
     g.world.entity_mut(id).unwrap().alarms[0] = 0;
     alarm(&mut g, id, 0);
     assert_eq!(g.world.entity(id).unwrap().alarms[0], 0);
-    assert!(!g.world.entities.iter().any(|e| e.object == "oBloodTrail"));
+    assert!(!g.world.stored_named("oBloodTrail").next().is_some());
 }
 
 #[test]
@@ -1898,11 +1693,7 @@ fn graphics_setting_controls_classic_blood_trail_alarm_and_can_change_live() {
             if graphics_high { 4 } else { 0 }
         );
         assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oBloodTrail")
-                .count(),
+            g.world.stored_named("oBloodTrail").count(),
             usize::from(graphics_high)
         );
     }
@@ -2008,12 +1799,7 @@ fn source_born_lava_flame_reaches_even_period_without_motion_overrides() {
             .data
             .insert("spurt_counter".into(), 0.0);
         game.step(&InputFrame::default());
-        let flame = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oFlame")
-            .unwrap();
+        let flame = game.world.stored_named("oFlame").next().unwrap();
         let id = flame.id;
         assert_eq!(flame.pos, Vec2::new(88.0, 92.0));
         assert_eq!(flame.vel.y, -1.0);

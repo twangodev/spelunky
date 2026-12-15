@@ -585,11 +585,8 @@ mod tests {
 
     fn dice_shop() -> (Game, u64, u64) {
         let mut game = Game::shell(18, RulesPreset::Classic);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
-        game.player.pos = Vec2::new(160.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.player.place_at(Vec2::new(160.0, 152.0));
         game.player.grounded = true;
         let keeper = game.spawn("oShopkeeper", Vec2::new(96.0, 144.0));
         game.world
@@ -598,12 +595,7 @@ mod tests {
             .text
             .insert("style".into(), "Craps".into());
         let die = game.spawn("oDice", game.player.pos);
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.held, Some(die));
         (game, keeper, die)
     }
@@ -612,10 +604,7 @@ mod tests {
     fn actual_pickup_carry_and_throw_die_out_of_shop_reports_theft() {
         let (mut game, keeper, die) = dice_shop();
         for frame in 0..12 {
-            game.step(&InputFrame {
-                right: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right));
             if frame == 6 {
                 // The source checks the old position before this attachment
                 // crosses the room boundary; anger begins on the next Step.
@@ -630,11 +619,7 @@ mod tests {
                 )));
             }
         }
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         assert_eq!(game.player.held, None);
         assert!(!game.world.entity(die).unwrap().held);
         for _ in 0..9 {
@@ -660,8 +645,7 @@ mod tests {
     #[test]
     fn actual_offcamera_die_keeps_position_but_draws_rolling_face() {
         let mut game = Game::shell(18, RulesPreset::Classic);
-        game.player.pos = Vec2::new(160.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(160.0, 152.0));
         let die = game.spawn("oDice", Vec2::new(336.0, 152.0));
         game.world.entity_mut(die).unwrap().vel.x = 4.0;
         let mut expected_rng = game.rng.clone();
@@ -736,9 +720,7 @@ mod tests {
             ("oLampRedItem", 1.0, 3.0),
         ] {
             let mut game = Game::shell(7, RulesPreset::Classic);
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 10, "oBlock");
-            }
+            game.world.tile_row(0..game.world.width, 10, "oBlock");
             // Beyond the parent's view+16 movement gate but still inside
             // oLevel's wider view+96 active-instance region.
             let id = game.spawn(object, Vec2::new(360.0, 144.0));
@@ -769,9 +751,7 @@ mod tests {
         }
 
         let mut game = Game::shell(7, RulesPreset::Classic);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 10, "oBlock");
         game.player.pos = Vec2::new(104.0, 152.0);
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
@@ -793,13 +773,7 @@ mod tests {
         let mut counts = Vec::new();
         for _ in 0..6 {
             game.step(&InputFrame::default());
-            counts.push(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.alive && e.object == "oFlareSpark")
-                    .count(),
-            );
+            counts.push(game.world.live_named("oFlareSpark").count());
         }
         assert!(game.world.entity(id).is_some());
         assert_eq!(counts, vec![1, 1, 2, 2, 3, 3]);
@@ -812,12 +786,7 @@ mod tests {
         game.world.entity_mut(id).unwrap().vel.x = 20.0;
         game.step(&InputFrame::default());
         assert_eq!(game.world.entity(id).unwrap().pos.x, 116.0);
-        let spark = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oFlareSpark")
-            .unwrap();
+        let spark = game.world.stored_named("oFlareSpark").next().unwrap();
         assert!((93.0..=99.0).contains(&spark.pos.x));
     }
 
@@ -853,8 +822,7 @@ mod tests {
     #[test]
     fn flare_crate_water_step_follows_inherited_hit_callback() {
         let mut game = Game::shell(11, RulesPreset::Classic);
-        game.player.pos = Vec2::new(320.0, 300.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(320.0, 300.0));
         game.world.set_tile(6, 4, "oWaterSwim");
         let caveman = game.spawn("oCaveman", Vec2::new(97.0, 64.0));
         let initial_health = game.world.entity(caveman).unwrap().health;
@@ -895,9 +863,7 @@ mod tests {
     fn utility_items_settle_using_create_event_bounds() {
         for object in ["oTeleporter", "oLampItem", "oLampRedItem", "oBasketball"] {
             let mut game = Game::shell(7, RulesPreset::Classic);
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 6, "oBlock");
-            }
+            game.world.tile_row(0..game.world.width, 6, "oBlock");
             let id = game.spawn(object, Vec2::new(104.0, 72.0));
             for _ in 0..100 {
                 game.step(&InputFrame::default());
@@ -946,14 +912,7 @@ mod tests {
     fn upwards_teleport_stays_at_least_one_tile_below_room_top() {
         let (mut game, id) = held_teleporter(7);
         game.player.pos.y = 32.0;
-        assert!(use_utility(
-            &mut game,
-            id,
-            &InputFrame {
-                up: true,
-                ..InputFrame::default()
-            }
-        ));
+        assert!(use_utility(&mut game, id, &frame!(up)));
         assert_eq!(game.player.pos, Vec2::new(160.0, 16.0));
     }
 
@@ -961,14 +920,7 @@ mod tests {
     fn down_delegates_to_throw_path_without_consuming_randomness() {
         let (mut game, id) = held_teleporter(7);
         let before = game.rng.clone().next_u64();
-        assert!(!use_utility(
-            &mut game,
-            id,
-            &InputFrame {
-                down: true,
-                ..InputFrame::default()
-            }
-        ));
+        assert!(!use_utility(&mut game, id, &frame!(down)));
         assert_eq!(game.rng.next_u64(), before);
         assert_eq!(game.player.pos, Vec2::new(160.0, 160.0));
     }
@@ -1096,9 +1048,7 @@ mod tests {
         crate::player::draw_event(&mut game);
         assert_eq!(game.player.data["image_xscale"], -1.0);
         assert_eq!(game.rng.state_bits(), draw_rng);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 11, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 11, "oBlock");
         let distance = 16.0 * f64::from(4 + game.rng.clone().range(5));
         let target = Vec2::new(160.0 + distance, 168.0);
         // The snake's source sprite starts at +1,+4. Its leftmost mask pixel
@@ -1131,10 +1081,7 @@ mod tests {
             enemy_mask.point_bounds().x > movement.x + movement.w,
             "the contact is outside the platform movement rectangle"
         );
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(attack_pressed));
         assert_eq!(game.player.pos, target);
         assert!(game.world.entity(snake).is_none());
         assert_eq!(game.player.health, 4.0);
@@ -1158,19 +1105,14 @@ mod tests {
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game.player.invincible = 100;
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 11, "oBlock");
-        }
+        game.world.tile_row(0..game.world.width, 11, "oBlock");
         let distance = 16.0 * f64::from(4 + game.rng.clone().range(5));
         let tx = ((160.0 + distance) / 16.0) as usize;
         for y in 0..11 {
             game.world.set_tile(tx - 1, y, "oBlock");
             game.world.set_tile(tx, y, "oBlock");
         }
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(attack_pressed));
         assert_eq!(game.state, RunState::Dead);
         assert_eq!(game.player.health, 0.0);
         assert!(game.events.contains(&GameEvent::Damage { amount: 99 }));
@@ -1210,9 +1152,7 @@ mod tests {
         use_utility(&mut game, id, &InputFrame::default());
         let sparks: Vec<_> = game
             .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oFlareSpark")
+            .stored_named("oFlareSpark")
             .map(|e| (e.id, e.pos))
             .collect();
         assert_eq!(sparks.len(), 3);
@@ -1248,30 +1188,19 @@ mod telefrag_blood_source_tests {
         let mut g = Game::shell(0, rules);
         g.world = World::new(30, 20, Area::Mines, 1);
         g.world.name = "rLevel".into();
-        for x in 0..30 {
-            g.world.set_tile(x, 7, "oHardBlock");
-        }
+        g.world.tile_row(0..30, 7, "oHardBlock");
         g.world.set_tile(5, 5, "oHardBlock");
-        g.player.pos = Vec2::new(80.0, 104.0);
-        g.player.previous_pos = g.player.pos;
+        g.player.place_at(Vec2::new(80.0, 104.0));
         g.player.grounded = true;
         g.player.equipment.insert("Paste".into());
         let receiver = g.spawn("oBat", Vec2::new(85.0, 94.0));
         let teleporter = g.spawn("oTeleporter", Vec2::new(80.0, 108.0));
         g.step(&InputFrame::default());
-        g.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down, attack, attack_pressed));
         assert_eq!(g.player.held, Some(teleporter));
         g.step(&InputFrame::default());
         let first = g.world.next_id;
-        g.step(&InputFrame {
-            bomb_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(bomb_pressed));
         let bomb = g
             .world
             .entities
@@ -1287,10 +1216,7 @@ mod telefrag_blood_source_tests {
             if g.player.pos.x <= 24.0 {
                 break;
             }
-            g.step(&InputFrame {
-                left: true,
-                ..Default::default()
-            });
+            g.step(&frame!(left));
         }
         assert!(g.player.pos.x <= 24.0);
         assert_eq!(g.player.health, 4.0);
@@ -1304,23 +1230,8 @@ mod telefrag_blood_source_tests {
             g.world.entity(bomb).unwrap().value("attached_id"),
             receiver as f64
         );
-        assert!(
-            !g.world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oBlood")
-        );
-        (
-            g,
-            receiver,
-            bomb,
-            InputFrame {
-                right: true,
-                attack: true,
-                attack_pressed: true,
-                ..Default::default()
-            },
-        )
+        assert!(!g.world.live_named("oBlood").next().is_some());
+        (g, receiver, bomb, frame!(right, attack, attack_pressed))
     }
 
     #[test]
@@ -1361,12 +1272,7 @@ mod telefrag_blood_source_tests {
                 assert_eq!(e.object, "oFlareSpark");
                 assert_eq!(e.pos, *pos);
             }
-            let drops: Vec<_> = callback
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oBlood")
-                .collect();
+            let drops: Vec<_> = callback.world.live_named("oBlood").collect();
             assert_eq!(
                 drops.len(),
                 3,
@@ -1419,12 +1325,7 @@ mod telefrag_blood_source_tests {
             // The actual full production dispatcher consumes the same ordinary
             // activation. Blood may move during its later resource Step.
             g.step(&activate);
-            let actual: Vec<_> = g
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oBlood")
-                .collect();
+            let actual: Vec<_> = g.world.live_named("oBlood").collect();
             assert_eq!(actual.len(), 3);
             assert_eq!(
                 actual.iter().map(|e| e.id).collect::<Vec<_>>(),
@@ -1473,15 +1374,7 @@ mod telefrag_blood_source_tests {
                     oracle.range(6);
                 }
                 crate::items::player_step(&mut callback, &activate);
-                assert_eq!(
-                    callback
-                        .world
-                        .entities
-                        .iter()
-                        .filter(|e| e.alive && e.object == "oBlood")
-                        .count(),
-                    expected
-                );
+                assert_eq!(callback.world.live_named("oBlood").count(), expected);
                 assert_eq!(
                     callback.rng.clone().next_u64(),
                     oracle.next_u64(),

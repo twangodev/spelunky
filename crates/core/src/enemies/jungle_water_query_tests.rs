@@ -7,8 +7,7 @@ fn room() -> Game {
     let mut game = Game::shell(17, RulesPreset::Classic);
     game.world = World::new(24, 20, Area::Jungle, 5);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(240.0, 152.0));
     game
 }
 
@@ -56,11 +55,7 @@ fn jungle_water_actual_steps_use_rounded_surface_mask_at_fractional_origin() {
                 if object == "oPiranha" {
                     assert_eq!(game.world.entity(id).is_some(), inside);
                     assert_eq!(
-                        game.world
-                            .entities
-                            .iter()
-                            .filter(|e| e.alive && e.object == "oFishBone")
-                            .count(),
+                        game.world.live_named("oFishBone").count(),
                         usize::from(!inside)
                     );
                 } else {
@@ -141,8 +136,7 @@ fn monkey_water_step_negative_flags_include_transparent_bbox_pixels() {
 #[test]
 fn jaws_at_coincident_target_uses_source_zero_direction() {
     let mut game = room();
-    game.player.pos = Vec2::new(88.0, 104.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(88.0, 104.0));
     game.player.data.insert("swimming".into(), 1.0);
     for y in 4..9 {
         for x in 4..10 {

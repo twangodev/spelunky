@@ -28,12 +28,7 @@ fn terrain_receiver_retains_metadata_current_frame_for_translated_query() {
     assert!(destroy_terrain_self(&mut g, 6, 9));
     assert!(g.world.entity(first).is_none());
     assert!(g.world.entity(second).is_some());
-    let item = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oLampItem")
-        .unwrap();
+    let item = g.world.stored_named("oLampItem").next().unwrap();
     assert_eq!(item.pos, Vec2::new(99., 172.));
     assert!(g.world.fluid_dirty);
 }
@@ -58,6 +53,6 @@ fn inactive_point_gate_cannot_enable_a_query_on_active_adjacent_lamp() {
     assert!(destroy_solid_self(&mut g, source));
     assert!(g.world.entity(first).is_some());
     assert!(g.world.entity(gate).is_some());
-    assert!(!g.world.entities.iter().any(|e| e.object == "oLampItem"));
+    assert!(!g.world.stored_named("oLampItem").next().is_some());
     assert!(g.world.fluid_dirty);
 }

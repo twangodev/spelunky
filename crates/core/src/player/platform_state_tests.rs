@@ -63,10 +63,7 @@ fn configured_duck_recovery_survives_clone_and_save() {
     for mut branch in [game.clone(), restored] {
         assert!(source_ducking(&branch));
         assert!(branch.player.is_stunned());
-        branch.step(&InputFrame {
-            down: true,
-            ..Default::default()
-        });
+        branch.step(&frame!(down));
         assert_eq!(branch.player.state, PlayerState::Ducking);
         assert_eq!(branch.player.stun, 0);
         assert!(!branch.player.is_stunned());

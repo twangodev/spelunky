@@ -6,11 +6,8 @@ use crate::RulesPreset;
 
 fn adjacent_exits(rules: RulesPreset, reverse_storage: bool) -> (Game, u64, u64) {
     let mut game = Game::shell(37, rules);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 4, "oTemple");
-    }
-    game.player.pos = Vec2::new(98., 56.);
-    game.player.previous_pos = game.player.pos;
+    game.world.tile_row(0..game.world.width, 4, "oTemple");
+    game.player.place_at(Vec2::new(98., 56.));
     let first = game.spawn("oExit", Vec2::new(80., 48.));
     let second = game.spawn("oExit", Vec2::new(96., 48.));
     game.world
@@ -39,10 +36,7 @@ fn actual_step_exit_gate_and_receiver_are_independent_in_source_family_order() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         for reverse_storage in [false, true] {
             let (mut game, _, _) = adjacent_exits(rules, reverse_storage);
-            game.step(&InputFrame {
-                up: true,
-                ..Default::default()
-            });
+            game.step(&frame!(up));
             assert_eq!(game.state, RunState::Ending);
             assert_eq!(game.player.pos, Vec2::new(88., 56.));
             assert!(game.flags.contains("custom_level:first.lvl"));
@@ -68,23 +62,16 @@ fn legacy_independent_exit_frame_does_not_open_door_but_up_does() {
     game.step(&legacy_exit);
     assert_eq!(game.state, RunState::Playing);
 
-    game.step(&InputFrame {
-        up: true,
-        up_pressed: true,
-        ..InputFrame::default()
-    });
+    game.step(&frame!(up, up_pressed));
     assert_eq!(game.state, RunState::Ending);
 }
 
 #[test]
 fn actual_step_held_up_binding_survives_airborne_press_until_landing() {
     let mut game = Game::shell(41, RulesPreset::Classic);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 4, "oTemple");
-    }
+    game.world.tile_row(0..game.world.width, 4, "oTemple");
     game.world.spawn("oExit", Vec2::new(80., 48.));
-    game.player.pos = Vec2::new(88., 32.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(88., 32.));
     game.player.vel = Vec2::default();
     game.player.state = crate::PlayerState::Falling;
     game.player.grounded = false;
@@ -93,11 +80,7 @@ fn actual_step_held_up_binding_survives_airborne_press_until_landing() {
     // The Up edge arrives while the Player is above the door and is consumed
     // on this first simulation tick. Classic keeps sampling its held Up value,
     // so it exits once the Player lands with the key held.
-    game.step(&InputFrame {
-        up: true,
-        up_pressed: true,
-        ..InputFrame::default()
-    });
+    game.step(&frame!(up, up_pressed));
     assert_eq!(game.state, RunState::Playing);
     assert!(!crate::player::source_platform_grounded(&game));
 
@@ -105,10 +88,7 @@ fn actual_step_held_up_binding_survives_airborne_press_until_landing() {
         if game.state != RunState::Playing {
             break;
         }
-        game.step(&InputFrame {
-            up: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(up));
     }
     assert_eq!(game.state, RunState::Ending);
 }
@@ -156,12 +136,9 @@ fn actual_step_player_mask_overlap_alone_does_not_enable_exit_or_deposit() {
 
 fn walkoff_exit_game() -> Game {
     let mut game = Game::shell(23, RulesPreset::Classic);
-    for x in 0..5 {
-        game.world.set_tile(x, 4, "oTemple");
-    }
+    game.world.tile_row(0..5, 4, "oTemple");
     game.world.spawn("oExit", Vec2::new(80., 48.));
-    game.player.pos = Vec2::new(72., 56.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(72., 56.));
     game.player.state = crate::PlayerState::Standing;
     game.player.grounded = true;
     game
@@ -173,18 +150,11 @@ fn actual_step_exit_accepts_classic_ground_state_after_walking_off_support() {
     let mut exited_at_walkoff = false;
     for _ in 0..40 {
         let mut probe = game.clone();
-        probe.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        probe.step(&frame!(right));
         if !probe.player.grounded && crate::player::source_platform_grounded(&probe) {
             // Replaying this source-grounded edge tick with Up must still be
             // eligible even though the post-move support query is now false.
-            game.step(&InputFrame {
-                right: true,
-                up: true,
-                ..Default::default()
-            });
+            game.step(&frame!(right, up));
             assert!(!game.player.grounded);
             assert!(crate::player::source_platform_grounded(&game));
             assert!((80. ..96.).contains(&game.player.pos.x));
@@ -200,19 +170,13 @@ fn actual_step_exit_accepts_classic_ground_state_after_walking_off_support() {
 #[test]
 fn actual_step_exit_waits_for_classic_landing_state_even_if_post_move_support_exists() {
     let mut game = Game::shell(29, RulesPreset::Classic);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 4, "oTemple");
-    }
+    game.world.tile_row(0..game.world.width, 4, "oTemple");
     game.world.spawn("oExit", Vec2::new(80., 48.));
-    game.player.pos = Vec2::new(88., 55.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(88., 55.));
     game.player.vel = Vec2::new(0., 1.);
     game.player.state = crate::PlayerState::Falling;
 
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
 
     assert!(
         game.player.grounded,

@@ -15,8 +15,7 @@ fn configured(
     if controller {
         game.flags.extend(["hub".into(), "hub_moon".into()]);
     }
-    game.player.pos = Vec2::new(24.0, 200.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(24.0, 200.0));
     game.data.insert("baskets".into(), 17.0);
     game.data.insert("hub_alarm0".into(), 7.0);
     game.spawn("oRim", Vec2::new(156.0, 100.0));

@@ -63,38 +63,26 @@ fn natural_mattock_pickup_and_attack_breach_dynamic_wall_and_drain_pool() {
         let mut game = Game::shell(7, RulesPreset::Classic);
         game.world = World::new(20, 16, Area::Jungle, 5);
         game.flags.insert("custom".into());
-        for x in 0..20 {
-            game.world.set_tile(x, 6, "oBrick");
-        }
+        game.world.tile_row(0..20, 6, "oBrick");
         for x in 5..9 {
             game.world.spawn(fluid, Vec2::new(x as f64 * 16.0, 80.0));
         }
         game.world.set_tile(9, 5, "oBrick");
         let wall = game.world.spawn("oBrick", Vec2::new(64.0, 80.0));
-        game.player.pos = Vec2::new(56.0, 88.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(56.0, 88.0));
         game.player.facing = 1;
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         let mattock = game.spawn("oMattock", game.player.pos);
         game.world.fluid_dirty = false;
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(
             game.player.held,
             Some(mattock),
             "ordinary Down+Attack pickup"
         );
         game.step(&InputFrame::default());
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         for _ in 0..20 {
             if game.world.entity(wall).is_none() {
                 break;

@@ -548,11 +548,8 @@ mod tests {
             let mut game = Game::shell(123, RulesPreset::Classic);
             game.world = World::new(80, 30, Area::Mines, 1);
             game.world.dark = true;
-            for x in 0..80 {
-                game.world.set_tile(x, 10, "oBlock");
-            }
-            game.player.pos = Vec2::new(700., 152.);
-            game.player.previous_pos = game.player.pos;
+            game.world.tile_row(0..80, 10, "oBlock");
+            game.player.place_at(Vec2::new(700., 152.));
             game.player.state = crate::PlayerState::Standing;
             game.player.grounded = true;
             game.camera = Vec2::new(508., 8.);
@@ -589,12 +586,7 @@ mod tests {
                 ]
             );
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .find(|e| e.object == "oLamp")
-                    .unwrap()
-                    .id,
+                game.world.stored_named("oLamp").next().unwrap().id,
                 if left_created_first {
                     left_id
                 } else {

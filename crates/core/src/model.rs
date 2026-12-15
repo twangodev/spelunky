@@ -2174,9 +2174,7 @@ mod geometry_tests {
     fn source_shop_ice_sprite_blocks_player_in_actual_step() {
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.world = World::new(16, 12, Area::Mines, 1);
-        for x in 0..16 {
-            game.world.set_tile(x, 8, "oBrick");
-        }
+        game.world.tile_row(0..16, 8, "oBrick");
         game.world.set_tile(5, 7, "oSolid");
         let id = game.world.spawn("oTerrainMetadata", Vec2::new(88.0, 120.0));
         game.world
@@ -2184,15 +2182,11 @@ mod geometry_tests {
             .unwrap()
             .text
             .insert("terrain_sprite".into(), "sIceBlock".into());
-        game.player.pos = Vec2::new(75.0, 120.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(75.0, 120.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         for _ in 0..30 {
-            game.step(&InputFrame {
-                right: true,
-                ..InputFrame::default()
-            });
+            game.step(&frame!(right));
             assert!(
                 game.player.pos.x <= 75.0,
                 "shop wall escaped at tick {}: {:?}",
@@ -2207,8 +2201,7 @@ mod geometry_tests {
         let mut game = Game::shell(1, RulesPreset::Classic);
         game.world = World::new(16, 12, Area::Mines, 1);
         game.world.set_tile(5, 7, "oTitleLogo");
-        game.player.pos = Vec2::new(200.0, 104.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(200.0, 104.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         for _ in 0..30 {
@@ -2468,8 +2461,7 @@ mod geometry_tests {
                 for qy in [0.0, 0.25, 0.5, 0.75] {
                     let mut game = Game::shell(1, RulesPreset::Classic);
                     game.world = World::new(16, 12, Area::Mines, 1);
-                    game.player.pos = Vec2::new(24.0, 24.0);
-                    game.player.previous_pos = game.player.pos;
+                    game.player.place_at(Vec2::new(24.0, 24.0));
                     game.world.spawn("oRock", Vec2::new(rock_pos, rock_pos));
                     let id = game.world.spawn("oWebBall", Vec2::new(79.0 + qx, 82.0));
                     let web = game.world.entity_mut(id).unwrap();

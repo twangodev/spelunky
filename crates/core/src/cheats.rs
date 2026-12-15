@@ -201,7 +201,7 @@ fn restore_field(data: &mut BTreeMap<String, f64>, key: &str, value: Option<f64>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Area, InputFrame, PlayerState, RulesPreset, World};
+    use crate::{Area, PlayerState, RulesPreset, World};
 
     #[test]
     fn cheats_disabled_preserve_normal_damage_and_serialization() {
@@ -241,17 +241,11 @@ mod tests {
             ..Default::default()
         };
         cheats.apply(&mut game);
-        game.step(&InputFrame {
-            bomb_pressed: true,
-            ..Default::default()
-        });
-        assert!(game.world.entities.iter().any(|e| e.object == "oBomb"));
+        game.step(&frame!(bomb_pressed));
+        assert!(game.world.stored_named("oBomb").next().is_some());
         cheats.apply(&mut game);
         assert_eq!(game.player.bombs, 99.0);
-        game.step(&InputFrame {
-            rope_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(rope_pressed));
         cheats.apply(&mut game);
         assert_eq!(game.player.ropes, 99.0);
     }
@@ -394,11 +388,8 @@ mod tests {
         let mut game = Game::shell(7, RulesPreset::Classic);
         game.world = World::new(30, 20, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBrick");
-        }
-        game.player.pos = Vec2::new(96.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..game.world.width, 10, "oBrick");
+        game.player.place_at(Vec2::new(96.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game.world.spawn("oShopkeeper", Vec2::new(120.0, 152.0));
@@ -418,12 +409,7 @@ mod tests {
             ..Default::default()
         };
         cheats.apply(&mut game);
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.held, Some(held_stock));
 
         // The next host apply records that this sale item was acquired while

@@ -7,8 +7,7 @@ fn room(rules: RulesPreset) -> Game {
     let mut game = Game::shell(17, rules);
     game.world = World::new(24, 20, Area::Temple, 13);
     game.world.name = "rLevel".into();
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(240.0, 152.0));
     game.world.entrance = game.player.pos;
     game
 }

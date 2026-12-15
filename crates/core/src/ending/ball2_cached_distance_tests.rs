@@ -118,9 +118,7 @@ fn configured_ball2_qualified_x_uses_registered_family_then_pending_serial_order
         );
         assert_eq!(
             game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oPDummy")
+                .stored_named("oPDummy")
                 .map(|e| e.id)
                 .collect::<Vec<_>>(),
             vec![c, b, a]

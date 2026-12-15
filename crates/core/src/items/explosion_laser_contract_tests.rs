@@ -15,11 +15,7 @@ fn source_room(rules: RulesPreset, player: Vec2, floor: usize) -> Game {
 }
 
 fn attack() -> InputFrame {
-    InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    }
+    frame!(attack, attack_pressed)
 }
 
 fn pickup(game: &mut Game, weapon: u64) {
@@ -161,14 +157,7 @@ fn actual_bomb_alarm_blast_runs_boulder_own_collision_then_parent_destroy() {
                 game.world.entity(lamp).is_none(),
                 "inherited oSolid Destroy still runs"
             );
-            assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oLampRedItem")
-                    .count(),
-                1
-            );
+            assert_eq!(game.world.stored_named("oLampRedItem").count(), 1);
             assert_eq!(
                 game.rng.clone().next_u64(),
                 source.next_u64(),
@@ -237,11 +226,7 @@ fn actual_ufo_laser_runs_solid_own_destroy_and_unconditional_layer_three_continu
             let (mut game, targets) = laser_room(rules, dynamic, protected);
             // Move away during the source charge animation so the born Laser
             // reaches the authored floor rather than consuming itself on us.
-            let right = InputFrame {
-                right: true,
-                run: true,
-                ..Default::default()
-            };
+            let right = frame!(right, run);
             let mut reached = false;
             for _ in 0..96 {
                 let mut source = game.rng.clone();
@@ -252,15 +237,8 @@ fn actual_ufo_laser_runs_solid_own_destroy_and_unconditional_layer_three_continu
                     continue;
                 }
                 reached = true;
-                assert!(!game.world.entities.iter().any(|e| e.object == "oLaser"));
-                assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|e| e.object == "oLaserExplode")
-                        .count(),
-                    1
-                );
+                assert!(!game.world.stored_named("oLaser").next().is_some());
+                assert_eq!(game.world.stored_named("oLaserExplode").count(), 1);
                 assert_eq!(
                     game.world
                         .entities
@@ -297,11 +275,7 @@ fn actual_ufo_laser_runs_solid_own_destroy_and_unconditional_layer_three_continu
                             .collect();
                         assert_eq!(missing.len(), 1);
                         assert_eq!(
-                            game.world
-                                .entities
-                                .iter()
-                                .filter(|e| e.object == "oArrow")
-                                .count(),
+                            game.world.stored_named("oArrow").count(),
                             1,
                             "unfired own Destroy releases recoverable arrow"
                         );
@@ -369,12 +343,7 @@ fn actual_firearm_pickup_and_attack_barrier_hit_emits_bullet_only_fx() {
                     continue;
                 }
                 reached = true;
-                let smoke: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oSmokePuff")
-                    .collect();
+                let smoke: Vec<_> = game.world.stored_named("oSmokePuff").collect();
                 let hit: Vec<_> = game
                     .events
                     .iter()
@@ -417,13 +386,7 @@ fn actual_bomb_alarm_emitter_destroy_removes_barrier_before_same_frame_fired_bul
             game.step(&InputFrame::default());
         }
         game.step(&attack()); // First gun RNG gives vx6; born bullet moves now.
-        let bullet = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oBullet")
-            .unwrap()
-            .id;
+        let bullet = game.world.stored_named("oBullet").next().unwrap().id;
         assert_eq!(game.world.entity(bullet).unwrap().vel.x, 6.0);
         while game.tick < 119 {
             game.step(&InputFrame::default());
@@ -438,12 +401,7 @@ fn actual_bomb_alarm_emitter_destroy_removes_barrier_before_same_frame_fired_bul
             game.world.entity(bullet).unwrap().pos,
             Vec2::new(156.0, 134.0)
         );
-        let barrier = game
-            .world
-            .entities
-            .iter()
-            .find(|e| e.object == "oBarrier")
-            .unwrap();
+        let barrier = game.world.stored_named("oBarrier").next().unwrap();
         assert_eq!(
             barrier.animation.floor(),
             2.0,
@@ -482,13 +440,8 @@ fn actual_bomb_alarm_emitter_destroy_removes_barrier_before_same_frame_fired_bul
             game.world.entity(bullet).is_some(),
             "Explosion391/Emitter762 Destroy removes Barrier before Bullet669/Barrier763"
         );
-        assert!(!game.world.entities.iter().any(|e| e.object == "oBarrier"));
-        let sparks: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oFlareSpark")
-            .collect();
+        assert!(!game.world.stored_named("oBarrier").next().is_some());
+        let sparks: Vec<_> = game.world.stored_named("oFlareSpark").collect();
         assert_eq!(sparks.len(), 6);
         for spark in sparks {
             let pos = Vec2::new(
@@ -590,11 +543,7 @@ fn actual_ufo_laser_gold_own_destroy_precedes_solid_destroy_with_literal_loot_rn
                 }
             }
             assert!(charging, "default UFO must naturally acquire the player");
-            let right = InputFrame {
-                right: true,
-                run: true,
-                ..Default::default()
-            };
+            let right = frame!(right, run);
             let mut reached = false;
             for _ in 0..96 {
                 let mut source = game.rng.clone();
@@ -675,14 +624,7 @@ fn actual_ufo_laser_gold_own_destroy_precedes_solid_destroy_with_literal_loot_rn
                     "21draw Gold;24/32draw GoldBig including failed condition; then12draw Solid"
                 );
                 assert_eq!(game.player.health, 4.0);
-                assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|e| e.object == "oLaserExplode")
-                        .count(),
-                    1
-                );
+                assert_eq!(game.world.stored_named("oLaserExplode").count(), 1);
                 break;
             }
             assert!(reached, "natural UFO Laser must contact the authored floor");

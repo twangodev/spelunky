@@ -7,21 +7,14 @@ fn room(seed: u32) -> Game {
     g.player.pos = Vec2::new(40.0, 104.0);
     g.world.set_tile(2, 7, "oBlock");
     g.player.previous_pos = g.player.pos;
-    for x in 0..32 {
-        g.world.set_tile(x, 14, "oBlock");
-    }
+    g.world.tile_row(0..32, 14, "oBlock");
     g
 }
 fn stored(g: &Game, id: u64) -> &Entity {
     g.world.entities.iter().find(|e| e.id == id).unwrap()
 }
 fn smokes(g: &Game) -> Vec<Vec2> {
-    g.world
-        .entities
-        .iter()
-        .filter(|e| e.object == "oSmokePuff")
-        .map(|e| e.pos)
-        .collect()
+    g.world.stored_named("oSmokePuff").map(|e| e.pos).collect()
 }
 fn child_step(g: &mut Game, id: u64, object: &str) {
     if object == "oMagma" {
@@ -47,9 +40,7 @@ fn source_parent_expiry_continues_all_four_child_actions() {
     // Controlled callback receiver, not an asserted natural lifetime history.
     for object in ["oFlame", "oBlood", "oBone", "oMagma"] {
         let mut g = room(1);
-        for x in 0..32 {
-            g.world.set_tile(x, 10, "oBlock");
-        }
+        g.world.tile_row(0..32, 10, "oBlock");
         let extent = if object == "oMagma" { 8.0 } else { 4.0 };
         let id = g.spawn(object, Vec2::new(88.0, 160.0 - extent));
         if object == "oBlood" {
@@ -114,9 +105,7 @@ fn source_lava_destroy_continues_bounce_and_magma_bottom_action() {
     for object in ["oFlame", "oBlood", "oBone", "oMagma"] {
         let mut g = room(1);
         g.world.set_tile(5, 5, "oLava");
-        for x in 0..32 {
-            g.world.set_tile(x, 6, "oBlock");
-        }
+        g.world.tile_row(0..32, 6, "oBlock");
         let extent = if object == "oMagma" { 8.0 } else { 4.0 };
         let id = g.spawn(object, Vec2::new(88.0, 96.0 - extent));
         if object == "oBlood" {
@@ -219,14 +208,7 @@ fn natural_runtime_cap_runs_flame_destroy_then_all_child_create_draws() {
     for _ in 0..32 {
         g.spawn("oBone", Vec2::new(160.0, 96.0));
     }
-    let offscreen = g
-        .world
-        .entities
-        .iter()
-        .filter(|entity| entity.object == "oBone")
-        .nth(31)
-        .unwrap()
-        .id;
+    let offscreen = g.world.stored_named("oBone").nth(31).unwrap().id;
     g.world.entity_mut(offscreen).unwrap().engine_active = false;
     crate::dispatcher::activate_region(&mut g, Rect::new(0.0, 0.0, 32.0, 32.0));
     assert_eq!(g.dispatcher.hidden_entities().len(), 1);
@@ -282,11 +264,7 @@ fn game_step_overcap_lava_bomb_flames_destroy_then_continue_child_create_rng() {
 
     assert!(g.world.entity(bomb).is_none());
     assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && entity.object == "oSmokePuff")
-            .count(),
+        g.world.live_named("oSmokePuff").count(),
         3,
         "every over-cap Flame's Destroy event must create a SmokePuff"
     );

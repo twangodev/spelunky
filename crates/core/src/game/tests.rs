@@ -307,11 +307,8 @@ fn run_resets_discard_the_previous_lethal_stats_snapshot() {
 
 fn flat_game() -> Game {
     let mut game = Game::shell(7, RulesPreset::Classic);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 3, "oBlock");
-    }
-    game.player.pos = Vec2::new(40.0, 40.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.tile_row(0..game.world.width, 3, "oBlock");
+    game.player.place_at(Vec2::new(40.0, 40.0));
     game
 }
 #[test]
@@ -325,10 +322,7 @@ fn camera_follow_reaches_draw_snapshot_without_advancing_frozen_actor() {
     game.camera.x = 32.0;
     game.previous_camera = game.camera;
     let before_camera = game.camera;
-    game.step(&InputFrame {
-        right: true,
-        ..Default::default()
-    });
+    game.step(&frame!(right));
     assert!(game.camera.x > before_camera.x);
     let drawn = game.presentation();
     assert_eq!(drawn.previous_camera, before_camera);
@@ -344,21 +338,15 @@ fn camera_follow_reaches_draw_snapshot_without_advancing_frozen_actor() {
 #[test]
 fn held_camera_look_survives_follow_update_and_restarts_after_release() {
     let mut game = flat_game();
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 13, "oBlock");
-    }
-    game.player.pos = Vec2::new(40.0, 200.0);
-    game.player.previous_pos = game.player.pos;
+    game.world.tile_row(0..game.world.width, 13, "oBlock");
+    game.player.place_at(Vec2::new(40.0, 200.0));
     game.player.vel = Vec2::default();
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
     game.camera.y = 100.0;
     game.previous_camera = game.camera;
 
-    let up = InputFrame {
-        up: true,
-        ..Default::default()
-    };
+    let up = frame!(up);
     for _ in 0..31 {
         game.step(&up);
     }
@@ -371,10 +359,7 @@ fn held_camera_look_survives_follow_update_and_restarts_after_release() {
 
     game.step(&InputFrame::default());
     assert_eq!(game.player.data.get("view_count"), None);
-    let down = InputFrame {
-        down: true,
-        ..Default::default()
-    };
+    let down = frame!(down);
     for _ in 0..31 {
         game.step(&down);
     }
@@ -524,10 +509,7 @@ fn linked_custom_exit_preserves_resources_and_the_carried_weapon() {
     gun.data.insert("ammo".into(), 11.0);
     game.player.held = Some(id);
     for _ in 0..3 {
-        game.step(&InputFrame {
-            up: true,
-            ..InputFrame::default()
-        });
+        game.step(&frame!(up));
     }
     assert_eq!(game.state, RunState::Ending);
     assert!(game.flags.contains("carry:oShotgun"));
@@ -577,9 +559,8 @@ fn custom_room_terrain_and_enemy_creates_follow_source_birth_order() {
     game.load_custom(&level, "create-order", "");
     let piranha = game
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oPiranha")
+        .live_named("oPiranha")
+        .next()
         .expect("the custom p tile creates a Piranha");
     assert_eq!(piranha.facing, expected_facing);
     assert_ne!(
@@ -596,9 +577,8 @@ fn custom_room_terrain_and_enemy_creates_follow_source_birth_order() {
     game.step(&InputFrame::default());
     let piranha = game
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oPiranha")
+        .live_named("oPiranha")
+        .next()
         .expect("the Piranha remains in the pool");
     assert_eq!(
         piranha.value("bubble_timer"),
@@ -678,9 +658,8 @@ fn source_custom_room_projects_create_fields_before_custom_overrides() {
 
     let chest = game
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oChest")
+        .live_named("oChest")
+        .next()
         .expect("custom chest was created");
     assert_eq!(chest.text.get("type").map(String::as_str), Some("Chest"));
     assert_eq!(chest.value("active"), 1.0);
@@ -690,9 +669,8 @@ fn source_custom_room_projects_create_fields_before_custom_overrides() {
 
     let exit = game
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oExit")
+        .live_named("oExit")
+        .next()
         .expect("custom exit was created");
     assert_eq!(exit.text.get("type").map(String::as_str), Some("Exit"));
     assert_eq!(
@@ -702,9 +680,8 @@ fn source_custom_room_projects_create_fields_before_custom_overrides() {
 
     let keeper = game
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oShopkeeper")
+        .live_named("oShopkeeper")
+        .next()
         .expect("custom shopkeeper was created");
     assert_eq!(
         keeper.text.get("type").map(String::as_str),
@@ -828,11 +805,7 @@ fn completed_exit_recreates_source_controller_and_moves_in_linked_room() {
                     game.flags.remove("custom_level");
                 }
                 for _ in 0..60 {
-                    game.step(&InputFrame {
-                        right: true,
-                        up: true,
-                        ..Default::default()
-                    });
+                    game.step(&frame!(right, up));
                     if game.state == RunState::Ending {
                         break;
                     }
@@ -842,10 +815,7 @@ fn completed_exit_recreates_source_controller_and_moves_in_linked_room() {
                     if game.state == RunState::Transition {
                         break;
                     }
-                    game.step(&InputFrame {
-                        start_pressed: true,
-                        ..Default::default()
-                    });
+                    game.step(&frame!(start_pressed));
                 }
                 assert_eq!(game.state, RunState::Transition);
                 assert_eq!(
@@ -1020,10 +990,7 @@ fn linked_custom_continuation_applies_one_kiss_for_multiple_rescues() {
         game.step(&InputFrame::default());
     }
     assert_eq!(game.data["pending_damsel_kisses"], 2.0);
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
     assert_eq!(game.state, RunState::Ending);
     game.continue_custom(&level, "second", "first");
     assert_eq!(game.player.health, 3.0);
@@ -1075,10 +1042,7 @@ fn lethal_contact_keeps_corpse_physics_and_actor_clocks_running() {
     assert_eq!(game.world.entity(rock).unwrap().age, age + 8);
     assert_eq!(game.tick, tick + 8);
     assert_eq!(game.data.get("death_ticks"), Some(&8.0));
-    game.step(&InputFrame {
-        attack_pressed: true,
-        ..InputFrame::default()
-    });
+    game.step(&frame!(attack_pressed));
     // Source game-over reveal is an independent controller, not the
     // elapsed corpse-physics clock. The first action skips its reveal.
     assert_eq!(game.data.get("death_ticks"), Some(&9.0));
@@ -1134,10 +1098,7 @@ fn challenge_death_attack_reveals_then_routes_to_its_scores_door() {
         game.world.entity_mut(blast).unwrap().timer = 1;
         game.step(&InputFrame::default());
         assert_eq!(game.state, RunState::Dead, "{kind:?}");
-        let action = InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        };
+        let action = frame!(attack_pressed);
         game.step(&action);
         assert_eq!(game.state, RunState::Dead);
         assert_eq!(game.game_over.draw_status, 3);
@@ -1157,17 +1118,9 @@ fn challenge_death_attack_reveals_then_routes_to_its_scores_door() {
 fn authored_title_rope_exit_begins_climbing_dummy_before_credits() {
     let mut game = Game::shell(7, RulesPreset::Classic);
     game.load_hub(hub::HubKind::Title);
-    game.step(&InputFrame {
-        up: true,
-        jump: true,
-        jump_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up, jump, jump_pressed));
     for _ in 0..220 {
-        game.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up));
         if game.state == RunState::Ending {
             break;
         }
@@ -1176,12 +1129,7 @@ fn authored_title_rope_exit_begins_climbing_dummy_before_credits() {
     assert_eq!(ending.kind, ending::EndingKind::TitleCredits);
     assert_eq!(ending.stage, ending::EndingStage::Exit);
     assert_eq!(game.world.name, "rTitle");
-    let dummy = game
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.object == "oPDummy5")
-        .unwrap();
+    let dummy = game.world.stored_named("oPDummy5").next().unwrap();
     assert!(dummy.pos.y < 32.);
     assert_eq!(dummy.vel.y, -1.);
     assert_eq!(game.player.data["active"], 0.);
@@ -1299,10 +1247,7 @@ fn editor_playtest_returns_after_exit_animation_without_transition_or_bonus() {
     game.world.name = "editor fixture".into();
     let rng = game.rng.state_bits();
     game.world.spawn("oExit", Vec2::new(32., 32.));
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
     assert_eq!(game.state, RunState::Ending);
     for _ in 0..32 {
         game.step(&InputFrame::default());
@@ -1341,10 +1286,7 @@ fn standing_up_ending_advances_on_entry_frame_and_freezes_at_source_960ms() {
             game.rules = rules;
             characters::apply(&mut game, character);
             game.world.spawn("oXEnd", Vec2::new(32., 32.));
-            game.step(&InputFrame {
-                up: true,
-                ..Default::default()
-            });
+            game.step(&frame!(up));
             assert_eq!(game.state, RunState::Ending);
             assert_eq!(game.player.animation, 0.5);
             assert_eq!(game.ending.as_ref().unwrap().stage_tick, 1);
@@ -1373,10 +1315,7 @@ fn exit_animation_keeps_live_world_and_source_clock_running_then_changes_rooms()
     let mut game = flat_game();
     game.world.spawn("oExit", Vec2::new(32., 32.));
     let rock = game.world.spawn("oRock", Vec2::new(88., 16.));
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
     assert_eq!(game.state, RunState::Ending);
     assert_eq!(
         game.ending.as_ref().unwrap().stage,
@@ -1389,12 +1328,7 @@ fn exit_animation_keeps_live_world_and_source_clock_running_then_changes_rooms()
     let elapsed = game.source_elapsed_ms();
     let sprite_phase = game.player.animation;
     for _ in 0..3 {
-        game.step(&InputFrame {
-            left: true,
-            jump: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(left, jump, attack_pressed));
     }
     assert_eq!(
         game.player.pos, player_pos,
@@ -1456,16 +1390,12 @@ fn authored_tutorial_exit_clears_run_at_transition_entry_then_starts_level_one()
         game.data.insert("pending_damsel_kisses".into(), 2.);
         // Controlled placement on the original ordinary exit's supported
         // floor; its authored door, terrain, and animation are untouched.
-        game.player.pos = Vec2::new(56., 248.);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(56., 248.));
         for _ in 0..5 {
             game.step(&InputFrame::default());
         }
         assert!(game.player.grounded);
-        game.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up));
         assert_eq!(game.state, RunState::Ending);
         assert_eq!(
             game.ending.as_ref().unwrap().stage,
@@ -1558,10 +1488,7 @@ fn authored_tutorial_manual_return_door_still_selects_title() {
     }
     assert_eq!(game.player.pos, Vec2::new(24., 72.));
     assert!(game.player.grounded);
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
     for _ in 0..100 {
         game.step(&InputFrame::default());
         if game.state == RunState::Transition {
@@ -1583,24 +1510,13 @@ fn hub_started_moai_suppresses_a_second_moai_at_level_ten() {
     let mut game = Game::shell(11, RulesPreset::Classic);
     game.start_from_hub(false, 9);
     assert_eq!(game.world.level, 9);
-    assert!(
-        game.world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oMoai")
-    );
+    assert!(game.world.live_named("oMoai").next().is_some());
     assert!(game.flags.contains("made_moai"));
 
     game.data.insert("next_level".into(), 10.0);
     game.next_level();
     assert_eq!(game.world.level, 10);
-    assert!(
-        !game
-            .world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oMoai")
-    );
+    assert!(!game.world.live_named("oMoai").next().is_some());
 }
 
 #[test]
@@ -1612,12 +1528,7 @@ fn forced_moai_request_is_consumed_after_its_room_generation() {
     game.next_level();
 
     assert_eq!(game.world.level, 9);
-    assert!(
-        game.world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oMoai")
-    );
+    assert!(game.world.live_named("oMoai").next().is_some());
     assert!(game.flags.contains("made_moai"));
     assert!(!game.flags.contains("moai"));
 
@@ -1625,13 +1536,7 @@ fn forced_moai_request_is_consumed_after_its_room_generation() {
     game.next_level();
 
     assert_eq!(game.world.level, 10);
-    assert!(
-        !game
-            .world
-            .entities
-            .iter()
-            .any(|e| e.alive && e.object == "oMoai")
-    );
+    assert!(!game.world.live_named("oMoai").next().is_some());
 }
 
 #[test]

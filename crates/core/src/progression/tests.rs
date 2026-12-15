@@ -50,12 +50,7 @@ fn wanted_exit_room(exits: &[usize], wanted: &str) -> Game {
 }
 
 fn guards_by_birth(game: &Game) -> Vec<&crate::Entity> {
-    let mut guards: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.alive && e.object == "oShopkeeper")
-        .collect();
+    let mut guards: Vec<_> = game.world.live_named("oShopkeeper").collect();
     guards.sort_by_key(|e| e.creation_serial);
     guards
 }
@@ -113,9 +108,7 @@ fn first_dispatcher_room_create_precedes_level_deactivation_for_offscreen_wanted
     game.player.grounded = true;
     game.camera = Vec2::default();
     game.previous_camera = game.camera;
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 10, "oBrick");
-    }
+    game.world.tile_row(0..game.world.width, 10, "oBrick");
 
     let exit = game.spawn("oExit", game.world.exit);
     game.world
@@ -167,14 +160,7 @@ fn wanted_exit_actual_step_does_not_guard_olmecs_entrance_only_room() {
     game.start_from_hub(false, 16);
     game.flags.insert("murderer".into());
     assert_eq!(game.world.area, Area::Boss);
-    assert_eq!(
-        game.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oEntrance")
-            .count(),
-        2
-    );
+    assert_eq!(game.world.stored_named("oEntrance").count(), 2);
     assert!(
         !game
             .world
@@ -231,11 +217,8 @@ fn game_over_blast_fixture(flags: &[&str]) -> Game {
     let mut game = Game::shell(123, RulesPreset::Classic);
     game.flags
         .extend(flags.iter().map(|flag| (*flag).to_owned()));
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 3, "oBlock");
-    }
-    game.player.pos = Vec2::new(40., 40.);
-    game.player.previous_pos = game.player.pos;
+    game.world.tile_row(0..game.world.width, 3, "oBlock");
+    game.player.place_at(Vec2::new(40., 40.));
     game.player.money = 1000;
     game.world.spawn("oExplosion", game.player.pos);
     game.step(&InputFrame::default());
@@ -273,20 +256,14 @@ fn real_fatal_blast_game_over_waits_for_reveal_count_and_explicit_acknowledgment
     );
     assert_eq!(game.game_over.money_count, 1000);
     assert_eq!(game.lifetime_stats.level_deaths, [0; 16]);
-    game.step(&InputFrame {
-        start_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(start_pressed));
     assert_eq!(
         game.game_over.destination,
         Some(GameOverDestination::Scores)
     );
     assert_eq!(game.lifetime_stats.level_deaths[0], 1);
     assert_eq!(game.state, RunState::Transition);
-    game.step(&InputFrame {
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_pressed));
     assert_eq!(game.lifetime_stats.level_deaths[0], 1);
 }
 
@@ -361,20 +338,14 @@ fn real_game_over_skip_and_ack_are_distinct_edges_with_source_routing_and_stat_g
         game.player.ropes = 2.0;
         game.player.equipment.insert("Jetpack".into());
         game.flags.insert("unlock_tunnel_man".into());
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_pressed));
         assert_eq!(game.state, RunState::Dead);
         assert_eq!(game.game_over.draw_status, 3);
         assert_eq!(game.game_over.money_count, game.player.money);
         assert!(game.game_over.destination.is_none());
         assert_eq!(game.lifetime_stats.level_deaths, [0; 16]);
         game.step(&InputFrame::default());
-        game.step(&InputFrame {
-            start_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(start_pressed));
         assert_eq!(game.game_over.destination, Some(destination));
         assert_eq!(game.lifetime_stats.level_deaths[0], u64::from(counted));
         assert_eq!(
@@ -415,13 +386,7 @@ fn ordinary_exit_requires_ground_and_input() {
     tick(&mut g, &InputFrame::default());
     assert_eq!(g.state, RunState::Playing);
     g.player.data.insert("source_k_up".into(), 1.0);
-    tick(
-        &mut g,
-        &InputFrame {
-            up: true,
-            ..Default::default()
-        },
-    );
+    tick(&mut g, &frame!(up));
     assert_eq!(g.state, RunState::Ending);
     assert_eq!(g.data["next_level"], 3.);
 }
@@ -437,10 +402,7 @@ fn inactive_player_uses_cached_up_for_an_overlapping_exit() {
     g.player.data.insert("source_platform_grounded".into(), 1.0);
     g.world.spawn("oXEnd", g.player.pos);
 
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
 
     assert_eq!(g.state, RunState::Playing);
     assert!(g.ending.is_none());
@@ -515,14 +477,7 @@ fn ghost_uses_original_counter_and_spawns_once() {
     g.data.insert("xtime".into(), 150030.);
     tick(&mut g, &InputFrame::default());
     tick(&mut g, &InputFrame::default());
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oGhost")
-            .count(),
-        1
-    );
+    assert_eq!(g.world.stored_named("oGhost").count(), 1);
 }
 
 #[test]
@@ -535,7 +490,7 @@ fn actual_step_does_not_warn_or_spawn_ghost_in_load_room() {
 
     assert!(!g.flags.contains("ghost_warning"));
     assert!(!g.flags.contains("ghost_exists"));
-    assert!(!g.world.entities.iter().any(|e| e.object == "oGhost"));
+    assert!(!g.world.stored_named("oGhost").next().is_some());
 }
 
 #[test]
@@ -546,9 +501,8 @@ fn actual_ghost_spawn_runs_its_source_create_sound_in_the_same_step() {
     g.step(&InputFrame::default());
 
     g.world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oGhost")
+        .live_named("oGhost")
+        .next()
         .expect("ghost should spawn after the run clock expires");
     assert!(
         g.events
@@ -579,7 +533,7 @@ fn golden_door_consumes_sceptre_only_with_crown() {
     g.player.equipment.insert("Crown".into());
     tick(&mut g, &InputFrame::default());
     assert!(g.world.entity(id).is_none());
-    assert!(g.world.entities.iter().any(|e| e.object == "oXGold"));
+    assert!(g.world.stored_named("oXGold").next().is_some());
 }
 #[test]
 fn donation_unlocks_first_shortcut() {
@@ -591,13 +545,7 @@ fn donation_unlocks_first_shortcut() {
         .unwrap()
         .data
         .insert("donate".into(), 100000.);
-    tick(
-        &mut g,
-        &InputFrame {
-            pay_pressed: true,
-            ..Default::default()
-        },
-    );
+    tick(&mut g, &frame!(pay_pressed));
     assert_eq!(g.player.money, 0);
     assert!(g.flags.contains("shortcut_5"));
 }
@@ -607,13 +555,7 @@ fn boss_exit_begins_cinematic_and_custom_exit_keeps_link() {
     g.world.area = Area::Boss;
     g.world.spawn("oExit", g.player.pos);
     g.player.data.insert("source_k_up".into(), 1.0);
-    tick(
-        &mut g,
-        &InputFrame {
-            up: true,
-            ..Default::default()
-        },
-    );
+    tick(&mut g, &frame!(up));
     assert_eq!(g.state, RunState::Ending);
     let mut g = game(1);
     let id = g.world.spawn("oExit", g.player.pos);
@@ -623,13 +565,7 @@ fn boss_exit_begins_cinematic_and_custom_exit_keeps_link() {
         .text
         .insert("leadsTo".into(), "next.lvl".into());
     g.player.data.insert("source_k_up".into(), 1.0);
-    tick(
-        &mut g,
-        &InputFrame {
-            up: true,
-            ..Default::default()
-        },
-    );
+    tick(&mut g, &frame!(up));
     assert!(g.flags.contains("custom_level:next.lvl"));
 }
 #[test]
@@ -645,12 +581,9 @@ fn generated_olmec_lava_death_opens_protected_exit_and_begins_ending() {
             .iter()
             .any(|e| e.object == "oEntrance" && e.value("boss_exit") > 0.)
     );
-    assert!(!g.world.entities.iter().any(|e| e.object == "oXEnd"));
+    assert!(!g.world.stored_named("oXEnd").next().is_some());
     // Standing at the closed, generated door cannot finish the campaign.
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
     assert_eq!(g.state, RunState::Playing);
     let lava = g
         .world
@@ -667,13 +600,7 @@ fn generated_olmec_lava_death_opens_protected_exit_and_begins_ending() {
             g.world.set_tile(x, y, "");
         }
     }
-    let boss_id = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oOlmec")
-        .unwrap()
-        .id;
+    let boss_id = g.world.stored_named("oOlmec").next().unwrap().id;
     let boss = g.world.entity_mut(boss_id).unwrap();
     // Start at the actual generated lava surface: feet enter first, then
     // authoritative ticks must sink the boss until its head enters lava.
@@ -697,12 +624,7 @@ fn generated_olmec_lava_death_opens_protected_exit_and_begins_ending() {
         g.world.entity(boss_id).map(|e| (e.pos, e.vel, e.state))
     );
     assert!(g.world.entity(boss_id).is_none());
-    let exit = g
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oXEnd")
-        .unwrap();
+    let exit = g.world.stored_named("oXEnd").next().unwrap();
     assert_eq!(exit.text.get("type").map(String::as_str), Some(""));
     assert_eq!(exit.value("blinkToggle"), 0.0);
     let exit = exit.pos;
@@ -723,11 +645,7 @@ fn generated_olmec_lava_death_opens_protected_exit_and_begins_ending() {
     g.player.previous_pos = g.player.pos;
     g.player.vel = Vec2::default();
     for _ in 0..30 {
-        g.step(&InputFrame {
-            right: true,
-            up: true,
-            ..Default::default()
-        });
+        g.step(&frame!(right, up));
         if g.state != RunState::Playing {
             break;
         }
@@ -739,14 +657,7 @@ fn generated_olmec_lava_death_opens_protected_exit_and_begins_ending() {
         crate::ending::EndingKind::Campaign
     );
     assert!(!g.events.contains(&GameEvent::Won));
-    assert_eq!(
-        g.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oXEnd")
-            .count(),
-        1
-    );
+    assert_eq!(g.world.stored_named("oXEnd").count(), 1);
     assert_eq!(
         g.ending.as_ref().unwrap().kind,
         crate::ending::EndingKind::Campaign
@@ -763,18 +674,8 @@ fn generated_olmec_lava_death_opens_protected_exit_and_begins_ending() {
         crate::ending::EndingStage::Chamber
     );
     assert_eq!((g.world.width, g.world.height), (40, 16));
-    assert!(
-        g.world
-            .entities
-            .iter()
-            .any(|entity| entity.object == "oEnd")
-    );
-    assert!(
-        g.world
-            .entities
-            .iter()
-            .any(|entity| entity.object == "oPDummy")
-    );
+    assert!(g.world.stored_named("oEnd").next().is_some());
+    assert!(g.world.stored_named("oPDummy").next().is_some());
 }
 
 #[test]
@@ -783,8 +684,7 @@ fn game_step_olmec_exit_uses_source_point_query_for_dynamic_support() {
     g.world = crate::World::new(80, 50, Area::Boss, 17);
     g.world.area = Area::Boss;
     g.world.name = "rOlmec".into();
-    g.player.pos = Vec2::new(640.0, 544.0);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(640.0, 544.0));
     g.update_camera();
 
     let entrance = g.world.spawn("oEntrance", Vec2::new(640.0, 544.0));
@@ -930,8 +830,7 @@ fn o_final_boss_game_step_runs_every_source_temple_treasure_branch() {
         if city {
             game.flags.insert("cityOfGold".into());
         }
-        game.player.pos = Vec2::new(320.0, 320.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(320.0, 320.0));
         let entrance = game.world.spawn("oEntrance", Vec2::new(640.0, 544.0));
         game.world
             .entity_mut(entrance)
@@ -1229,11 +1128,8 @@ fn donation_rejects_playing_custom_tutorial_and_wrong_boundary() {
 fn carried_exit(object: &str) -> (Game, u64) {
     let mut g = Game::shell(3, RulesPreset::Classic);
     g.world.spawn("oExit", Vec2::new(80., 48.));
-    for x in 0..g.world.width {
-        g.world.set_tile(x, 4, "oTemple");
-    }
-    g.player.pos = Vec2::new(85., 56.);
-    g.player.previous_pos = g.player.pos;
+    g.world.tile_row(0..g.world.width, 4, "oTemple");
+    g.player.place_at(Vec2::new(85., 56.));
     g.player.grounded = true;
     let id = g.world.spawn(object, g.player.pos);
     g.world.entity_mut(id).unwrap().held = true;
@@ -1246,10 +1142,7 @@ fn actual_step_exit_advances_source_level_before_transition_load() {
     game.data.insert("currLevel".into(), 1.);
     game.data.insert("levelType".into(), 0.);
 
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
 
     assert_eq!(game.state, RunState::Ending);
     assert_eq!(game.data["currLevel"], 2.);
@@ -1262,10 +1155,7 @@ fn actual_step_exit_advances_source_level_before_transition_load() {
         if game.state == RunState::Transition {
             break;
         }
-        game.step(&InputFrame {
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack_pressed));
     }
     assert_eq!(game.state, RunState::Transition);
     assert_eq!(game.world.name, "rTransition1");
@@ -1282,10 +1172,7 @@ fn actual_step_exit_advances_source_level_before_transition_load() {
 fn actual_step_carries_light_items_but_drops_heavy_bodies_at_centered_exit() {
     for object in ["oRock", "oSkull", "oShotgun", "oSceptre"] {
         let (mut g, _) = carried_exit(object);
-        g.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        g.step(&frame!(up));
         assert_eq!(g.state, RunState::Ending);
         assert_eq!(g.player.pos, Vec2::new(88., 56.));
         assert!(g.flags.contains(&format!("carry:{object}")));
@@ -1295,10 +1182,7 @@ fn actual_step_carries_light_items_but_drops_heavy_bodies_at_centered_exit() {
     }
     for object in ["oCrate", "oChest", "oLampItem"] {
         let (mut g, id) = carried_exit(object);
-        g.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        g.step(&frame!(up));
         assert_eq!(g.state, RunState::Ending);
         assert!(!g.flags.iter().any(|f| f.starts_with("carry:")));
         assert!(!g.world.entity(id).unwrap().held);
@@ -1308,10 +1192,7 @@ fn actual_step_carries_light_items_but_drops_heavy_bodies_at_centered_exit() {
 fn actual_step_refunds_unarmed_bomb_and_rope_but_leaves_armed_bomb() {
     for (object, bombs, ropes) in [("oBomb", 5.0, 4.0), ("oRopeThrow", 4.0, 5.0)] {
         let (mut g, id) = carried_exit(object);
-        g.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        g.step(&frame!(up));
         assert_eq!(g.state, RunState::Ending);
         assert_eq!((g.player.bombs, g.player.ropes), (bombs, ropes));
         assert!(g.world.entity(id).is_none());
@@ -1319,10 +1200,7 @@ fn actual_step_refunds_unarmed_bomb_and_rope_but_leaves_armed_bomb() {
     }
     let (mut g, id) = carried_exit("oBomb");
     crate::items::explosives::arm_bomb(g.world.entity_mut(id).unwrap());
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
     assert_eq!(g.player.bombs, 4.0);
     assert!(!g.world.entity(id).unwrap().held);
     assert!(!g.flags.contains("carry:oBomb"));
@@ -1334,20 +1212,14 @@ fn actual_step_redeems_crystal_skull_and_rescues_held_damsel_once() {
     g.world.level = 5;
     g.data.insert("currLevel".into(), 5.);
     g.data.insert("levelType".into(), 1.);
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
     assert_eq!(
         g.player.money as f64 + g.data.get("collect").copied().unwrap_or(0.),
         30000.
     );
     assert!(g.world.entity(id).is_none());
     let (mut g, _) = carried_exit("oDamsel");
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
     assert_eq!(g.data["damsels"], 1.);
     assert_eq!(g.player.health, 4.0);
     g.next_level();
@@ -1366,10 +1238,7 @@ fn actual_olmec_exit_pays_carried_idol_and_crystal_skull_at_level_type_four_valu
         game.data.insert("currLevel".into(), 16.);
         game.data.insert("levelType".into(), 4.);
 
-        game.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up));
 
         assert_eq!(game.state, RunState::Ending, "{object}");
         assert_eq!(game.data[counter], 1., "{object}");
@@ -1386,19 +1255,13 @@ fn actual_olmec_exit_pays_carried_idol_and_crystal_skull_at_level_type_four_valu
 #[test]
 fn actual_step_inventory_bomb_exit_recreates_remembered_weapon_type() {
     let (mut g, id) = carried_exit("oShotgun");
-    g.step(&InputFrame {
-        cycle_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(cycle_pressed));
     assert_eq!(g.player.pickup_item_type, "Shotgun");
     assert!(g.world.entity(id).is_none());
     assert_eq!(g.player.bombs, 3.0);
     let bomb = g.player.held.unwrap();
     assert_eq!(g.world.entity(bomb).unwrap().object, "oBomb");
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
     assert_eq!(g.state, RunState::Ending);
     assert_eq!(g.player.bombs, 4.0);
     assert!(!g.player.data.contains_key("stash_id"));
@@ -1419,10 +1282,7 @@ fn actual_market_exits_consume_the_forced_market_once() {
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;
     game.world.spawn("oXMarket", game.player.pos);
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
     assert_eq!(game.state, RunState::Ending);
     assert_eq!(game.data["next_level"], 6.);
     assert!(game.flags.contains("genBlackMarket"));
@@ -1435,19 +1295,13 @@ fn actual_market_exits_consume_the_forced_market_once() {
     game.step(&InputFrame::default());
     assert!(game.flags.contains("made_black_market"));
 
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 4, "oLush");
-    }
+    game.world.tile_row(0..game.world.width, 4, "oLush");
     let ordinary_exit = game.world.spawn("oExit", Vec2::new(80., 48.));
-    game.player.pos = Vec2::new(85., 56.);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(85., 56.));
     game.player.grounded = true;
     game.player.state = PlayerState::Standing;
     game.player.attack_timer = 0;
-    game.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    game.step(&frame!(up));
     let market_exit_query = exit_query(&mut game, "oExit");
     assert_eq!(
         game.state,
@@ -1467,13 +1321,7 @@ fn actual_market_exits_consume_the_forced_market_once() {
     assert_eq!(game.data["next_level"], 7.);
     // World-local entity IDs may be reused after next_level replaces the
     // World, so assert the consumed Market entrance by its source type.
-    assert!(
-        !game
-            .world
-            .entities
-            .iter()
-            .any(|entity| entity.alive && entity.object == "oXMarket")
-    );
+    assert!(!game.world.live_named("oXMarket").next().is_some());
 
     game.next_level();
     assert_eq!(game.world.level, 7);
@@ -1485,20 +1333,14 @@ fn actual_market_exits_consume_the_forced_market_once() {
 fn actual_step_secret_exits_clear_charged_arrow() {
     for object in ["oXMarket", "oXGold"] {
         let mut game = game(2);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 4, "oBlock");
-        }
-        game.player.pos = Vec2::new(80., 56.);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..game.world.width, 4, "oBlock");
+        game.player.place_at(Vec2::new(80., 56.));
         game.player.grounded = true;
         game.player.state = PlayerState::Standing;
         game.player.data.insert("hold_arrow".into(), 1.0);
         game.world.spawn(object, game.player.pos);
 
-        game.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(up));
 
         assert_eq!(game.state, RunState::Ending, "{object}");
         assert_eq!(game.player.data.get("hold_arrow"), Some(&0.0), "{object}");
@@ -1508,8 +1350,7 @@ fn actual_step_secret_exits_clear_charged_arrow() {
 #[test]
 fn actual_step_udjat_alarm_holds_blink_and_alternates_source_sounds() {
     let (mut g, _) = carried_exit("oRock");
-    g.player.pos = Vec2::new(88., 56.);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(88., 56.));
     g.world.spawn("oXMarket", Vec2::new(92., 56.));
     g.player.equipment.insert("UdjatEye".into());
     g.step(&InputFrame::default());
@@ -1538,11 +1379,8 @@ fn actual_step_udjat_alarm_holds_blink_and_alternates_source_sounds() {
 #[test]
 fn actual_step_gold_door_requires_held_sceptre_sprite_overlap() {
     let mut g = Game::shell(2, RulesPreset::Classic);
-    for x in 0..g.world.width {
-        g.world.set_tile(x, 4, "oTemple");
-    }
-    g.player.pos = Vec2::new(67., 56.);
-    g.player.previous_pos = g.player.pos;
+    g.world.tile_row(0..g.world.width, 4, "oTemple");
+    g.player.place_at(Vec2::new(67., 56.));
     g.player.grounded = true;
     g.player.equipment.insert("Crown".into());
     let sceptre = g.world.spawn("oSceptre", g.player.pos);
@@ -1557,7 +1395,7 @@ fn actual_step_gold_door_requires_held_sceptre_sprite_overlap() {
     g.step(&InputFrame::default());
     assert!(g.world.entity(door).is_none());
     assert!(g.world.entity(sceptre).is_none());
-    assert!(g.world.entities.iter().any(|e| e.object == "oXGold"));
+    assert!(g.world.stored_named("oXGold").next().is_some());
 }
 
 #[test]
@@ -1583,11 +1421,8 @@ fn actual_step_gold_door_uses_the_receiving_collision_pair() {
         .position(|entity| entity.id == storage_first_door)
         .unwrap();
     g.world.entities.swap(event_index, storage_index);
-    for x in 0..g.world.width {
-        g.world.set_tile(x, 4, "oTemple");
-    }
-    g.player.pos = Vec2::new(88.0, 56.0);
-    g.player.previous_pos = g.player.pos;
+    g.world.tile_row(0..g.world.width, 4, "oTemple");
+    g.player.place_at(Vec2::new(88.0, 56.0));
     g.player.grounded = true;
     g.player.state = PlayerState::Standing;
     g.player.equipment.insert("Crown".into());
@@ -1622,9 +1457,8 @@ fn actual_step_gold_door_uses_the_receiving_collision_pair() {
     assert!(g.world.entity(sceptre).is_none());
     let opened = g
         .world
-        .entities
-        .iter()
-        .find(|entity| entity.object == "oXGold")
+        .stored_named("oXGold")
+        .next()
         .expect("the actual collision receiver creates the XGold");
     assert_eq!(opened.pos, Vec2::new(88.0, 48.0));
     assert_eq!(opened.text.get("type").map(String::as_str), Some("Exit"));
@@ -1657,10 +1491,7 @@ fn actual_step_deposits_idol_and_damsel_without_exiting() {
 #[test]
 fn player_activated_exit_uses_the_held_damsel_exit_animation() {
     let (mut g, id) = carried_exit("oDamsel");
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
 
     assert_eq!(g.state, RunState::Ending);
     assert_eq!(g.player.held, None);
@@ -1686,30 +1517,20 @@ fn walk_carried_item_to_portal(object: &str, door: &str) -> (Game, u64) {
         },
         if door == "oXEnd" { 16 } else { 1 },
     );
-    for x in 0..g.world.width {
-        g.world.set_tile(x, 4, "oTemple");
-    }
+    g.world.tile_row(0..g.world.width, 4, "oTemple");
     g.world.spawn(door, Vec2::new(128., 48.));
-    g.player.pos = Vec2::new(88., 56.);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(88., 56.));
     g.player.grounded = true;
     let id = g.world.spawn(object, g.player.pos);
     g.step(&InputFrame::default());
-    g.step(&InputFrame {
-        down: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(down, attack_pressed));
     assert_eq!(g.player.held, Some(id), "controller pickup: {object}");
     assert!(g.world.entity(id).unwrap().held);
     for _ in 0..60 {
         if g.player.pos.x >= 132. {
             break;
         }
-        g.step(&InputFrame {
-            right: true,
-            ..Default::default()
-        });
+        g.step(&frame!(right));
     }
     assert!((132.0..144.0).contains(&g.player.pos.x));
     assert!(g.player.grounded);
@@ -1739,10 +1560,7 @@ fn actual_pickup_and_walk_redeems_at_ordinary_exit_but_drops_at_ending() {
         }
         ordinary.data.insert("thiefLevel".into(), 1.);
         ordinary.flags.insert("wanted".into());
-        ordinary.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        ordinary.step(&frame!(up));
         assert_eq!(ordinary.state, RunState::Ending);
         assert_eq!(ordinary.data["thiefLevel"], 0.);
         assert!(!ordinary.flags.contains("wanted"));
@@ -1764,10 +1582,7 @@ fn actual_pickup_and_walk_redeems_at_ordinary_exit_but_drops_at_ending() {
 
         ending.data.insert("thiefLevel".into(), 1.);
         ending.flags.insert("wanted".into());
-        ending.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        ending.step(&frame!(up));
         assert_eq!(ending.state, RunState::Ending);
         assert_eq!(ending.player.held, None);
         let dropped = ending.world.entity(id).expect("heavy item is dropped");
@@ -1842,11 +1657,7 @@ fn natural_monkey_grab_is_released_by_ordinary_exit_but_not_ending_portal() {
                     expected_rng.range(2);
                     expected_rng.range(2);
                 }
-                game.step(&InputFrame {
-                    right: true,
-                    up: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(right, up));
                 if game.ending.is_some() {
                     entered = true;
                     break;
@@ -1898,10 +1709,7 @@ fn natural_exit_destroys_carried_instance_and_recreates_only_its_source_type() {
         old.data.insert("cost".into(), 6000.);
         old.data.insert("new".into(), 1.);
         old.timer = 23;
-        g.step(&InputFrame {
-            up: true,
-            ..Default::default()
-        });
+        g.step(&frame!(up));
         assert_eq!(g.state, RunState::Ending);
         assert_eq!(g.player.held, None);
         assert!(
@@ -1942,10 +1750,7 @@ fn actual_step_multiple_rescues_create_one_transition_kiss() {
     let id = g.world.spawn("oDamsel", g.player.pos);
     g.world.entity_mut(id).unwrap().held = true;
     g.player.held = Some(id);
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
     assert_eq!(g.state, RunState::Ending);
     assert_eq!(g.data["damsels"], 2.);
     assert_eq!(g.data["pending_damsel_kisses"], 2.);
@@ -1958,11 +1763,8 @@ fn actual_step_multiple_rescues_create_one_transition_kiss() {
 fn actual_step_ankh_relocates_curse_and_clears_fall_history() {
     let mut g = Game::shell(8, RulesPreset::Classic);
     g.world.entrance = Vec2::new(88., 56.);
-    for x in 0..g.world.width {
-        g.world.set_tile(x, 4, "oTemple");
-    }
-    g.player.pos = Vec2::new(240., 56.);
-    g.player.previous_pos = g.player.pos;
+    g.world.tile_row(0..g.world.width, 4, "oTemple");
+    g.player.place_at(Vec2::new(240., 56.));
     g.player.health = 0.0;
     g.player.equipment.insert("Ankh".into());
     g.player.data.insert("fall_timer".into(), 80.);
@@ -1998,11 +1800,8 @@ fn ankh_uses_current_entrance_array_after_real_membership_rebuild() {
     let mut g = Game::shell(7, RulesPreset::Classic);
     g.world = crate::World::new(80, 40, Area::Mines, 1);
     g.world.name = "fixture".into();
-    g.player.pos = Vec2::new(40., 72.);
-    g.player.previous_pos = g.player.pos;
-    for x in 0..80 {
-        g.world.set_tile(x, 5, "oBrick");
-    }
+    g.player.place_at(Vec2::new(40., 72.));
+    g.world.tile_row(0..80, 5, "oBrick");
     let first = g.spawn("oEntrance", Vec2::new(24., 48.));
     let current = g.spawn("oEntrance", Vec2::new(240., 48.));
     g.world
@@ -2036,8 +1835,7 @@ fn ankh_uses_current_entrance_array_after_real_membership_rebuild() {
 fn actual_step_fatal_explosion_ankh_preserves_stun_and_sets_blink() {
     let mut g = Game::shell(5, RulesPreset::Classic);
     g.world.entrance = Vec2::new(88., 56.);
-    g.player.pos = Vec2::new(240., 120.);
-    g.player.previous_pos = g.player.pos;
+    g.player.place_at(Vec2::new(240., 120.));
     g.player.health = 1.0;
     g.player.equipment.insert("Ankh".into());
     g.world.spawn("oExplosion", g.player.pos);
@@ -2068,11 +1866,7 @@ fn pickup_free_ankh() -> Game {
     let item = g.world.entity_mut(ankh).unwrap();
     item.data.insert("cost".into(), 0.);
     item.data.insert("forSale".into(), 0.);
-    g.step(&InputFrame {
-        down: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(down, attack_pressed));
     assert!(g.player.has("Ankh"));
     g
 }
@@ -2139,19 +1933,10 @@ fn natural_ankh_pickup_then_exit_lava_revives_without_cancelling_pending_exit() 
         let item = g.world.entity_mut(ankh).unwrap();
         item.data.insert("cost".into(), 0.);
         item.data.insert("forSale".into(), 0.);
-        g.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down, attack, attack_pressed));
         assert!(g.player.has("Ankh"));
         for _ in 0..30 {
-            g.step(&InputFrame {
-                right: true,
-                up: true,
-                ..Default::default()
-            });
+            g.step(&frame!(right, up));
             if g.player.is_exiting() {
                 break;
             }
@@ -2187,12 +1972,7 @@ fn natural_ankh_pickup_then_exit_lava_revives_without_cancelling_pending_exit() 
         assert!(!g.events.contains(&GameEvent::Died));
         assert_eq!(g.world.entity(lava).unwrap().age, age + 1);
         for _ in 0..40 {
-            g.step(&InputFrame {
-                right: true,
-                jump: true,
-                jump_pressed: true,
-                ..Default::default()
-            });
+            g.step(&frame!(right, jump, jump_pressed));
             if g.ending.as_ref().unwrap().stage != crate::ending::EndingStage::Exit {
                 break;
             }
@@ -2317,10 +2097,7 @@ fn healed_latched_dead_player_cannot_activate_level_exit() {
     g.player.health = 1.0;
     g.player.state = PlayerState::Dead;
     g.state = RunState::Dead;
-    g.step(&InputFrame {
-        up: true,
-        ..Default::default()
-    });
+    g.step(&frame!(up));
     assert_eq!(g.state, RunState::Dead);
     assert!(!g.events.contains(&GameEvent::LevelComplete));
 }
@@ -2394,12 +2171,7 @@ fn idol_exit_redemption_births_source_collection_effect_before_retirement() {
                     .max()
                     .unwrap();
                 redeem_held_idol(&mut g, id, action);
-                let effects: Vec<_> = g
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.alive && e.object == "oBigCollect")
-                    .collect();
+                let effects: Vec<_> = g.world.live_named("oBigCollect").collect();
                 assert_eq!(effects.len(), 1);
                 assert_eq!(effects[0].pos, Vec2::new(100.25, 112.5));
                 assert!(effects[0].creation_serial > first);

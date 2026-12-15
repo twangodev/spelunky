@@ -116,12 +116,7 @@ fn inherited_attack_descendants_run_literal_enemy_blood_and_exhaustion_callback(
 
                         collision(&mut game, target, Instance::Entity(attack));
 
-                        let blood: Vec<_> = game
-                            .world
-                            .entities
-                            .iter()
-                            .filter(|e| e.object == "oBlood")
-                            .collect();
+                        let blood: Vec<_> = game.world.stored_named("oBlood").collect();
                         assert_eq!(
                             blood.len(),
                             usize::from(admitted),
@@ -203,12 +198,7 @@ fn selected_specific_front_override_keeps_its_direct_blood_and_single_damage() {
         );
         assert!(!counts_as_kill(receiver));
         assert_eq!(receiver.value("hit_cooldown"), 10.0);
-        let blood: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oBlood")
-            .collect();
+        let blood: Vec<_> = game.world.stored_named("oBlood").collect();
         assert_eq!(
             blood.len(),
             1,
@@ -264,12 +254,7 @@ fn inherited_whip_blood_uses_signed_instance_sprite_dimensions() {
                             let admitted = cap < 16 && bloodless == 0.0;
                             let expected_blood = admitted.then(|| tape.blood());
                             collision(&mut game, target, Instance::Entity(attack));
-                            let drops: Vec<_> = game
-                                .world
-                                .entities
-                                .iter()
-                                .filter(|e| e.object == "oBlood")
-                                .collect();
+                            let drops: Vec<_> = game.world.stored_named("oBlood").collect();
                             assert_eq!(drops.len(), usize::from(admitted));
                             if let Some((velocity, gravity)) = expected_blood {
                                 assert_eq!(

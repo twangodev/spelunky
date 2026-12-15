@@ -5,17 +5,12 @@ use super::*;
 fn fixture() -> Game {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(30, 20, Area::Jungle, 5);
-    game.player.pos = Vec2::new(240.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(240.0, 152.0));
     game
 }
 
 fn splashes(game: &Game) -> Vec<&Entity> {
-    game.world
-        .entities
-        .iter()
-        .filter(|e| e.object == "oSplash")
-        .collect()
+    game.world.stored_named("oSplash").collect()
 }
 
 fn splash_sounds(game: &Game) -> Vec<Vec2> {
@@ -50,7 +45,7 @@ fn frog_bomb_fresh_create_is_unarmed_with_an_independent_running_fuse() {
         let bomb = game.world.entity(id).unwrap();
         assert_eq!(bomb.value("armed"), 0.0);
         assert_eq!(bomb.alarms[1], 119, "Alarm advances independently of armed");
-        assert!(!game.world.entities.iter().any(|e| e.object == "oExplosion"));
+        assert!(!game.world.stored_named("oExplosion").next().is_some());
     }
 }
 
@@ -174,7 +169,7 @@ fn frog_bomb_own_water_tail_uses_post_item_motion_and_continues_after_lava_destr
         assert_eq!(splashes(&game)[0].pos, bomb.pos);
         assert_eq!(splash_sounds(&game), vec![bomb.pos]);
         assert!(
-            !game.world.entities.iter().any(|e| e.object == "oExplosion"),
+            !game.world.stored_named("oExplosion").next().is_some(),
             "inherited lava explosion belongs to type Bomb only"
         );
         assert_eq!(game.rng.clone().next_u64(), expected.next_u64());
@@ -335,12 +330,7 @@ fn frog_bomb_own_splash_follows_inherited_creature_hit_and_its_full_blood_create
     let gravity = f64::from(1 + expected.range(6)) * 0.1;
     crate::items::step_instance(&mut game, bomb);
     assert_eq!(game.world.entity(snake).unwrap().health, 0);
-    let drops: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|e| e.object == "oBlood")
-        .collect();
+    let drops: Vec<_> = game.world.stored_named("oBlood").collect();
     assert_eq!(drops.len(), 1);
     assert_eq!(drops[0].pos, Vec2::new(88.0, 88.0));
     assert_eq!(drops[0].vel, velocity);

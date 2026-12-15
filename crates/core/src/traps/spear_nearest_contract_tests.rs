@@ -80,14 +80,7 @@ fn spear_nearest_ignores_inactive_members_and_includes_terrain() {
             crate::dispatcher::register_instances(&mut game);
             game.world.entity_mut(inactive).unwrap().engine_active = false;
             step_instance(&mut game, Instance::Entity(trap));
-            assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.alive && e.object == "oSpearsLeft")
-                    .count(),
-                1
-            );
+            assert_eq!(game.world.live_named("oSpearsLeft").count(), 1);
             assert_eq!(game.world.entity(trap).unwrap().value("fired"), 50.0);
         }
     }

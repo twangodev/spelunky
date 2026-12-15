@@ -6,8 +6,7 @@ fn fixture(rules: RulesPreset, algorithm: RngAlgorithm, lava: bool, room: &str) 
     let mut game = Game::shell_with_algorithm(42, rules, algorithm).unwrap();
     game.world = World::new(40, 24, Area::Mines, 1);
     game.world.name = room.into();
-    game.player.pos = Vec2::new(24.0, 200.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(24.0, 200.0));
     if lava {
         let id = game.spawn("oLava", Vec2::new(160.0, 80.0));
         let mask = game.world.entity(id).unwrap();

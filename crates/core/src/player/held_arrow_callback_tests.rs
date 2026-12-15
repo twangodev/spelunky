@@ -7,9 +7,7 @@ use crate::{Area, Game, InputFrame, PlayerState, RulesPreset, Vec2, World};
 fn full_charge_bomb_arrow(fuse: f64) -> Game {
     let mut game = Game::shell(42, RulesPreset::Classic);
     game.world = World::new(20, 20, Area::Mines, 1);
-    for x in 0..20 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
+    game.world.tile_row(0..20, 10, "oBlock");
     game.player.pos = Vec2::new(80.0, 152.0);
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
@@ -59,27 +57,13 @@ fn game_step_fires_normal_arrow_after_full_charge_bomb_arrow_expires() {
     // and clears Player.held (source Collision with oItem.xml:53-61). Restore
     // the retained-bow branch explicitly to exercise scrFireBow's projectile
     // selection after holdArrow has expired.
-    let bow = game
-        .world
-        .entities
-        .iter()
-        .find(|entity| entity.alive && entity.object == "oBow")
-        .unwrap()
-        .id;
+    let bow = game.world.live_named("oBow").next().unwrap().id;
     game.world.entity_mut(bow).unwrap().held = true;
     game.player.held = Some(bow);
     game.player.pickup_item_type = "Bow".into();
-    game.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_released));
 
-    let arrows: Vec<_> = game
-        .world
-        .entities
-        .iter()
-        .filter(|entity| entity.alive && entity.object == "oArrow")
-        .collect();
+    let arrows: Vec<_> = game.world.live_named("oArrow").collect();
     assert_eq!(arrows.len(), 1, "one release creates one arrow");
     assert_eq!(arrows[0].sprite, "sArrowRight");
     assert_eq!(arrows[0].value("bomb_arrow"), 0.0);

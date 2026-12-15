@@ -37,11 +37,7 @@ fn temp_own_queries_keep_nearest_guards_and_stationary_moveable_exception() {
             game.world.entity_mut(actor).unwrap().vel = velocity;
             step_instance(&mut game, Instance::Entity(trap));
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oArrow")
-                    .count(),
+                game.world.stored_named("oArrow").count(),
                 usize::from(expected),
                 "{object}/{pos:?}/{velocity:?}: source nearest guard"
             );
@@ -83,14 +79,7 @@ fn temp_nearest_skips_retired_and_inactive_family_prefixes() {
                 1.0,
                 "live active farther member must survive nearer excluded prefixes"
             );
-            assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oArrow")
-                    .count(),
-                1
-            );
+            assert_eq!(game.world.stored_named("oArrow").count(), 1);
         }
     }
 }

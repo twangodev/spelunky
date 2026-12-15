@@ -105,8 +105,7 @@ fn platform_collision_queries_ignore_inactive_terrain_solids() {
 #[test]
 fn moving_platform_does_not_carry_an_inactive_player() {
     let mut game = room();
-    game.player.pos = Vec2::new(80.0, 72.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(80.0, 72.0));
     game.player.state = crate::PlayerState::Standing;
     game.player.grounded = true;
     game.player.engine_active = false;

@@ -1,4 +1,8 @@
 //! Platform-independent Classic simulation. Coordinates are original game pixels.
+#[cfg(test)]
+#[macro_use]
+mod test_fixtures;
+
 pub mod activation;
 pub mod animation;
 pub mod atlas_metadata;

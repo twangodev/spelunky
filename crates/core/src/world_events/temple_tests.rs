@@ -5,13 +5,10 @@ fn room(seed: u32) -> Game {
     let mut game = Game::shell(seed, RulesPreset::Classic);
     game.world = World::new(20, 16, Area::Temple, 13);
     game.flags.insert("custom".into());
-    game.player.pos = Vec2::new(40.0, 152.0);
-    game.player.previous_pos = game.player.pos;
+    game.player.place_at(Vec2::new(40.0, 152.0));
     game.player.state = PlayerState::Standing;
     game.player.grounded = true;
-    for x in 0..20 {
-        game.world.set_tile(x, 10, "oBrick");
-    }
+    game.world.tile_row(0..20, 10, "oBrick");
     game.world.fluid_dirty = false;
     game
 }

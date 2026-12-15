@@ -219,9 +219,7 @@ fn source_family_queries_exclude_inactive_targets_and_inactive_sight_owners() {
                 ("oPDummy", true, true, false),
             ] {
                 let mut g = fixture(rules, legacy);
-                for x in 0..40 {
-                    g.world.set_tile(x, 5, "oHardBlock");
-                }
+                g.world.tile_row(0..40, 5, "oHardBlock");
                 g.player.engine_active = false;
                 g.player.pos = Vec2::new(500.0, 72.0);
                 let target = g.world.spawn(object, Vec2::new(176.0, 72.0));

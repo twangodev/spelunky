@@ -8,11 +8,8 @@ fn payment_scene(rules: RulesPreset, keeper_position: Option<Vec2>) -> (Game, u6
     let mut path = [[0; 4]; 5];
     path[0][0] = 4;
     game.world.source_room_path = Some(path);
-    for x in 0..game.world.width {
-        game.world.set_tile(x, 4, "oTemple");
-    }
-    game.player.pos = Vec2::new(88., 56.);
-    game.player.previous_pos = game.player.pos;
+    game.world.tile_row(0..game.world.width, 4, "oTemple");
+    game.player.place_at(Vec2::new(88., 56.));
     game.player.money = 100000;
     let keeper = keeper_position.map(|pos| game.spawn("oShopkeeper", pos));
     // Level's resource553 Step runs after Player319, so establish ordinary
@@ -35,10 +32,7 @@ fn actual_step_payment_requires_active_keeper_after_level_activation() {
     for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
         for position in [None, Some(Vec2::new(600., 48.)), Some(Vec2::new(128., 48.))] {
             let (mut game, item, keeper) = payment_scene(rules, position);
-            game.step(&InputFrame {
-                pay_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(pay_pressed));
             let keeper_exists = position.is_some_and(|pos| pos.x < 400.);
             if let Some(id) = keeper {
                 assert_eq!(game.world.entity(id).unwrap().engine_active, keeper_exists);
@@ -68,10 +62,7 @@ fn payment_existence_accepts_active_keeper_corpse_but_not_retired_actor() {
             keeper.alive = !retired;
             // Initial corpse/retirement controls isolate instance existence;
             // no claim is made that this setup is a natural lethal-input route.
-            game.step(&InputFrame {
-                pay_pressed: true,
-                ..Default::default()
-            });
+            game.step(&frame!(pay_pressed));
             assert_eq!(game.player.money, if retired { 100000 } else { 90000 });
             assert_eq!(game.lifetime_stats.items_bought, u64::from(!retired));
             assert_eq!(game.player.held, Some(item));

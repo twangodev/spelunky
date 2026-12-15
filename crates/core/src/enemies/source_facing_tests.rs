@@ -5,9 +5,7 @@ fn room(seed: u32, rules: RulesPreset, player_x: f64) -> Game {
     let mut game = Game::shell(seed, rules);
     game.world = World::new(20, 16, Area::Mines, 1);
     game.world.name = "rLevel".into();
-    for x in 0..20 {
-        game.world.set_tile(x, 10, "oBlock");
-    }
+    game.world.tile_row(0..20, 10, "oBlock");
     game.player.pos = Vec2::new(player_x, 152.0);
     game.player.previous_pos = game.player.pos;
     game.player.state = PlayerState::Standing;

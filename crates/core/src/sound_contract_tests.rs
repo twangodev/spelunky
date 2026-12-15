@@ -3,9 +3,7 @@ use crate::*;
 fn room(area: Area, level: u32) -> Game {
     let mut g = Game::legacy_shell(7, RulesPreset::Classic);
     g.world = World::new(20, 12, area, level);
-    for x in 0..20 {
-        g.world.set_tile(x, 9, "oBlock");
-    }
+    g.world.tile_row(0..20, 9, "oBlock");
     g.player.pos = Vec2::new(56.0, 136.0);
     g
 }
@@ -14,43 +12,25 @@ fn room(area: Area, level: u32) -> Game {
 fn actual_input_bow_release_stops_only_bow_pull_after_arrow_sound() {
     let mut g = room(Area::Mines, 2);
     let bow = g.spawn("oBow", g.player.pos);
-    g.step(&InputFrame {
-        down: true,
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(down, attack, attack_pressed));
     assert_eq!(g.player.held, Some(bow), "real pickup must precede drawing");
     assert_eq!(
         g.data["arrows"], 6.0,
         "source first pickup grants six arrows"
     );
-    g.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
-    g.step(&InputFrame {
-        attack: true,
-        attack_pressed: true,
-        ..Default::default()
-    });
+    g.step(&frame!(attack_released));
+    g.step(&frame!(attack, attack_pressed));
     assert!(
         g.events
             .iter()
             .any(|e| matches!(e,GameEvent::Sound{name,..} if name=="sndBowPull"))
     );
     for _ in 0..3 {
-        g.step(&InputFrame {
-            attack: true,
-            ..Default::default()
-        });
+        g.step(&frame!(attack));
     }
-    g.step(&InputFrame {
-        attack_released: true,
-        ..Default::default()
-    });
+    g.step(&frame!(attack_released));
     assert_eq!(g.data["arrows"], 5.0);
-    assert!(g.world.entities.iter().any(|e| e.object == "oArrow"));
+    assert!(g.world.stored_named("oArrow").next().is_some());
     let fire = g
         .events
         .iter()

@@ -15,12 +15,7 @@ fn intro_applies_night_sprites_to_tile_backed_desert_layers() {
     begin_intro(&mut game);
 
     let mut counts = [0usize; 2];
-    for metadata in game
-        .world
-        .entities
-        .iter()
-        .filter(|entity| entity.object == "oTerrainMetadata")
-    {
+    for metadata in game.world.stored_named("oTerrainMetadata") {
         let x = (metadata.pos.x / 16.0).floor() as i32;
         let y = (metadata.pos.y / 16.0).floor() as i32;
         let Some(tile) = game.world.tile(x, y) else {
@@ -57,22 +52,14 @@ fn input_skipped_intro_captures_draw_before_animation_and_clears_old_room_view()
     game.capture_draw_view();
     begin_intro(&mut game);
     assert!(game.draw_view.is_none());
-    game.step(&InputFrame {
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_pressed));
     for _ in 0..20 {
-        if game.world.entities.iter().any(|e| e.object == "oPDummy3") {
+        if game.world.stored_named("oPDummy3").next().is_some() {
             break;
         }
         game.step(&InputFrame::default());
     }
-    let live = game
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oPDummy3")
-        .unwrap();
+    let live = game.world.stored_named("oPDummy3").next().unwrap();
     let drawn = game.presentation().world.entity(live.id).unwrap();
     assert_eq!(drawn.pos, live.pos);
     assert_eq!(drawn.animation, 0.);
@@ -94,21 +81,17 @@ fn input_skipped_intro_captures_draw_before_animation_and_clears_old_room_view()
 fn intro_camera_uses_rintro_128px_deadzone_and_room_clamp() {
     let mut game = Game::shell(7, RulesPreset::Classic);
     begin_intro(&mut game);
-    game.step(&InputFrame {
-        attack_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(attack_pressed));
     for _ in 0..30 {
-        if game.world.entities.iter().any(|e| e.object == "oPDummy3") {
+        if game.world.stored_named("oPDummy3").next().is_some() {
             break;
         }
         game.step(&InputFrame::default());
     }
     let id = game
         .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oPDummy3")
+        .stored_named("oPDummy3")
+        .next()
         .expect("skipping the intro reveals its travelling dummy")
         .id;
 
@@ -143,23 +126,11 @@ fn title_source_alarms_precede_live_player_and_ignore_movement() {
         game.opening.as_ref().unwrap().previous_fade_level,
         game.opening.as_ref().unwrap().fade_level
     );
-    assert_eq!(
-        game.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oFlare")
-            .count(),
-        0
-    );
+    assert_eq!(game.world.stored_named("oFlare").count(), 0);
     let mut ignites = 0;
     for tick in 1..=270 {
         let previous_darkness = game.opening.as_ref().unwrap().darkness;
-        game.step(&InputFrame {
-            left: true,
-            jump: true,
-            up: true,
-            ..Default::default()
-        });
+        game.step(&frame!(left, jump, up));
         let state = game
             .opening
             .as_ref()
@@ -195,21 +166,9 @@ fn title_source_alarms_precede_live_player_and_ignore_movement() {
             .count();
     }
     assert_eq!(ignites, 1);
+    assert_eq!(game.world.stored_named("oPDummy4").count(), 1);
     assert_eq!(
-        game.world
-            .entities
-            .iter()
-            .filter(|e| e.object == "oPDummy4")
-            .count(),
-        1
-    );
-    assert_eq!(
-        game.world
-            .entities
-            .iter()
-            .find(|e| e.object == "oPDummy4")
-            .unwrap()
-            .pos,
+        game.world.stored_named("oPDummy4").next().unwrap().pos,
         Vec2::new(600., -26.)
     );
     for _ in 0..150 {
@@ -223,12 +182,9 @@ fn title_source_alarms_precede_live_player_and_ignore_movement() {
     assert_eq!(game.player.facing, -1);
     assert_eq!(game.player.data.get("active"), Some(&1.));
     assert!(game.flags.contains("first_time"));
-    assert!(!game.world.entities.iter().any(|e| e.object == "oHintHand"));
+    assert!(!game.world.stored_named("oHintHand").next().is_some());
     for _ in 0..4 {
-        game.step(&InputFrame {
-            left: true,
-            ..Default::default()
-        });
+        game.step(&frame!(left));
     }
     assert!(game.player.pos.x < 600.);
 }
@@ -269,31 +225,13 @@ fn each_title_skip_phase_restarts_completed_entry_without_action_leak() {
         for _ in 0..wait {
             game.step(&InputFrame::default());
         }
-        game.step(&InputFrame {
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(attack, attack_pressed));
         assert!(game.opening.is_none());
         assert_eq!(game.player.pos, Vec2::new(600., 184.));
         assert_eq!(game.player.attack_timer, 0);
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oFlare")
-                .count(),
-            1
-        );
-        assert_eq!(
-            game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oHintHand")
-                .count(),
-            1
-        );
-        assert!(!game.world.entities.iter().any(|e| e.object == "oPDummy4"));
+        assert_eq!(game.world.stored_named("oFlare").count(), 1);
+        assert_eq!(game.world.stored_named("oHintHand").count(), 1);
+        assert!(!game.world.stored_named("oPDummy4").next().is_some());
         assert!(game.flags.contains("first_time"));
     }
 }
@@ -303,17 +241,8 @@ fn title_skip_stops_when_alarm_three_enables_pause() {
     for _ in 0..267 {
         game.step(&InputFrame::default());
     }
-    let id = game
-        .world
-        .entities
-        .iter()
-        .find(|e| e.object == "oPDummy4")
-        .unwrap()
-        .id;
-    game.step(&InputFrame {
-        attack_pressed: true,
-        ..Default::default()
-    });
+    let id = game.world.stored_named("oPDummy4").next().unwrap().id;
+    game.step(&frame!(attack_pressed));
     assert!(game.opening.is_some());
     assert_eq!(game.world.entity(id).unwrap().pos, Vec2::new(600., -30.));
     assert_eq!(game.player.attack_timer, 0);
@@ -358,7 +287,7 @@ fn intro_narrative_reveals_then_walks_and_climbs_into_title_without_teleport() {
                     }
                 );
             }
-            if let Some(actor) = game.world.entities.iter().find(|e| e.object == "oPDummy3") {
+            if let Some(actor) = game.world.stored_named("oPDummy3").next() {
                 dummy_seen = true;
                 walk_start |= actor.pos == Vec2::new(-30., 184.);
                 climbed |= actor.pos.y > 184.;
@@ -382,7 +311,7 @@ fn intro_narrative_reveals_then_walks_and_climbs_into_title_without_teleport() {
     assert_eq!(title_opening.alarms[0], 50);
     assert!(!title_opening.player_present);
     assert!(
-        !game.world.entities.iter().any(|e| e.object == "oFlare"),
+        !game.world.stored_named("oFlare").next().is_some(),
         "titleStart 0 begins with the authored alarm entrance"
     );
     assert_eq!(
@@ -411,22 +340,16 @@ fn intro_narrative_reveals_then_walks_and_climbs_into_title_without_teleport() {
 fn intro_skip_first_reveals_scene_then_second_edge_fades_to_title() {
     let mut game = Game::shell(12, RulesPreset::Classic);
     begin_intro(&mut game);
-    game.step(&InputFrame {
-        start_pressed: true,
-        ..Default::default()
-    });
+    game.step(&frame!(start_pressed));
     assert!(game.opening.as_ref().unwrap().fade_in);
     for _ in 0..20 {
-        if game.world.entities.iter().any(|e| e.object == "oPDummy3") {
+        if game.world.stored_named("oPDummy3").next().is_some() {
             break;
         }
         game.step(&InputFrame::default());
     }
-    assert!(game.world.entities.iter().any(|e| e.object == "oPDummy3"));
-    game.step(&InputFrame {
-        start_pressed: true,
-        ..Default::default()
-    });
+    assert!(game.world.stored_named("oPDummy3").next().is_some());
+    game.step(&frame!(start_pressed));
     assert!(game.opening.as_ref().unwrap().fade_out);
     for _ in 0..20 {
         if game.world.name == "rTitle" {

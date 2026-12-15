@@ -3087,9 +3087,7 @@ mod tests {
             assert!(g.world.entity(man).is_none());
             let magma: Vec<_> = g
                 .world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oMagma")
+                .live_named("oMagma")
                 .map(|e| {
                     (
                         e.id,
@@ -3169,39 +3167,19 @@ mod tests {
     fn bomb_throw_source_velocity_and_inventory() {
         let mut g = game();
         g.player.vel.x = 2.0;
-        use_bomb(
-            &mut g,
-            &InputFrame {
-                bomb_pressed: true,
-                up: true,
-                ..Default::default()
-            },
-        );
+        use_bomb(&mut g, &frame!(bomb_pressed, up));
         assert_eq!(g.player.bombs, 3.0);
         assert_eq!(g.world.entities[0].vel, Vec2::new(10.0, -9.0));
         assert_eq!(g.world.entities[0].timer, 120);
         g.player.bombs = 0.0;
-        use_bomb(
-            &mut g,
-            &InputFrame {
-                bomb_pressed: true,
-                ..Default::default()
-            },
-        );
+        use_bomb(&mut g, &frame!(bomb_pressed));
         assert_eq!(g.world.entities.len(), 1);
     }
 
     #[test]
     fn fuse_takes_120_ticks_and_unarmed_bombs_do_not_explode() {
         let mut g = game();
-        use_bomb(
-            &mut g,
-            &InputFrame {
-                bomb_pressed: true,
-                down: true,
-                ..Default::default()
-            },
-        );
+        use_bomb(&mut g, &frame!(bomb_pressed, down));
         for _ in 0..119 {
             tick(&mut g);
         }
@@ -3280,14 +3258,7 @@ mod tests {
     #[test]
     fn downward_rope_extends_128_pixels_and_stops_at_terrain() {
         let mut g = game();
-        use_rope(
-            &mut g,
-            &InputFrame {
-                rope_pressed: true,
-                down: true,
-                ..Default::default()
-            },
-        );
+        use_rope(&mut g, &frame!(rope_pressed, down));
         for _ in 0..17 {
             tick(&mut g);
         }
@@ -3300,12 +3271,7 @@ mod tests {
                 .count(),
             16
         );
-        assert!(
-            g.world
-                .entities
-                .iter()
-                .any(|entity| entity.object == "oRopeTop")
-        );
+        assert!(g.world.stored_named("oRopeTop").next().is_some());
         assert!(
             g.world
                 .entities
@@ -3324,14 +3290,7 @@ mod tests {
         let entity_count = g.world.entities.len();
         let events = g.events.clone();
         let mut expected_rng = g.rng.clone();
-        use_rope(
-            &mut g,
-            &InputFrame {
-                rope_pressed: true,
-                down: true,
-                ..Default::default()
-            },
-        );
+        use_rope(&mut g, &frame!(rope_pressed, down));
         assert_eq!(g.player.ropes, 4.0);
         // Source creates before probing, then destroys the failed attempt.
         // Direct helper calls precede the dispatcher's dead-instance cleanup.
@@ -3368,13 +3327,7 @@ mod tests {
         g.player.pos = Vec2::new(88.0, 88.0);
         g.player.equipment.insert("Paste".into());
         g.world.set_tile(6, 5, "oBlock");
-        use_bomb(
-            &mut g,
-            &InputFrame {
-                bomb_pressed: true,
-                ..Default::default()
-            },
-        );
+        use_bomb(&mut g, &frame!(bomb_pressed));
         tick(&mut g);
         // `stuck` is reserved for fast arrows; the sticky bomb branch never
         // writes it in the original oItem Step.
@@ -3488,22 +3441,8 @@ mod tests {
             .insert("invincible".into(), 0.0);
         destroy_terrain(&mut g, 5, 5);
         destroy_terrain(&mut g, 5, 5);
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oGoldChunk")
-                .count(),
-            3
-        );
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oRubyBig")
-                .count(),
-            1
-        );
+        assert_eq!(g.world.stored_named("oGoldChunk").count(), 3);
+        assert_eq!(g.world.stored_named("oRubyBig").count(), 1);
         assert!(!g.flags.contains("shopkeepers_angry"));
     }
 
@@ -3584,55 +3523,31 @@ mod tests {
     #[test]
     fn game_step_downward_rope_places_over_ledge_without_creating_broad_ladder_tiles() {
         let mut g = game();
-        g.player.pos = Vec2::new(152.0, 152.0);
-        g.player.previous_pos = g.player.pos;
+        g.player.place_at(Vec2::new(152.0, 152.0));
         g.player.state = PlayerState::Standing;
         g.player.grounded = true;
         g.world.set_tile(9, 10, "oBlock");
-        g.step(&InputFrame {
-            down: true,
-            rope_pressed: true,
-            ..Default::default()
-        });
-        let top = g
-            .world
-            .entities
-            .iter()
-            .find(|entity| entity.object == "oRopeTop")
-            .unwrap();
+        g.step(&frame!(down, rope_pressed));
+        let top = g.world.stored_named("oRopeTop").next().unwrap();
         assert_eq!(top.pos, Vec2::new(168.0, 152.0));
         for _ in 0..17 {
             g.step(&InputFrame::default());
         }
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|entity| entity.object == "oRope")
-                .count(),
-            16
-        );
+        assert_eq!(g.world.stored_named("oRope").count(), 16);
         assert!(!g.world.tiles.iter().any(Tile::is_ladder));
     }
 
     #[test]
     fn game_step_blocked_carried_rope_is_thrown_without_spending_another_rope() {
         let mut g = game();
-        g.player.pos = Vec2::new(152.0, 152.0);
-        g.player.previous_pos = g.player.pos;
+        g.player.place_at(Vec2::new(152.0, 152.0));
         g.player.state = PlayerState::Standing;
         g.player.grounded = true;
-        for x in 0..g.world.width {
-            g.world.set_tile(x, 10, "oBlock");
-        }
+        g.world.tile_row(0..g.world.width, 10, "oBlock");
         g.player.bombs = 0.0;
         cycle_inventory(&mut g);
         let reserved = g.player.held.unwrap();
-        g.step(&InputFrame {
-            down: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down, attack_pressed));
         assert!(g.player.held.is_none());
         assert_eq!(g.player.ropes, 3.0);
         assert!(g.world.entity(reserved).is_none());
@@ -3743,21 +3658,11 @@ mod tests {
         g.world.spawn("oLava", Vec2::new(80.0, 80.0));
         g.world.spawn("oRope", Vec2::new(72.0, 84.0));
         g.step(&InputFrame::default());
-        assert!(
-            g.world
-                .entities
-                .iter()
-                .any(|entity| entity.object == "oRopeBurn")
-        );
+        assert!(g.world.stored_named("oRopeBurn").next().is_some());
         for _ in 0..3 {
             g.step(&InputFrame::default());
         }
-        assert!(
-            !g.world
-                .entities
-                .iter()
-                .any(|entity| entity.object == "oRope")
-        );
+        assert!(!g.world.stored_named("oRope").next().is_some());
     }
 
     #[test]
@@ -3860,39 +3765,11 @@ mod destruction_end_step_regression {
         g.world.spawn("oExplosion", Vec2::new(88.0, 88.0));
         g.step(&InputFrame::default());
         assert!(g.world.entity(block).is_none());
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|entity| entity.object == "oGoldChunk")
-                .count(),
-            3
-        );
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|entity| entity.object == "oGoldNugget")
-                .count(),
-            1
-        );
+        assert_eq!(g.world.stored_named("oGoldChunk").count(), 3);
+        assert_eq!(g.world.stored_named("oGoldNugget").count(), 1);
         g.step(&InputFrame::default());
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|entity| entity.object == "oGoldChunk")
-                .count(),
-            3
-        );
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|entity| entity.object == "oGoldNugget")
-                .count(),
-            1
-        );
+        assert_eq!(g.world.stored_named("oGoldChunk").count(), 3);
+        assert_eq!(g.world.stored_named("oGoldNugget").count(), 1);
     }
 
     #[test]
@@ -3927,12 +3804,7 @@ mod destruction_end_step_regression {
             let lamp = g.world.spawn("oLamp", Vec2::new(80.0, 96.0));
             assert!(destroy_solid_instance(&mut g, block));
             assert!(g.world.entity(lamp).is_some(), "{object}");
-            assert!(
-                !g.world
-                    .entities
-                    .iter()
-                    .any(|entity| entity.object == "oLampItem")
-            );
+            assert!(!g.world.stored_named("oLampItem").next().is_some());
             assert!(!destroy_solid_instance(&mut g, block));
         }
     }
@@ -3940,9 +3812,7 @@ mod destruction_end_step_regression {
     #[test]
     fn game_step_sticky_bomb_follows_enemys_current_end_step_position() {
         let mut g = game();
-        for x in 0..12 {
-            g.world.set_tile(x, 6, "oHardBlock");
-        }
+        g.world.tile_row(0..12, 6, "oHardBlock");
         let enemy = g.world.spawn("oSnake", Vec2::new(80.0, 80.0));
         crate::enemies::init_entity(g.world.entity_mut(enemy).unwrap());
         let bomb = g.world.spawn("oBomb", Vec2::new(88.0, 84.0));
@@ -3974,12 +3844,7 @@ mod frozen_caveman_regression {
         metadata.data.insert("frozen_caveman".into(), 1.0);
         metadata.text.insert("treasure".into(), "oCaveman".into());
         destroy_terrain(&mut game, 5, 5);
-        let actors: Vec<_> = game
-            .world
-            .entities
-            .iter()
-            .filter(|entity| entity.alive && entity.object == "oCaveman")
-            .collect();
+        let actors: Vec<_> = game.world.live_named("oCaveman").collect();
         assert_eq!(actors.len(), 1);
         assert_eq!(actors[0].timer, 200);
         assert_eq!(actors[0].state, 98);
@@ -4026,16 +3891,12 @@ mod destruction_callbacks {
             assert_eq!(count(&game, "oRubbleSmall"), 2, "{object}");
             assert!(
                 game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oRubble")
+                    .stored_named("oRubble")
                     .all(|e| e.sprite == large && e.vel == Vec2::default())
             );
             assert!(
                 game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oRubbleSmall")
+                    .stored_named("oRubbleSmall")
                     .all(|e| e.sprite == small && e.vel == Vec2::default())
             );
             assert_eq!(game.rng.next_u64(), expected.next_u64(), "{object}");
@@ -4065,18 +3926,8 @@ mod destruction_callbacks {
             assert_eq!(count(&game, "oRubbleSmall"), 2, "{dynamic}");
             assert_eq!(count(&game, "oGoldChunk"), 3, "{dynamic}");
             assert_eq!(count(&game, "oGoldNugget"), 1, "{dynamic}");
-            let rubble = game
-                .world
-                .entities
-                .iter()
-                .find(|e| e.object == "oRubble")
-                .unwrap();
-            let gold = game
-                .world
-                .entities
-                .iter()
-                .find(|e| e.object == "oGoldChunk")
-                .unwrap();
+            let rubble = game.world.stored_named("oRubble").next().unwrap();
+            let gold = game.world.stored_named("oGoldChunk").next().unwrap();
             assert!(rubble.id < gold.id);
         }
     }
@@ -4187,23 +4038,11 @@ mod destruction_callbacks {
                 game.world.spawn("oExplosion", Vec2::new(88.0, 88.0));
                 game.step(&InputFrame::default());
                 assert_eq!(count(&game, "oDrip"), 3, "{object}/{dynamic}");
-                assert!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|e| e.object == "oDrip")
-                        .all(|e| e.vel.y == 0.0)
-                );
+                assert!(game.world.stored_named("oDrip").all(|e| e.vel.y == 0.0));
                 // These births occur during automatic collisions, after their
                 // Normal Step slot. Gravity starts on the following frame.
                 game.step(&InputFrame::default());
-                assert!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|e| e.object == "oDrip")
-                        .all(|e| e.vel.y == 0.6)
-                );
+                assert!(game.world.stored_named("oDrip").all(|e| e.vel.y == 0.6));
             }
         }
     }
@@ -4219,9 +4058,7 @@ mod destruction_callbacks {
         assert_eq!(count(&game, "oRubbleSmall"), 2);
         assert!(
             game.world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oRubble")
+                .stored_named("oRubble")
                 .all(|e| e.sprite == "sRubbleTan")
         );
     }
@@ -4281,7 +4118,7 @@ mod literal_dark_and_arrow_destroy_regressions {
                 // host dispatch would leave this source sprite guard untested.
                 game.player.invincible = 999;
                 let before_velocity = game.player.vel;
-                assert!(!game.world.entities.iter().any(|e| e.object == "oBlood"));
+                assert!(!game.world.stored_named("oBlood").next().is_some());
                 let mut expected_rng = game.rng.clone();
                 let expected_blood = if exit {
                     None
@@ -4328,12 +4165,7 @@ mod literal_dark_and_arrow_destroy_regressions {
                     assert_eq!(game.player.vel.y, -6.0);
                     assert_eq!(game.player.stun, 100);
                 }
-                let blood: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.alive && e.object == "oBlood")
-                    .collect();
+                let blood: Vec<_> = game.world.live_named("oBlood").collect();
                 assert_eq!(blood.len(), usize::from(!exit), "{character:?}/{exit}");
                 if let Some((velocity, gravity)) = expected_blood {
                     assert_eq!(blood[0].pos, game.player.pos);
@@ -4451,17 +4283,10 @@ mod literal_dark_and_arrow_destroy_regressions {
                 // the fixture's initial fired/unfired condition.
                 game.step(&InputFrame::default());
                 game.data.insert(fired_key, f64::from(fired));
-                game.step(&InputFrame {
-                    attack: true,
-                    attack_pressed: true,
-                    ..Default::default()
-                });
+                game.step(&frame!(attack, attack_pressed));
                 for _ in 0..10 {
                     let target_exists = if dynamic {
-                        game.world
-                            .entities
-                            .iter()
-                            .any(|e| e.alive && e.object == "oArrowTrapRight")
+                        game.world.live_named("oArrowTrapRight").next().is_some()
                     } else {
                         game.world.tile(5, 5).is_some_and(Tile::is_solid)
                     };
@@ -4470,32 +4295,13 @@ mod literal_dark_and_arrow_destroy_regressions {
                     }
                     game.step(&InputFrame::default());
                 }
-                let arrows: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|entity| entity.object == "oArrow")
-                    .collect();
+                let arrows: Vec<_> = game.world.stored_named("oArrow").collect();
                 assert_eq!(arrows.len(), usize::from(!fired), "{dynamic}/{fired}");
                 if !fired {
                     assert_eq!(arrows[0].pos, Vec2::new(88.0, 88.0));
                 }
-                assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|entity| entity.object == "oRubble")
-                        .count(),
-                    1
-                );
-                assert_eq!(
-                    game.world
-                        .entities
-                        .iter()
-                        .filter(|entity| entity.object == "oRubbleSmall")
-                        .count(),
-                    2
-                );
+                assert_eq!(game.world.stored_named("oRubble").count(), 1);
+                assert_eq!(game.world.stored_named("oRubbleSmall").count(), 2);
             }
         }
     }
@@ -5013,8 +4819,7 @@ mod source_player_explosion_step {
         for count in [1, 2] {
             for (hp, real_room, expected_count) in [(20, true, 1), (4, true, 0), (20, false, 0)] {
                 let mut game = Game::shell(7, RulesPreset::Classic);
-                game.player.pos = Vec2::new(160.0, 160.0);
-                game.player.previous_pos = game.player.pos;
+                game.player.place_at(Vec2::new(160.0, 160.0));
                 game.player.health = f64::from(hp);
                 if !real_room {
                     game.flags.insert("tutorial".into());
@@ -5054,12 +4859,7 @@ mod source_player_explosion_step {
                     0.0,
                     "airborne fixture excludes the independent late-bottom script Blood3"
                 );
-                let blood: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.alive && e.object == "oBlood")
-                    .collect();
+                let blood: Vec<_> = game.world.live_named("oBlood").collect();
                 assert_eq!(blood.len(), 1, "blasts={count} hp={hp} real={real_room}");
                 assert_eq!(blood[0].vel, blood_velocity);
                 assert_eq!(blood[0].value("gravity"), blood_gravity);
@@ -5426,11 +5226,7 @@ mod runtime_clean_terrain_treasure {
             assert!(game.world.tile(5, 5).unwrap().object.is_empty());
             assert!(game.world.entity(id).is_none());
             assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .filter(|e| e.alive && e.object == "oRubyBig")
-                    .count(),
+                game.world.live_named("oRubyBig").count(),
                 usize::from(!clean)
             );
             assert_eq!(game.player.health, 4.0);
@@ -5531,7 +5327,7 @@ mod spear_destroy_source_oracle {
                         assert!(game.world.entity(torch).is_some());
                         assert!(game.world.entity(lamp).is_some());
                         assert!(!game.flags.contains("shopkeepers_angry"));
-                        assert!(!game.world.entities.iter().any(|e| e.object == "oLampItem"));
+                        assert!(!game.world.stored_named("oLampItem").next().is_some());
                         assert_eq!(game.rng.clone().next_u64(), oracle.next_u64());
                         let count = game.world.entities.len();
                         let mut repeat_oracle = game.rng.clone();
@@ -5553,32 +5349,18 @@ mod rope_action_time_source_companions {
         let mut game = Game::shell(7, RulesPreset::Classic);
         game.world = World::new(30, 20, Area::Mines, 1);
         game.world.name = "rLevel".into();
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oHardBlock");
-        }
-        game.player.pos = Vec2::new(88.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..game.world.width, 10, "oHardBlock");
+        game.player.place_at(Vec2::new(88.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
         game.player.facing = 1;
         let rock = game.spawn("oRock", game.player.pos);
-        game.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(down, attack, attack_pressed));
         assert_eq!(game.player.held, Some(rock));
         game.step(&InputFrame::default());
-        game.step(&InputFrame {
-            cycle_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(cycle_pressed));
         game.step(&InputFrame::default());
-        game.step(&InputFrame {
-            cycle_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(cycle_pressed));
         game.step(&InputFrame::default());
         assert!(game.world.entity(rock).is_none());
         assert_eq!(game.player.pickup_item_type, "Rock");
@@ -5624,14 +5406,7 @@ mod rope_action_time_source_companions {
         let attempt = game.world.next_id;
         let mut expected_rng = game.rng.clone();
         // The full floor intersects both inclusive y..y+16 side rectangles.
-        assert!(use_held_rope(
-            &mut game,
-            reserved,
-            &InputFrame {
-                down: true,
-                ..Default::default()
-            }
-        ));
+        assert!(use_held_rope(&mut game, reserved, &frame!(down)));
         assert!(game.world.entity(reserved).is_none());
         assert!(game.world.entity(attempt).is_none());
         let fallback = game.world.entity(attempt + 1).unwrap();
@@ -5645,13 +5420,7 @@ mod rope_action_time_source_companions {
         }
         assert_eq!(fallback.age, 0);
         assert_eq!(fallback.alarms, [-1; 12]);
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oRopeTop")
-        );
+        assert!(!game.world.live_named("oRopeTop").next().is_some());
         assert_eq!(game.player.ropes, 3.0);
         let restored = game.world.entity(game.player.held.unwrap()).unwrap();
         assert_eq!(restored.id, attempt + 2);
@@ -5666,14 +5435,7 @@ mod rope_action_time_source_companions {
         let before = game.world.entity(reserved).unwrap().clone();
         let attempt = game.world.next_id;
         let mut expected_rng = game.rng.clone();
-        use_rope(
-            &mut game,
-            &InputFrame {
-                down: true,
-                rope_pressed: true,
-                ..Default::default()
-            },
-        );
+        use_rope(&mut game, &frame!(down, rope_pressed));
         assert_eq!(
             game.world.next_id,
             attempt + 1,
@@ -5688,13 +5450,7 @@ mod rope_action_time_source_companions {
         assert_eq!(still_held.value("armed"), 0.0);
         assert_eq!(game.player.ropes, 3.0);
         assert_eq!(game.player.pickup_item_type, "Rock");
-        assert!(
-            !game
-                .world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oRopeTop")
-        );
+        assert!(!game.world.live_named("oRopeTop").next().is_some());
         assert_eq!(game.rng.next_u64(), expected_rng.next_u64());
     }
 }
@@ -5706,22 +5462,13 @@ mod held_rope_literal_clearance_companion {
     fn neither_two_pixel_point_clear_does_not_clear_source_attempt_t() {
         let mut game = Game::shell(7, RulesPreset::Classic);
         game.world = World::new(30, 20, Area::Mines, 1);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oHardBlock");
-        }
-        game.player.pos = Vec2::new(152.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..game.world.width, 10, "oHardBlock");
+        game.player.place_at(Vec2::new(152.0, 152.0));
         game.player.state = PlayerState::Standing;
         game.player.grounded = true;
-        game.step(&InputFrame {
-            cycle_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(cycle_pressed));
         game.step(&InputFrame::default());
-        game.step(&InputFrame {
-            cycle_pressed: true,
-            ..Default::default()
-        });
+        game.step(&frame!(cycle_pressed));
         let reserved = game.player.held.unwrap();
         // Controlled adjacent Solid instances leave the Player center open.
         // This companion captures the source action, before later physics/hurt.
@@ -5729,14 +5476,7 @@ mod held_rope_literal_clearance_companion {
         game.spawn("oBrickSmooth", Vec2::new(154.0, 144.0));
         let attempt = game.world.next_id;
         let mut expected_rng = game.rng.clone();
-        assert!(use_held_rope(
-            &mut game,
-            reserved,
-            &InputFrame {
-                down: true,
-                ..Default::default()
-            }
-        ));
+        assert!(use_held_rope(&mut game, reserved, &frame!(down)));
         assert!(game.world.entity(reserved).is_none());
         let rope = game.world.entity(attempt).unwrap();
         assert_eq!(rope.pos, Vec2::new(160.0, 152.0));
@@ -5967,8 +5707,7 @@ mod bomb_warning_source_contract {
         game.world = World::new(40, 24, Area::Mines, 1);
         game.world.name = "rLevel".into();
         game.world.source_room_path = Some([[4, 0, 0, 0]; 5]);
-        game.player.pos = Vec2::new(88.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.player.place_at(Vec2::new(88.0, 152.0));
         game.spawn("oLava", Vec2::new(80.0, 80.0));
         let keeper = game.spawn("oShopkeeper", Vec2::new(100.0, 88.0));
         let bomb = game.spawn("oBomb", Vec2::new(88.0, 88.0));

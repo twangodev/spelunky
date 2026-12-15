@@ -57,11 +57,8 @@ fn room(rules: RulesPreset, legacy: bool) -> Game {
         Game::shell(1, rules)
     };
     g.world = World::new(40, 20, Area::Mines, 1);
-    for x in 0..40 {
-        g.world.set_tile(x, 10, "oHardBlock");
-    }
-    g.player.pos = Vec2::new(320.0, 152.0);
-    g.player.previous_pos = g.player.pos;
+    g.world.tile_row(0..40, 10, "oHardBlock");
+    g.player.place_at(Vec2::new(320.0, 152.0));
     g
 }
 fn keeper() -> Entity {
@@ -236,7 +233,7 @@ fn literal_burst_birth_order_all_launch_rng_and_born_solid_retirement() {
                         e.sprite, "sShopLeft",
                         "post-recoil zero selects source idle art"
                     );
-                    assert!(!g.world.entities.iter().any(|b| b.object == "oSmokePuff"));
+                    assert!(!g.world.stored_named("oSmokePuff").next().is_some());
                     assert!(!g.events.iter().any(
                         |event| matches!(event,crate::GameEvent::Sound{name,..} if name=="sndHit")
                     ));

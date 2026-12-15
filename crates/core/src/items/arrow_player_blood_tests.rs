@@ -88,11 +88,7 @@ mod arrow_player_blood_source_tests {
                                     game.data, saved_data,
                                     "Arrow Destroy must not restore or mutate a stash"
                                 );
-                                let blood: Vec<_> = game
-                                    .world
-                                    .entities
-                                    .iter()
-                                    .filter(|e| e.object == "oBlood")
+                                let blood: Vec<_> = game.world.stored_named("oBlood")
                                     .collect();
                                 assert_eq!(blood.len(), expected_count);
                                 for (actual, (velocity, gravity)) in blood.iter().zip(expected) {
@@ -135,7 +131,7 @@ mod arrow_player_blood_source_tests {
                 assert_eq!(game.player.health, 4.0);
                 assert_eq!(game.player.stun, 0);
                 assert!(game.events.is_empty());
-                assert!(!game.world.entities.iter().any(|e| e.object == "oBlood"));
+                assert!(!game.world.stored_named("oBlood").next().is_some());
                 assert_eq!(game.rng.next_u64(), rng);
             }
             for health in [-100, -99, 0, 4] {

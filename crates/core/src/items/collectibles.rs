@@ -730,9 +730,7 @@ mod tests {
         ];
         for (object, category) in families {
             let mut g = game();
-            for x in 0..g.world.width {
-                g.world.set_tile(x, 3, "oBlock");
-            }
+            g.world.tile_row(0..g.world.width, 3, "oBlock");
             for (_, key) in families {
                 g.data.insert(key.into(), 4.);
             }
@@ -764,9 +762,7 @@ mod tests {
         g.world.level = 5;
         g.player.money = 1000;
         g.data.insert("xmoney".into(), 25.);
-        for x in 0..g.world.width {
-            g.world.set_tile(x, 3, "oBlock");
-        }
+        g.world.tile_row(0..g.world.width, 3, "oBlock");
         let gold = g.spawn("oGoldChunk", g.player.pos);
         g.step(&InputFrame::default());
         assert!(g.world.entity(gold).is_none());
@@ -795,9 +791,7 @@ mod tests {
         let mut g = game();
         g.world.area = Area::Boss;
         g.world.level = 16;
-        for x in 0..g.world.width {
-            g.world.set_tile(x, 3, "oBlock");
-        }
+        g.world.tile_row(0..g.world.width, 3, "oBlock");
         let gold = g.spawn("oGoldChunk", g.player.pos);
         g.step(&InputFrame::default());
         assert!(g.world.entity(gold).is_none());
@@ -814,11 +808,7 @@ mod tests {
         let pos = g.player.pos;
         let gold = g.spawn("oGoldChunk", pos);
         let chest = g.spawn("oChest", pos);
-        g.step(&InputFrame {
-            up: true,
-            attack_pressed: true,
-            ..InputFrame::default()
-        });
+        g.step(&frame!(up, attack_pressed));
         assert!(g.player.is_stunned());
         assert!(g.world.entity(gold).is_some());
         assert_eq!(g.world.entity(chest).unwrap().state, 0);
@@ -890,9 +880,7 @@ mod tests {
         let mut g = game();
         // The shell starts falling. Author support so Down reaches the
         // source pickup branch rather than the preceding airborne attack.
-        for x in 0..g.world.width {
-            g.world.set_tile(x, 3, "oHardBlock");
-        }
+        g.world.tile_row(0..g.world.width, 3, "oHardBlock");
         let pos = g.player.pos;
         g.player.equipment.insert("Jetpack".into());
         let cape = g.spawn("oCapePickup", pos);
@@ -903,26 +891,13 @@ mod tests {
             .unwrap()
             .data
             .insert("cost".into(), 0.0);
-        g.step(&InputFrame {
-            down: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down));
         assert_eq!(g.player.state, crate::PlayerState::Ducking);
         assert_eq!(g.player.attack_timer, 0);
-        g.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down, attack, attack_pressed));
         assert!(g.player.has("Cape"));
         assert!(!g.player.has("Jetpack"));
-        assert!(
-            g.world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oJetpack")
-        );
+        assert!(g.world.live_named("oJetpack").next().is_some());
     }
 
     #[test]
@@ -930,24 +905,14 @@ mod tests {
         let mut g = game();
         // The shell starts falling. Author support so Down reaches the
         // source pickup branch rather than the preceding airborne attack.
-        for x in 0..g.world.width {
-            g.world.set_tile(x, 3, "oHardBlock");
-        }
+        g.world.tile_row(0..g.world.width, 3, "oHardBlock");
         let pos = g.player.pos;
         let rock = g.spawn("oRock", Vec2::new(pos.x, pos.y + 1.));
         g.spawn("oCapePickup", Vec2::new(pos.x, pos.y + 5.));
-        g.step(&InputFrame {
-            down: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down));
         assert_eq!(g.player.state, crate::PlayerState::Ducking);
         assert_eq!(g.player.attack_timer, 0);
-        g.step(&InputFrame {
-            down: true,
-            attack: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(down, attack, attack_pressed));
         assert_eq!(g.player.held, Some(rock));
         assert!(!g.player.has("Cape"));
         assert!(g.world.entity(rock).is_some());
@@ -967,14 +932,7 @@ mod tests {
         collision(&mut g, chest, crate::dispatcher::Instance::Entity(key));
         assert!(g.world.entity(key).is_none());
         assert!(g.world.entity(chest).is_none());
-        assert_eq!(
-            g.world
-                .entities
-                .iter()
-                .filter(|e| e.alive && e.object == "oUdjatEye")
-                .count(),
-            1
-        );
+        assert_eq!(g.world.live_named("oUdjatEye").count(), 1);
     }
 
     #[test]
@@ -982,18 +940,8 @@ mod tests {
         let mut g = game();
         let pos = g.player.pos;
         let chest = g.spawn("oChest", pos);
-        assert!(!interact(
-            &mut g,
-            &InputFrame {
-                attack_pressed: true,
-                ..Default::default()
-            }
-        ));
-        let input = InputFrame {
-            up: true,
-            attack_pressed: true,
-            ..Default::default()
-        };
+        assert!(!interact(&mut g, &frame!(attack_pressed)));
+        let input = frame!(up, attack_pressed);
         assert!(interact(&mut g, &input));
         assert_eq!(g.world.entity(chest).unwrap().state, 1);
         assert!(!interact(&mut g, &input));
@@ -1010,26 +958,12 @@ mod tests {
         // Keep the player and bomb near the same camera region throughout the
         // fuse. In an empty shell the falling player can deactivate the bomb,
         // which correctly pauses its alarms rather than counting forty ticks.
-        for x in 0..g.world.width {
-            g.world.set_tile(x, 10, "oHardBlock");
-        }
+        g.world.tile_row(0..g.world.width, 10, "oHardBlock");
         g.player.pos = Vec2::new(160.0, 152.0);
         let pos = g.player.pos;
         g.spawn("oChest", pos);
-        assert!(interact(
-            &mut g,
-            &InputFrame {
-                up: true,
-                attack_pressed: true,
-                ..Default::default()
-            }
-        ));
-        let bomb = g
-            .world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oBomb")
-            .unwrap();
+        assert!(interact(&mut g, &frame!(up, attack_pressed)));
+        let bomb = g.world.live_named("oBomb").next().unwrap();
         let bomb_id = bomb.id;
         assert_eq!(bomb.value("armed"), 0.);
         assert_eq!(bomb.timer, 40);
@@ -1072,21 +1006,9 @@ mod tests {
         let pos = g.player.pos;
         let chest = g.spawn("oChest", pos);
 
-        assert!(interact(
-            &mut g,
-            &InputFrame {
-                up: true,
-                attack_pressed: true,
-                ..Default::default()
-            }
-        ));
+        assert!(interact(&mut g, &frame!(up, attack_pressed)));
         assert_eq!(g.world.entity(chest).unwrap().sprite, "sChestOpen");
-        assert!(
-            !g.world
-                .entities
-                .iter()
-                .any(|entity| entity.alive && entity.object == "oBomb")
-        );
+        assert!(!g.world.live_named("oBomb").next().is_some());
         assert!(g.world.entities.iter().any(|entity| {
             entity.alive
                 && matches!(
@@ -1120,19 +1042,12 @@ mod tests {
         assert!(g.world.entity(large).is_none());
         assert!(g.world.entity(small).is_some());
         assert!(g.world.entity(outside).is_some());
-        assert!(
-            g.world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oDiamond")
-        );
+        assert!(g.world.live_named("oDiamond").next().is_some());
     }
 
     fn floor_game() -> Game {
         let mut g = game();
-        for x in 0..8 {
-            g.world.set_tile(x, 3, "oBlock");
-        }
+        g.world.tile_row(0..8, 3, "oBlock");
         g.player.grounded = true;
         g.player.state = crate::model::PlayerState::Standing;
         g
@@ -1214,11 +1129,8 @@ mod tests {
     fn game_step_treasure_ties_ignore_reversed_storage_without_reactivation() {
         for reverse_storage in [false, true] {
             let mut g = Game::shell(42, crate::RulesPreset::Classic);
-            for x in 0..g.world.width {
-                g.world.set_tile(x, 20, "oBlock");
-            }
-            g.player.pos = Vec2::new(80.0, 312.0);
-            g.player.previous_pos = g.player.pos;
+            g.world.tile_row(0..g.world.width, 20, "oBlock");
+            g.player.place_at(Vec2::new(80.0, 312.0));
             g.player.grounded = true;
             let emerald = g.spawn("oEmerald", Vec2::new(72.0, 312.0));
             let ruby = g.spawn("oRuby", Vec2::new(88.0, 312.0));
@@ -1262,11 +1174,7 @@ mod tests {
         // sCrate extends two pixels above its instance origin, unlike the
         // movement rectangle's zero top offset.
         let crate_id = g.spawn("oCrate", Vec2::new(40., 42.));
-        g.step(&InputFrame {
-            up: true,
-            attack_pressed: true,
-            ..Default::default()
-        });
+        g.step(&frame!(up, attack_pressed));
         assert!(g.world.entity(crate_id).is_none());
         assert_eq!(g.data.get("totalCrates").copied().unwrap_or(0.), 0.);
         assert_eq!(g.lifetime_stats.total_crates, 0);
@@ -1284,12 +1192,7 @@ mod tests {
         g.step(&InputFrame::default());
         assert!(g.world.entity(key).is_none());
         assert!(g.world.entity(chest).is_none());
-        assert!(
-            g.world
-                .entities
-                .iter()
-                .any(|e| e.alive && e.object == "oUdjatEye")
-        );
+        assert!(g.world.live_named("oUdjatEye").next().is_some());
     }
 
     #[test]
@@ -1311,11 +1214,7 @@ mod tests {
     }
     #[test]
     fn real_level_container_stats_count_open_chest_retry_and_preserve_lifetime() {
-        let input = InputFrame {
-            up: true,
-            attack_pressed: true,
-            ..InputFrame::default()
-        };
+        let input = frame!(up, attack_pressed);
         for context in [
             "rLevel",
             "rLevel2",
@@ -1374,11 +1273,7 @@ mod tests {
                 g.flags.insert(flag.into());
             }
             let id = g.spawn(object, g.player.pos);
-            g.step(&InputFrame {
-                up: true,
-                attack_pressed: true,
-                ..InputFrame::default()
-            });
+            g.step(&frame!(up, attack_pressed));
             assert!(g.world.entity(id).is_none(), "{object} {flag}");
             assert_eq!(g.lifetime_stats.total_crates, expected, "{object} {flag}");
         }
@@ -1396,13 +1291,7 @@ mod tests {
         assert!(g.world.entity(chest).is_none());
         assert!(g.world.entity(key).is_none());
         assert_eq!(g.player.held, None);
-        let velocities: Vec<_> = g
-            .world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oPoof")
-            .map(|e| e.vel.x)
-            .collect();
+        let velocities: Vec<_> = g.world.live_named("oPoof").map(|e| e.vel.x).collect();
         assert_eq!(velocities, vec![-0.4, 0.4]);
     }
     #[test]

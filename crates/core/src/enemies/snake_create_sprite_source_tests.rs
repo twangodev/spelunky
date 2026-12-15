@@ -18,11 +18,8 @@ fn snake_create_keeps_declared_left_sprite_bounds_and_rng_until_ordinary_step() 
                     g.generation_revision = revision;
                     g.world = World::new(20, 16, Area::Mines, 1);
                     g.world.name = "rLevel".into();
-                    for x in 0..20 {
-                        g.world.set_tile(x, 10, "oHardBlock");
-                    }
-                    g.player.pos = Vec2::new(24.0, 152.0);
-                    g.player.previous_pos = g.player.pos;
+                    g.world.tile_row(0..20, 10, "oHardBlock");
+                    g.player.place_at(Vec2::new(24.0, 152.0));
                     g.world.entrance = g.player.pos;
                     let rng = g.rng.state_bits();
                     let id = match producer {

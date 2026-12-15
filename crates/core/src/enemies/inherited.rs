@@ -475,8 +475,7 @@ mod tests {
     fn room() -> Game {
         let mut g = Game::shell(123, RulesPreset::Classic);
         g.world = World::new(40, 30, Area::Mines, 1);
-        g.player.pos = Vec2::new(240.0, 160.0);
-        g.player.previous_pos = g.player.pos;
+        g.player.place_at(Vec2::new(240.0, 160.0));
         g
     }
 
@@ -636,13 +635,7 @@ mod tests {
             // It reactivates this nearby Temple even if initially inactive.
             assert!(game.world.entity(temple).unwrap().engine_active);
             assert!(game.world.entity(debris).is_none());
-            assert_eq!(
-                game.world
-                    .entities
-                    .iter()
-                    .any(|e| e.alive && e.object == "oSmokePuff"),
-                true
-            );
+            assert_eq!(game.world.live_named("oSmokePuff").next().is_some(), true);
         }
     }
 
@@ -669,11 +662,7 @@ mod tests {
     }
 
     fn live_blood(game: &Game) -> Vec<&Entity> {
-        game.world
-            .entities
-            .iter()
-            .filter(|e| e.alive && e.object == "oBlood")
-            .collect()
+        game.world.live_named("oBlood").collect()
     }
 
     fn assert_blood_create(drop: &Entity) {
@@ -687,11 +676,8 @@ mod tests {
 
     fn naturally_extended_spear(rules: RulesPreset) -> Game {
         let mut game = Game::shell(71, rules);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
-        game.player.pos = Vec2::new(79.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.player.place_at(Vec2::new(79.0, 152.0));
         game.spawn("oSpearTrapTop", Vec2::new(96.0, 144.0));
         for _ in 0..20 {
             game.step(&InputFrame::default());
@@ -699,9 +685,8 @@ mod tests {
         }
         let spear = game
             .world
-            .entities
-            .iter()
-            .find(|e| e.alive && e.object == "oSpearsLeft")
+            .live_named("oSpearsLeft")
+            .next()
             .expect("the real supported trap must extend its spear");
         assert_eq!(spear.pos, Vec2::new(80.0, 144.0));
         assert_eq!(spear.animation, 20.0);
@@ -751,11 +736,8 @@ mod tests {
     fn natural_spike_fall_emits_fresh_blood_and_stains_the_selected_spike() {
         for (object, expected_drops) in [("oCaveman", 3), ("oSnake", 6), ("oSkeleton", 0)] {
             let mut game = room();
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 8, "oBlock");
-            }
-            game.player.pos = Vec2::new(240.0, 120.0);
-            game.player.previous_pos = game.player.pos;
+            game.world.tile_row(0..game.world.width, 8, "oBlock");
+            game.player.place_at(Vec2::new(240.0, 120.0));
             for x in (64..=144).step_by(16) {
                 game.spawn("oSpikes", Vec2::new(f64::from(x), 112.0));
             }
@@ -796,11 +778,8 @@ mod tests {
         for rules in [RulesPreset::Classic, RulesPreset::Assisted] {
             let mut game = Game::shell(123, rules);
             game.world = World::new(40, 30, Area::Mines, 1);
-            for x in 0..game.world.width {
-                game.world.set_tile(x, 8, "oBlock");
-            }
-            game.player.pos = Vec2::new(240.0, 120.0);
-            game.player.previous_pos = game.player.pos;
+            game.world.tile_row(0..game.world.width, 8, "oBlock");
+            game.player.place_at(Vec2::new(240.0, 120.0));
             // Source Create launches a Caveman with xVel=2.5. A legal narrow
             // corridor constrains its ordinary drifting/turning AI before the
             // fall, without changing any actor state after Create. Custom
@@ -1245,9 +1224,7 @@ mod tests {
     fn actual_step_stunned_bodies_bounce_and_recover_on_support() {
         for object in ["oCaveman", "oHawkman", "oShopkeeper"] {
             let mut g = room();
-            for x in 0..30 {
-                g.world.set_tile(x, 8, "oBlock");
-            }
+            g.world.tile_row(0..30, 8, "oBlock");
             let id = g.world.spawn(object, Vec2::new(96.0, 112.0));
             let e = g.world.entity_mut(id).unwrap();
             e.state = 98;
@@ -1372,9 +1349,7 @@ mod tests {
     fn actual_step_held_enemy_offsets_follow_facing_and_ducking() {
         for (facing, duck) in [(-1, false), (1, false), (-1, true), (1, true)] {
             let mut g = room();
-            for x in 0..30 {
-                g.world.set_tile(x, 8, "oBlock");
-            }
+            g.world.tile_row(0..30, 8, "oBlock");
             g.player.pos = Vec2::new(120.0, 120.0);
             g.player.facing = facing;
             let id = g.world.spawn("oCaveman", g.player.pos);
@@ -1478,12 +1453,7 @@ mod tests {
             e.vel = Vec2::default();
             e.data.insert("psychic_recover".into(), 0.0);
             g.step(&InputFrame::default());
-            let count = g
-                .world
-                .entities
-                .iter()
-                .filter(|e| e.object == "oPsychicCreate")
-                .count();
+            let count = g.world.stored_named("oPsychicCreate").count();
             assert_eq!(count, if dead { 0 } else { 6 });
         }
         let mut g = room();
@@ -1499,9 +1469,7 @@ mod tests {
     fn actual_step_airborne_magma_stuns_kings_but_magma_man_does_not() {
         for object in ["oMagma", "oMagmaMan"] {
             let mut g = room();
-            for x in 0..30 {
-                g.world.set_tile(x, 8, "oBlock");
-            }
+            g.world.tile_row(0..30, 8, "oBlock");
             let king = g.world.spawn("oYetiKing", Vec2::new(96.0, 96.0));
             g.world.entity_mut(king).unwrap().vel = Vec2::default();
             let magma = g.world.spawn(
@@ -1527,9 +1495,7 @@ mod tests {
     fn actual_step_yeti_and_hawk_throws_preserve_existing_stun_timer() {
         for object in ["oYeti", "oHawkman"] {
             let mut g = room();
-            for x in 0..30 {
-                g.world.set_tile(x, 9, "oBlock");
-            }
+            g.world.tile_row(0..30, 9, "oBlock");
             g.player.pos = Vec2::new(136.0, 136.0);
             g.player.state = PlayerState::Stunned;
             g.player.stun = 20;
@@ -1556,9 +1522,7 @@ mod tests {
     #[test]
     fn actual_step_keeper_does_not_throw_zero_timer_stunned_player() {
         let mut g = room();
-        for x in 0..30 {
-            g.world.set_tile(x, 9, "oBlock");
-        }
+        g.world.tile_row(0..30, 9, "oBlock");
         g.player.pos = Vec2::new(136.0, 136.0);
         g.player.state = PlayerState::Stunned;
         g.player.vel = Vec2::new(1.0, 0.0);
@@ -1647,7 +1611,7 @@ mod tests {
             );
             if matches!(object, "oJar" | "oSkull") {
                 assert!(g.world.entity(item).is_none());
-                assert!(g.world.entities.iter().any(|e| e.object == "oSmokePuff"));
+                assert!(g.world.stored_named("oSmokePuff").next().is_some());
             }
         }
     }
@@ -1669,12 +1633,8 @@ mod tests {
     #[test]
     fn actual_step_natural_mantrap_meal_finishes_after_player_falls_out_of_ai_view() {
         let mut g = room();
-        for x in 8..40 {
-            g.world.set_tile(x, 10, "oBlock");
-        }
-        for x in 0..8 {
-            g.world.set_tile(x, 21, "oBlock");
-        }
+        g.world.tile_row(8..40, 10, "oBlock");
+        g.world.tile_row(0..8, 21, "oBlock");
         g.player.pos = Vec2::new(40.0, 152.0);
         g.player.state = PlayerState::Falling;
         g.player.vel.y = 10.0;
@@ -1694,17 +1654,11 @@ mod tests {
     #[test]
     fn actual_step_natural_tomb_turn_finishes_after_player_runs_out_of_ai_view() {
         let mut g = room();
-        for x in 0..40 {
-            g.world.set_tile(x, 10, "oBlock");
-        }
+        g.world.tile_row(0..40, 10, "oBlock");
         g.player.pos = Vec2::new(300.0, 152.0);
         g.update_camera();
         let tomb = g.world.spawn("oTombLord", Vec2::new(398.0, 128.0));
-        let input = InputFrame {
-            left: true,
-            run: true,
-            ..InputFrame::default()
-        };
+        let input = frame!(left, run);
         g.step(&input);
         g.step(&input);
         assert_eq!(g.world.entity(tomb).unwrap().state, 2);
@@ -1760,11 +1714,8 @@ mod burning_source_tests {
     fn scene(seed: u32) -> Game {
         let mut game = Game::shell(seed, RulesPreset::Classic);
         game.world = World::new(40, 30, Area::Temple, 13);
-        game.player.pos = Vec2::new(240.0, 152.0);
-        game.player.previous_pos = game.player.pos;
-        for x in 0..40 {
-            game.world.set_tile(x, 10, "oTemple");
-        }
+        game.player.place_at(Vec2::new(240.0, 152.0));
+        game.world.tile_row(0..40, 10, "oTemple");
         game
     }
 
@@ -1783,12 +1734,7 @@ mod burning_source_tests {
                 let mut expected = CanonicalOracle::checkpoint(&game.rng);
                 let offset = literal_burn(&mut expected, 5, (w as u64, h as u64));
                 tick(&mut game, &mut actor);
-                let burns: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oBurn")
-                    .collect();
+                let burns: Vec<_> = game.world.stored_named("oBurn").collect();
                 assert_eq!(
                     burns.len(),
                     usize::from(offset.is_some()),
@@ -1837,7 +1783,7 @@ mod burning_source_tests {
                         .world
                         .entity(id)
                         .is_some_and(|e| e.value("burning") > 0.0);
-                    produced |= game.world.entities.iter().any(|e| e.object == "oBurn");
+                    produced |= game.world.stored_named("oBurn").next().is_some();
                 }
                 assert!(
                     ignited,
@@ -1849,7 +1795,7 @@ mod burning_source_tests {
                     game.step(&InputFrame::default());
                 }
                 assert!(
-                    !game.world.entities.iter().any(|e| e.object == "oBurn"),
+                    !game.world.stored_named("oBurn").next().is_some(),
                     "finite burn animation, {object} seed {seed}"
                 );
             }
@@ -1929,12 +1875,7 @@ mod burning_source_tests {
                     literal_burn(&mut expected, 5, (8, 8))
                 };
                 super::super::npcs::tick(&mut game, &mut actor);
-                let burns: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oBurn")
-                    .collect();
+                let burns: Vec<_> = game.world.stored_named("oBurn").collect();
                 assert_eq!(burns.len(), usize::from(offset.is_some()));
                 if let Some(offset) = offset {
                     assert_eq!(
@@ -1978,12 +1919,7 @@ mod burning_source_tests {
                     }
                 }
                 game.step(&InputFrame::default());
-                let burns: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oBurn")
-                    .collect();
+                let burns: Vec<_> = game.world.stored_named("oBurn").collect();
                 assert_eq!(
                     burns.len(),
                     usize::from(offset.is_some()),
@@ -1998,14 +1934,7 @@ mod burning_source_tests {
                 }
                 if unsupported {
                     assert!(game.world.entity(id).is_none());
-                    assert_eq!(
-                        game.world
-                            .entities
-                            .iter()
-                            .filter(|e| e.object == "oMagma")
-                            .count(),
-                        1
-                    );
+                    assert_eq!(game.world.stored_named("oMagma").count(), 1);
                 }
                 assert_eq!(
                     game.rng.next_u64(),
@@ -2045,22 +1974,12 @@ mod burning_source_tests {
                 assert!(!actor.alive, "water transforms the original FireFrog");
                 assert_eq!(actor.value("burning"), 0.0);
                 assert!(game.world.entity(id).is_none());
-                let frogs: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oFrog")
-                    .collect();
+                let frogs: Vec<_> = game.world.stored_named("oFrog").collect();
                 assert_eq!(frogs.len(), 1);
                 assert_eq!(frogs[0].pos, Vec2::new(96.0, 112.0));
                 assert_eq!(frogs[0].state, actor.state);
                 assert_eq!(frogs[0].facing, expected_facing);
-                let burns: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oBurn")
-                    .collect();
+                let burns: Vec<_> = game.world.stored_named("oBurn").collect();
                 assert_eq!(burns.len(), usize::from(offset.is_some()));
                 if let Some(offset) = offset {
                     emitted = true;
@@ -2117,20 +2036,10 @@ mod burning_source_tests {
                     "instance_destroy does not assign receiver hp=0"
                 );
                 assert_eq!(actor.value("burning"), 0.0);
-                let blood: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oBlood")
-                    .collect();
+                let blood: Vec<_> = game.world.stored_named("oBlood").collect();
                 assert_eq!(blood.len(), 3);
                 assert!(blood.iter().all(|e| e.pos == actor.pos));
-                let burns: Vec<_> = game
-                    .world
-                    .entities
-                    .iter()
-                    .filter(|e| e.object == "oBurn")
-                    .collect();
+                let burns: Vec<_> = game.world.stored_named("oBurn").collect();
                 assert_eq!(burns.len(), usize::from(offset.is_some()));
                 if let Some(offset) = offset {
                     emitted = true;
@@ -2164,14 +2073,9 @@ mod source_spear_query_tests {
     // state or velocity. The falling Rock is an ordinary birth with zero launch.
     fn delayed_spear_room(preset: RulesPreset, near_trap: bool, falling_rock: bool) -> (Game, u64) {
         let mut game = Game::shell(71, preset);
-        for x in 0..game.world.width {
-            game.world.set_tile(x, 10, "oBlock");
-        }
-        for x in 6..=9 {
-            game.world.set_tile(x, 9, "oBlock");
-        }
-        game.player.pos = Vec2::new(88.0, 152.0);
-        game.player.previous_pos = game.player.pos;
+        game.world.tile_row(0..game.world.width, 10, "oBlock");
+        game.world.tile_row(6..=9, 9, "oBlock");
+        game.player.place_at(Vec2::new(88.0, 152.0));
         game.spawn("oBlock", Vec2::new(97.0, 128.0));
         game.spawn("oBlock", Vec2::new(126.0, 128.0));
         let actor = game.spawn("oManTrap", Vec2::new(112.0, 128.0));
@@ -2226,13 +2130,7 @@ mod source_spear_query_tests {
             );
             assert_ne!(enemy.state, 98);
             assert!(counts_as_kill(enemy));
-            assert!(
-                !game
-                    .world
-                    .entities
-                    .iter()
-                    .any(|entity| entity.alive && entity.object == "oBlood")
-            );
+            assert!(!game.world.live_named("oBlood").next().is_some());
             assert!(!game.events.iter().any(|event| {
                 matches!(event, GameEvent::Sound { name, .. } if name == "sndHit")
             }));
